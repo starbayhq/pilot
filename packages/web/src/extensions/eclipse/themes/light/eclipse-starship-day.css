@@ -1,0 +1,44 @@
+/* Theme: Starship Day */
+/* Preferred theme */
+[data-scheme="light"][data-palette="eclipse-starship-day"] {
+  /* Each hue has at least 4.5:1 contrast on the page, the sidebar and a row tinted with it, so any of them can be the accent. */
+  --palette-bg: #fff8e9;
+  --palette-fg: #1e282b;
+  --palette-accent: #a4420a;
+  --palette-on: var(--palette-bg);
+  --palette-selection: #486356;
+  --palette-gold: #805b08;
+  --sidebar: #f4ebd7;
+  --palette-red: #af3433;
+  --palette-orange: #9f4800;
+  --palette-yellow: var(--palette-gold);
+  --palette-green: #4d6a27;
+  --palette-cyan: #166c60;
+  --palette-blue: #316397;
+  --palette-magenta: #984277;
+}
+
+html:root[data-scheme="light"][data-palette="eclipse-starship-day"] {
+  --surface: #f8f0de;
+  --muted: #50645e;
+  --sidebar-text: #37474a;
+  --eclipse-subtle: var(--muted);
+  --syntax-green: var(--palette-green);
+  --danger: var(--palette-red);
+  --control-line: #cec9b5;
+  --eclipse-accent-ink: var(--pilot-accent);
+  --eclipse-bright: #11181a;
+  --eclipse-sun: #e1662d;
+  --eclipse-sun-edge: #d66382;
+
+  &::selection {
+    color: #fff1d8;
+    background: var(--palette-selection);
+  }
+  .markdown h1 { --heading-color: var(--pilot-accent); }
+  [data-pilot-region="composer"]:focus-within {
+    border-color: transparent;
+    background: linear-gradient(var(--surface) 0 0) padding-box,
+                linear-gradient(var(--eclipse-sun-edge), var(--eclipse-sun)) border-box;
+  }
+}

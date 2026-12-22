@@ -1,0 +1,18 @@
+/* Theme: Catppuccin */
+[data-scheme="dark"][data-palette="eclipse-catppuccin"] {
+  --palette-bg: #1e1e2e;
+  --palette-fg: #cdd6f4;
+  --palette-accent: #89b4fa;
+  --palette-on: #1e1e2e;
+  --palette-selection: #45475a;
+  --palette-gold: #f9e2af;
+  --surface: #313244;
+  --sidebar: #161622;
+  --palette-red: #f38ba8;
+  --palette-orange: #f6b6ab;
+  --palette-yellow: #f9e2af;
+  --palette-green: #a6e3a1;
+  --palette-cyan: #94e2d5;
+  --palette-blue: #89b4fa;
+  --palette-magenta: #f5c2e7;
+}

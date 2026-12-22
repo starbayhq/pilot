@@ -1,0 +1,27 @@
+{
+  "name": "@starbayhq/pilot-server",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "cd ../.. && node --watch packages/server/src/start.mjs",
+    "check": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": { "vite": "catalog:" },
+  "dependencies": {
+    "@earendil-works/chord": "catalog:",
+    "@earendil-works/pi-ai": "catalog:",
+    "@earendil-works/pi-codemode": "catalog:",
+    "@earendil-works/pi-durable": "catalog:",
+    "@earendil-works/pi-mcp": "catalog:",
+    "@earendil-works/pi-schema": "catalog:",
+    "@hono/node-server": "2.1.13",
+    "@napi-rs/canvas": "1.2.1",
+    "@simplewebauthn/server": "14.2.1",
+    "@starbayhq/pilot-core": "workspace:*",
+    "hono": "5.0.3",
+    "pdfjs-dist": "6.5.438",
+    "smol-toml": "1.9.1"
+  }
+}

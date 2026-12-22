@@ -1,0 +1,182 @@
+@import "./typography.css";
+
+/* Scale type by role; changing density must not shrink every rem-sized control. */
+:root[data-eclipse-ui-font] {
+  --eclipse-text:.875rem;
+  --eclipse-code:.8125rem;
+  --eclipse-ui:.8125rem;
+  --eclipse-meta:.75rem;
+  --eclipse-leading:1.75;
+  --eclipse-control:30px;
+  --eclipse-subtle:light-dark(
+    color-mix(in srgb,var(--pilot-foreground) 94%,var(--pilot-background)),
+    color-mix(in srgb,var(--pilot-foreground) 78%,var(--pilot-background))
+  );
+  --eclipse-hover:color-mix(in srgb,var(--pilot-foreground) 8%,var(--pilot-background));
+  --eclipse-selected:color-mix(in srgb,var(--pilot-accent) 10%,var(--sidebar));
+  --eclipse-border:var(--control-line);
+}
+:root[data-eclipse-size="compact"] {
+  --eclipse-text:.8125rem;
+  --eclipse-code:.75rem;
+  --eclipse-ui:.75rem;
+  --eclipse-meta:.6875rem;
+  --eclipse-leading:1.7;
+}
+
+/* Eclipse palettes supply hues; shared surfaces supply the same depth in every palette.
+   The extra root specificity also wins when a palette sheet loads after this file. */
+html:root[data-eclipse-accent] {
+  --surface:color-mix(in srgb,var(--palette-fg) 4%,var(--palette-bg));
+  --line:color-mix(in srgb,var(--palette-fg) 12%,var(--palette-bg));
+  /* Keep the palette's warmth in the conversation and soften the navigation. */
+  --muted:oklch(from var(--eclipse-subtle) l calc(c * .4) h);
+  --sidebar-text:color-mix(in srgb,oklch(from var(--palette-fg) l calc(c * .35) h) 90%,var(--sidebar));
+  --danger:light-dark(
+    oklch(from var(--palette-red) min(l, .49) c h),
+    oklch(from var(--palette-red) max(l, .75) c h)
+  );
+  --tint:var(--eclipse-hover);
+  --sidebar-accent:var(--eclipse-accent-ink);
+  --sidebar-selection:var(--eclipse-selected);
+  --syntax-green:light-dark(
+    oklch(from var(--palette-green) min(l, .43) c h),
+    oklch(from color-mix(in srgb,var(--palette-green),var(--palette-cyan)) max(l, .78) c h)
+  );
+}
+
+:root[data-eclipse-accent] {
+  --eclipse-accent-ink: light-dark(
+    oklch(from var(--pilot-accent) min(l, .42) c h),
+    oklch(from var(--pilot-accent) max(l, .78) c h)
+  );
+  .transcript :is(.plain,.markdown) {
+    color:light-dark(var(--pilot-foreground),color-mix(in srgb,var(--pilot-foreground) 85%,white));
+  }
+  .brand, [data-pilot-region="header"] h1, .markdown :is(p,li) > strong {
+    color:light-dark(color-mix(in srgb,var(--pilot-foreground) 85%,black),var(--eclipse-bright,color-mix(in srgb,var(--pilot-foreground) 65%,white)));
+  }
+}
+html:root[data-eclipse-accent="red"] { --palette-accent:var(--palette-red); --palette-on:var(--eclipse-on-red,var(--palette-bg)); }
+html:root[data-eclipse-accent="orange"] { --palette-accent:var(--palette-orange); --palette-on:var(--eclipse-on-orange,var(--palette-bg)); }
+html:root[data-eclipse-accent="yellow"] { --palette-accent:var(--palette-yellow); --palette-on:var(--eclipse-on-yellow,var(--palette-bg)); }
+html:root[data-eclipse-accent="green"] { --palette-accent:var(--palette-green); --palette-on:var(--eclipse-on-green,var(--palette-bg)); }
+html:root[data-eclipse-accent="cyan"] { --palette-accent:var(--palette-cyan); --palette-on:var(--eclipse-on-cyan,var(--palette-bg)); }
+html:root[data-eclipse-accent="blue"] { --palette-accent:var(--palette-blue); --palette-on:var(--eclipse-on-blue,var(--palette-bg)); }
+html:root[data-eclipse-accent="magenta"] { --palette-accent:var(--palette-magenta); --palette-on:var(--eclipse-on-magenta,var(--palette-bg)); }
+
+/* Only explicit Compact or Comfortable choices change Pilot's chat layout. */
+:root[data-eclipse-size] [data-pilot-region="composer"] { box-shadow:none; }
+:root[data-eclipse-size] :is(.workspace-dialog, [popover]) { box-shadow:none; }
+
+/* Conversation type and rhythm, including delegated and streaming responses. */
+:root[data-eclipse-size] .work { --thread-width:48rem; }
+:root[data-eclipse-size] .transcript-flow { --entry-gap:1.1rem; --activity-height:max(36px,var(--eclipse-control)); }
+:root[data-eclipse-size] .transcript-flow > article.user:not(:first-child) { margin-block-start:1.5rem; }
+:root[data-eclipse-size] [data-pilot-region="transcript"] article { font-size:var(--eclipse-text); line-height:var(--eclipse-leading); letter-spacing:0; }
+:root[data-eclipse-size] [data-pilot-region="transcript"] .bubble {
+  max-width:min(85%,40rem);
+  padding:.65rem 1rem;
+  background:var(--eclipse-hover);
+  border-color:var(--eclipse-border);
+  line-height:1.6;
+}
+:root[data-eclipse-size] :is(.speaker,.waiting-response,.sources,.workspace-change) { font-size:var(--eclipse-meta); }
+:root[data-eclipse-size] .speaker { font-weight:600; margin-bottom:.4rem; }
+:root[data-eclipse-size] [data-pilot-region="transcript"] .actions { font-size:var(--eclipse-meta); color:var(--eclipse-subtle); }
+:root[data-eclipse-size] .markdown {
+  p { margin:.8em 0; }
+  :is(ul,ol) { margin:.6em 0 .9em; padding-inline-start:1.6rem; }
+  li { margin:.35em 0; }
+  :is(h1,h2,h3,h4,h5,h6) { margin:1.4em 0 .55em; letter-spacing:0; }
+  h1 { font-size:calc(var(--eclipse-text) + .375rem); }
+  h2 { font-size:calc(var(--eclipse-text) + .1875rem); }
+  h3 { font-size:calc(var(--eclipse-text) + .0625rem); }
+  > :first-child { margin-top:0; }
+  > :last-child { margin-bottom:0; }
+  blockquote { padding-inline-start:.9em; color:var(--muted); }
+  table { font-size:var(--eclipse-code); }
+  .code-bar { min-height:var(--eclipse-control); font-size:var(--eclipse-meta); }
+}
+:root[data-eclipse-size] [data-pilot-region="transcript"] pre { font-size:var(--eclipse-code); line-height:1.65; padding:.875rem 1rem; }
+:root[data-eclipse-size] [data-pilot-region="transcript"] pre code { font-size:inherit; }
+:root[data-eclipse-size] .thread :is(.tool-activity,.tool-group,.search-activity,.delegation) { font-size:var(--eclipse-ui); line-height:1.5; }
+:root[data-eclipse-size] .thread .activity-heading { font-size:var(--eclipse-ui); }
+:root[data-eclipse-size] .thread .activity-heading:not(.call-heading) { padding:.4rem .7rem; }
+:root[data-eclipse-size] .thread .activity-heading.compact { font-size:var(--eclipse-meta); }
+:root[data-eclipse-size] .activity-heading > :is(.statuses,.group-status) { font-size:var(--eclipse-meta); }
+
+/* Compact, aligned chrome. Keep duplicate-title dates and search snippets visible. */
+:root[data-eclipse-size] [data-pilot-region="sidebar"] { --sidebar-rule:var(--line); }
+:root[data-eclipse-size] :is(.brand,[data-pilot-region="header"] h1) { font-size:var(--eclipse-text); letter-spacing:0; font-weight:600; }
+:root[data-eclipse-size] :is(.sidebar-new,.sidebar-routines,.chat-search input,:where(#workspace-navigation) > nav a) { font-size:var(--eclipse-ui); }
+:root[data-eclipse-size] #workspace-navigation > nav a { line-height:1.45; font-weight:400; }
+:root[data-eclipse-size] #workspace-navigation > nav a[aria-current="page"] { font-weight:600; }
+:root[data-eclipse-size] :is(.nav-time,.nav-snippet,.sidebar-foot button) { font-size:var(--eclipse-meta); color:var(--eclipse-subtle); }
+:root[data-eclipse-size] [aria-current="page"] :is(.nav-time,.nav-snippet) { color:var(--pilot-foreground); }
+:root[data-eclipse-size] .list-heading { font-size:.6875rem; color:var(--eclipse-subtle); }
+:root[data-eclipse-size] [data-pilot-region="header"] > button:not(.workspace-chip) { min-height:var(--eclipse-control); min-width:var(--eclipse-control); padding:.35rem; }
+:root[data-eclipse-size] [data-pilot-region="composer"] { --composer-control:var(--eclipse-control); }
+:root[data-eclipse-size] .composer-body { padding:.6rem .75rem; }
+:root[data-eclipse-size] .new-conversation .composer-body { padding:.9rem 1rem .7rem; }
+:root[data-eclipse-size] [data-pilot-region="composer"] textarea { font-size:var(--eclipse-text); }
+:root[data-eclipse-size] :is(.runtime-chip,.workspace-chip) { font-size:var(--eclipse-meta); }
+:root[data-eclipse-size] [data-pilot-region="composer"] :is(.attach-files,.send) > svg { width:15px; height:15px; }
+:root[data-eclipse-size] :is(.runtime-panel,.workspace-chip + .workspace-dialog) { font-size:var(--eclipse-ui); }
+:root[data-eclipse-size] .workspace-chip + .workspace-dialog :is(p,small) { font-size:var(--eclipse-meta); }
+:root[data-eclipse-size] .workspace-chip + .workspace-dialog footer button { font-size:var(--eclipse-ui); }
+:root[data-eclipse-size] .runtime-panel :is(select,input) { font-size:var(--eclipse-ui); min-height:var(--eclipse-control); }
+
+@media (hover:hover) and (pointer:fine) {
+  :root[data-eclipse-size] [data-pilot-region="transcript"] article:not(:last-of-type,:hover,:focus-within)
+    > .actions:not(:has(.copied,[role="status"]:not(.visually-hidden),:popover-open)) { opacity:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-eclipse-size] :is(.chat-row,.runtime-chip,.workspace-chip,.sidebar-new,[data-pilot-region="transcript"] .actions) {
+    transition:background-color 120ms ease-out,border-color 120ms ease-out,opacity 120ms ease-out;
+  }
+}
+@media (pointer:coarse), (max-width:760px) {
+  :root[data-eclipse-ui-font] { --eclipse-control:44px; }
+  :root[data-eclipse-size] .workspace-chip + .workspace-dialog {
+    button { min-height:44px; }
+    .close { min-width:44px; }
+  }
+}
+.work.new-conversation:has(.eclipse-home) [data-pilot-region="transcript"] { scrollbar-gutter:stable both-edges; }
+@media (max-height:36rem) {
+  .work.new-conversation:has(.eclipse-home) {
+    .welcome { padding-bottom:0; }
+    .dock { padding-top:6px; }
+    .composer textarea { min-height:44px; }
+  }
+}
+/* Share the free space above and below the welcome and composer. */
+@media (width > 760px) {
+  .work.new-conversation:has(.eclipse-home) {
+    grid-template-rows:auto minmax(0,1fr) minmax(0,max-content) auto minmax(0,1fr);
+    > .thread-area { grid-row:3; }
+    > .dock { grid-row:4; }
+  }
+}
+:root[data-eclipse-accent] .markdown {
+  h1 { --heading-color:var(--palette-red); }
+  h2 { --heading-color:var(--palette-green); }
+  h3 { --heading-color:var(--palette-gold); }
+  h4 { --heading-color:var(--palette-blue); }
+  :is(h5,h6) { --heading-color:var(--palette-magenta); }
+  :is(h1,h2,h3,h4,h5,h6) {
+    color:light-dark(
+      oklch(from var(--heading-color) min(l, .42) c h),
+      oklch(from var(--heading-color) max(l, .78) c h)
+    );
+  }
+}
+@media (max-width:760px) {
+  :root[data-eclipse-size] [data-pilot-region="transcript"] .bubble { max-width:100%; }
+  .work.new-conversation:has(.eclipse-home) {
+    grid-template-rows:auto minmax(0,1fr) auto;
+  }
+  .new-conversation .welcome:has(.eclipse-home) { justify-content:safe center; }
+  :root[data-eclipse-size] :is(input:not([type="checkbox"], [type="radio"]), textarea, select) { font-size:max(1rem,16px); }
+}

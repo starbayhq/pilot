@@ -1,0 +1,240 @@
+diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
+--- a/dist/api/openai-responses-shared.js
++++ b/dist/api/openai-responses-shared.js
+@@ -396,6 +396,8 @@
+ }
+ export async function processResponsesStream(openaiStream, output, stream, model, options) {
+     let sawTerminalResponseEvent = false;
++    const messageSlots = model.provider === "openai" ? [] : undefined;
++    let completedOutput;
+     const outputSlots = new Map();
+     // Tool calls whose output_item.done has not arrived yet.
+     const unfinishedToolCalls = new Set();
+@@ -436,7 +438,8 @@
+             applyMessagePhaseStopReason(item);
+             const block = { type: "text", text: "" };
+             output.content.push(block);
+-            const slot = { type: "text", block, contentIndex: output.content.length - 1 };
++            const slot = { type: "text", block, contentIndex: output.content.length - 1, id: item.id, agent: item.agent, phase: item.phase };
++            messageSlots?.push(slot);
+             outputSlots.set(outputIndex, slot);
+             stream.push({ type: "text_start", contentIndex: slot.contentIndex, partial: output });
+             return slot;
+@@ -489,6 +492,7 @@
+     const getOrCreateSlot = (outputIndex, item) => {
+         return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
+     };
++    const messageText = (item) => item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
+     // Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
+     // and provide it only in response.completed.response.output. Backfill the
+     // persisted reasoning signature from the terminal response to keep store:false
+@@ -669,7 +673,10 @@
+                 outputSlots.delete(event.output_index);
+             }
+             else if (item.type === "message" && slot?.type === "text") {
+-                slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
++                slot.id = item.id;
++                slot.agent ??= item.agent;
++                slot.phase ??= item.phase;
++                slot.block.text = messageText(item);
+                 slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
+                 stream.push({
+                     type: "text_end",
+@@ -709,7 +716,11 @@
+             }
+         }
+         else if (event.type === "response.completed" || event.type === "response.incomplete") {
++            const complete = messageSlots && event.type === "response.completed" && event.response.status === "completed" &&
++                (!output.responseId || !event.response.id || output.responseId === event.response.id);
+             finalizeResponse(event.response);
++            if (complete)
++                completedOutput = event.response.output ?? [];
+         }
+         else if (event.type === "error") {
+             throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
+@@ -726,6 +737,10 @@
+                     : "Unknown error (no error details in response)";
+             throw new Error(msg);
+         }
++        // The last output_item.done can follow response.completed. Keep reading
++        // until both arrive, then finish without waiting for EOF.
++        if (completedOutput && !outputSlots.size && !unfinishedToolCalls.size)
++            break;
+     }
+     if (!sawTerminalResponseEvent) {
+         throw new Error("OpenAI Responses stream ended before a terminal response event");
+@@ -738,6 +753,40 @@
+             throw new Error(`OpenAI Responses stream completed with an unfinished tool call: ${toolCall.name} (${toolCall.id})`);
+         }
+     }
++    // Recover only a missing answer or an exact extension, after all deltas and tool checks.
++    if (output.stopReason === "stop" && completedOutput?.length) {
++        const streamed = messageSlots.length;
++        for (const [index, item] of completedOutput.entries()) {
++            if (item.type !== "message" || item.role !== "assistant" || item.status !== "completed" ||
++                typeof item.id !== "string" || !item.id || (item.agent && item.agent !== "/root") || !Array.isArray(item.content))
++                continue;
++            let slot = messageSlots.findLast((message) => message.id === item.id);
++            const phase = item.phase ?? slot?.phase;
++            if ((!slot && getSlot(index, "text")) || (slot?.agent && slot.agent !== "/root") || slot?.phase === "commentary" ||
++                (phase !== "final_answer" && (phase != null || item !== completedOutput.at(-1))))
++                continue;
++            const text = messageText(item);
++            if (!text)
++                continue;
++            slot ??= createSlot(undefined, item);
++            slot.order = index;
++            const { block, contentIndex } = slot;
++            if ((block.textSignature && text.length <= block.text.length) || !text.startsWith(block.text))
++                continue;
++            block.text = text;
++            if (!block.textSignature) {
++                block.textSignature = encodeTextSignatureV1(item.id, phase);
++                stream.push({ type: "text_end", contentIndex, content: text, partial: output });
++            }
++        }
++        // A missing earlier answer was appended after an already streamed one.
++        // Restore only answer positions in the final message, keeping other blocks in place.
++        if (streamed && messageSlots.length > streamed) {
++            const answers = messageSlots.filter((slot) => slot.order !== undefined);
++            const ordered = answers.toSorted((a, b) => a.order - b.order);
++            answers.forEach((slot, i) => output.content[slot.contentIndex] = ordered[i].block);
++        }
++    }
+ }
+ /**
+  * Record the replayed reasoning items the API withheld from the model, with the reason for each.
+diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
+--- a/dist/auth/oauth/openai-chatgpt.js
++++ b/dist/auth/oauth/openai-chatgpt.js
+@@ -9,7 +9,7 @@
+ import { oauthErrorHtml, oauthSuccessHtml } from "../../utils/oauth-page.js";
+ import { getProviderEnvValue } from "../../utils/provider-env.js";
+ import { generatePKCE } from "./pkce.js";
+-// every login registers a new client with this ID; OpenAI returns the issued client ID in the callback
++// A new registration starts with this ID. Returning accounts use the issued client ID.
+ const DYNAMIC_CLIENT_ID = "dynamic_agent_client";
+ const AGENT_NAME_HINT = "Pi";
+ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+@@ -27,7 +27,10 @@
+ function randomValue() {
+     return randomBytes(32).toString("base64url");
+ }
+-function authorizationResultFromCallback(url, expectedState) {
++function authorizationResultFromCallback(url, expectedState, registered) {
++    if (["code", "state", "client_id", "iss"].some(name => url.searchParams.getAll(name).length > 1) ||
++        (url.searchParams.has("iss") && url.searchParams.get("iss") !== "https://auth.openai.com"))
++        throw new Error("Invalid ChatGPT callback");
+     const code = url.searchParams.get("code");
+     if (!code)
+         throw new Error("Missing authorization code");
+@@ -36,12 +39,14 @@
+         throw new Error("Missing OAuth state");
+     if (state !== expectedState)
+         throw new Error("OAuth state mismatch");
+-    const clientId = url.searchParams.get("client_id")?.trim();
+-    if (!clientId)
++    const clientId = url.searchParams.get("client_id") ?? registered;
++    if (registered && clientId !== registered)
++        throw new Error("Unexpected ChatGPT client ID");
++    if (!clientId || clientId.trim() !== clientId || clientId === DYNAMIC_CLIENT_ID)
+         throw new Error("OpenAI OAuth registration callback did not contain an issued client ID");
+     return { code, clientId };
+ }
+-function authorizationResultFromManualInput(input, expectedState) {
++function authorizationResultFromManualInput(input, expectedState, registered) {
+     let url;
+     try {
+         url = new URL(input.trim());
+@@ -56,13 +61,13 @@
+     const error = url.searchParams.get("error");
+     if (error)
+         throw new Error(`ChatGPT authorization failed: ${error}`);
+-    return authorizationResultFromCallback(url, expectedState);
++    return authorizationResultFromCallback(url, expectedState, registered);
+ }
+ function sendHtml(response, status, body) {
+     response.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+     response.end(body);
+ }
+-function startCallbackServer(expectedState) {
++function startCallbackServer(expectedState, registered) {
+     return new Promise((resolve, reject) => {
+         let resolveResult;
+         let rejectResult;
+@@ -78,14 +83,14 @@
+                     return;
+                 }
+                 const error = url.searchParams.get("error");
+-                if (error) {
++                if (error && url.searchParams.get("state") === expectedState && url.searchParams.getAll("state").length === 1) {
+                     sendHtml(response, 400, oauthErrorHtml("ChatGPT was not connected.", `Error: ${error}`));
+                     rejectResult(new Error(`ChatGPT authorization failed: ${error}`));
+                     return;
+                 }
+                 let authorizationResult;
+                 try {
+-                    authorizationResult = authorizationResultFromCallback(url, expectedState);
++                    authorizationResult = authorizationResultFromCallback(url, expectedState, registered);
+                 }
+                 catch (error) {
+                     const message = error instanceof Error ? error.message : "Invalid callback";
+@@ -110,6 +115,7 @@
+ async function requestToken(body, signal) {
+     const response = await fetch(TOKEN_URL, {
+         method: "POST",
++        redirect: "error",
+         headers: {
+             accept: "application/json",
+             "content-type": "application/x-www-form-urlencoded",
+@@ -162,12 +168,10 @@
+         redirect_uri: REDIRECT_URI,
+         resource: RESOURCE,
+     }), signal);
+-    // Pi does not use the ID token to identify the user or read profile data.
+-    // Keep the presence check as part of the token-response contract.
+     if (typeof token.id_token !== "string" || token.id_token.trim().length === 0) {
+         throw new Error("OpenAI OAuth token response did not contain an ID token");
+     }
+-    return credentialFromTokenResponse(token, clientId);
++    return { ...credentialFromTokenResponse(token, clientId), idToken: token.id_token };
+ }
+ async function refreshAccessToken(credential, signal) {
+     const clientId = credential.clientId;
+@@ -196,15 +200,17 @@
+     const nonce = randomValue();
+     // Without this server, the browser's callback would reach whatever else holds the port (another
+     // pending login or the Codex CLI), which rejects it as a state mismatch. Fail with a clear error instead.
+-    const callback = await startCallbackServer(state).catch((error) => {
++    const registered = options?.openaiRegistration;
++    const callback = await startCallbackServer(state, registered?.clientId).catch((error) => {
+         if (!(error instanceof Error && "code" in error && error.code === "EADDRINUSE"))
+             throw error;
+         throw new Error(`Port ${CALLBACK_PORT} is in use, probably by an unfinished login in another pi session or by the Codex CLI. Cancel that login and try again.`);
+     });
+     const authorizationUrl = new URL(AUTHORIZE_URL);
+     authorizationUrl.search = new URLSearchParams({
+-        client_id: DYNAMIC_CLIENT_ID,
+-        agent_name_hint: options?.agentName ?? AGENT_NAME_HINT,
++        client_id: registered?.clientId ?? DYNAMIC_CLIENT_ID,
++        ...(!registered && { agent_name_hint: options?.agentName ?? AGENT_NAME_HINT }),
++        ...(registered?.email && { login_hint: registered.email }),
+         ext_agent_host_id: hostId,
+         response_type: "code",
+         redirect_uri: REDIRECT_URI,
+@@ -228,11 +234,13 @@
+         placeholder: REDIRECT_URI,
+         signal: AbortSignal.any([manualAbort.signal, interaction.signal]),
+     })
+-        .then((input) => authorizationResultFromManualInput(input, state));
++        .then((input) => authorizationResultFromManualInput(input, state, registered?.clientId));
+     try {
+         const result = await Promise.race([callback.result, manualCode]);
+         interaction.notify({ type: "progress", message: "Exchanging authorization code for tokens..." });
+-        return await exchangeAuthorizationCode(result.code, verifier, result.clientId, interaction.signal);
++        options?.onOpenAIClientId?.(result.clientId);
++        const grant = await exchangeAuthorizationCode(result.code, verifier, result.clientId, interaction.signal);
++        return { ...grant, nonce };
+     }
+     catch (error) {
+         if (interaction.signal.aborted)

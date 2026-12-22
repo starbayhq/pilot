@@ -1,0 +1,18 @@
+/* Theme: Tokyo Night */
+[data-scheme="dark"][data-palette="eclipse-tokyo-night"] {
+  --palette-bg: #1a1b26;
+  --palette-fg: #a9b1d6;
+  --palette-accent: #7aa2f7;
+  --palette-on: #1a1b26;
+  --palette-selection: #292e42;
+  --palette-gold: #e0af68;
+  --surface: #24283b;
+  --sidebar: #13141c;
+  --palette-red: #f7768e;
+  --palette-orange: #eb927b;
+  --palette-yellow: #e0af68;
+  --palette-green: #9ece6a;
+  --palette-cyan: #449dab;
+  --palette-blue: #7aa2f7;
+  --palette-magenta: #ad8ee6;
+}

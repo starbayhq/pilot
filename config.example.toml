@@ -1,0 +1,98 @@
+[server]
+host = "127.0.0.1"
+# The year of the first Moon landing and the first Unix.
+port = 1969
+# Set this to the exact HTTPS origin when using a reverse proxy.
+# origin = "https://home.example.com"
+# To serve the app under /ai/, run pnpm build --base=/ai/.
+# Optional passkey sign-in. Set origin to localhost for local HTTP, or an HTTPS hostname.
+# auth = "passkey"
+
+[storage]
+data_dir = "./data"
+
+[agent]
+instructions = "./agents/chat.md"
+
+# Set PILOT_TELEGRAM_BOT_TOKEN in the server environment for either Telegram feature.
+# [telegram]
+# routine_channel = "@my_channel"  # Post routine outcomes here. A numeric channel ID also works.
+# dm_user_id = 123456789  # Accept text DMs only from this Telegram user. Independent of the channel.
+
+[runtime]
+max_concurrent_runs = 2
+# Chats default to 50 tool rounds if pilot.coding or pilot.bash is enabled, and to 20 if neither is.
+# Set a global limit to override those defaults.
+# max_turns = 50
+# New and resumed chats each get 20 minutes by default. Approval waits pause the clock. Git clones and Bash
+# use their own command timeouts. A reply already streaming gets one extra window of up to 90s.
+# After a timeout or Stop, choose Resume response to continue in the same chat.
+# run_timeout_ms = 1200000
+# Independent delegated tasks have their own time and turn budgets.
+# worker_timeout_ms = 1200000
+# worker_max_turns = 100
+# Set OPENAI_API_KEY in the server environment before enabling a catalog model.
+# openai_model = "gpt-4.1-mini"
+# Set DEEPSEEK_API_KEY in the server environment to enable a DeepSeek model.
+# deepseek_model = "deepseek-flash"
+# Add only the chat models you want available to signed-in users. Keep keys in the server environment.
+# api_models = [
+#   "anthropic/claude-sonnet-4-6",        # ANTHROPIC_API_KEY
+#   "google/gemini-3.5-flash",            # GEMINI_API_KEY
+#   "opencode-go/kimi-k3",               # OPENCODE_API_KEY (paid OpenCode Go plan)
+#   "openrouter/anthropic/claude-sonnet-4.6", # OPENROUTER_API_KEY
+# ]
+
+[extensions]
+# Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, coding, Bash and Eclipse Notes.
+# Add "eclipse" to disabled to turn off the notebook for all signed-in clients.
+# Settings → Extensions controls the Eclipse interface in each browser.
+# Add capabilities without copying the defaults; future defaults are inherited.
+# add = ["codemode"]
+# Explicitly opt out of a default capability.
+# disabled = ["pilot.system-diagnostics"]
+# For a strict allowlist, use enabled instead of add/disabled. It replaces all
+# defaults, including future ones; enabled = [] disables every host extension.
+# The server logs a reminder at startup while enabled is set.
+# See docs/server.md#configuration before choosing a strict allowlist.
+# In Settings → Workspace, enable This machine to run approved commands as the
+# Pilot service user. Projects live under data_dir/projects. Local execution starts off.
+# "pilot.web-search" enables search through a compatible model provider.
+# "pilot.public-web" enables public URL reading with Jina Reader and search
+# with Exa when hosted search is unavailable. Both tools work without API keys.
+# Set add = ["codemode"] to combine and filter diagnostics.
+# Include "mcp.docs" in add to grant Pilot tools
+# from the docs server in mcp.json. See docs/server.md for the JSON format.
+# Relative paths are resolved from this configuration file.
+# Add "pilot.project-read", disable "pilot.coding", and set coding_root for a host-only reader.
+# coding_root = "./my-project"
+# For an additional read-only directory, include "pilot.workspace" in add and set workspace_root.
+# workspace_root = "./workspace"
+# Docker uses the default coding and Bash extensions; no extension list is needed.
+# Configure it below, then enable Docker in Settings → Workspace.
+# The service account needs Docker engine access, which is root-equivalent on a rootful engine.
+# Docker sets no size limit on the volume. Keep the engine's data root on a dedicated
+# filesystem or quota, apart from data_dir, and monitor its free space.
+# [extensions.project_shell]
+# image = "node:22-bookworm"
+# volume = "pilot-project"
+# Enable on-demand HTTP(S) clones from chat. Requires pilot.bash, Git in the image,
+# and Docker volume-subpath support. Files and Bash stay offline.
+# allow_git_clone = true
+# For a separate persistent SSH account, configure this backend in place of project_shell.
+# Enable the SSH location in Settings after configuration. The default tools suffice.
+# [extensions.development_workspace]
+# host = "development"
+# user = "pilot-dev"
+# ssh_config = "./development.ssh"
+# projects_root = "/home/pilot-dev/projects"
+# The first chat suggests pilot-scratch. Users can enter their own folder name.
+# To load a custom tool, select its name in add and declare its path below.
+# For example.clock, set add = ["example.clock"] and disabled = ["pilot.clock"]
+# in [extensions], because both clocks define current_time.
+# [extensions.modules]
+# "example.clock" = "./examples/tools/clock.mjs"
+
+# Paths are relative to this file. Only servers selected in add (or strict enabled) are contacted.
+# [mcp]
+# config = "mcp.json"

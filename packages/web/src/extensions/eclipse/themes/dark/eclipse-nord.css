@@ -1,0 +1,20 @@
+/* Theme: Nord */
+[data-scheme="dark"][data-palette="eclipse-nord"] {
+  --palette-bg: #2e3440;
+  --palette-fg: #d8dee9;
+  --palette-accent: #81a1c1;
+  --palette-on: #2e3440;
+  --palette-selection: #434c5e;
+  --palette-gold: #ebcb8b;
+  --surface: #3b4252;
+  --sidebar: #222730;
+  --palette-red: #bf616a;
+  --eclipse-on-red: #000000;
+  --palette-orange: #d5967a;
+  --palette-yellow: #ebcb8b;
+  --palette-green: #a3be8c;
+  --palette-cyan: #88c0d0;
+  --palette-blue: #81a1c1;
+  --palette-magenta: #b48ead;
+  --eclipse-on-magenta: #000000;
+}

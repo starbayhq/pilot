@@ -1,0 +1,186 @@
+<h1 align="center">
+  <img src="branding/svg/cover.svg" width="100%" alt="Starbay Pilot. Your AI agent. Always on board. Beside the words, a rocket lifts off in front of the rising sun, over water.">
+</h1>
+
+<p align="center">
+  <a href="#try-it">Try it</a> &nbsp; ✦ &nbsp;
+  <a href="#things-to-ask">Things to ask</a> &nbsp; ✦ &nbsp;
+  <a href="#always-on-board">Always on board</a> &nbsp; ✦ &nbsp;
+  <a href="#make-it-yours">Make it yours</a> &nbsp; ✦ &nbsp;
+  <a href="#run-it-on-a-server">Run it on a server</a> &nbsp; ✦ &nbsp;
+  <a href="#guides">Guides</a>
+</p>
+
+<p align="center">
+  <em>What happens to your AI agent when you close the tab?</em>
+</p>
+
+**Pilot** keeps working. It is a minimal, durable AI harness: an
+open-source agent that runs on your own computer or server, and that you
+talk to in the browser. Close the tab in the middle of a reply and come
+back later. The reply is in the chat. Restart the server, and Pilot picks
+up the work it had not finished.
+
+Your chats and files are stored on your own machine. What you ask, and
+what Pilot reads to answer it, goes to the model you choose, through your
+ChatGPT plan or with an API key for OpenAI, DeepSeek, Claude, Gemini or
+OpenRouter. With some models, web searches go to Exa. Pilot can also open
+a public page through Jina Reader.
+[You can turn both off](docs/server.md#configuration).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/new-chat.png">
+  <img src="docs/screenshots/new-chat-light.png" width="100%" alt="Pilot’s new chat screen with recent chats in the sidebar and a prompt to draft release notes from Git commits.">
+</picture>
+
+<p align="center">
+  <sub>Pilot in <a href="https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/">Starship Dawn</a> or Starship Day. This page shows the one that matches your GitHub theme.</sub>
+</p>
+
+## Try it
+
+You need Node.js 26 LTS (26.13.1 or newer) and pnpm 12.30.1.
+
+```sh
+git clone https://github.com/starbayhq/pilot.git
+cd pilot
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+1. Open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
+2. Unlock Pilot with the token from `data/access-token`.
+3. Open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or [add an API key](docs/server.md#api-models).
+4. Say hello.
+
+No account at hand? Skip step 3. Pilot starts with **Local echo** as the
+model. It repeats what you send, so you can look around without one.
+
+<details>
+<summary>Sign in with a passkey</summary>
+
+Pilot starts with a token. To use your fingerprint, face or security key
+instead, turn on [passkey mode](docs/server.md#sign-in-with-a-passkey).
+
+</details>
+
+<details>
+<summary>Faster starts</summary>
+
+On Linux, Pilot keeps compiled code in `~/.cache/pilot-node` and uses it
+again at the next start. There is nothing to set up. On a Mac, set
+`NODE_COMPILE_CACHE` to a folder of your own.
+[Startup cache settings](docs/server.md#startup-cache)
+
+</details>
+
+## Things to ask
+
+| Say this | What Pilot does |
+| --- | --- |
+| “What’s taking the most RAM?” | Looks at the machine it runs on. These checks only read. |
+| “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Confirms the schedule, then runs it on the server while your browser is closed. |
+| “Check Caddy every five minutes and tell me when it goes down or comes back.” | Watches the service and calls the model only when something changes. |
+| “Where is this function called?” | Searches your project. It asks before every command, even a search, and before it edits a file. |
+| “Make me a tip calculator.” | Builds a small web page. Open it in a sandboxed preview, or download the HTML. |
+
+Pilot has one agent for all of this, so a single chat can go from a web
+search to a code change. To work on your projects, create the folder
+`data/projects` and put them in it. Then turn on **This machine** in
+**Settings → Workspace**. [Everything Pilot can do →](docs/using-pilot.md)
+
+## Always on board
+
+| You | Pilot |
+| --- | --- |
+| Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again. |
+| Restart the server | Resumes unfinished work from its database. Sign in again to see it. |
+| Think of something while it is working | Reads your message after the current round of tools. |
+| Stop a reply, or let it reach its 20-minute limit | Continues from there when you choose **Resume response**. |
+| Go to bed | Runs your routines and leaves the results in the chat. |
+
+[Pi Durable](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/durable)
+makes this possible. When you send a message, it records it in SQLite and
+runs the conversation from there.
+
+```mermaid
+flowchart LR
+  browser["Your browser"] <--> pilot["Pilot, one Node.js process"]
+  pilot <--> store[("SQLite, on your machine")]
+  pilot --> model["The model you choose"]
+  pilot --> tools["Your projects and the web"]
+```
+
+Our tests kill the server while a reply is streaming, and again in the
+middle of a tool call. Run `pnpm spike` to watch it recover.
+
+One process runs [Hono](https://hono.dev/docs), which serves the API and
+the [Svelte](https://svelte.dev/docs/svelte/overview) interface.
+[Pi AI](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/ai)
+calls the model, and the reply streams to your browser as server-sent events.
+[Architecture guide](docs/architecture.md) · [How we chose the runtime](docs/adr-runtime.md)
+
+## Make it yours
+
+[**Eclipse**](packages/web/src/extensions/eclipse/README.md) is the theme
+Pilot comes with. It has 11 palettes, a welcome screen that looks like a
+terminal and a Markdown notebook beside the chat.
+
+| Starship Dawn, with the welcome screen | Starship Day, with a note open |
+| --- | --- |
+| ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/extensions/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](packages/web/src/extensions/eclipse/screenshots/notes.png) |
+
+Prefer it plain? Turn Eclipse off in **Settings → Extensions**. Pilot then
+follows your device, with Starship Dawn in dark mode and Starship Day in
+light mode.
+
+The core stays small, and extensions do the rest:
+
+- **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions) or [an MCP server](docs/server.md#mcp-tools).
+- **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
+- **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.
+- **Replace the whole interface** with [one you wrote](docs/customization.md#choose-what-to-extend). Pilot’s HTTP and streaming APIs work with any framework.
+
+## Run it on a server
+
+Put Pilot on a Linux server with Caddy and systemd, and it is there from
+every device you own. It can also live at a path such as
+`https://home.example.com/ai/`, next to your other sites.
+[Deployment guide →](docs/deployment.md)
+
+On Android, open that address in your browser and choose **Install** from
+the menu. Some versions put it under **Add to home screen** or
+**Install and create shortcut**.
+
+## Guides
+
+| Guide | Read it to |
+| --- | --- |
+| [Using Pilot](docs/using-pilot.md) | Learn the chats, routines, notes, web search and projects |
+| [Server](docs/server.md) | Set up sign-in, models, tools and Telegram |
+| [Deployment](docs/deployment.md) | Install Pilot on a server and update it |
+| [Backup](docs/backup.md) | Save your data and restore it |
+| [Customization](docs/customization.md) | Write a theme or an extension |
+| [Architecture](docs/architecture.md) | See how it works inside |
+| [Contributing](CONTRIBUTING.md) | Run the checks and prepare a change |
+
+## Part of Starbay
+
+[Starbay](https://github.com/starbayhq) is a home for independent, open-source
+projects for personal computing, developer productivity and AI.
+
+- [**Deck**](https://github.com/starbayhq/deck) is a personal Linux workstation built on Omarchy.
+- [**Outpost**](https://github.com/starbayhq/outpost) sets up and maintains your own always-on development server.
+- **Pilot** is the AI agent you talk to every day.
+
+Each one is useful without the others.
+
+## Credits and license
+
+Pilot is built on [Pi](https://github.com/earendil-works/pi), which runs
+the agent, and takes design inspiration from
+[term-llm](https://github.com/term-llm/term-llm).
+
+Pilot is available under the [MIT License](LICENSE).
+
+Ready? [Try it ↑](#try-it)

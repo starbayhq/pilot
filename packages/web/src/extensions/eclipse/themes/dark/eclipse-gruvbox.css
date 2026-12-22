@@ -1,0 +1,18 @@
+/* Theme: Gruvbox */
+[data-scheme="dark"][data-palette="eclipse-gruvbox"] {
+  --palette-bg: #282828;
+  --palette-fg: #d4be98;
+  --palette-accent: #7daea3;
+  --palette-on: #282828;
+  --palette-selection: #504945;
+  --palette-gold: #d8a657;
+  --surface: #3c3836;
+  --sidebar: #1e1e1e;
+  --palette-red: #ea6962;
+  --palette-orange: #e1875c;
+  --palette-yellow: #d8a657;
+  --palette-green: #a9b665;
+  --palette-cyan: #89b482;
+  --palette-blue: #7daea3;
+  --palette-magenta: #d3869b;
+}

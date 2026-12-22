@@ -1,0 +1,11 @@
+[server]
+host = "127.0.0.1"
+port = 1969
+origin = "https://home.example.com"
+auth = "passkey"
+
+[storage]
+data_dir = "/var/lib/pilot"
+
+[agent]
+instructions = "/opt/pilot/agents/chat.md"

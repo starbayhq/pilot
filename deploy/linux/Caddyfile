@@ -1,0 +1,11 @@
+home.example.com {
+	header Strict-Transport-Security "max-age=31536000"
+	@pilot path /ai /ai/*
+	handle @pilot {
+		reverse_proxy 127.0.0.1:1969
+	}
+
+	handle {
+		respond 404
+	}
+}

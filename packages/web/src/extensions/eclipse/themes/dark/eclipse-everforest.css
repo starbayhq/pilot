@@ -1,0 +1,18 @@
+/* Theme: Everforest */
+[data-scheme="dark"][data-palette="eclipse-everforest"] {
+  --palette-bg: #2d353b;
+  --palette-fg: #d3c6aa;
+  --palette-accent: #7fbbb3;
+  --palette-on: #2d353b;
+  --palette-selection: #3d484d;
+  --palette-gold: #dbbc7f;
+  --surface: #343f44;
+  --sidebar: #21272c;
+  --palette-red: #e67e80;
+  --palette-orange: #e09d7f;
+  --palette-yellow: #dbbc7f;
+  --palette-green: #a7c080;
+  --palette-cyan: #83c092;
+  --palette-blue: #7fbbb3;
+  --palette-magenta: #d699b6;
+}

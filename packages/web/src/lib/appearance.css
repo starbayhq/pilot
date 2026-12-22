@@ -1,0 +1,91 @@
+@font-face {
+  font-family:"Instrument Sans";
+  src:url("./fonts/instrument-sans/variable.woff2") format("woff2");
+  font-weight:400 700;
+  font-display:swap;
+}
+@font-face {
+  font-family:"Instrument Sans";
+  src:url("./fonts/instrument-sans/italic.woff2") format("woff2");
+  font-weight:400 700;
+  font-style:italic;
+  font-display:swap;
+}
+@font-face {
+  font-family:"JetBrains Mono";
+  src:url("./fonts/jetbrains/variable.woff2") format("woff2");
+  font-weight:100 800;
+  font-feature-settings:"liga" 0,"calt" 0;
+  font-display:swap;
+}
+
+/* Low-specificity defaults leave every token open to theme stylesheets. */
+:where(:root, [data-palette]) {
+  --palette-bg:#fff8e9;
+  --palette-fg:#1e282b;
+  --palette-accent:var(--palette-fg);
+  --palette-on:var(--palette-bg);
+  --palette-red:#af3433;
+  --palette-blue:var(--palette-fg);
+  --palette-green:var(--palette-fg);
+  --palette-gold:var(--palette-fg);
+}
+:where([data-scheme="dark"]) {
+  --palette-bg:#1e282b;
+  --palette-fg:#e2dac1;
+  --palette-red:#fb948e;
+}
+:where(:root) {
+  --pilot-background:var(--palette-bg);
+  --pilot-foreground:var(--palette-fg);
+  --pilot-accent:var(--palette-accent);
+  --pilot-font:"Instrument Sans", system-ui, sans-serif;
+  --pilot-font-chat:"Instrument Sans", system-ui, sans-serif;
+  --system-mono:ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --pilot-font-mono:"JetBrains Mono", var(--system-mono);
+  --line:color-mix(in srgb, var(--palette-fg) 18%, var(--palette-bg));
+  --surface:color-mix(in srgb, var(--palette-fg) 2%, var(--palette-bg));
+  --sidebar:color-mix(in srgb, var(--palette-fg) 3%, var(--palette-bg));
+  --muted:color-mix(in srgb, var(--palette-fg) 74%, var(--palette-bg));
+  --tint:var(--palette-selection, color-mix(in srgb, var(--pilot-accent) 10%, var(--palette-bg)));
+  --sidebar-accent:var(--pilot-accent);
+  --sidebar-selection:var(--tint);
+  --danger:color-mix(in srgb, var(--palette-red) 80%, var(--palette-fg));
+  --control-border:color-mix(in srgb, var(--pilot-foreground) 40%, var(--pilot-background));
+  --control-line:color-mix(in srgb, var(--pilot-foreground) 25%, var(--pilot-background));
+  --inactive:color-mix(in srgb, var(--sidebar) 80%, var(--line));
+  --syntax-blue:color-mix(in srgb, var(--palette-blue) 80%, var(--palette-fg));
+  --syntax-green:color-mix(in srgb, var(--palette-green) 60%, var(--palette-fg));
+  --syntax-gold:color-mix(in srgb, var(--palette-gold) 55%, var(--palette-fg));
+  --overlay:rgb(0 0 0 / 42%);
+  --radius:0px; --radius-sm:0px;
+  --brand-mark:url('/brand/logo.svg');
+  color-scheme:light;
+}
+:where(:root[data-scheme="dark"]) { --brand-mark:url('/brand/logo-dark.svg'); color-scheme:dark; }
+/* Without a theme, Pilot uses Starship Day in light mode and Starship Dawn in dark mode.
+   Eclipse ships the same palettes, and base-colors.test.ts checks that the values agree. */
+:where(:root:not([data-palette]), [data-palette=""]) {
+  --palette-accent:#a4420a;
+  --palette-blue:#316397;
+  --palette-green:#4d6a27;
+  --palette-gold:#805b08;
+  --surface:#f8f0de;
+  --sidebar:#f4ebd7;
+  --sidebar-text:#37474a;
+  --muted:#50645e;
+  --control-line:#cec9b5;
+}
+:where([data-scheme="dark"]:not([data-palette]), [data-scheme="dark"][data-palette=""]) {
+  --palette-accent:#ffab73;
+  --palette-blue:#8fb4df;
+  --palette-green:#a7c489;
+  --palette-gold:#e6bf7c;
+  --surface:#2b383b;
+  --sidebar:#172023;
+  --sidebar-text:#c3cbb9;
+  --muted:#a3b5a9;
+  --control-line:#536961;
+}
+:where(:root:not([data-palette]))::selection { color:#fff1d8; background:#486356; }
+:root[data-corners="rounded"] { --radius:6px; --radius-sm:4px; }
