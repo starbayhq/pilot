@@ -3,6 +3,8 @@
 </h1>
 
 <p align="center">
+  <a href="https://pilot.starbayhq.com/">Website</a> &nbsp; ✦ &nbsp;
+  <a href="https://pilot.starbayhq.com/handbook/">Pilot’s Handbook</a> &nbsp; ✦ &nbsp;
   <a href="#try-it">Try it</a> &nbsp; ✦ &nbsp;
   <a href="#things-to-ask">Things to ask</a> &nbsp; ✦ &nbsp;
   <a href="#always-on-board">Always on board</a> &nbsp; ✦ &nbsp;
@@ -170,7 +172,7 @@ the menu. Some versions put it under **Add to home screen** or
 projects for personal computing, developer productivity and AI.
 
 - [**Deck**](https://github.com/starbayhq/deck) is a personal Linux workstation built on Omarchy.
-- [**Outpost**](https://github.com/starbayhq/outpost) sets up and maintains your own always-on development server.
+- [**Outpost**](https://outpost.starbayhq.com/) sets up and maintains your own always-on development server.
 - **Pilot** is the AI agent you talk to every day.
 
 Each one is useful without the others.
