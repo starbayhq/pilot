@@ -183,6 +183,7 @@ Pilot is built on [Pi](https://github.com/earendil-works/pi), which runs
 the agent, and takes design inspiration from
 [term-llm](https://github.com/term-llm/term-llm).
 
-Pilot is available under the [MIT License](LICENSE).
+Pilot is available under the [MIT License](LICENSE). It doesn’t cover the
+Starbay names and logos.
 
 Ready? [Try it ↑](#try-it)
