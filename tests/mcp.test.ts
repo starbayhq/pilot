@@ -8,6 +8,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
+import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
 afterEach(() => {
@@ -168,6 +169,90 @@ it('discovers a large catalog once per chat and honors explicit direct exposure'
     } finally { await runtime.close(); }
   } finally { await server.close(); }
 });
+
+const pdfBlock = (name: string, data: Buffer) =>
+  ({ type: 'resource', resource: { uri: 'notes:///' + name, mimeType: 'application/pdf', blob: data.toString('base64') } });
+const page = (text: string) => `BT /F1 10 Tf 10 40 Td (${text}) Tj ET`;
+
+it.each([
+  ['its text', false, [pdfBlock('a.pdf', pdf(page('Hello Pilot')))], [
+    { type: 'text', text: '2 files' },
+    { type: 'text', text: '[PDF notes:///a.pdf: Page text only]' },
+    { type: 'text', text: 'Page 1\nHello Pilot' }
+  ]],
+  ['its text and pages, when the model sees images', true, [pdfBlock('a.pdf', pdf(page('Hello Pilot')))], [
+    { type: 'text', text: '2 files' },
+    { type: 'text', text: '[PDF notes:///a.pdf: Page text and images]' },
+    { type: 'text', text: 'Page 1\nHello Pilot' },
+    { type: 'image', mimeType: 'image/png', data: expect.any(String) }
+  ]],
+  ['the first of two', false, [pdfBlock('a.pdf', pdf(page('One'))), pdfBlock('b.pdf', pdf(page('Two')))], [
+    { type: 'text', text: '2 files' },
+    { type: 'text', text: '[PDF notes:///a.pdf: Page text only]' },
+    { type: 'text', text: 'Page 1\nOne' },
+    { type: 'text', text: '[PDF notes:///b.pdf was not read: only one fits in an answer. Read it in a call of its own.]' }
+  ]],
+  ['why one cannot be read', false, [pdfBlock('a.pdf', pdf(...Array<string>(13).fill(page('Long'))))], [
+    { type: 'text', text: '2 files' },
+    { type: 'text', text: '[PDF notes:///a.pdf was not read: PDFs can have up to 12 pages. Try fewer pages.]' }
+  ]],
+  // 5 MiB is the most that Logbook puts in one answer. A comment after the end keeps the PDF valid.
+  ['one of 5 MiB', false, [pdfBlock('a.pdf', Buffer.concat([pdf(page('Large')), Buffer.alloc(5 * 1024 * 1024 - 2048, '%')]))], [
+    { type: 'text', text: '2 files' },
+    { type: 'text', text: '[PDF notes:///a.pdf: Page text only]' },
+    { type: 'text', text: 'Page 1\nLarge' }
+  ]]
+])('gives the model %s from a PDF in an MCP result', async (_label, vision, files, expected) => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const server = await serveMcp({ content: [{ type: 'text', text: '2 files' }, ...files] });
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
+    const [extension] = await loadMcpExtensions(config.mcpServers);
+    const api = {
+      agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
+      models: { getModel: () => ({ input: vision ? ['text', 'image'] : ['text'] }) }
+    };
+    const { output } = await extension.tools![0].execute({ topic: 'files' }, api as never, {} as never);
+    expect(output).toEqual(expected);
+  } finally {
+    await server.close();
+  }
+}, 15_000);
+
+it('keeps the whole text of a PDF in an MCP result', async () => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  // Close to the limits: 20 KiB of other text, and 32,768 characters over twelve pages.
+  const line = 'x'.repeat(50);
+  const long = Array.from({ length: 53 }, () => `(${line}) Tj 0 -1 Td`).join(' ');
+  const pages = Array.from({ length: 12 }, () => `BT /F1 1 Tf 1 90 Td ${long} (end) Tj ET`);
+  const server = await serveMcp({ content: [{ type: 'text', text: 'y'.repeat(20 * 1024) }, pdfBlock('long.pdf', pdf(...pages))] });
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
+    let seen = '';
+    const runtime = await createRuntime({ ...config, mockResponse: ctx => {
+      const last = ctx.messages.at(-1);
+      if (last?.role !== 'toolResult') return fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'long' }), { stopReason: 'toolUse' });
+      seen = last.content.map(part => part.type === 'text' ? part.text : '[image]').join('\n');
+      return fauxAssistantMessage('Finished.');
+    } }, async () => ({
+      agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
+      extensions: await loadMcpExtensions(config.mcpServers)
+    }));
+    try {
+      const { id } = await runtime.create({});
+      await runtime.submit(id, 'Read the PDF.', 'mcp-long-pdf');
+      await expect.poll(async () => (await runtime.get(id)).status, { timeout: 12_000 }).toBe('idle');
+      expect(seen).not.toContain('truncated');
+      expect(seen.split(line)).toHaveLength(12 * 53 + 1);
+      expect(seen.match(/\[image\]/g)).toHaveLength(12);
+      expect(seen).toContain('Page 12\n');
+    } finally {
+      await runtime.close();
+    }
+  } finally {
+    await server.close();
+  }
+}, 20_000);
 
 it.each([['legacy', undefined], ['stateless', 'explicit-only']] as const)('cancels an in-flight %s MCP tool call', async (_label, stateless) => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));

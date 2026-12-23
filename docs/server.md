@@ -247,6 +247,8 @@ Pilot rejects `toolExposure`, OAuth configuration, and stdio for selected server
 
 If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
 
+An answer from a server can have up to 8 MiB. The model receives up to 20 KiB of its text, without the middle if there is more, and its pictures. Pilot reads one PDF per answer in the same way as an attached one: the model receives the text of each page and, if it accepts images, a rendering of each page. The [limits for attached PDFs](#http-interface) apply. For a PDF that Pilot does not read, the model receives the reason. Other binary files are left out.
+
 With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers.
 
 ### Connect Logbook
@@ -267,6 +269,8 @@ With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers
 Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it.
 
 With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: the passage becomes a new entry in Logbook's logs, with a link back to the chat, and does not go through the model. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. A key that is read-only can search and read, but Pilot then cannot save.
+
+The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
 
 Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add` and restart Pilot.
 

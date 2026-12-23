@@ -1,20 +1,25 @@
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { section, type Extension, type ToolRegistration } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
   createMcpToolName, isJsonRpcNotification, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpTimeoutError,
   normalizeMcpInputSchema, STATELESS_PROTOCOL_VERSION, StreamableHttpTransport, toMcpModelContent,
-  type JsonRpcMessage, type McpTransportSendOptions
+  type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
 import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
+import { processPdf, type PdfPart } from './pdf.ts';
 
 const discoveryTimeout = 5_000;
 const defaultTimeout = 30_000;
 const maxTools = 128;
 const deferredCatalogBytes = 24 * 1024;
-const maxMessageBytes = 2 * 1024 * 1024;
+// Base64 and JSON around the 5 MiB of pictures and PDFs that Logbook puts in one answer.
+const maxMessageBytes = 8 * 1024 * 1024;
 const maxInstructionChars = 4_000;
 const objectSchema = compile(obj({}, { open: true }));
 
@@ -101,6 +106,31 @@ export function callMcpTool(server: McpServer, name: string, args: Record<string
   });
 }
 
+type Pdf = { uri: string; blob: string };
+const pdfIn = (block: CallToolResult['content'][number]): Pdf | undefined =>
+  block.type === 'resource' && 'blob' in block.resource && block.resource.mimeType === 'application/pdf' ? block.resource : undefined;
+
+// Each PDF starts a process, so chats take turns.
+let pdfTurn: Promise<unknown> = Promise.resolve();
+
+// Give the model a PDF like one that the user attaches: its text, and its pages if the model sees images.
+function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Promise<PdfPart[]> {
+  const read = pdfTurn.then(async (): Promise<PdfPart[]> => {
+    if (abort?.aborted) throw new McpAbortError();
+    try {
+      await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-pdf-'));
+      const path = join(dir.path, 'original');
+      await writeFile(path, Buffer.from(blob, 'base64'), { mode: 0o600 });
+      const { parts, mode } = await processPdf(path, vision);
+      return [{ type: 'text', text: `[PDF ${uri}: ${mode}]` }, ...parts];
+    } catch (error) {
+      return [{ type: 'text', text: `[PDF ${uri} was not read: ${error instanceof Error ? error.message : 'unknown error'}]` }];
+    }
+  });
+  pdfTurn = read.catch(() => {});
+  return read;
+}
+
 // What a server says about using its tools, such as how to link to what they return.
 function instructionSections(server: McpServer, instructions = '') {
   const text = instructions.trim().slice(0, maxInstructionChars);
@@ -130,10 +160,21 @@ async function discover(server: McpServer, allowSearch: boolean): Promise<Extens
         return {
           name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
           parameters: input, callers: ['model'], replay: 'unsafe',
-          async execute(args, _api, ctx) {
+          // execute() bounds the text itself: 20 KiB of it, and the 32,768 characters that a PDF can have.
+          outputLimits: { maxBytes: 128 * 1024, maxLines: Infinity },
+          async execute(args, api, ctx) {
             const result = await callMcpTool(server, remoteName, args as Record<string, unknown>, ctx.abortSignal);
-            const bounded = await limitMcpContent(await toMcpModelContent(server.name, result));
-            return { isError: result.isError === true, output: bounded.content };
+            const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
+            const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
+            const { content: output } = await limitMcpContent(await toMcpModelContent(server.name, rest));
+            if (pdf) {
+              const { model } = await api.agent(ctx);
+              const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
+              // The reader has its own limits per PDF, so only one goes into an answer.
+              output.push(...await readPdf(pdf, Boolean(vision), ctx.abortSignal),
+                ...others.map(({ uri }) => ({ type: 'text' as const, text: `[PDF ${uri} was not read: only one fits in an answer. Read it in a call of its own.]` })));
+            }
+            return { isError: result.isError === true, output };
           }
         };
       });

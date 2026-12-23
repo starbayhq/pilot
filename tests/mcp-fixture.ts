@@ -44,12 +44,13 @@ interface Request {
   };
 }
 
-export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.' }: {
+export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
   responseDelay?: (method: string) => number;
   description?: string;
+  content?: object[];
 } = {}) {
   const requests: { id?: Request['id']; path?: string; method: string; authorization?: string; language?: string | string[] }[] = [];
   const calls: ToolCall[] = [];
@@ -148,7 +149,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
         }
         const isError = call.name !== remoteTool || call.arguments.topic === 'missing';
         const message = isError ? 'No matching documentation page.' : 'Documentation: ' + call.arguments.topic;
-        return reply({ result: { isError, content: [{ type: 'text', text: message }] } }, { sse: true });
+        return reply({ result: { isError, content: content ?? [{ type: 'text', text: message }] } }, { sse: true });
       }
       default:
         return reply({ error: { code: -32601, message: 'Method not found' } });
