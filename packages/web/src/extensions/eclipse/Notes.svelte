@@ -2,6 +2,7 @@
   import { flushSync, onMount, tick } from 'svelte';
   import { chatDate } from '../../lib/dates';
   import Icon from '../../lib/Icon.svelte';
+  import Selection from './Selection.svelte';
   import { request, read, remember } from './notes/api.js';
 
   const minWidth = 280, maxWidth = 720, defaultWidth = 380;
@@ -13,15 +14,11 @@
   let draft = $state.raw(null);
   let rows = $state.raw([]), total = $state(0), query = $state(''), selected = $state(0);
   let loading = $state(false), error = $state.raw(null), message = $state(''), undo = $state('');
-  let clip = $state.raw(null), clipBusy = $state(false);
-  let listRequest, saveTimer, searchTimer, clipTimer, retryDelay = 1000, disposed = false;
+  let listRequest, saveTimer, searchTimer, retryDelay = 1000, disposed = false;
   let returnFocus = null;
 
-  const transcript = () => document.querySelector('[data-pilot-region="transcript"]');
   const portal = element => {
-    // Put Quote before the composer in tab order. Focusing the composer clears the selection.
-    if (element.localName === 'dialog') document.body.append(element);
-    else transcript()?.after(element);
+    document.body.append(element);
     return () => element.remove();
   };
 
@@ -266,56 +263,6 @@
     else void close();
   }
 
-  async function loadCapture() {
-    try { return await import('./notes/capture.js'); }
-    catch (cause) { console.warn('Could not load Eclipse selection tools.', cause); }
-  }
-
-  let tracking = false;
-  function selectionChanged() {
-    clip = null;
-    const selection = document.getSelection();
-    tracking = selection && !selection.isCollapsed
-      && transcript()?.contains(selection.anchorNode);
-    if (tracking) reposition();
-    else clearTimeout(clipTimer);
-  }
-
-  function reposition() {
-    if (!tracking || clipBusy) return;
-    clearTimeout(clipTimer);
-    clipTimer = setTimeout(async () => {
-      const capture = await loadCapture();
-      if (capture && tracking && !disposed && !clipBusy) clip = capture.captureSelection(context.conversationId, clip);
-    }, 120);
-  }
-
-  function quoteSelection() {
-    if (!clip || clipBusy || !context.canEditDraft || clip.conversationId !== context.conversationId) return;
-    context.setDraft(clip.quote() + '\n\n' + context.draft);
-    document.getSelection()?.removeAllRanges();
-    clip = null;
-  }
-
-  async function clipSelection() {
-    if (!clip || clipBusy || busy || clip.conversationId !== context.conversationId) return;
-    clipBusy = true;
-    const captured = clip;
-    captured.id ??= crypto.randomUUID();
-    try {
-      const saved = await request('', { method:'POST', payload:{ id:captured.id, body:captured.body, source:captured.source } });
-      if (disposed || clip !== captured || captured.conversationId !== context.conversationId) return;
-      document.getSelection()?.removeAllRanges();
-      clip = null;
-      await enter('note', { record:saved });
-    } catch (cause) {
-      if (clip === captured) clip = { ...captured, error:cause.message };
-    } finally {
-      clipBusy = false;
-      if (!disposed) reposition();
-    }
-  }
-
   async function revisit() {
     if (!open || busy) return;
     const current = draft;
@@ -355,27 +302,20 @@
     window.addEventListener('focus', revisit, options);
     window.addEventListener('pagehide', flush, options);
     document.addEventListener('visibilitychange', hidden, options);
-    document.addEventListener('selectionchange', selectionChanged, options);
-    window.addEventListener('resize', reposition, options);
-    document.addEventListener('scroll', reposition, { ...options, capture:true, passive:true });
     media.addEventListener('change', responsive, options);
     if (read('open') === '1') void enter('resume', { focus:false });
     return () => {
       disposed = true;
       if (draft?.dirty) void draft.flush(true);
-      clearTimeout(saveTimer); clearTimeout(clipTimer); stopSearch();
+      clearTimeout(saveTimer); stopSearch();
       events.abort();
       document.documentElement.style.removeProperty('--eclipse-notes-width');
     };
   });
 </script>
 
-{#snippet notebook()}
-  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18m3-12h5m-5 4h4"/></svg>
-{/snippet}
-
 <button class="notes-opener" type="button" aria-label="Notes" title="Notes" aria-haspopup="dialog" bind:this={opener} aria-expanded={open} aria-controls="eclipse-notes" onclick={() => open ? close() : enter()}>
-  {@render notebook()}
+  <Icon name="notebook"/>
 </button>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape navigates back from a note.) -->
@@ -470,7 +410,7 @@
         {#if loading}Loading…
         {:else if query.trim()}No matching notes.
         {:else}
-          {@render notebook()}
+          <Icon name="notebook"/>
           <strong>No notes yet.</strong>
           <p>Select text in a chat to save it here, or start a note with <code>/new-note</code>.</p>
         {/if}
@@ -489,15 +429,8 @@
     onpointerdown={gripStart} onpointermove={gripMove} onpointerup={() => remember('width', String(width))}></div>
 {/snippet}
 
-{#if clip && !clip.hidden && clip.conversationId === context.conversationId}
-  <div {@attach portal} class="save-clip" style:--x={clip.left + 'px'} style:top={clip.top + 'px'}>
-    {#if context.canEditDraft}
-      <button type="button" disabled={clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
-    {/if}
-    <button type="button" disabled={clipBusy} onmousedown={e => e.preventDefault()} onclick={clipSelection}>{clipBusy ? 'Saving…' : 'Save note'}</button>
-    {#if clip.error}<span role="alert">{clip.error}</span>{/if}
-  </div>
-{/if}
+<Selection {context} blocked={busy} label="Save note" save={payload => request('', { method:'POST', payload })}
+  onsaved={record => enter('note', { record })}/>
 
 <style>
   .notes-opener { display:grid; place-items:center; flex:none; width:var(--eclipse-control,30px); height:var(--eclipse-control,30px); padding:0; border:1px solid transparent; color:var(--muted); background:transparent; }
@@ -560,7 +493,7 @@
   .dot { margin-right:.4em; font-size:.65rem; color:var(--pilot-accent); }
   .empty,.notice { padding:.65rem .9rem; font-size:var(--eclipse-ui,.8125rem); line-height:1.6; }
   .empty { margin:clamp(1rem,12vh,6rem) auto 0; max-width:36ch; text-align:center; text-wrap:balance; }
-  .empty svg { display:block; width:2rem; height:2rem; margin:0 auto .85rem; color:var(--note-accent-ink); }
+  .empty :global(svg) { display:block; width:2rem; height:2rem; margin:0 auto .85rem; color:var(--note-accent-ink); }
   .empty strong { font-size:var(--eclipse-text); color:var(--pilot-foreground); }
   .empty p { margin-top:.5rem; font-size:var(--eclipse-meta); }
   .empty code { color:var(--note-accent-ink); }
@@ -572,15 +505,9 @@
   .toast { margin-top:auto; font-size:var(--eclipse-meta,.75rem); line-height:1.5; overflow-wrap:anywhere; }
   .grip { position:absolute; inset:0 auto 0 -4px; width:8px; touch-action:none; cursor:col-resize; }
   .grip:hover::after,.grip:focus-visible::after { content:""; position:absolute; inset:0 3px; background:var(--note-accent-ink); }
-  .save-clip { display:grid; grid-template-columns:auto auto; position:fixed; z-index:8; left:0; translate:clamp(8px,var(--x) - 50%,100vw - 100% - 8px);
-    background:var(--surface); border-radius:var(--radius-sm); color:var(--pilot-foreground); }
-  .save-clip button { min-height:var(--eclipse-control,30px); font-size:var(--eclipse-ui,.8125rem); border-color:var(--control-border); }
-  .save-clip button:has(+ button) { border-end-end-radius:0; border-start-end-radius:0; }
-  .save-clip button + button { margin-inline-start:-1px; border-start-start-radius:0; border-end-start-radius:0; }
-  .save-clip span { grid-column:1 / -1; max-width:13rem; font-size:var(--eclipse-meta,.75rem); }
   @media (pointer:coarse), (max-width:760px) {
     .notes-opener { width:44px; height:44px; }
-    dialog button,.search,.save-clip button { min-height:44px; }
+    dialog button,.search { min-height:44px; }
     .icon-button { width:44px; }
   }
   @media (max-width:960px) {

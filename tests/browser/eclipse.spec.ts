@@ -372,8 +372,58 @@ test('saving a selection preserves tables, code and the link to the source messa
   await expect(notes.getByRole('link')).toHaveAttribute('href', source);
 });
 
+test('saves a selection to Logbook when Pilot is connected to it', async ({ page, harness }) => {
+  await page.route(harness.url + '/api/v1/extensions', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
+  });
+  const sent: { id: string; body: string; source: object }[] = [];
+  await page.route(harness.url + '/api/v1/extensions/mcp.logbook/notes', route => {
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? route.fulfill({ status: 502, json: { error: 'Could not save to Logbook.' } })
+      : route.fulfill({ status: 201, json: { url: 'https://logbook.example/note/Logs/one.md' } });
+  });
+  await openWorkspace(page, harness);
+  await expect(page.getByRole('link', { name: 'Open Logbook', exact: true })).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
+  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveCount(0);
+  await send(page, 'Keep this');
+  const reply = page.locator('.transcript [data-message-id] .markdown');
+  await expect(reply).toHaveText('Local echo: Keep this');
+  await reply.evaluate(node => getSelection()!.selectAllChildren(node));
+  await expect(page.getByRole('button', { name: 'Quote', exact: true })).toBeVisible();
+  const save = page.getByRole('button', { name: 'Save to Logbook', exact: true });
+  await save.click();
+  await expect(page.locator('.save-clip [role=alert]')).toHaveText('Could not save to Logbook.');
+  await save.click();
+  const link = page.getByRole('link', { name: 'Saved. Open in Logbook' });
+  await expect(link).toHaveAttribute('href', 'https://logbook.example/note/Logs/one.md');
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.save-clip [role=alert]')).toHaveCount(0);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[0]).toMatchObject({ body: 'Local echo: Keep this', source: { url: expect.stringContaining('#message-') } });
+  await expect(page.getByRole('dialog', { name: 'Notes', exact: true })).toBeHidden();
+  const own = await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes');
+  expect((await own.json()).total).toBe(0);
+});
+
 test.describe('when the host opts out of Notes', () => {
   test.use({ extensions: 'disabled = ["eclipse"]' });
+  test('opens Logbook with the commands for notes when Pilot is connected to it', async ({ page, harness, message }) => {
+    await page.route(harness.url + '/api/v1/extensions', route => route.fulfill({ json: ['mcp.logbook'] }));
+    await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/*', route => route.fulfill({ body: 'Logbook' }));
+    await openWorkspace(page, harness);
+    await expect(page.getByRole('link', { name: 'Open Logbook', exact: true })).toBeVisible();
+    for (const [command, path] of [['/notes', 'open'], ['/new-note', 'new']] as const) {
+      const opened = page.context().waitForEvent('page');
+      await message.fill(command);
+      await message.press('Enter');
+      const logbook = await opened;
+      await expect(logbook).toHaveURL(harness.url + '/api/v1/extensions/mcp.logbook/' + path);
+      await logbook.close();
+      await expect(message).toHaveValue('');
+    }
+  });
+
   test('keeps Eclipse appearance and home without Notes actions or requests', async ({ page, harness, message }) => {
     const requests: string[] = [];
     page.on('request', request => {

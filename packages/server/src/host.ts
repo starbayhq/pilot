@@ -16,7 +16,7 @@ import { loadAccessToken } from './auth.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { clockExtension } from './clock.ts';
-import { codemodeExtensionName, mcpToolPrefix, projectReadExtensionName } from './extension-names.ts';
+import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectReadExtensionName } from './extension-names.ts';
 import { publicWebExtension } from './public-web.ts';
 import { loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
@@ -84,7 +84,14 @@ export async function start(file?: ConfigFile) {
           throw new Error('Non-MCP extensions cannot use the reserved mcp__ tool prefix when MCP is enabled.');
         }
         const { loadMcpExtensions } = await import('./mcp.ts');
-        extensions.push(...await loadMcpExtensions(mcpServers, extensions));
+        let found = await loadMcpExtensions(mcpServers, extensions);
+        const logbook = mcpServers.find(server => server.name === 'logbook');
+        if (logbook) {
+          const { logbookNotes, tagNewNotes } = await import('./logbook.ts');
+          extensionRoutes.set(logbookExtensionName, logbookNotes(logbook));
+          found = found.map(tagNewNotes);
+        }
+        extensions.push(...found);
       }
       return { agent, extensions, workspaceApproval: project.workspaceApproval };
     });

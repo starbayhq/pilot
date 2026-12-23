@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export const remoteTool = 'lookup-page';
 export const modelTool = 'mcp__docs__lookup_page_0a944487';
+export const instructions = 'Link to a page as https://docs.example.com/ and its topic.';
 
 export async function writeMcpConfig(root: string, mcpServers: Record<string, unknown>, enabled = ['mcp.docs']) {
   const agents = join(root, 'agents');
@@ -111,10 +112,11 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
         return reply({ result: {
           protocolVersion: '2025-11-25',
           capabilities: { tools: {} },
-          serverInfo: { name: 'test-docs', version: '1' }
+          serverInfo: { name: 'test-docs', version: '1' },
+          instructions
         } }, { sessionId: `fixture-${nextSession++}` });
       case 'server/discover':
-        return stateless ? reply({ result: { supportedVersions: [revision], capabilities: { tools: {} } } })
+        return stateless ? reply({ result: { supportedVersions: [revision], capabilities: { tools: {} }, instructions } })
           : reply({ error: { code: -32601, message: 'Method not found' } });
       case 'notifications/initialized':
         return res.writeHead(202).end();

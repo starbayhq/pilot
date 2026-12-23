@@ -245,7 +245,30 @@ With `exposure` omitted, Pilot offers small catalogs directly. At 24 KiB or more
 
 Pilot rejects `toolExposure`, OAuth configuration, and stdio for selected servers. Each call opens a fresh client. A stateless client lists tools within the call deadline so Pi can generate routing headers from the server's `x-mcp-header` annotations. An interrupted call is never automatically replayed.
 
+If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
+
 With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers.
+
+### Connect Logbook
+
+[Starbay Logbook](https://logbook.starbayhq.com/) keeps your notes as Markdown files ([source code](https://github.com/starbayhq/logbook)). Make a key for Pilot in Logbook under **Settings → Agents**, name the server `logbook` in `mcp.json`, and add `"mcp.logbook"` to `extensions.add`.
+
+```json
+{
+  "mcpServers": {
+    "logbook": {
+      "url": "https://notes.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" }
+    }
+  }
+}
+```
+
+Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it.
+
+With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: the passage becomes a new entry in Logbook's logs, with a link back to the chat, and does not go through the model. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. A key that is read-only can search and read, but Pilot then cannot save.
+
+Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add` and restart Pilot.
 
 ## Custom tool extensions
 

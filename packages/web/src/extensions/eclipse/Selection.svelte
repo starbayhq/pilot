@@ -1,0 +1,108 @@
+<script>
+  import { onMount } from 'svelte';
+
+  /** Quote and Save for the text selected in a chat. Without `onsaved`, a link to what was saved takes the place of Save. */
+  let { context, label, save, onsaved = undefined, blocked = false } = $props();
+  let clip = $state.raw(null), clipBusy = $state(false);
+  let clipTimer, tracking = false, disposed = false;
+
+  const transcript = () => document.querySelector('[data-pilot-region="transcript"]');
+  const portal = element => {
+    // Put Quote before the composer in tab order. Focusing the composer clears the selection.
+    transcript()?.after(element);
+    return () => element.remove();
+  };
+
+  async function loadCapture() {
+    try { return await import('./notes/capture.js'); }
+    catch (cause) { console.warn('Could not load Eclipse selection tools.', cause); }
+  }
+
+  function selectionChanged() {
+    clip = null;
+    const selection = document.getSelection();
+    tracking = selection && !selection.isCollapsed
+      && transcript()?.contains(selection.anchorNode);
+    if (tracking) reposition();
+    else clearTimeout(clipTimer);
+  }
+
+  function reposition() {
+    if (!tracking || clipBusy) return;
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(async () => {
+      const capture = await loadCapture();
+      if (capture && tracking && !disposed && !clipBusy) clip = capture.captureSelection(context.conversationId, clip);
+    }, 120);
+  }
+
+  function quoteSelection() {
+    if (!clip || clipBusy || !context.canEditDraft || clip.conversationId !== context.conversationId) return;
+    context.setDraft(clip.quote() + '\n\n' + context.draft);
+    document.getSelection()?.removeAllRanges();
+    clip = null;
+  }
+
+  async function clipSelection() {
+    if (!clip || clipBusy || blocked || clip.conversationId !== context.conversationId) return;
+    clipBusy = true;
+    const captured = clip;
+    captured.id ??= crypto.randomUUID();
+    try {
+      const saved = await save({ id:captured.id, body:captured.body, source:captured.source });
+      if (disposed || clip !== captured || captured.conversationId !== context.conversationId) return;
+      if (!onsaved) {
+        clip = { ...captured, error:'', saved:saved.url };
+        return;
+      }
+      document.getSelection()?.removeAllRanges();
+      clip = null;
+      await onsaved(saved);
+    } catch (cause) {
+      if (clip === captured) clip = { ...captured, error:cause.message };
+    } finally {
+      clipBusy = false;
+      if (!disposed) reposition();
+    }
+  }
+
+  onMount(() => {
+    const events = new AbortController();
+    const options = { signal:events.signal };
+    document.addEventListener('selectionchange', selectionChanged, options);
+    window.addEventListener('resize', reposition, options);
+    document.addEventListener('scroll', reposition, { ...options, capture:true, passive:true });
+    return () => {
+      disposed = true;
+      clearTimeout(clipTimer);
+      events.abort();
+    };
+  });
+</script>
+
+{#if clip && !clip.hidden && clip.conversationId === context.conversationId}
+  <div {@attach portal} class="save-clip" style:--x={clip.left + 'px'} style:top={clip.top + 'px'}>
+    {#if context.canEditDraft}
+      <button type="button" disabled={clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
+    {/if}
+    {#if clip.saved}
+      <a href={clip.saved} target="_blank" rel="noreferrer">Saved. Open in Logbook</a>
+    {:else}
+      <button type="button" disabled={clipBusy} onmousedown={e => e.preventDefault()} onclick={clipSelection}>{clipBusy ? 'Saving…' : label}</button>
+    {/if}
+    {#if clip.error}<span role="alert">{clip.error}</span>{/if}
+  </div>
+{/if}
+
+<style>
+  .save-clip { display:grid; grid-template-columns:auto auto; position:fixed; z-index:8; left:0; translate:clamp(8px,var(--x) - 50%,100vw - 100% - 8px);
+    background:var(--surface); border-radius:var(--radius-sm); color:var(--pilot-foreground); }
+  .save-clip button { min-height:var(--eclipse-control,30px); font-size:var(--eclipse-ui,.8125rem); border-color:var(--control-border); }
+  .save-clip button:has(+ button) { border-end-end-radius:0; border-start-end-radius:0; }
+  .save-clip button + button { margin-inline-start:-1px; border-start-start-radius:0; border-end-start-radius:0; }
+  .save-clip a { display:grid; place-items:center; min-height:var(--eclipse-control,30px); padding:.25rem .55rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); color:inherit; font-size:var(--eclipse-ui,.8125rem); }
+  .save-clip span { grid-column:1 / -1; max-width:13rem; font-size:var(--eclipse-meta,.75rem); }
+  @media (pointer:coarse), (max-width:760px) {
+    .save-clip :is(button,a) { min-height:44px; }
+  }
+</style>

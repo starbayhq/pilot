@@ -1,12 +1,15 @@
 import { apiPath } from '../../../lib/api';
 
 const endpoint = apiPath('extensions/eclipse/notes');
+export const logbook = apiPath('extensions/mcp.logbook/');
 
-export async function request(path = '', { method = 'GET', payload, signal, keepalive = false } = {}) {
+export const saveToLogbook = payload => request('notes', { method: 'POST', payload, base: logbook });
+
+export async function request(path = '', { method = 'GET', payload, signal, keepalive = false, base = endpoint } = {}) {
   const body = payload === undefined ? undefined : JSON.stringify(payload);
   let response;
   try {
-    response = await fetch(endpoint + path, {
+    response = await fetch(base + path, {
       method, body, signal,
       headers: body && { 'Content-Type': 'application/json' },
       // Browsers reject keepalive requests with bodies larger than 64 KiB.

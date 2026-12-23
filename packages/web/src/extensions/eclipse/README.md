@@ -33,6 +33,8 @@ Select text in a chat and choose **Quote** to put it above your draft as a Markd
 
 Choose **Save note** to keep the selection in your notebook. A selection containing messages links back to the first selected message. Tool output alone links to the chat. The quick switcher searches note titles, and the search field inside Notes also matches body text.
 
+If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. The button beside **Appearance** and `/notes` open it, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
+
 All signed-in browsers and workspaces on the same Pilot instance share one notebook. Eclipse exposes no model tools. Pilot sends note text to the model only if you include it in a message or otherwise supply it as context.
 
 ![A Markdown checklist open beside the workspace in Starship Day, with code wrapping enabled in Preview.](screenshots/notes.png)
@@ -54,6 +56,8 @@ Start with [Prompt Starters](../prompt-starters/index.ts) for a short example of
 | Display workspace state and refresh the available host extensions | [Home.svelte](Home.svelte) |
 | Contribute palettes and settings | [themes](themes), [Appearance.svelte](Appearance.svelte) and [preferences.ts](appearance/preferences.ts) |
 | Offer a panel, commands and search only when Notes is available | [HeaderActions.svelte](HeaderActions.svelte) and [commands.ts](notes/commands.ts) |
+| Quote or save a selection | [Selection.svelte](Selection.svelte) |
+| Open Logbook and save to it | [Server route](../../../../server/src/logbook.ts) |
 | Store notes through authenticated HTTP requests | [Browser client](notes/api.js) and [server module](../../../../server/src/extensions/eclipse/notes.mjs) |
 
 The [extension guide](../../../../../docs/customization.md) explains how to publish your own extension. Eclipse also uses Pilot’s internal transcript markup for [selection capture](notes/capture.js) and [workspace styles](appearance/workspace.css). Those selectors can change with Pilot. Prefer the documented slots and region attributes in standalone extensions.

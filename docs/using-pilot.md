@@ -64,7 +64,7 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. The quick switcher finds notes by title. Signed-in browsers share one Markdown notebook per Pilot instance. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. If Pilot is [connected](server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), all of these use Logbook instead. The quick switcher finds notes by title. Signed-in browsers share one Markdown notebook per Pilot instance. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
 Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Extensions** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser.
 

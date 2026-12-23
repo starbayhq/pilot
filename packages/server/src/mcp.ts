@@ -15,6 +15,7 @@ const defaultTimeout = 30_000;
 const maxTools = 128;
 const deferredCatalogBytes = 24 * 1024;
 const maxMessageBytes = 2 * 1024 * 1024;
+const maxInstructionChars = 4_000;
 const objectSchema = compile(obj({}, { open: true }));
 
 class CatalogError extends Error {}
@@ -83,11 +84,34 @@ async function listCatalog(client: McpClient, signal: AbortSignal) {
   return catalog;
 }
 
+function requestTimeout(server: McpServer) {
+  return server.timeout === undefined ? defaultTimeout : Math.ceil(server.timeout * 1000);
+}
+
+export function callMcpTool(server: McpServer, name: string, args: Record<string, unknown>, abort?: AbortSignal) {
+  return withClient(server, requestTimeout(server), abort, async (client, signal) => {
+    if (client.protocolVersion === STATELESS_PROTOCOL_VERSION) {
+      // Pi learns x-mcp-header bindings from tools/list on this client.
+      const current = await listCatalog(client, signal);
+      if (current.filter(tool => tool.name === name).length !== 1) {
+        throw new CatalogError('tool is unavailable in the current catalog');
+      }
+    }
+    return client.callTool(name, args, { signal });
+  });
+}
+
+// What a server says about using its tools, such as how to link to what they return.
+function instructionSections(server: McpServer, instructions = '') {
+  const text = instructions.trim().slice(0, maxInstructionChars);
+  return text && [section(`mcp_instructions_${server.name}`,
+    () => `The MCP server ${mcpExtensionPrefix}${server.name} describes its tools like this:\n${text}`)];
+}
+
 async function discover(server: McpServer, allowSearch: boolean): Promise<Extension> {
   const name = mcpExtensionPrefix + server.name;
-  const timeout = server.timeout === undefined ? defaultTimeout : Math.ceil(server.timeout * 1000);
   try {
-    const extension: Extension = await withClient(server, Math.min(timeout, discoveryTimeout), undefined, async (client, signal) => {
+    const extension: Extension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), undefined, async (client, signal) => {
       if (!client.serverCapabilities?.tools) return { name };
       const catalog = await listCatalog(client, signal);
       const remoteNames = new Set<string>();
@@ -107,28 +131,20 @@ async function discover(server: McpServer, allowSearch: boolean): Promise<Extens
           name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
           parameters: input, callers: ['model'], replay: 'unsafe',
           async execute(args, _api, ctx) {
-            return withClient(server, timeout, ctx.abortSignal, async (connection, signal) => {
-              if (connection.protocolVersion === STATELESS_PROTOCOL_VERSION) {
-                // Pi learns x-mcp-header bindings from tools/list on this client.
-                const current = await listCatalog(connection, signal);
-                if (current.filter(tool => tool.name === remoteName).length !== 1) {
-                  throw new CatalogError('tool is unavailable in the current catalog');
-                }
-              }
-              const result = await connection.callTool(remoteName, args as Record<string, unknown>, { signal });
-              const bounded = await limitMcpContent(await toMcpModelContent(server.name, result));
-              return { isError: result.isError === true, output: bounded.content };
-            });
+            const result = await callMcpTool(server, remoteName, args as Record<string, unknown>, ctx.abortSignal);
+            const bounded = await limitMcpContent(await toMcpModelContent(server.name, result));
+            return { isError: result.isError === true, output: bounded.content };
           }
         };
       });
+      const sections = tools.length && instructionSections(server, client.instructions) || undefined;
       if (allowSearch && server.exposure !== 'direct') {
         const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
         if (Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
-          return { name, tools: tools.map(tool => ({ ...tool, deferred: true })) };
+          return { name, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
         }
       }
-      return { name, tools };
+      return { name, sections, tools };
     });
     console.info(`MCP ${name}: discovered ${extension.tools?.length ?? 0} tools.`);
     return extension;

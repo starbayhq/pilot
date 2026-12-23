@@ -1,0 +1,70 @@
+import { section, type Extension } from '@earendil-works/pi-durable';
+import { compile, obj, str } from '@earendil-works/pi-schema';
+import { logbookExtensionName, mcpToolPrefix } from './extension-names.ts';
+import type { ExtensionFetch } from './extensions.ts';
+import { callMcpTool } from './mcp.ts';
+import type { McpServer } from './mcp-config.ts';
+
+const passage = compile(obj({
+  id: str({ minLength: 1 }), body: str({ minLength: 1 }), source: obj({ url: str(), title: str() })
+}));
+
+class SaveError extends Error {}
+
+/** Asks the agent to tag its new notes like the passages below, so that searching Logbook for #pilot finds both. */
+export function tagNewNotes(extension: Extension): Extension {
+  if (extension.name !== logbookExtensionName || !extension.tools?.some(tool => tool.name === mcpToolPrefix + 'logbook__write')) return extension;
+  return { ...extension, sections: [...extension.sections ?? [], section('logbook_tag',
+    () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.')] };
+}
+
+/** A passage may stop inside a code block. Without its last line, the link and the tag would be code too. */
+function closeCode(body: string) {
+  let open = '';
+  for (const line of body.split('\n')) {
+    const [, indent, marks = '', info] = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})\s*(\S?)/.exec(line) ?? [];
+    if (!marks) continue;
+    if (open) { if (!info && marks.startsWith(open)) open = ''; }
+    else if (!indent) open = marks; // one that is indented ends with its list
+  }
+  return open ? body + '\n' + open : body;
+}
+
+/** Opens Logbook, and saves passages from chats as new entries there, each with a link back to its chat. */
+export function logbookNotes(server: McpServer): ExtensionFetch {
+  // A browser that lost the response can ask again without a second entry.
+  const saves = new Map<string, Promise<string>>();
+
+  async function save(body: string, chat: URL, title: string) {
+    const label = title.trim().replace(/\s+/g, ' ').replace(/[\\[\]<`#]/g, '\\$&') || 'Conversation';
+    // Without a path, Logbook makes a new entry in its logs.
+    const result = await callMcpTool(server, 'write', { text: `${closeCode(body.trimEnd())}\n\nFrom [${label}](${chat.href.replaceAll('(', '%28').replaceAll(')', '%29')}) #pilot\n` });
+    const answer = result.content.find(part => part.type === 'text')?.text ?? '';
+    if (result.isError) throw new SaveError('Logbook did not save this. ' + answer);
+    const note = /^Saved (.+), version \w+\.$/.exec(answer)?.[1];
+    return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
+  }
+
+  return async (request, path) => {
+    const reply = (value: object, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
+    // Only the server knows the address. Logbook has its own sign-in.
+    const page = path === '/open' ? '/' : path === '/new' ? '/log/new' : undefined;
+    if (page && request.method === 'GET') return Response.redirect(new URL(page, server.url).href);
+    if (path !== '/notes' || request.method !== 'POST') return reply({ error: 'Unknown Logbook endpoint.' }, 404);
+    const data: unknown = await request.json().catch(() => null);
+    const chat = passage.check(data) && URL.parse(data.source.url);
+    if (!passage.check(data) || !chat || !/^https?:$/.test(chat.protocol)) {
+      return reply({ error: 'Expected text and the chat it comes from.' }, 400);
+    }
+    const saved = saves.get(data.id) ?? save(data.body, chat, data.source.title);
+    saves.set(data.id, saved);
+    try {
+      return reply({ url: await saved }, 201);
+    } catch (error) {
+      saves.delete(data.id);
+      if (error instanceof SaveError) return reply({ error: error.message }, 502);
+      console.warn(error instanceof Error ? error.message : 'Could not reach Logbook.');
+      return reply({ error: 'Could not save to Logbook. Check that it is running and that Pilot’s key may write.' }, 502);
+    }
+  };
+}

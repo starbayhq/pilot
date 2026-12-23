@@ -173,6 +173,7 @@ projects for personal computing, developer productivity and AI.
 
 - [**Deck**](https://github.com/starbayhq/deck) is a personal Linux workstation built on Omarchy.
 - [**Outpost**](https://outpost.starbayhq.com/) sets up and maintains your own always-on development server.
+- [**Logbook**](https://logbook.starbayhq.com/) keeps your notes as Markdown files, and works offline.
 - **Pilot** is the AI agent you talk to every day.
 
 Each one is useful without the others.

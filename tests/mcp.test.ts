@@ -8,7 +8,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
-import { modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
+import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -73,6 +73,9 @@ it.each([
         const offered = tools.filter(tool => tool.name.startsWith('mcp__'));
         expect(offered.map(tool => tool.name)).toEqual([modelTool]);
         expect(offered[0].description).toBe('Look up a documentation page.');
+        const prompt = getCurrentSystemPrompt(ctx.messages);
+        expect(prompt).toContain('mcp.docs describes its tools like this:\n' + instructions);
+        expect(prompt).not.toContain('mcp.offline');
         const results = ctx.messages.filter(message => message.role === 'toolResult');
         const topic = ['référence 1', 'missing'][results.length];
         return topic ? fauxAssistantMessage(fauxToolCall(modelTool, { topic }), { stopReason: 'toolUse' })
