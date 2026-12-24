@@ -1984,7 +1984,7 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   chat.messages = rows(91, 124);
   await expect(row(91)).toBeAttached();
   await gap.click();
-  await expect(gap).toHaveCount(0);
+  await expect(page.locator('.history-gap')).toHaveCount(0); // its button has another name while it loads
   const ids = await page.locator('.transcript article').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));
   expect(ids).toEqual(rows(15, 124).map(message => message.id));
 });
