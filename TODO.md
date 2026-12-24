@@ -16,6 +16,12 @@
 
 - [x] **Measure whole tasks before trimming prompts.** Across three tasks on GPT-6.2-Sol, hinted discovery used 41% more input with a 2.2 kB GitHub catalog and 64% less with a 32.1 kB catalog. Both modes answered correctly in both passes. These results informed the 24 KiB cutoff. [Mote prompt experiment](https://github.com/slavingia/mote/blob/eb8f5b2399134e1bdfd3b8a02b5799c88bb6a76f/mote/home.py#L185)
 
+## Faults
+
+- [ ] **Save to Logbook once.** If Logbook saves a passage but its answer doesn't reach Pilot, pressing **Save** again makes a second entry. Pilot already recognizes a repeated request from the browser, but it forgets a save that failed. Look for the first entry before writing another, or give the entry a path that the request ID decides. [Logbook connection](packages/server/src/logbook.ts)
+
+- [ ] **Make a browser test reliable.** `opens a distant link in one page and fills the gap up to a wider live window` depends on timing and fails about half the time on a busy computer. [Chat tests](tests/browser/chat.spec.ts)
+
 ## Waiting on upstream
 
 - [ ] **Delete chats permanently.** Add a confirmed **Delete chat…** action in both Recent and Archived. Keep **Archive** for chats the user may want to restore. Deletion should remove the conversation, its specialist transcripts, artifacts, and routines while preserving project files and uploads shared with other chats.
