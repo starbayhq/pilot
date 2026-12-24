@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { section, type Extension } from '@earendil-works/pi-durable';
 import { compile, obj, str } from '@earendil-works/pi-schema';
 import { logbookExtensionName, mcpToolPrefix } from './extension-names.ts';
@@ -32,16 +33,37 @@ function closeCode(body: string) {
 
 /** Opens Logbook, and saves passages from chats as new entries there, each with a link back to its chat. */
 export function logbookNotes(server: McpServer): ExtensionFetch {
-  // A browser that lost the response can ask again without a second entry.
+  // Requests for the same passage at the same time make one entry.
   const saves = new Map<string, Promise<string>>();
+
+  async function call(tool: string, args: Record<string, unknown>) {
+    const { isError, content } = await callMcpTool(server, tool, args);
+    return { isError, answer: content.find(part => part.type === 'text')?.text ?? '' };
+  }
+
+  /** Finds the note that has exactly this text, among those with the same link back. */
+  async function find(text: string, link: string) {
+    const { answer } = await call('search', { query: `"${link}"`, limit: 50, lines: 1 });
+    const paths = Array.from(answer.matchAll(/^(.+) {2}\([\d-]+ [\d:]+\)$/gm), match => match[1]!);
+    if (!paths.length) return;
+    // From a line after the end of each note, Logbook tells only its version, which starts like the hash of its text.
+    const notes = await call('read', { paths, line: 1e9 });
+    const version = createHash('sha256').update(text).digest('hex').slice(0, 10);
+    return Array.from(notes.answer.matchAll(/^=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
+  }
 
   async function save(body: string, chat: URL, title: string) {
     const label = title.trim().replace(/\s+/g, ' ').replace(/[\\[\]<`#]/g, '\\$&') || 'Conversation';
-    // Without a path, Logbook makes a new entry in its logs.
-    const result = await callMcpTool(server, 'write', { text: `${closeCode(body.trimEnd())}\n\nFrom [${label}](${chat.href.replaceAll('(', '%28').replaceAll(')', '%29')}) #pilot\n` });
-    const answer = result.content.find(part => part.type === 'text')?.text ?? '';
-    if (result.isError) throw new SaveError('Logbook did not save this. ' + answer);
-    const note = /^Saved (.+), version \w+\.$/.exec(answer)?.[1];
+    const link = `](${chat.href.replaceAll('(', '%28').replaceAll(')', '%29')}) #pilot`;
+    const text = `${closeCode(body.trimEnd())}\n\nFrom [${label}${link}\n`;
+    // It may be there from a save whose answer was lost.
+    let note = await find(text, link);
+    if (!note) {
+      // Without a path, Logbook makes a new entry in its logs.
+      const { isError, answer } = await call('write', { text });
+      if (isError) throw new SaveError('Logbook did not save this. ' + answer);
+      note = /^Saved (.+), version \w+\.$/.exec(answer)?.[1];
+    }
     return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
   }
 
