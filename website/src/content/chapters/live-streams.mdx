@@ -1,0 +1,304 @@
+---
+terms:
+  - id: server-sent-events
+    term: Server-sent events
+    definition: A format for sending a series of named events from a server over one open HTTP response.
+  - id: conversation-snapshot
+    term: Conversation snapshot
+    definition: The browser-facing view of one chat, including its recent committed messages and any reply or tools in progress.
+  - id: stream-delta
+    term: Delta
+    definition: An ordered set of edits that turns the previous conversation snapshot into the next one on the same connection.
+  - id: history-cursor
+    term: History cursor
+    definition: The ID of the newest entry that belongs on the next page of older chat history.
+---
+
+export const clockStream = (() => {
+  const question = { role: 'user', text: 'What time is it in UTC?' };
+  const messages = [{ id: '12.0', ...question, timestamp: 1796112000000 }];
+  const baseline = {
+    id: '9', title: 'UTC time', archived: false, thinkingLevel: null,
+    model: 'openai/gpt-5.4', createdAt: 1796112000000, location: 'none', messages,
+    contextWindow: { used: 8, limit: 128000, source: 'estimated' },
+    status: 'running', runId: '14', partial: '', liveTools: []
+  };
+  const running = { status: 'Running', messages: [question] };
+  const clock = { name: 'current_time', callId: 'clock-1', status: 'running', output: '' };
+  const activeCall = { role: 'tool', text: clock.name + ' · running' };
+  const preamble = 'I’ll check the clock for the current';
+  const liveText = preamble + ' UTC time.';
+  const call = {
+    id: '16.0', role: 'assistant', text: liveText, timestamp: 1796112000000,
+    calls: [{ id: clock.callId, name: clock.name, arguments: '{}' }], failed: false
+  };
+  const result = {
+    id: '18.0', role: 'tool', name: clock.name, callId: clock.callId,
+    text: '2026-12-01T08:00:00.000Z', timestamp: 1796112000000, failed: false
+  };
+  const completedCall = { role: 'tool', text: clock.name + ' · completed\n' + result.text };
+  const resumed = {
+    ...baseline, messages: [...messages, call, result],
+    contextWindow: { ...baseline.contextWindow, used: 32 }, runId: '20', partial: 'I checked the clock. The current time is'
+  };
+  const answer = {
+    id: '21.0', role: 'assistant', text: resumed.partial + ' 08:00 UTC.', timestamp: 1796112000000,
+    calls: [], failed: false
+  };
+  const frame = (event, data) => 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  const delta = (revision, edits) => frame('delta', { version: 1, revision, edits });
+  return [
+    { at: 0, kind: 'snapshot', wire: frame('snapshot', { version: 1, snapshot: baseline }), view: running },
+    { at: 500, kind: 'delta', wire: delta(1, [['set', ['partial'], preamble]]),
+      view: { ...running, partial: preamble } },
+    { at: 1100, kind: 'delta', wire: delta(2, [['slice', ['partial'], 0, preamble.length, ' UTC time.']]),
+      view: { ...running, partial: liveText } },
+    { at: 1700, kind: 'delta', wire: delta(3, [
+      ['slice', ['messages'], 0, 1, [call]], ['set', ['contextWindow', 'used'], 22],
+      ['set', ['partial'], ''], ['set', ['liveTools'], [clock]]
+    ]), view: { ...running, messages: [question, call, activeCall] } },
+    { at: 2300, kind: 'drop', wire: 'Connection lost (browser marker)',
+      view: { ...running, messages: [question, call, activeCall] } },
+    { at: 3400, kind: 'reconnect', wire: frame('snapshot', { version: 1, snapshot: resumed }),
+      view: { ...running, messages: [question, call, completedCall], partial: resumed.partial } },
+    { at: 4200, kind: 'delta', wire: delta(1, [['slice', ['partial'], 0, resumed.partial.length, ' 08:00 UTC.']]),
+      view: { ...running, messages: [question, call, completedCall], partial: answer.text } },
+    { at: 4800, kind: 'delta', wire: delta(2, [
+      ['delete', ['runId']], ['slice', ['messages'], 0, 3, [answer]],
+      ['set', ['contextWindow', 'used'], 39], ['set', ['contextWindow', 'source'], 'reported'],
+      ['set', ['status'], 'idle'], ['set', ['partial'], '']
+    ]), view: { status: 'Idle', messages: [question, call, completedCall, answer] } }
+  ];
+})();
+
+export const frameParts = [
+  { id: 'name', text: 'event: delta\n', label: 'Event name', body: '`EventSource` dispatches this to the listener for `delta`.' },
+  { text: 'data: {' },
+  { id: 'version', text: '"version":1', label: 'Protocol version', body: 'The browser checks for version 1 before reading the edits.' },
+  { text: ',' },
+  { id: 'revision', text: '"revision":1', label: 'First revision', body: 'The browser starts its count at zero when it receives a snapshot. The next delta must have revision 1.' },
+  { text: ',' },
+  { id: 'edit', text: '"edits":[["set",["partial"],"Real change"]]', label: 'An edit to partial text', body: 'Follow the path `["partial"]` from the snapshot root and replace that field with the new string.' },
+  { text: '}' },
+  { id: 'end', text: '\n\n', label: 'Blank line', body: 'The empty line ends this event. Line breaks inside the JSON strings are escaped on the wire.' }
+];
+
+export const reconnect = {
+  lanes: [
+    { id: 'tab', label: 'Browser', layer: 'browser', sub: 'EventSource' },
+    { id: 'http', label: 'Hono', layer: 'server', sub: 'conversation-events.ts' },
+    { id: 'core', label: 'Core', layer: 'core', sub: 'index.ts' }
+  ],
+  steps: [
+    { from: 'http', to: 'tab', kind: 'event', label: 'delta', title: 'The tab is watching a reply', body: 'The browser has a snapshot and has applied edits on top of it.' },
+    { from: 'tab', to: 'tab', kind: 'self', label: 'error', title: 'The connection breaks', body: '`onerror` closes the source. The last rendered view can stay on screen while the workspace reconnects.' },
+    { from: 'core', to: 'core', kind: 'self', label: 'Release watch', title: 'Core can release the old watch', body: 'Pi can keep producing text or waiting for tools while the browser is disconnected.' },
+    { from: 'tab', to: 'http', label: 'GET events', title: 'The watcher reconnects', body: 'The watcher opens a new `EventSource` at the same URL. The request needs no position in the old stream.' },
+    { from: 'http', to: 'core', label: 'watch()', title: 'Hono opens a new watch', body: 'The route asks for the first value before starting the event stream.' },
+    { from: 'core', to: 'http', kind: 'reply', label: 'Current view', title: 'Core assembles today’s view of the run', body: 'The snapshot contains the latest window of committed entries and the current partial reply, if one is in progress.' },
+    { from: 'http', to: 'tab', kind: 'event', label: 'snapshot', title: 'The tab gets a new starting point', body: 'The full snapshot supplies all the fields needed to replace the live view. The replica starts its revision count at zero.' },
+    { from: 'http', to: 'tab', kind: 'event', label: 'delta 1', title: 'The next edit belongs to this connection', body: 'Revision 1 applies to the new snapshot, regardless of the last revision seen before the drop.' }
+  ]
+};
+
+<Lede>
+
+Pilot is halfway through an answer when your laptop loses Wi-Fi. When the connection comes back, the answer jumps forward. The tab has caught up by asking for the chat as it looks now. The missing updates can stay missing.
+
+</Lede>
+
+<Learn>
+
+- Follow a running chat from Pi’s watch to the browser’s event stream.
+- Read the first event and apply an edit to the view it carries.
+- Tell when the browser reconnects, asks you to sign in, or asks you to reload.
+- Follow an older page of messages as it joins a moving transcript.
+
+</Learn>
+
+## A new connection starts with the chat as it stands
+
+<Figure caption="An illustrative exchange using the example clock tool, with scripted timing and context numbers. Notice how the second connection starts with a snapshot even though the chat is still running. The simplified screen shows one clock activity changing from running to completed. The print view shows the complete frames." wide>
+  <StreamPlayer id="clock-stream" title="A clock check across a disconnect" frames={clockStream} />
+</Figure>
+
+When you open a chat, the browser makes a GET request to `/api/v1/conversations/:id/events?delta=1` using `EventSource`. If the workspace is mounted under a base path, that path goes before `/api/v1`. The response stays open so Hono can send more events as the view changes. That format is called <Term id="server-sent-events">server-sent events</Term>, or SSE. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/api.ts" />
+
+The first event carries a <Term id="conversation-snapshot">conversation snapshot</Term>. Open the chat while an answer is being written and the current text from the live view arrives in `partial`, alongside the recent messages already saved. The same view can show tools already in flight. [The data model](/handbook/the-data-model/) traces each field back to its source. <Source file="packages/core/src/view.ts" />
+
+<Callout type="try" title="Follow the partial reply">
+
+Step forward twice in the player. The first edit sets the partial reply. The second keeps the existing text and adds “ UTC time.” Advance past the dropped connection and watch the new snapshot bring in the tool result and the beginning of the next model response. Its `runId` names the new generation task.
+
+</Callout>
+
+On the wire, the clock call, live slot, and saved result have separate fields. The browser matches them into one activity row. If more calls follow without a visible row in between, the browser can group them without any group data on the stream. [The Svelte workspace](/handbook/the-svelte-workspace/#adjacent-calls-share-a-row) follows that display. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
+
+<Aside>
+
+The player uses `current_time`, a tool defined in the repository’s example clock extension. It returns an ISO timestamp. <Source file="examples/tools/clock.mjs" />
+
+</Aside>
+
+## One watch combines several sources
+
+Core’s `watch()` listens for changes to Pi’s conversation view, which includes recent saved entries and live run state. It also watches `pilot.chat`, the document that holds Pilot’s chat settings. A rename and a few new words in a reply can therefore wake the same loop. Pi’s watch can show a partial reply before that text reaches SQLite. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/CHANGELOG.md" />
+
+Pi publishes the first visible text as soon as it can. It batches later partial updates at the default interval of 100 milliseconds. A short reply can finish before the browser draws a separate partial row. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+
+A quiet stream can still have progress to report. While Pi waits to retry a model request, the transcript counts down the remaining seconds, names the next attempt, and gives a short reason. The notice clears when the next attempt starts. A summary of earlier messages has its own line, including a countdown when that summary is waiting to try again. Reload during the wait and the new snapshot restores the schedule. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="tests/browser/run-status.spec.ts" />
+
+<Aside>
+
+The host sends the backoff once. `from` is when it was scheduled and `at` is when the next try is due, both in Unix milliseconds. TranscriptView ticks a local clock each second while the watch stays connected. The label uses the later of that clock and `from`, so a tab whose clock is behind the host still shows the scheduled window. At the due time the line says “now”. <Source file="packages/web/src/lib/TranscriptView.svelte" /> <Source file="packages/core/src/contracts.ts" />
+
+</Aside>
+
+[Switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) in another tab and the watch can show the new <Term id="workspace-location">location</Term>, its <Term id="workspace-revision">workspace revision</Term> and a `workspaceChange` row in the transcript. The revision counts switches in this chat across connections. The stream’s own revision orders updates on one connection. <Source file="packages/core/src/view.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+
+Saving **Settings → Workspace** can also wake the watch. If the selected workspace loses its binding, `workspaceStatus()` adds `workspaceUnavailable: true` to the snapshot. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+The parent snapshot carries a `delegations` array for its children. Core watches the live state of every running child, even when the parent is not waiting on it. A child-only live change emits a parent snapshot when the projected approval requests change. This lets the parent show approval cards while an expanded running task streams its own transcript. A finished task needs only one read. [Delegation](/handbook/delegation/) follows the task. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+The `conversationEvents()` handler asks the watch for its first value before sending stream headers. That’s how a missing conversation still gets a regular JSON 404. `app.ts` mounts this handler on the conversation’s events route. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/server/src/app.ts" />
+
+</Aside>
+
+<DeepDive title="A blocked write leaves the watch free to fold changes together">
+
+The watch callbacks resolve a promise. They can do that while the stream is still sending the previous event. Hono awaits the write before it pulls another result, so several wake-ups can resolve the same promise. When the generator resumes, it can read the latest values once. In delta mode, Hono compares the current public snapshot with the last snapshot it processed and advances the wire revision only when there are edits to send. A consecutive pair of revision numbers can therefore span several changes inside Pi. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+
+```ts title="packages/server/src/conversation-events.ts" source
+// JSON escapes CR and LF, so the frame fits on one SSE data line.
+if (data !== undefined)
+  await stream.write('event: ' + event + '\ndata: ' + data + '\n\n');
+previous = current;
+update = await snapshots.next();
+```
+
+The GET response carries `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no`, so caches are told to discard the stream and a proxy that honors the buffering header can forward each event as it arrives. <Source file="packages/server/src/conversation-events.ts" />
+
+Core’s `watch()` reuses the projected message array as long as Pi reuses the same entries array. Delta mode compares the snapshots directly and skips unchanged references. With no query flags, Hono sends full snapshots throughout. With `?compact=1` it can send an `update` event without `messages` when it reuses that array. If both flags are set, delta mode takes precedence. A HEAD request reads one snapshot and returns the headers with no stream body or ongoing watch. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/conversation-events.ts" /> <Source file="tests/sse-delta.test.ts" />
+
+</DeepDive>
+
+## A delta edits one connection’s copy
+
+<Figure caption="A complete delta event from the test fixture. Select a part to see what it does. On narrow screens, scroll the wire line sideways.">
+  <Anatomy id="delta-frame" title="The first edit after a snapshot" lang="text" parts={frameParts} />
+</Figure>
+
+Once the browser has the first snapshot, Pilot can send a <Term id="stream-delta">delta</Term>. Each delta says what to change and which revision the result becomes. The browser applies it to a local copy called the *replica*. This saves sending the entire transcript window when the only change is a few more words. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+
+<Callout type="plain">
+
+Think of the snapshot as the page an editor hands you, and the deltas as numbered marks for that copy. If you lose the page, you can ask for a fresh copy with the edits already made.
+
+</Callout>
+
+On the wire, `snapshot` carries `{version, snapshot}`. A `delta` carries `{version, revision, edits}`. An edit can replace a field, remove a field, or keep a slice of text or an array and append a tail. The revision belongs to the connection. Every full snapshot starts the count at zero in the replica, and its first delta has revision 1. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+
+<DeepDive title="What the replica keeps and what makes it reject an edit">
+
+A `set` edit supplies a path and a value, and `delete` removes an existing object field. A `slice` supplies a path, an inclusive start, an exclusive end, and a tail of the same type. Paths use object keys and numeric array indexes and must contain at least one segment. String offsets count JavaScript’s UTF-16 code units. For text, the server looks for an overlap of at least 32 code units before using a slice. It can also keep the matching range of committed messages when the window moves. Other arrays of the same length are compared item by item. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+
+The browser requires a baseline, the next revision in order, and at least one edit. It copies containers along each edited path, checks the resulting snapshot’s known fields, and freezes the replica. Additional fields are allowed, and unchanged messages can keep their identity. If a frame leaves the snapshot invalid, none of its edits reach the displayed view. The tests change a message and set search data to the wrong type in the same frame, then check that the old view remains. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
+
+The replica also checks the shape of optional data, including pinned chats, questions and the ordered list of attachments. A snapshot can name an open question in `pendingQuestionId` and a message can carry `outputLimited` when a reply was cut short. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
+
+</DeepDive>
+
+## Reconnecting asks for another snapshot
+
+<Figure caption="Follow a retryable connection drop. The second connection gets its own watch and revision sequence." wide>
+  <Walkthrough id="reconnect" title="Picking up a running chat" {...reconnect} />
+</Figure>
+
+A network drop ends the old watch while the run can keep going. On a stream error, the watcher closes the old `EventSource` and creates a fresh replica for the next connection. The next connection opens the same URL and receives a new snapshot. It can show the partial reply farther along, or a committed answer if the run finished during the gap. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/server/test/app.test.ts" />
+
+<Callout type="key" title="Every stream has its own starting point">
+
+The first event carries the entire current window, including the partial reply. A reconnect needs no cursor into the previous stream.
+
+</Callout>
+
+Even when the run has nothing new to show you, the server schedules a heartbeat after 15 seconds and schedules the next one after the write completes. In delta mode it sends `event: ping` with `data: {}`. Other modes send the SSE comment `: heartbeat`. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+
+The browser starts a 45-second silence timer when it opens the stream. A snapshot or delta refreshes that clock. A ping counts only after the client has a snapshot, and a stream error returns it to waiting for that baseline. When the tab becomes hidden, Pilot closes the stream. When it becomes visible, it opens a fresh one. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
+
+There’s a shorter check when you’re expecting a change. Say you approve a command and the card still hasn’t updated a second after the server accepted your decision. The browser can ask for one fresh stream. It leaves the decision itself alone. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+
+<Callout type="gotcha">
+
+A missing or expired session can give the events request a 401 before the stream opens. The watcher closes the source and retries. If recovery lasts 750 milliseconds, the workspace fetches `/api/v1/agent` to check access. A 401 on that fetch locks the workspace, clears the selected chat and drafts, and cancels its pending retry. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/App.svelte" />
+
+</Callout>
+
+<DeepDive title="Which failures retry and which ask for a reload">
+
+A server error inside the stream loop, such as a serialization failure, can send `event: resync` with `data: {"version":1}` before closing. A request abort, session ending, or host shutdown closes the watch. <Source file="packages/server/src/conversation-events.ts" /> <Source file="tests/sse-delta.test.ts" />
+
+The watcher replaces the connection on a stream error, `resync`, invalid delta, revision gap or 45 seconds of silence. The first retry is immediate. If another failure follows in less than 15 seconds, the watcher waits 3 seconds. A fresh snapshot ends recovery. If recovery lasts 750 milliseconds, the workspace shows **Reconnecting**. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
+
+A malformed full snapshot or a recognized version number other than 1 takes the incompatible path. The client stops watching, removes its visibility listener, and shows “Reload to use this server version.” in the main workspace. When the access check instead yields a 401, locking the workspace stops its watch and returns to the sign-in screen. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
+Open a running [delegated task](/handbook/delegation/) and its transcript gets a separate stream. If that watch takes 750 milliseconds to reconnect, the tab also requests a snapshot over HTTP. This lets it see errors such as 401 that `EventSource` hides. A finished task needs just the HTTP read. <Source file="packages/web/src/lib/DelegateTranscript.svelte" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+
+</DeepDive>
+
+## Older messages use a history cursor
+
+The stream’s window starts with up to 24 saved entries. As new entries arrive, it can grow to 48. When the next entry would overflow that bound, Pi drops the oldest part of the window and keeps the newest 24. An *entry* is a saved transcript record and can supply several displayed messages. Keeping a small window limits how much the host loads, including any model-ready images stored in those entries. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/CHANGELOG.md" />
+
+<Aside>
+
+`GET /api/v1/conversations/:id` reads the same kind of recent window for a single snapshot. <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+If the window has earlier history, its `before` field points to the entry immediately before it. This <Term id="history-cursor">history cursor</Term> goes in `GET /api/v1/conversations/:id/history?before=<entryId>`. The server reads at or below that ID and returns the page oldest first. Core rejects a cursor unless it is a positive safe integer. The new `before`, if present, leads to the next page back. Meanwhile the stream can keep adding fresh messages at the other end. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
+
+A search result can point much further back. Pilot requests a page around the matching entry with `around` and keeps the live window at the other end. If the pages don’t meet, choose **Load messages in between** to read forward with `from`. You can still type and send while that page loads. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
+
+When the live window moves, the tab can hold onto displaced messages while you’re reading. If a reconnect brings a window with no message IDs in common, Pilot drops the old pages and starts from the new cursor. <Source file="packages/web/src/lib/transcript.svelte.ts" />
+
+<DeepDive title="Why loading older messages can race with an incoming update">
+
+For a backward read Core asks Pi for 25 entries, projects up to 24 in order and uses the extra entry’s ID as the next inclusive `before` cursor. An `around` read usually takes up to 12 entries ending at the target and fills the rest going forward, up to `before`. The response includes `next`, the first omitted entry going forward, or null at the boundary. <Source file="packages/core/src/index.ts" />
+
+A wider live window can overlap a page in flight. `prepend()` checks the current cursor and `outsideWindow()` trims the overlapping tail by comparing entry numbers. Pages keep whole entries together, including every message a single entry supplies. <Source file="packages/web/src/lib/transcript.svelte.ts" />
+
+</DeepDive>
+
+How does a saved entry turn into a message with an ID the browser can recognize across pages and connections? [The data model](/handbook/the-data-model/) follows the record across that boundary. [The Svelte workspace](/handbook/the-svelte-workspace/) shows how the browser renders the resulting view.
+
+<Recap>
+
+- Core combines the recent committed window with live run state, chat settings, workspace availability, and waiting approvals.
+- SSE starts with a snapshot. In delta mode, numbered edits update the replica until the connection ends.
+- A message link can open a page around its entry. The browser joins pages by entry order.
+
+</Recap>
+
+<Quiz id="stream-quiz" questions={[
+  {
+    q: 'Wi-Fi drops during revision 12. Pilot is still writing when the connection returns. How does the browser get the words it missed?',
+    options: ['It gets the latest partial reply in a new snapshot.', 'It requests deltas starting at revision 13.', 'It pages backward using the last message ID.'],
+    answer: 0,
+    why: 'The new stream opens a fresh watch. Its first snapshot already contains the current partial reply.'
+  },
+  {
+    q: 'The browser gets revision 4 after applying revision 2. What should it do?',
+    options: ['Apply revision 4 to the current replica.', 'Keep waiting for revision 3 on the same stream.', 'Start a fresh stream for a full snapshot.'],
+    answer: 2,
+    why: 'Each delta assumes the previous revision. A gap makes the edits unsafe to apply and triggers a reconnect.'
+  },
+  {
+    q: 'You return to a busy chat after a long disconnect. The new window shares no message IDs with the old one. Where does Load earlier messages start?',
+    options: ['At the old history cursor.', 'At the new snapshot’s history cursor.', 'At the first missed stream revision.'],
+    answer: 1,
+    why: 'A gap may separate the old pages from the new window. Transcript discards the old pages and pages from the new window so the next page joins it.'
+  }
+]} />

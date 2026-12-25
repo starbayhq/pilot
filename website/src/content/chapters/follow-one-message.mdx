@@ -1,0 +1,244 @@
+---
+terms:
+  - id: admission
+    term: Admission
+    definition: The step in which Pilot accepts an input and commits the message, the work that will answer it, its receipt, and its deadline together.
+  - id: request-id
+    term: Request ID
+    definition: A key the caller assigns to an operation so Pilot can recognize a retry of the same operation.
+  - id: workspace-revision
+    term: Workspace revision
+    definition: A counter that starts at zero for a top-level chat and increases whenever you switch its workspace location.
+  - id: tool-round
+    term: Tool round
+    definition: A model response that requests tools, together with the tool calls it requested.
+---
+
+export const messageLanes = [
+  { id: 'browser', label: 'Tab', layer: 'browser' },
+  { id: 'hono', label: 'Hono', layer: 'server' },
+  { id: 'core', label: 'Core', layer: 'core' },
+  { id: 'pi', label: 'Pi', layer: 'pi' },
+  { id: 'model', label: 'Model', layer: 'outside' },
+  { id: 'disk', label: 'Disk', layer: 'store' }
+];
+
+export const messagePath = [
+  { from: 'browser', to: 'hono', label: 'Create and send', title: 'Press Send in a new chat', body: 'The tab posts your settings, a proposed title and `firstMessage` to `/api/v1/conversations`. One UUID identifies both the creation and the send.' },
+  { from: 'hono', to: 'core', label: 'submit()', title: 'Ask Core to do both jobs', body: 'Hono checks the request, then hands Core the chat settings and the text. The model, thinking level and approval mode are explicit so a retry cannot pick up different defaults.' },
+  { from: 'core', to: 'pi', label: 'Create chat', title: 'Save the chat settings', body: 'Core creates a conversation with Pi Durable and records the creation receipt. Core takes a snapshot before it tries to admit the question.' },
+  { from: 'core', to: 'core', kind: 'self', label: 'Admission', title: 'Can this chat take the question?', body: 'Core looks for an earlier receipt for the message. For a fresh send it checks the chat, the model, host capacity and the workspace.' },
+  { from: 'core', to: 'pi', label: 'conv.admit()', title: 'Place the input', body: 'Core asks Pi Durable to accept the question and sets a deadline in the same transaction.' },
+  { from: 'pi', to: 'disk', kind: 'store', label: 'Commit', title: 'Save the question and its work together', body: 'The commit stores the user entry, the generation task, the submission record and the deadline.' },
+  { from: 'hono', to: 'browser', kind: 'reply', label: '201 Created', title: 'Get the receipt and the snapshot', body: 'The tab clears the matching draft and selects the chat by `snapshot.id`. The receipt’s own `id` names the submission.', note: 'Generation can start before the response reaches the tab.' },
+  { from: 'browser', to: 'hono', label: 'Events GET', title: 'Open the watch', body: 'The visible tab opens `GET /api/v1/conversations/:id/events?delta=1`. The first watch value can already contain part or all of the answer.' },
+  { from: 'pi', to: 'model', label: 'Model request', title: 'Ask the model to answer', body: 'The admitted generation task prepares a request from the active conversation and agent settings. Pi AI handles the call to the selected provider.' },
+  { from: 'model', to: 'pi', kind: 'event', label: 'Partial text', title: 'Catch the first words', body: 'As text comes back, Pi Durable updates the live generation in `pi.live`.' },
+  { from: 'hono', to: 'core', label: 'watch()', title: 'Open the conversation watch', body: 'On the events request, Hono calls `runtime.watch()` and awaits its first value before opening the 200 event stream.', note: 'The watch can produce its first value before the model starts.' },
+  { from: 'core', to: 'hono', kind: 'reply', label: 'Watch value', title: 'Project the current conversation', body: 'A value includes the recent transcript and live state. The saved question can already be in the first value, and Core can coalesce changes.' },
+  { from: 'hono', to: 'browser', kind: 'event', label: 'SSE update', title: 'Draw the question and growing reply', body: 'The first event is `snapshot` with `{version: 1, snapshot}`. Later changes arrive as `delta` with `{version: 1, revision, edits}`. The browser applies the resulting view to the transcript. A fast answer can reach the tab without a separate visible partial.' },
+  { from: 'pi', to: 'disk', kind: 'store', label: 'Final answer', title: 'Append the completed answer', body: 'Pi saves the model’s reply as a transcript entry.', note: 'This commit can land before the browser has drawn any partial text.' },
+  { from: 'hono', to: 'browser', kind: 'event', label: 'Saved answer', title: 'See the completed entry', body: 'The watch can include the answer in the first snapshot or in a later change. The browser shows the saved reply in the transcript.' }
+];
+
+export const toolPath = [
+  { from: 'pi', to: 'model', label: 'Model request', title: 'Ask with tools available', body: 'In a chat with `workspace_read` enabled, suppose the model answers a question about two files by asking to read both. Start this path after admission.' },
+  { from: 'model', to: 'pi', kind: 'reply', label: 'Two read calls', title: 'The model asks Pilot to read', body: 'The model returns two tool calls. Each names a tool and supplies its arguments.' },
+  { from: 'pi', to: 'core', label: 'First read', title: 'Start the first call', body: 'Pilot sets Pi Durable’s tool execution to sequential for this path. The second call waits while the first is running.' },
+  { from: 'core', to: 'pi', kind: 'reply', label: 'First result', title: 'Collect the first result', body: 'The tool returns its result to the harness. The round still has a call left.' },
+  { from: 'pi', to: 'core', label: 'Second read', title: 'Start the second call', body: 'With the first call settled, the harness runs the second.' },
+  { from: 'core', to: 'pi', kind: 'reply', label: 'Second result', title: 'Complete the round', body: 'The tool results are now available for the next model request.' },
+  { from: 'pi', to: 'model', label: 'Next request', title: 'Give the model what the tools found', body: 'The harness makes another model request with the results in context. The model can answer now or ask for more work.' },
+  { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share a collapsed tool group while they run and after their results arrive. Open it to see each read in call order. The tab sent one question for the whole exchange.' }
+];
+
+export const sendParts = [
+  { text: '{\n  ' },
+  { text: '"text": "And at the equator?"', id: 'text', label: 'Your question', body: 'The client trims the draft before sending.' },
+  { text: ',\n  ' },
+  { text: '"requestId": "b0a52c40-34a1-43e1-9bec-bdf9d86dc8fd"', id: 'request', label: 'Key for this send', body: 'The browser retains this ID if you retry with the same payload.' },
+  { text: ',\n  ' },
+  { text: '"timezone": "Asia/Kolkata"', id: 'timezone', label: 'Local time default', body: 'The browser captures its zone for this attempt. A fresh accepted message saves it as the chat’s default for local dates and times.' },
+  { text: ',\n  ' },
+  { text: '"allowQuestions": true', id: 'questions', label: 'Questions', body: 'The browser can show a form when Pilot needs your input.' },
+  { text: ',\n  ' },
+  { text: '"expectedModel": "openai/gpt-4.1-mini"', id: 'model', label: 'Which model you saw', body: 'Core checks that the chat still uses this model before accepting fresh work.' },
+  { text: ',\n  ' },
+  { text: '"workspaceRevision": 0', id: 'workspace', label: 'Which workspace you saw', body: 'The chat has never switched locations. If another tab switches first, zero no longer matches.' },
+  { text: '\n}' }
+];
+
+export const receiptParts = [
+  { text: '{\n  ' },
+  { text: '"id": "7"', id: 'submission', label: 'Submission ID', body: 'Pi Durable assigns it. Core returns it as a string that identifies the accepted submission.' },
+  { text: ',\n  ' },
+  { text: '"requestId": "b0a52c40-34a1-43e1-9bec-bdf9d86dc8fd"', id: 'echo', label: 'The key you sent', body: 'Core echoes the key from the request.' },
+  { text: ',\n  ' },
+  { text: '"messageId": "11.0"', id: 'message', label: 'Message ID', body: 'The tab uses this ID to tell when the stream has caught up with the send.' },
+  { text: '\n}' }
+];
+
+<Lede>
+You type “Why do shadows change length?” in a new chat and press Send. Your question appears, then a few words of the answer. Between those moments, Pilot opens a chat on disk, accepts the question, and starts the work that will answer it. That work is called a run. The browser watches it on a connection of its own.
+</Lede>
+
+<Learn>
+
+- Follow the first Send from a browser draft to a saved conversation
+- Tell an acceptance receipt from the update that puts words on screen
+- See what changes when the model asks for a tool
+- Understand what a retry or Stop asks the server to do
+
+</Learn>
+
+## The first Send opens a chat
+
+<Figure caption="Follow a text-only first Send, then switch to the tool round to see what can happen between the question and the answer. Pi is Pi Durable, the model is reached through Pi AI, and Disk holds durable.sqlite. The steps are drawn in one order, but the receipt and the stream travel separately." wide>
+  <Walkthrough id="message-path" title="From your draft to the last word" lanes={messageLanes} scenarios={[
+    { id: 'text', label: 'First Send', steps: messagePath },
+    { id: 'tools', label: 'A tool round', steps: toolPath }
+  ]} />
+</Figure>
+
+You choose a model and a thinking level while the chat is still a draft. When you press Send, the browser takes the first line of your question for a title. It posts the title, settings and your question to `/api/v1/conversations`. The settings include your approval mode and any workspace <Term id="workspace-location">location</Term> and project you picked. [The Svelte workspace](/handbook/the-svelte-workspace/) follows the draft inside the browser. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+Core’s `createConversation()` saves the location in `pilot.chat`, along with the project and scope when applicable. The scope lets Core check that the workspace still has the same identity. You can [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) between replies. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+The proposed title takes up to 72 UTF-16 code units. Your full trimmed question goes in `firstMessage.text`. <Source file="packages/web/src/lib/drafts.ts" />
+</Aside>
+
+The request has one <Term id="request-id">request ID</Term>. Core uses that key twice, once to recognize the chat and once to recognize the message in it. Core saves the chat and takes a <Term id="conversation-snapshot">conversation snapshot</Term>, a picture of the chat at that moment. Only then does Core try to accept the question. A refusal at this point can leave an empty chat. <Source file="packages/core/src/index.ts" />
+
+When both steps succeed, Hono returns `201 Created` with the snapshot and a receipt. On a first attempt that snapshot still shows an empty chat. The visible tab selects it and opens `GET /api/v1/conversations/:id/events?delta=1` to see the latest state. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
+## The receipt says Pilot has accepted the question
+
+Now ask “And at the equator?” The chat already has an address, so the tab posts the follow-up to `/api/v1/conversations/:id/messages`. A first Send with files uses this route too. The tab creates the chat separately, prepares your files and sends them with the message. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+<Figure caption="Select a field to see what the browser sends with the follow-up.">
+  <Anatomy id="message-body" title="Illustration: the message POST body" lang="json" parts={sendParts} />
+</Figure>
+
+[The Hono server](/handbook/the-hono-server/) checks the destination, where the write came from, whether you’re signed in, and whether the body fits and has the expected fields. It passes the message to `runtime.submit()`. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
+
+Imagine another tab switches this chat from Docker to your computer. When the host offers workspace choices, the browser includes the <Term id="workspace-revision">workspace revision</Term> it saw when you pressed Send. If the switch wins, Core refuses the new message with 409. The browser sends `expectedModel` for a similar reason. You get to check a change of model before it sees your question. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/core/src/index.ts" />
+
+Core gives each attempt its turn before deciding whether it can start answering. For an idle chat with capacity available, Core asks Pi Durable to place the input and saves the deadline in the same commit. That step is <Term id="admission">admission</Term>. One transaction in `durable.sqlite` commits your question, the generation task that will answer it, the submission receipt, and the deadline together. [The core runtime](/handbook/the-core-runtime/#admission) explains how Core makes that decision. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+<Figure caption="The 202 body identifies the accepted input. The answer arrives over the events connection.">
+  <Anatomy id="message-receipt" title="Illustration: the submission receipt" lang="json" parts={receiptParts} />
+</Figure>
+
+<Callout type="key" title="The receipt and the reply travel separately">
+In an existing chat, the message POST and the open events connection race. Your saved question can appear in the transcript before the receipt reaches the browser.
+</Callout>
+
+For a fresh send the tab shows a preview of your question immediately. That preview lives outside the saved transcript. The receipt clears the matching draft, and the stream supplies the saved entry. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" />
+
+<Aside>
+The receipt’s `id` names the submission. The chat has its own ID, and a running snapshot gives you a task ID in `runId`. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
+</Aside>
+
+<DeepDive title="What the POST actually waits for">
+
+For a fresh text submission, `submit()` hands the request to `dispatch()`, which calls `conv.commit()`. Inside it, `place()` calls `conv.admit()` with `whenBusy: 'reject'` and then sets the deadline. Pi’s contract makes the admission provisional until the whole commit lands. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+```ts title="packages/server/src/app.ts" source
+const chat = api.basePath('/conversations/:id');
+// …
+chat.post('/messages', async c => {
+  const { text, requestId, ...options } = await body(c, message);
+  return c.json(await runtime.submit(c.req.param('id'), text, requestId,
+    { ...options, prepare: uploads.prepare }), 202);
+});
+```
+
+Pi publishes the submission record as it commits. Core’s `track()` picks up the entry ID, and Core sets a timer for a future deadline or checks one already due. Generation runs separately. For uploads Core can release its place in the queue while `uploads.prepare` runs. [Files in, artifacts out](/handbook/files-and-artifacts/) follows that path. <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## The answer grows in the live view
+
+Pi Durable prepares the <Term id="model-context">model context</Term>, the material the model sees for this request. It includes the active conversation history and the agent’s settings. Pi AI handles the call to the provider. As text comes back, Pi Durable keeps the unfinished reply in a live document called `pi.live`. <Source repo="pi" file="packages/durable/README.md" />
+
+<Callout type="plain" title="A seat by the scoreboard">
+Think of the tab as watching a scoreboard from the stands. The play goes on in the same place when you get up and leave. In Pilot, the watch reads conversation state, and the run belongs to the host.
+</Callout>
+
+Core’s watch notices changes to the chat and projects its latest state into snapshots. Hono sends a full snapshot first, then sends changes as deltas when the snapshot differs. The browser applies those changes before updating the transcript. Several changes can arrive together, so a watch might show the question and answer in the same update. [Live streams](/handbook/live-streams/) follows the format on that connection. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+
+<DeepDive title="What opens the events stream">
+
+Hono checks the session and starts `runtime.watch()`. It waits for the first value before sending headers, so a missing chat still gets 404. Core watches the Pi conversation and its `pilot.chat` document. Hono wraps the first public view as a versioned `snapshot` event, and the tab’s replica applies any later `delta` events in revision order. A hidden tab closes the watch and a visible tab reconnects for a fresh snapshot. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+
+</DeepDive>
+
+A model can also ask the host to do something before it answers. A *tool* is an operation the model can request, such as reading a file in a chat that has file access. When the model requests tools in one reply, that makes a <Term id="tool-round">tool round</Term>. Switch the figure to **A tool round** and watch the second call wait for the first to finish. The next model request can use both results. [Tools and extensions](/handbook/tools-and-extensions/) explains how the model gets those choices. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+In this example the transcript can show both reads under **2 tool calls**. Open the row to see what each read returned. [The Svelte workspace](/handbook/the-svelte-workspace/#adjacent-calls-share-a-row) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+
+<Callout type="try" title="Find both receipts">
+In the browser’s Network panel, send a short question in a new chat. Look for the 201 response and the events GET. After Pilot answers, ask a follow-up and find its 202 receipt. Look for both replies on the events connection.
+</Callout>
+
+## Retry the send or stop the work
+
+<Callout type="gotcha" title="A missing receipt leaves the outcome open">
+A connection can drop after Pilot commits the question. When Send is available again in that chat, sending the same payload lets the browser reuse the attempt’s saved request ID and recover its receipt.
+</Callout>
+
+Core compares the text and the ordered `attachments` list. Each item is an upload ID or a text file with a name and contents. A match returns the original submission’s receipt, even after the run ends. Different input under the same ID is a conflict. <Source file="packages/core/src/index.ts" />
+
+A run can finish with an answer or failure, or end because you stopped it or its time ran out. The browser sends Stop to `POST /api/v1/conversations/:id/stop?runId=…`, using the task ID from the running snapshot. It sends an empty JSON object and Hono replies with `202 Accepted` and `{ok: true}`, even if the task has already given way to another one. A stale task ID leaves the new task alone. Closing the tab ends the watch without stopping the run. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/app.ts" />
+
+<Aside>
+Pi Durable’s generation task ID can change between tool rounds. The browser uses the ID it sees when you click Stop. Pi checks the task ID and withdraws queued corrections in the same commit that stops the run. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+</Aside>
+
+You can see **Resume response** after Stop, a timeout, a turn limit or a final answer reserved as tool rounds ran low. You can also see it when the model reaches its output limit or a provider error leaves visible reply text. Resuming starts a new input with a fresh budget. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="What a repeated request can recover">
+
+For an existing chat the tab saves a digest of the text and ordered files with the request ID. Retrying an unconfirmed send with the same digest keeps its model, workspace revision, time zone and steering target. Editing the message gives it a new ID. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/drafts.ts" />
+
+On a text-only first Send, a lost 201 leaves both operations in doubt. A matching retry can recover both receipts. If you edit the question or change the workspace first, the browser warns that your original message may already have gone through. Check recent chats before you send again. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+A previous matching submission returns before the archive, model, capacity and workspace revision checks for fresh work. A lost HTTP response therefore leaves two possibilities. A retry can get the receipt the first attempt saved, or it can be the attempt that actually places the input. The watch supplies the chat’s current state in both cases. <Source file="packages/core/src/index.ts" />
+
+| Status from `POST /conversations/:id/messages` | What you know |
+| --- | --- |
+| 202 | Pilot accepted this input or found its matching receipt. |
+| 400 or 415 | The JSON, fields, or input are invalid, or the media type is wrong. |
+| 401 or 403 | The session is missing or expired, or the host or origin check failed. |
+| 404 | The conversation could not be found. |
+| 409 | The chat cannot accept the input now, the model or workspace changed, or the ID belongs to different input. |
+| 413 | The HTTP body exceeded its size limit. |
+| 429 or 503 | Pilot refused new work because of capacity or shutdown. |
+| 500 | The server encountered an unexpected error. |
+
+<Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+A closed tab can reconnect to work still running on the host. What happens if it’s the host that stops in the middle of a sentence? [Durable by default](/handbook/durable-by-default/) follows the records Pilot has when it starts again.
+
+<Recap>
+
+- A first Send with text alone creates the chat and submits the question in one request. A follow-up uses the chat’s own address.
+- Admission saves the input and its work together. The POST returns a receipt and the stream updates the transcript.
+- A matching retry can recover the receipt. Stop targets the task the browser was showing when you clicked it.
+
+</Recap>
+
+<Quiz id="message-quiz" questions={[
+  { q: 'The 201 response contains a receipt and an empty snapshot. Should you send the question again?',
+    options: ['Yes, the snapshot proves the question was lost', 'No, look for the saved question on the events connection', 'Yes, this time use the messages route'],
+    answer: 1, why: 'Core took that snapshot before accepting your question. The receipt confirms the send, and the stream shows the latest state.' },
+  { q: 'You retry a message with the same request ID and payload in the same chat after losing the POST response. Pilot already accepted it. What happens?',
+    options: ['Pilot starts another run', 'Pilot returns the original receipt', 'Pilot creates another conversation'],
+    answer: 1, why: 'A matching payload and request ID in the same conversation identify the existing submission.' },
+  { q: 'In the illustrated sequential tool round, the model asks for two reads. When does the second call start?',
+    options: ['When the first call settles', 'As soon as the model names it', 'When you reopen the tab'],
+    answer: 0, why: 'Pilot configures sequential execution. Pi Durable finishes the first call before starting the next.' }
+]} />

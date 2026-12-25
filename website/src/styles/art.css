@@ -1,0 +1,61 @@
+/*
+ * The paintbox. Every drawing on the site shows the same bay and uses these colors and no others.
+ * They are mixed from the Starbay palette: light is a clear morning on warm paper, dark is dawn.
+ */
+:root {
+  /* Sky and sun */
+  --art-sky: light-dark(color-mix(in oklab, #80c1b2 18%, #fff8e9), #334c40);
+  --art-star: light-dark(transparent, #e2dac1);
+  --art-ring: light-dark(color-mix(in oklab, #e1662d 55%, #f4ebd7), #e2dac1);
+  --art-sun: light-dark(#e1662d, #ffab73);
+  --art-streak: light-dark(color-mix(in oklab, #23665c 30%, #f4ebd7), #c3cbb9);
+  --art-streak-sun: light-dark(color-mix(in oklab, #e1662d 45%, #f4ebd7), #bf967a);
+
+  /* Clouds, from far away to the foot of the flame */
+  --art-mauve: light-dark(color-mix(in oklab, #d66382 24%, #f4ebd7), color-mix(in oklab, #d6a1c7 50%, #334c40));
+  --art-rose: light-dark(color-mix(in oklab, #d66382 44%, #f4ebd7), color-mix(in oklab, #e7a0af 86%, #536961));
+  --art-lilac: light-dark(color-mix(in oklab, #d66382 30%, #fff8e9), color-mix(in oklab, #f2b9d7 40%, #e7a0af));
+  --art-blush: light-dark(color-mix(in oklab, #d66382 22%, #fff8e9), #f2b9d7);
+  --art-coral: light-dark(color-mix(in oklab, #d66382 74%, #f4ebd7), #fb948e);
+  --art-pink: light-dark(color-mix(in oklab, #d66382 34%, #fff8e9), #ffb0a6);
+  --art-orange: light-dark(color-mix(in oklab, #e1662d 58%, #fff8e9), #f39c5d);
+  --art-gold: light-dark(color-mix(in oklab, #e6bf7c 70%, #fff8e9), #ffda98);
+  --art-ivory: light-dark(#fff8e9, #fff1d8);
+  /* Clouds that the light doesn't reach */
+  --art-slate: light-dark(color-mix(in oklab, #23665c 28%, #f4ebd7), #536961);
+  --art-slate-deep: light-dark(color-mix(in oklab, #23665c 42%, #f4ebd7), color-mix(in oklab, #2b383b 55%, #536961));
+
+  /* Land, from far to near, and the edges that catch the light */
+  --art-ridge: light-dark(color-mix(in oklab, #23665c 62%, #f4ebd7), #486356);
+  --art-ridge-near: light-dark(color-mix(in oklab, #23665c 84%, #f4ebd7), color-mix(in oklab, #2b383b 62%, #486356));
+  --art-land: light-dark(color-mix(in oklab, #23665c 82%, #11181a), #2b383b);
+  --art-near: var(--starbay-background);
+  /* The last land of all, under the footer, is dark in both themes. */
+  --art-ground: light-dark(color-mix(in oklab, #23665c 34%, #11181a), #11181a);
+  --art-lit: light-dark(#e6bf7c, #a7c489);
+  --art-lit-bright: light-dark(color-mix(in oklab, #e6bf7c 60%, #fff8e9), #c0df9e);
+
+  /* Water, and the light on it */
+  --art-water-far: light-dark(color-mix(in oklab, #166c60 40%, #f4ebd7), color-mix(in oklab, #8ea399 26%, #486356));
+  --art-water: light-dark(color-mix(in oklab, #166c60 56%, #f4ebd7), #486356);
+  --art-water-near: light-dark(color-mix(in oklab, #166c60 70%, #f4ebd7), color-mix(in oklab, #486356 78%, #2b383b));
+  --art-shard-rose: light-dark(color-mix(in oklab, #d66382 60%, #fff8e9), #e7a0af);
+  --art-shard-sea: light-dark(color-mix(in oklab, #23665c 30%, #f4ebd7), #80c1b2);
+  --art-shard-blue: light-dark(color-mix(in oklab, #23665c 78%, #f4ebd7), #8fb4df);
+  --art-shard-gray: light-dark(color-mix(in oklab, #23665c 16%, #fff8e9), #a3b5a9);
+
+  /* The ship and its pad */
+  --art-ship-hull: light-dark(#11181a, #fff1d8);
+  --art-ship-dim: light-dark(#2b383b, #e2dac1);
+  --art-ship-edge: light-dark(#e2dac1, #fff1d8);
+  --art-ship-shade: light-dark(#23665c, #80c1b2);
+  --art-ship-deep: light-dark(color-mix(in oklab, #23665c 66%, #11181a), color-mix(in oklab, #80c1b2 55%, #11181a));
+  --art-ship-dark: #11181a;
+  --art-ship-seam: light-dark(#50645e, #8ea399);
+  --art-ship-bell: light-dark(#50645e, #536961);
+  --art-ship-bell-dark: #2b383b;
+  --art-ship-pane: light-dark(#fff8e9, #11181a);
+  --art-ship-glint: light-dark(#e6bf7c, #536961);
+  --art-pad: light-dark(color-mix(in oklab, #23665c 40%, #f4ebd7), color-mix(in oklab, #a3b5a9 55%, #536961));
+  --art-pad-lip: light-dark(color-mix(in oklab, #e6bf7c 78%, #e1662d), color-mix(in oklab, #ffda98 62%, #f39c5d));
+}

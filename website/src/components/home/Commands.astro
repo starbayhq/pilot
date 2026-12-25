@@ -1,0 +1,31 @@
+---
+import Icon from '../site/Icon.astro';
+import { pilot } from '../../data/handbook';
+const commands = [`git clone ${pilot.repo}.git`, 'cd pilot', 'pnpm install --frozen-lockfile', 'pnpm dev'];
+---
+<div class="commands">
+  <pre tabindex="0" aria-label="Commands to install and start Pilot"><code>{commands.map(command => <span>{command}{'\n'}</span>)}</code></pre>
+  <button type="button" class="button" data-copy={commands.join('\n')} hidden><Icon name="copy" size={16} /> <span aria-live="polite">Copy</span></button>
+</div>
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+    const label = button.querySelector('span')!;
+    button.hidden = !navigator.clipboard;
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy!);
+        label.textContent = 'Copied';
+      } catch { label.textContent = 'Select the text to copy it'; }
+      setTimeout(() => { label.textContent = 'Copy'; }, 2500);
+    });
+  }
+</script>
+<style>
+  .commands { position: relative; border: var(--line); border-radius: var(--corner); background: var(--starbay-surface); }
+  pre { margin: 0; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.9375rem; line-height: 1.8; }
+  code { font-size: inherit; }
+  span::before { content: '$ '; color: var(--starbay-secondary); }
+  .button { position: absolute; inset: auto 0.6rem 0.6rem auto; }
+  .button span::before { content: none; }
+  @media (width < 40rem) { .button { position: static; margin: 0 1.25rem 1rem; } }
+</style>

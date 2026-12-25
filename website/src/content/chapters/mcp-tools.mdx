@@ -1,0 +1,200 @@
+export const lookup = {
+  lanes: [
+    { id: 'model', label: 'Model', layer: 'outside' },
+    { id: 'pi', label: 'Harness', layer: 'pi' },
+    { id: 'host', label: 'Host', layer: 'server', sub: 'mcp.ts' },
+    { id: 'docs', label: 'Docs', layer: 'outside', sub: 'MCP' }
+  ],
+  steps: [
+    { from: 'host', to: 'docs', label: 'initialize', title: 'The host tries the default handshake', body: 'Pilot opens a client in `auto` mode. In this test the docs server rejects `initialize` with an unsupported-version error.' },
+    { from: 'host', to: 'docs', label: 'server/discover', title: 'The server advertises stateless tools', body: 'Pi asks which protocol the server speaks. The reply lists `2026-07-28` and tools. Each request now carries the client and protocol information it needs.' },
+    { from: 'host', to: 'docs', label: 'tools/list', title: 'Pilot asks what the server can do', body: 'The test server returns an empty first page with a cursor. The client follows that cursor to get the next page.' },
+    { from: 'docs', to: 'host', kind: 'reply', label: 'lookup-page', title: 'The next page describes a lookup', body: 'Its input schema requires a string called `topic`. Pilot builds a tool definition and closes the discovery client.' },
+    { from: 'host', to: 'pi', label: 'Register tool', title: 'The lookup becomes part of mcp.docs', body: 'Pilot core installs the host’s tool definition in the registry for the shared agent.' },
+    { from: 'pi', to: 'model', label: 'Offer tool', title: 'The small catalog goes straight to the model', body: 'The model sees the name `mcp__docs__lookup_page_0a944487`, a description of the lookup, and its input schema.' },
+    { from: 'model', to: 'pi', kind: 'reply', label: 'Request lookup', title: 'The model supplies a topic', body: 'The test model asks for `référence 1`. Pi records the call and checks its arguments.' },
+    { from: 'pi', to: 'host', label: 'Execute', title: 'The host opens a client for the call', body: 'With `mcp.docs` granted, the handler opens a fresh client. It negotiates the protocol again using the same setting as at startup.' },
+    { from: 'host', to: 'docs', label: 'tools/list', title: 'The new client learns how to route this call', body: 'The stateless client reads the catalog again. The `topic` property has an `x-mcp-header` annotation that tells Pi to include that argument in the `Mcp-Param-Topic` header.' },
+    { from: 'host', to: 'docs', label: 'tools/call', title: 'The server gets its own tool name', body: 'The request names `lookup-page` and supplies `{"topic":"référence 1"}`. Pi encodes the accented topic for the routing header. The host also sends the configured service headers.' },
+    { from: 'docs', to: 'host', kind: 'reply', label: 'Page text', title: 'The docs server answers the call', body: 'Here it sends a text block containing `Documentation: référence 1` in an HTTP event-stream response.' },
+    { from: 'host', to: 'pi', kind: 'reply', label: 'Tool result', title: 'Pi gets a result for the transcript', body: 'The host converts the returned content for the model, applies the text limit and closes the client.' },
+    { from: 'pi', to: 'model', label: 'Next turn', title: 'The model can use what the service found', body: 'The lookup result is part of the conversation. The model can answer from it or request another tool.' }
+  ]
+};
+
+<Lede>
+
+You ask Pilot to look up a page in your team’s manual. A documentation service already knows how to find the page if you give it a topic. The <Term id="mcp">Model Context Protocol (MCP)</Term> gives Pilot a way to ask that service what it can do and then request the lookup. Pilot’s own tests use a small server that offers exactly this tool. <Source file="tests/mcp-fixture.ts" />
+
+</Lede>
+
+<Learn>
+
+- Follow a lookup from the model to the service that runs it and back into the chat.
+- Connect a tool server and tell when the model needs to search its catalog.
+- Tell a missing grant, a failed lookup and an interrupted call apart.
+
+</Learn>
+
+## From a question to a page
+
+<Figure caption="Follow the first lookup against the stateless docs server in Pilot’s tests. Watch when each client reads the catalog." wide>
+  <Walkthrough id="docs-lookup" title="One documentation lookup" {...lookup} />
+</Figure>
+
+The **MCP server** is the service that owns the tool. In this example it knows what to do with a topic, which pages exist and what to return when a page is missing. The **MCP client** is part of the Pilot host. It uses Pi’s `McpClient` to send named requests over HTTP and match each reply to its request. You can connect a service that speaks this protocol without writing a Pilot module for its lookup function. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp.ts" />
+
+At startup the host checks which capabilities each selected server offers. If the server advertises tools, Pilot asks for its catalog. A catalog entry describes an operation and the arguments it accepts. In the test, `lookup-page` takes an object with one required text field, `topic`. That description gives the model enough information to ask for a lookup before it has seen a single page of the manual. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp-fixture.ts" />
+
+Later, in a chat with the right [host grant](/handbook/tools-and-extensions/#the-host-selects-the-agents-capabilities), the model can supply a topic. The Pilot host sends the request, even for a chat with no project workspace. The docs service receives the tool name and arguments, including any information the model puts in `topic`. Its reply goes back to the harness and into the next model turn. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+
+<Aside>
+
+Pilot also has a built-in public search tool that calls an MCP endpoint at Exa. Its endpoint and tool name are fixed in `public-web.ts`. It belongs to the separate `pilot.public-web` grant described in [Tools and extensions](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page). <Source file="packages/server/src/public-web.ts" />
+
+</Aside>
+
+## Connect a server and grant its tools to Pilot
+
+**Give the server an address.** The JSON below comes from Pilot’s server guide. Use your service’s Streamable HTTP endpoint in place of the example URL. *Streamable HTTP* is the transport the two programs use to exchange MCP messages. A lookup can get its reply as JSON or as an event in the HTTP response. Save the file as `mcp.json` beside your `config.toml`. <Source file="packages/server/src/mcp-config.ts" /> <Source file="tests/mcp-fixture.ts" />
+
+<Figure caption="The address and credentials belong to the Pilot host. Select a field to see when the host uses it." wide>
+  <Anatomy id="docs-endpoint" title="The docs entry in mcp.json" lang="json" source={{ file: 'docs/server.md' }} parts={[
+    { text: '{\n  "mcpServers": {\n    ' },
+    { id: 'name', text: '"docs"', label: 'Server name', body: 'You choose this name. It ties the endpoint to the `mcp.docs` extension used in the host configuration.' },
+    { text: ': {\n      "url":\n        ' },
+    { id: 'url', text: '"https://docs.example.com/mcp"', label: 'Tool endpoint', body: 'Use the address of a service that speaks Streamable HTTP. It must be reachable from the machine running Pilot.' },
+    { text: ',\n      "headers": {\n        "Authorization":\n          ' },
+    { id: 'token', text: '"Bearer ${DOCS_TOKEN}"', label: 'Service credential', body: 'At startup Pilot reads `DOCS_TOKEN` from its own environment. The host uses the expanded header when connecting to this service.' },
+    { text: '\n      },\n      "protocol": ' },
+    { id: 'protocol', text: '"auto"', label: 'Protocol choice', body: 'The default tries `initialize` first. Choose `2026-07-28` for a client that starts directly with stateless discovery.' },
+    { text: ',\n      "timeout": ' },
+    { id: 'timeout', text: '30', label: 'Call deadline', body: 'The unit is seconds. The deadline includes the time it takes to connect. This is also the default if you omit the field.' },
+    { text: '\n    }\n  }\n}' }
+  ]} />
+</Figure>
+
+The `protocol` choice applies at startup and again on each tool call. With `"auto"` or the field omitted, Pi first sends `initialize`. If the server accepts, Pi uses the negotiated revision. A JSON-RPC rejection or an HTTP 400 lets Pi try `server/discover`. If the server advertises `2026-07-28`, Pi can use that stateless revision. Each request carries the version and client details the server needs to handle it on its own. Set `"protocol": "2026-07-28"` to start with `server/discover` on the first request. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp.ts" />
+
+If your service requires this bearer token, set `DOCS_TOKEN` in the environment of the process that runs Pilot. A missing or empty variable stops configuration loading. If your endpoint accepts requests without credentials, omit `headers`. The credential goes in the host’s HTTP request. The model’s declaration contains the tool name, description and argument schema. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+**Select the server on the host.** Point `[mcp]` at the JSON file and put `mcp.docs` in `extensions.add`. This keeps the default web tools and delegation available. Relative paths start beside the TOML file. If you intentionally use a strict `enabled` list, add the name there instead. The two selection modes cannot be combined. <Source file="packages/server/src/config.ts" />
+
+```toml title="Illustration · Select the docs server in config.toml"
+[mcp]
+config = "mcp.json"
+
+[extensions]
+add = ["mcp.docs"]
+```
+
+**Use the tools in Pilot.** Restart Pilot and choose a tool-capable model. Check the host’s startup log for the number of tools discovered on `docs`. Ask a question about a page you know and open the lookup in the transcript to see the topic Pilot sent. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="One host entry enables the server’s catalog">
+
+`mcp.docs` grants every tool Pilot discovered on `docs`. A granted call goes straight to the service with its configured credentials, outside the [project approval gate](/handbook/approvals-and-yolo/). If the service adds a tool, the next successful startup discovery can make it available to the agent. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+## When the model searches the catalog
+
+<Figure caption="The first lookup in a large catalog takes an extra step. Later requests on the same branch can reuse the tool definition.">
+
+| Stage | Small catalog | Large catalog |
+| --- | --- | --- |
+| First request | Tool name and inputs | Server name and `tool_search` |
+| First lookup | Call the tool | Search, then call the tool on the next model request |
+| Next lookup | Call the tool | Call the tool again on this branch |
+
+</Figure>
+
+Pilot reads the whole catalog at startup in both cases. When the definitions take less than 24 KiB, the model gets them all up front. At 24 KiB or more, Pilot normally offers `tool_search` and names the server to search. That keeps unused definitions out of the first request. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+
+Set `"exposure": "direct"` on a server entry to offer all its tools immediately. Pilot also sends the definitions directly if another extension has already claimed the search name. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp-config.ts" />
+
+<DeepDive title="What counts toward 24 KiB">
+
+`discover()` measures the UTF-8 bytes of the JSON array of names, descriptions and parameter schemas **per server**. One long description can cross the threshold. Pilot marks the whole server’s tools `deferred: true`. If any servers qualify, `loadMcpExtensions()` adds one search extension and a prompt section naming those servers. If an installed extension already has the name `tool-search` or provides `tool_search`, Pilot offers all MCP tools directly. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/host.ts" />
+
+Pi’s `tool_search` loads matches with `control.addTools`. They stay available on the same conversation branch through [compaction](/handbook/search-context-and-cost/). In the large-catalog test, two questions produce three tool results in order. The first is the search and the next two are lookups. <Source repo="pi" file="packages/durable/README.md" /> <Source file="tests/mcp.test.ts" />
+
+</DeepDive>
+
+<DeepDive title="Which entries the loader accepts">
+
+`loadConfig()` collects `mcp.` names from the resolved selection after additions and exclusions, or from the strict allowlist when `[mcp]` is configured. It opens the JSON file only if that selection is nonempty. `loadMcpConfig()` looks up those names in `mcpServers`. An unselected entry can describe a command-line server used by another application. Pilot skips it. A selected entry with `enabled: false` drops out of the enabled list as well. An enabled name missing from the file is a configuration error. A name mentioned only in `disabled` does not cause the MCP file to be read. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/mcp-config.ts" />
+
+Use letters, digits, underscores or hyphens in a server name. Selected servers use Streamable HTTP. Omit `exposure` for automatic selection. The only explicit value is `"direct"` on a server entry. Stdio launch commands, OAuth settings, `toolExposure` and command-valued headers such as `!command` fail validation. The host expands environment references in header values and rejects them in URLs, along with embedded URL credentials and fragments. The client owns `Mcp-Session-Id`, `Mcp-Protocol-Version` and the routing headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*`. Configuring any of these headers, in any letter case, fails validation. <Source file="packages/server/src/mcp-config.ts" />
+
+With `[mcp]` present, local modules in `extensions.modules` cannot use the `mcp.` prefix. When at least one MCP server is active in the configuration, startup checks the other loaded tool definitions for the reserved `mcp__` prefix. An ordinary module named `mcp.custom` can still load under its explicitly configured path in a setup without `[mcp]`. <Source file="packages/server/src/host.ts" /> <Source file="tests/mcp.test.ts" />
+
+</DeepDive>
+
+## The name in the transcript and the name on the wire
+
+| Where you look | What the lookup is called |
+| --- | --- |
+| Host configuration | `mcp.docs` names the extension for the whole service. |
+| Model request and transcript | `mcp__docs__lookup_page_0a944487` names one tool from that service. |
+| Request received by the service | `tools/call` carries the original name `lookup-page` and the `topic` argument. |
+
+<Callout type="try" title="Trace two lookups in one chat">
+
+Open `tests/mcp.test.ts` and find the test that routes enabled HTTP tools while another service is unavailable. The mock model receives the docs tool and its description, then asks for an existing and a missing page. `server.calls` records both requests. The successful result and the remote tool error return to the chat, while the offline service contributes no tools. <Source file="tests/mcp.test.ts" />
+
+</Callout>
+
+<Aside>
+
+The adapter sets `callers: ['model']`. A model can request a granted tool directly. A [Code Mode](/handbook/tools-and-extensions/#the-built-ins-cover-different-jobs) script cannot invoke it as a nested tool. <Source file="packages/server/src/mcp.ts" />
+
+</Aside>
+
+A service can also receive a valid call and report that it failed. In the example, the topic `référence 1` returns page text. The topic `missing` returns `No matching documentation page.` and sets `isError: true`. Pilot preserves that flag, so the model can explain that the lookup failed even though the HTTP exchange completed. <Source file="tests/mcp-fixture.ts" /> <Source file="tests/mcp.test.ts" />
+
+<DeepDive title="How Pilot translates tool definitions and results">
+
+`discover()` follows the catalog through `listTools()`, normalizes each input schema to the object form used for tool arguments, and checks the resulting properties. The provider-facing name includes both the server and tool. Pi’s `createMcpToolName()` keeps it within 64 characters. Pilot asks for a hash suffix when converting a name would lose information or leave an ambiguous separator. That is why the hyphen in `lookup-page` becomes an underscore and the example gets a suffix even when it is the only tool. A change in catalog order must leave a saved name pointing to the same operation. A final check rejects duplicate provider-facing names across the registrations. <Source file="packages/server/src/mcp.ts" /> <Source repo="pi" file="packages/mcp/README.md" />
+
+On a stateless call, `listCatalog()` reads all pages again within the call deadline. Pi needs the current parameter annotations to build the routing headers. Pilot checks the 128-tool limit again and requires exactly one match for the registered remote name before sending `tools/call`. A newly listed tool can reach the model only after startup discovery registers it. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+
+Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the background GET stream and sets stream reconnection attempts to zero. The transport’s message limit is 2 MiB. The answer goes through `toMcpModelContent()` and `limitMcpContent()` before Pi records the result. Long model-facing text keeps its beginning and end, cutting the middle to fit Pi’s 20 KB text limit. Pilot passes no file saver to either helper, so the adapter supplies no path to a full copy of the cut text. <Source file="packages/server/src/mcp.ts" /> <Source repo="pi" file="packages/mcp/README.md" />
+
+</DeepDive>
+
+## When the service is unavailable
+
+**During discovery.** Read the host’s startup log first. Successful discovery logs a tool count for that server. A bad JSON configuration for a selected server stops startup. A valid address whose service is down produces a discovery warning and leaves that extension with zero tools. Pilot can still start and use the tools from other healthy servers. Once the service is available, restart Pilot to discover its catalog again. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+<Aside>
+
+Discovery gets at most five seconds per server, less if you set a shorter timeout. Pilot accepts up to 128 tools per server. An oversized catalog or a duplicate remote tool name causes the whole catalog for that server to be dropped. <Source file="packages/server/src/mcp.ts" />
+
+</Aside>
+
+**During a lookup.** The host has to connect again for the call, so a tool discovered at startup can still time out when you use it. Connection setup, any catalog reads and the call share one deadline, 30 seconds by default. If you press **Stop response** during a call, the client closes the in-flight request. With a session it also tries to send `notifications/cancelled`. For a stateless call, closing the HTTP request is the cancellation. Either way the service may already have acted. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+
+**After a crash.** Imagine the service accepted a request and Pilot stopped before it could record the reply. Repeating a lookup might spend quota twice. Repeating a write might make the change twice. Pilot marks every MCP tool `replay: 'unsafe'`. On recovery, Pi records that the interrupted call may have partially run and gives that result to the model. The recovery test holds the lookup open, kills Pilot and reopens the chat. The service sees the accepted call exactly once. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/recovery.test.ts" />
+
+An MCP lookup asks an external service to do a defined operation. Pilot can also give an independent child conversation an assignment using the same model and tools as its parent. [Delegation](/handbook/delegation/) follows that handoff.
+
+<Recap>
+
+- A host grant covers the whole discovered catalog. By default, large catalogs share a search tool that loads matching declarations as needed.
+- The host opens a fresh client for each call. A stateless client lists the tools again to learn which arguments go in routing headers.
+- A discovery failure leaves one catalog empty until restart. A crash during an accepted call leaves an interrupted result.
+
+</Recap>
+
+<Quiz questions={[
+  { q: 'A single lookup has a 30 KiB description. Exposure is unset and Pilot can install its search tool. How does the model get the lookup?',
+    options: ['It gets the declaration immediately because there is only one tool', 'It uses tool_search, then calls the lookup on the next model request', 'It needs another host grant'],
+    answer: 1, why: 'The threshold counts bytes per server. Even one definition can cross it, and the first search loads the match for later requests on that branch.' },
+
+  { q: 'The host discovered a lookup tool at startup. The stateless service removes the tool before the model calls it. What happens?',
+    options: ['Pilot calls the tool using its startup description', 'Pilot restarts discovery for every configured service', 'The call fails when its client checks the current catalog'],
+    answer: 2, why: 'The model can still see the registered tool. Each stateless client reads the catalog for routing headers and must find the requested tool once before sending tools/call.' },
+  { q: 'The service accepted a call, but Pilot crashed before recording its reply. What does the recovered conversation know?',
+    options: ['The call was interrupted and may have acted', 'The server rolled back the operation', 'A second request will return the original reply'],
+    answer: 0, why: 'The host lost the reply. Pi records an interrupted result and leaves the remote operation alone, since repeating it could duplicate its effects.' }
+]} />

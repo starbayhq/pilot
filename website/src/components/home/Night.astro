@@ -1,0 +1,79 @@
+---
+/**
+ * One night with Pilot. The sky goes from dusk to morning, and three lines show what runs and what is saved.
+ * The list says the same in words, so the picture is hidden from screen readers.
+ */
+type State = 'on' | 'off' | 'start' | 'end' | 'gap' | 'pulse';
+interface Moment { time: string; title: string; text: string; tab: State; pilot: State }
+
+const moments: Moment[] = [
+  { time: '22:41', title: 'You ask', text: '“Which of these three backup tools fits my server?” Pilot saves the question before it starts to answer.', tab: 'start', pilot: 'start' },
+  { time: '22:43', title: 'You close the tab', text: 'Pilot goes on without it. Every finished step is written to the disk.', tab: 'end', pilot: 'on' },
+  { time: '22:46', title: 'The server restarts', text: 'An update, or a power cut. Pilot finds the unfinished reply and carries on from the last saved step.', tab: 'off', pilot: 'gap' },
+  { time: '22:52', title: 'The answer is ready', text: 'It is in the chat, whether somebody is looking or not.', tab: 'off', pilot: 'end' },
+  { time: '07:00', title: 'A routine runs', text: 'It posts the morning news in its chat, as it does every day. No browser is open.', tab: 'off', pilot: 'pulse' },
+  { time: '07:20', title: 'You come back', text: 'On your phone, this time. You sign in, and both chats are waiting.', tab: 'start', pilot: 'off' }
+];
+
+// Interpolate four flat bands per row between dusk, midnight and daybreak.
+const stops = ['coral', 'slate-deep', 'land', 'ground', 'land', 'ridge', 'orange'];
+function band(row: number, step: number) {
+  return `color-mix(in oklab, var(--art-${stops[row]}), var(--art-${stops[row + 1]}) ${step * 25}%)`;
+}
+// Stars at fixed places, in percent of a step and thinner toward the evening and the morning.
+const stars = [
+  [], [[88, 22], [36, 78]], [[12, 14], [64, 30], [35, 62], [90, 82], [8, 88]], [[38, 12], [91, 34], [12, 50], [65, 70], [35, 90]], [[89, 12], [10, 26]], []
+];
+const lanes = { tab: 22, pilot: 50, disk: 78 };
+---
+<figure>
+  <div class="heads" aria-hidden="true"><span>Tab</span><span>Pilot</span><span>Disk</span></div>
+  <ol>
+    {moments.map((moment, row) => <li>
+      <svg class="sky" aria-hidden="true">
+        {[0, 1, 2, 3].map(step => <rect y={`${step * 25}%`} width="100%" height="25.5%" fill={band(row, step)} />)}
+        {row === moments.length - 1 && <g class="sun"><circle cx="50%" cy="100%" r="4.2rem" fill="var(--art-sun)" /><circle cx="50%" cy="100%" r="2.9rem" fill="var(--art-gold)" /></g>}
+        {stars[row].map(([x, y], index) => <circle cx={`${x}%`} cy={`${y}%`} r={index % 3 ? 1 : 1.5} fill="var(--art-ivory)" opacity={index % 2 ? 0.6 : 0.9} />)}
+        <line class="disk" x1={`${lanes.disk}%`} x2={`${lanes.disk}%`} y1={row ? '0' : '1.9rem'} y2="100%" />
+        {[moment.tab, moment.pilot].map((state, index) => {
+          const x = `${index ? lanes.pilot : lanes.tab}%`;
+          const name = index ? 'pilot' : 'tab';
+          return <g class={name}>
+            {row > 0 && (state === 'on' || state === 'end' || state === 'gap') && <line x1={x} x2={x} y1="0" y2={state === 'on' ? '100%' : state === 'gap' ? '1.2rem' : '1.9rem'} />}
+            {(state === 'start' || state === 'gap') && <line x1={x} x2={x} y1={state === 'gap' ? '3.4rem' : '1.9rem'} y2="100%" />}
+            {state === 'pulse' && <line x1={x} x2={x} y1="1.9rem" y2="3.6rem" />}
+            {state !== 'on' && state !== 'off' && <circle cx={x} cy={state === 'gap' ? '3.4rem' : '1.9rem'} r="0.32rem" />}
+          </g>;
+        })}
+        {[1.9, 3.2, 4.5].map(y => (row < 4 || y === 1.9) && !(row === 3 && y > 2) && <circle class="saved" cx={`${lanes.disk}%`} cy={`${y}rem`} r="0.2rem" />)}
+      </svg>
+      <div>
+        <p class="time">{moment.time}</p>
+        <h3>{moment.title}</h3>
+        <p>{moment.text}</p>
+      </div>
+    </li>)}
+  </ol>
+</figure>
+<style>
+  figure { --sky: clamp(8rem, 30%, 12rem); margin: 0; }
+  .heads { display: flex; justify-content: space-around; width: var(--sky); padding-inline: 2%; margin-block-end: 0.5rem; color: var(--starbay-secondary); font: 500 0.75rem/1.3 var(--interface); text-align: center; }
+  .heads span { width: 4em; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { display: grid; grid-template-columns: var(--sky) 1fr; }
+  .sky { color-scheme: dark; display: block; width: 100%; height: 100%; min-height: 6.5rem; }
+  li:first-child .sky { border-radius: var(--corner) var(--corner) 0 0; }
+  li:last-child .sky { border-radius: 0 0 var(--corner) var(--corner); }
+  li > div { padding: 1.1rem 0 1.6rem 1.5rem; }
+  .time { margin: 0; color: var(--starbay-secondary); font: 500 var(--text-label)/1.4 var(--interface); font-variant-numeric: tabular-nums; }
+  h3 { font: 560 1.35rem/1.35 var(--display); }
+  li p:last-child { max-width: 30rem; margin: 0.2rem 0 0; font-size: 1.0625rem; line-height: 1.6; }
+  line { stroke-width: 2; }
+  .tab line { stroke: var(--art-ivory); }
+  .tab circle { fill: var(--art-ivory); }
+  .pilot line { stroke: var(--art-sun); stroke-width: 7; stroke-linecap: round; }
+  .pilot circle { fill: var(--art-sun); }
+  .disk { stroke: var(--art-gold); stroke-width: 1; stroke-dasharray: 2 4; }
+  .saved { fill: var(--art-gold); }
+  @media (width < 40rem) { li > div { padding-inline-start: 1rem; } }
+</style>

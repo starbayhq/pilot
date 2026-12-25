@@ -1,0 +1,258 @@
+---
+terms:
+  - id: grant
+    term: Grant
+    definition: The runtime selection that makes an enabled extension available to a conversation.
+  - id: file-artifact
+    term: File artifact
+    definition: A saved copy of a project file you can download from the chat.
+---
+
+export const ownership = [
+  { group: 'Conversation', label: 'Running a chat', tags: ['pi', 'pilot'],
+    cells: { pi: 'Transcript entries, submissions and their request IDs, tasks, checkpoints, recovery, and compaction.',
+      pilot: 'Serialized admission, retry checks, run deadlines and turn-budget policy, and the `pilot.chat` document. [Core runtime](/handbook/the-core-runtime/)' } },
+  { label: 'Model access', tags: ['pi', 'pilot'],
+    cells: { pi: 'Unified model requests and streaming events, provider catalogs, and OAuth support.',
+      pilot: 'Shared Markdown instructions, the workspace’s model choices, and the ChatGPT sign-in relay. [The agent and models](/handbook/agent-and-models/)' } },
+  { group: 'Tools and workspaces', label: 'A tool call', tags: ['pi', 'pilot'],
+    cells: { pi: 'Tool definitions and calls, extensions, hooks, execution environments, and definitions for `read`, `edit` and `write`.',
+      pilot: 'Checks for cancellation and approval, routes the call and applies file replacements in the selected project. [Tools and extensions](/handbook/tools-and-extensions/)' } },
+  { label: 'Public web access', tags: ['pi', 'pilot'],
+    cells: { pi: 'A hook can change a provider request, and extensions can supply model-callable tools.',
+      pilot: 'A default hook adds hosted search to eligible provider requests. Separate host tools can fall back to Exa and read a public page through Jina Reader.' } },
+  { label: 'MCP tools', tags: ['pi', 'pilot'],
+    cells: { pi: 'Pi MCP exchanges protocol messages with a tool server and converts its replies into model content.',
+      pilot: 'The host discovers selected servers at startup, registers their tools and enforces host grants. [Connecting tools with MCP](/handbook/mcp-tools/)' } },
+  { label: 'Code Mode sandbox', tags: ['pi', 'pilot'],
+    cells: { pi: 'Pi Codemode runs scripts inside the sandbox. Pi Durable supplies the Code Mode extension.',
+      pilot: 'The host installs it when `extensions.add` or a strict `extensions.enabled` list selects `codemode`. Core selects it for the agent.' } },
+  { label: 'Work that waits', tags: ['pi', 'pilot'],
+    cells: { pi: 'Parking, wakeups, signals, and task-owned conversations.',
+      pilot: '[Workspace approvals](/handbook/approvals-and-yolo/), scheduled [routines](/handbook/routines/), [Telegram deliveries](/handbook/telegram/), and the [supervisors](/handbook/workers/) that manage delegated work.' } },
+  { label: 'Project locations', tags: ['pilot'],
+    cells: { pi: 'An execution environment gives the file tools an interface for file operations.',
+      pilot: 'The owner enables locations. Pilot saves each chat’s choice and routes calls to the workspace for that run. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/)' } },
+  { group: 'Workspace', label: 'Files in and out', tags: ['pi', 'pilot'],
+    cells: { pi: 'Pi Durable’s `pi-images` processor for preparing images.',
+      pilot: 'The upload pipeline, published HTML previews, and durable downloads of project files. [Files in, artifacts out](/handbook/files-and-artifacts/)' } },
+  { label: 'Finding and measuring', tags: ['pi', 'pilot'],
+    cells: { pi: 'Pi Durable’s recorded usage totals and Pi AI’s token estimation helpers.',
+      pilot: 'Chat search, the context meter, and session statistics. [Search, context and cost](/handbook/search-context-and-cost/)' } },
+  { label: 'Workspace access', tags: ['pilot'],
+    cells: { pi: 'A conversation watch gives its caller the current view and subsequent changes.',
+      pilot: 'The HTTP API, event stream, workspace sign-in, and [Svelte workspace](/handbook/the-svelte-workspace/). [Live streams](/handbook/live-streams/)' } },
+  { label: 'Running the application', tags: ['pilot'],
+    cells: { pi: 'Schema builders and validation.',
+      pilot: '[UI extensions and themes](/handbook/extending-the-ui/), [TOML configuration](/handbook/configuration/), and the Linux [deployment recipe](/handbook/deployment/).' } }
+];
+
+export const chatRecords = {
+  id: 'db', label: 'durable.sqlite', kind: 'file', layer: 'store',
+  body: 'Pi Durable owns the store. Pilot saves its chat state using Pi’s record types.',
+  children: [
+    { id: 'chat', label: 'One conversation', kind: 'folder', layer: 'pi', row: true,
+      body: 'Pi gives the conversation its identity and transcript. Pilot adds product state at that identity.',
+      children: [
+        { id: 'entries', label: 'Entries', kind: 'folder', layer: 'pi',
+          body: 'The transcript includes Pi entries and application-defined records.',
+          children: [
+            { id: 'messages', label: 'Pi messages', kind: 'file', layer: 'pi', body: 'A plain user input, an assistant response, and a tool result can produce `pi.user`, `pi.assistant`, and `pi.tool-result` entries.' },
+            { id: 'custom', label: 'Pilot entries', kind: 'file', layer: 'core',
+              body: '`pilot.attachment-message`, `pilot.routine-message`, `pilot.question-answer` and `pilot.resume` record special kinds of user inputs. `pilot.workspace-change` records a switch. `pilot.web-artifact` keeps published HTML. `pilot.file-artifact` captures a project file’s name and bytes.' }
+          ] },
+        { id: 'docs', label: 'Documents', kind: 'folder', layer: 'pi',
+          body: 'Documents hold the current values alongside the transcript.',
+          children: [
+            { id: 'pi-docs', label: 'Pi documents', kind: 'file', layer: 'pi', body: '`pi.agent` holds agent settings, `pi.live` holds live work, and `pi.usage` holds recorded tokens and spend.' },
+            { id: 'metadata', label: 'pilot.chat', kind: 'file', layer: 'core', body: 'Pilot keeps the chat title, pin time, archive flag, deadline, workspace revision and any saved project binding here.' },
+            { id: 'routine-doc', label: 'pilot.routines', kind: 'file', layer: 'core', body: 'For a chat with routines, this document holds the schedule records and the alarm reference.' }
+          ] },
+        { id: 'publication', label: 'pilot.published-artifact', kind: 'file', layer: 'core',
+          body: 'Both publishing tools use this task-scoped document to remember the entry they wrote.' },
+        { id: 'tasks', label: 'Tasks', kind: 'folder', layer: 'pi',
+          body: 'Pi schedules durable work, including tasks Pilot defines.',
+          children: [
+            { id: 'builtin-work', label: 'Pi tasks', kind: 'file', layer: 'pi',
+              body: '`pi.generation` runs the model request and owns the `pi.tool` tasks for its tool calls.' },
+            { id: 'app-work', label: 'Pilot tasks', kind: 'file', layer: 'core',
+              body: 'Pilot creates a `pilot.routine-alarm` when a chat needs an alarm and a `pilot.delegated-task` when it starts a worker. Pi schedules both. Signals reach tasks under a key.' }
+          ] }
+      ] },
+    { id: 'session-docs', label: 'Session documents', kind: 'folder', layer: 'core',
+      body: '`pilot.chat-creation` receipts are keyed by the lowercased creation request ID. `pilot.delegation-slots` tracks worker capacity across conversations. `pilot.pin-clock` orders pins across chats.' }
+  ]
+};
+
+<Lede>
+
+Rename a chat and reopen it. The new title is there, alongside the same messages and the same choice of model. All three can live in the same SQLite file. Each answers a different question, and the code that owns the title is different from the code that keeps the transcript.
+
+</Lede>
+
+<Learn>
+
+- Trace a workspace feature to the library mechanism and the application code that uses it.
+- Explain why installing an extension and granting its tools to a chat are separate decisions.
+- Find Pilot’s saved state in Pi records and see how it becomes the browser’s view.
+
+</Learn>
+
+## The library runs the conversation. The application makes it a workspace.
+
+<Figure caption="Read across a row to see where a library mechanism meets a product decision. Use the chips to focus on library mechanisms or application features." wide>
+  <Compare id="who-provides-it" title="From Pi mechanism to Pilot feature"
+    columns={[
+      { id: 'pi', label: 'Pi', layer: 'pi' },
+      { id: 'pilot', label: 'Pilot', layer: 'core' }
+    ]}
+    rows={ownership}
+    filters={[{ id: 'pi', label: 'Pi mechanisms' }, { id: 'pilot', label: 'Pilot features' }]}
+  />
+</Figure>
+
+Start at the sign-in screen. Pilot’s HTTP server checks sign-in on the chat API. When the client opens a chat, Pilot uses Pi <Term id="watch">watches</Term> on the conversation and its metadata to build the browser’s stream. Pilot computes smaller updates from the public view it builds when the client opts into deltas. [The Hono server](/handbook/the-hono-server/) follows that request. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/index.ts" />
+
+Open `agents/chat.md` and you see another place where the two meet. The shared <Term id="agent-settings">agent settings</Term> start with instructions read as plain Markdown. Host configuration selects extensions separately. Core combines those choices with the model and workspace settings saved for each conversation. <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/index.ts" />
+
+Pi stores the conversation’s choices in `pi.agent` and includes the instructions when it builds the prompt. That lets Pilot tell the agent how to work while the harness runs the conversation. <Source repo="pi" file="packages/durable/README.md" />
+
+<Aside>
+
+A model’s account sign-in is a separate job from signing in to the workspace. Pi AI provides the OpenAI OAuth flow. Pilot relays that flow to the browser and tracks it through the workspace session. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" />
+
+</Aside>
+
+Take the edit to `pantry/importer.test.ts`. Pi supplies the description and argument schema for `edit`. Pilot takes the file path and all the replacements and sends them to a file helper in the chat’s <Term id="workspace-location">location</Term>. The helper checks that each old passage matches just once, then writes the replacements together. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) shows how the helper gets there. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-files.mjs" />
+
+The owner chooses which locations to enable in **Settings → Workspace**. Pilot saves that choice separately from its conversation store, in `workspace-settings.json`. The first Send saves the chat’s initial location and project. A later switch updates the chat and leaves the owner’s defaults alone. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
+
+The same division shows up when you attach a photo. Pilot accepts and stores the upload and chooses the preparation limits. The upload service passes the image and those limits to the `pi-images` processor in `images.ts`. The `read` tool in `pilot.coding` shares that processor and uses the model’s image limits. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+Pilot also supplies the publishing tools. `pilot.web-artifacts` gives the model a tool that takes self-contained HTML. The workspace’s `pilot.coding` grant can offer `publish_file`, which takes a project path and saves a <Term id="file-artifact">file artifact</Term>. Pi supplies the transaction that commits either artifact entry with the task’s publication record. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the two paths to the browser. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+## Installing a definition gives the host something to run
+
+An <Term id="extension">extension</Term> can be installed in the host’s <Term id="registry">registry</Term> while each chat still receives an explicit selection, or <Term id="grant">grant</Term>. Pi defaults to selecting installed extensions. Pilot starts with `extensions: []` and applies the host’s enabled capabilities through `grants()`. It filters project tools by the workspace binding and omits delegation and routine tools from children. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+The default setup enables ten built-in extensions plus the Eclipse module. What a model can call also depends on the job. For example, when routines are available in a fresh chat, the model sees `create_routine` and `list_routines`. Saving the first routine makes the controls for editing and managing it available. OpenCode Go chats have neither scheduling nor delegation. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/routines.ts" />
+
+When the resolved host selection includes `pilot.bash`, the host registers one `bash` tool even if all locations are off. The host routes calls by location, and core’s `grants()` leaves out project tools the run’s location cannot support. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="Check permission at execution">
+
+A call can wake after a restart or a workspace change. Pilot checks cancellation and the current binding when a workspace call executes. A saved approval for another scope cannot authorize the call. <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+A tool can also have to wait. Pi gives a tool a way to <Term id="park">park</Term> and save where it left off. Pilot uses that mechanism for actions that need your approval, and can save a scoped <Term id="yolo">YOLO</Term> grant when you want to approve actions in that workspace automatically. Pilot uses the same scheduler for other waits. `wait_delegate` can wait for a child’s answer. A routine alarm can sleep until a prompt is due, and the task that supervises a development worker can wait for an assignment to finish. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+
+<Aside>
+
+A <Term id="hook">hook</Term> can also change how generation works. Pi supplies the `beforeProviderRequest` hook. Pilot’s hosted web search extension, `pilot.web-search`, uses it to add a provider search tool to an eligible request when the current host grants search. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/hosted-search.ts" />
+
+</Aside>
+
+Hosted search and `pilot.public-web` are defaults. The web extension tells Pilot to prefer the provider’s own tools for searching and opening pages. Either web route can work while Docker shell and file operations stay offline. <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/config.ts" />
+
+<DeepDive title="Which tools get wrapped when the registry is built">
+
+When `pilot.public-web` is enabled, `host.ts` adds `publicWebExtension` to the host’s list. <Source file="packages/server/src/host.ts" /> When the request uses hosted search, Pilot removes Exa’s search declaration. It keeps the page reader available as a last resort. The host wrapper still checks whether the calling child has been canceled. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/index.ts" />
+
+Core wraps each configured tool’s `execute` function. It checks the parent’s permission and rejects a child marked as stopping. For workspace tools, Core resolves the pinned location and checks its binding and supported tool names. Only `read` and local job inspection (`background_jobs`) skip the approval gate. The host’s `route()` checks the binding again when dispatching. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Pi calls `execute` again when a tool that parked inside `execute` wakes or a replay-safe invocation is retried. Pi also offers a gate in `beforeTool`, which runs again if the call parked there before reaching `execute`. <Source repo="pi" file="packages/durable/README.md" />
+
+Core installs the definitions for questions, delegation, routines, direct messages and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s model, thinking level and any project binding. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
+
+The `pilot.direct-messages` extension registers a reply task. For both private replies and routine posts, Core uses Pi to remember the submission and the state of delivery. The host supplies the function that makes the HTTPS request to Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/telegram.ts" />
+
+Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. An eligible top-level chat can offer **Resume response** after that final reply, a turn or output limit, a stop or a model failure that left visible text. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
+
+The delegation tests launch two children without a workspace, keep the parent responsive, and reject cancellation from an unrelated chat. Another test puts a child at an approval gate while its scheduled parent waits. These cases separate task ownership, capacity and workspace permission. <Source file="packages/core/test/delegation.test.ts" />
+
+</DeepDive>
+
+## A Pilot chat fits inside Pi’s store
+
+<Figure caption="Open a box to see what it holds. The chat’s title and current model share a conversation identity, but live in different documents." wide>
+  <Explorer id="chat-records" title="The records behind one chat" root={chatRecords} start="metadata"
+    relations={[
+      { from: 'metadata', to: 'pi-docs', label: 'Chat metadata and pi.agent settings are saved together' },
+      { from: 'session-docs', to: 'chat', label: 'A creation receipt points to the conversation' },
+      { from: 'routine-doc', to: 'app-work', label: 'The schedule document identifies the current alarm' },
+      { from: 'publication', to: 'custom', label: 'Remembers the published entry ID' }
+    ]}
+  />
+</Figure>
+
+Go back to the title you changed. It lives in `pilot.chat`, a conversation-scoped <Term id="document">document</Term>, meaning that each conversation can have its own value under that name. The current model lives in Pi’s `pi.agent`. At creation Pilot writes both in the same <Term id="commit">commit</Term>. Pilot defines its durable chat records using Pi’s documents, <Term id="entry">entries</Term>, <Term id="signal">signals</Term>, and <Term id="task">tasks</Term>. <Source file="packages/core/src/chat.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+`durable.sqlite` is the conversation store. Passkey records use a separate SQLite file, and uploaded originals use files of their own. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest of the data directory. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+</Aside>
+
+The client gets a <Term id="conversation-snapshot">conversation snapshot</Term>, a JSON view Pilot builds from those records. The title comes from `pilot.chat`, the chosen model comes from `pi.agent`, and the partial text comes from `pi.live`. The snapshot shows the chat’s location and flags a missing binding. After a switch it also includes the <Term id="workspace-revision">workspace revision</Term>. A saved artifact appears as card metadata. Separate requests fetch the contents for download or, for HTML, preview. The shared shapes live in `contracts.ts`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
+
+One tool ends a turn by asking you for a choice. With `pilot.questions` enabled, a web message can allow `ask_user` to ask up to three questions. Pilot sends the form to the browser as `questions` on the message and points to it with `pendingQuestionId`. Your response becomes a `pilot.question-answer` entry. An [approval](/handbook/approvals-and-yolo/) works differently. It wakes a waiting tool. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/view.ts" />
+
+<DeepDive title="How broader state fits into the same record types">
+
+Search and cost tell you how the product reads the store. Pilot builds its own search index from transcript entries. For session statistics, it reads Pi’s usage ledger and assembles the numbers it exposes to the client. The context meter comes from a separate calculation in the snapshot, using the model’s context limit and a measurement that combines reported usage and Pi AI’s token estimates as available. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/core/src/context-window.ts" />
+
+```ts title="packages/core/src/chat.ts" source
+export type WorkspacePin = {
+  project?: string; projectScope?: string; location?: WorkspaceChoice;
+  workspaceRevision?: number;
+};
+// …
+export type Metadata = WorkspacePin & {
+  // …
+  routineWorkspace?: WorkspacePin;
+  switchedSinceRun?: true;
+  // …
+  pinnedAt?: number;
+  // …
+};
+export const Chat = defineDoc<Metadata>({
+  kind: 'pilot.chat', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
+  initial: () => ({ title: 'New conversation', archived: false, createdAt: 0, deadline: 0 }),
+  checkpointWhen: () => true
+});
+```
+
+A document can belong to a task or to the session that holds the conversations. A publish call records the entry ID in its task-scoped `pilot.published-artifact` document, so a replay can return the original ID. The session-scoped `pilot.chat-creation` document family keeps a receipt per keyed creation. The input signature and the resulting chat ID are recorded in the creation commit. If Pilot first has to open a project, it can reserve the signature and location in an earlier commit. `pilot.delegation-slots` holds the owner task IDs occupying worker capacity across the session. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+
+A `pilot.workspace-decision` signal carries the answer to an approval. `pilot.routines-changed` wakes an alarm a routine edit superseded. The `pilot.routine-alarm` task can commit a scheduled input, and `pilot.delegated-task` owns the separate worker conversation. Pilot sends `pilot.delegation-change` to wake the supervisor for a new assignment or notify a waiting tool when one finishes. [The data model](/handbook/the-data-model/) follows the identifiers that connect these records. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/workers.ts" />
+
+</DeepDive>
+
+<Callout type="try" title="Trace the title through the view">
+
+Find `Chat` in `packages/core/src/chat.ts`. Open `summary()` in `packages/core/src/view.ts` and find the `title` it takes from `meta`. Then follow the model setting from `pi.agent` into that same return value. The browser gets the two fields side by side. <Source file="packages/core/src/view.ts" />
+
+</Callout>
+
+How do those records reach the screen after you send a message? [Follow one message](/handbook/follow-one-message/) starts at Send and follows the request all the way back to the browser.
+
+<Recap>
+
+- Pi supplies primitives for the transcript, model calls, tools, and recovery. Pilot composes them into a signed-in workspace with its own rules.
+- Installing an extension makes its definitions available. Pilot selects extensions per chat, checks cancellation and workspace permissions at execution, and routes project calls using the binding for that run.
+- Pilot’s durable chat state uses Pi’s record types, and Pilot projects those records into the browser’s JSON view.
+
+</Recap>
+
+<Quiz id="pilot-quiz" questions={[
+  { q: 'A project tool wakes after its workspace binding changes. What prevents it from acting in the replacement workspace?',
+    options: ['The original declaration is enough', 'Pilot rechecks the saved binding at execution', 'The browser decides from cached settings'],
+    answer: 1, why: 'The runtime wrapper checks the current workspace against the saved binding whenever execute runs, including a wake.' },
+  { q: 'Where can Pilot save a chat title and configure its model together?',
+    options: ['In one Pi commit touching two documents', 'In a browser session cookie', 'In a schema migration that makes a table for the chat'],
+    answer: 0, why: 'Pilot puts the title in pilot.chat and configures the model in pi.agent through the same transaction.' },
+  { q: 'The same edit tool is offered for Docker and This machine. Which piece changes with the location?',
+    options: ['Pi’s transcript entry format', 'The model provider’s tool protocol', 'Pilot’s implementation of the project operations'],
+    answer: 2, why: 'Pi supplies the edit schema. Pilot routes the same replacements to a local runner, a runner over SSH or a Docker container.' }
+]} />

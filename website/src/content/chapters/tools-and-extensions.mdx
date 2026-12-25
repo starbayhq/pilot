@@ -1,0 +1,292 @@
+---
+terms:
+  - id: host-extension
+    term: Host extension
+    definition: A named bundle the Pilot host can load to provide tools, prompt sections, runtime hooks or HTTP routes.
+  - id: hosted-search
+    term: Hosted search
+    definition: Web search that the model provider runs while generating an answer.
+---
+
+export const clockRound = {
+  lanes: [
+    { id: 'model', label: 'Model', layer: 'outside' },
+    { id: 'pi', label: 'Pi Durable', layer: 'pi' },
+    { id: 'core', label: 'Pilot core', layer: 'core', sub: 'index.ts' },
+    { id: 'clock', label: 'Clock', layer: 'server', sub: 'clock.mjs' }
+  ],
+  steps: [
+    { from: 'pi', to: 'model', label: 'Offer tools', title: 'Pi describes the clock tool', body: 'The conversation’s saved extension selection includes `example.clock`. Pi sends the tool’s name, description, and argument schema.' },
+    { from: 'model', to: 'pi', label: 'Call', kind: 'reply', title: 'The model asks for the current time', body: 'It returns a call to `current_time` with an empty object for arguments.' },
+    { from: 'pi', to: 'pi', label: 'Record', kind: 'self', title: 'Pi records the call', body: 'The tool has a task of its own. Pi commits its intent before running the handler.' },
+    { from: 'pi', to: 'core', label: 'Execute', title: 'The wrapper checks execution state', body: 'Pilot rejects a canceled delegated task. Workspace tools also check the current binding and approval before executing.' },
+    { from: 'core', to: 'clock', label: 'Read time', title: 'The handler reads the host clock', body: 'The module’s JavaScript runs in the Pilot process and formats the time as a UTC string.' },
+    { from: 'clock', to: 'core', label: 'Output', kind: 'reply', title: 'The handler returns through the wrapper', body: 'The UTC string comes back as a text item in the tool output.' },
+    { from: 'core', to: 'pi', label: 'Tool result', kind: 'reply', title: 'Pi records the tool result', body: 'The wrapper returns the handler’s output to Pi.' },
+    { from: 'pi', to: 'model', label: 'Tool result', title: 'The next model request includes the result', body: 'The model has the time it asked for and can put it into the reply.' },
+    { from: 'model', to: 'pi', label: 'Answer', kind: 'reply', title: 'The model writes an answer', body: 'The chat gets the model’s text. The measurement came from the host.' }
+  ]
+};
+
+export const searchRound = {
+  lanes: [
+    { id: 'core', label: 'Pilot core', layer: 'core' },
+    { id: 'pi', label: 'Pi', layer: 'pi' },
+    { id: 'provider', label: 'Provider', layer: 'outside' },
+    { id: 'host', label: 'Hono', layer: 'server', sub: 'app.ts' },
+    { id: 'tab', label: 'Browser', layer: 'browser' }
+  ],
+  steps: [
+    { from: 'pi', to: 'core', label: 'Request hook', title: 'Pi has a provider request ready', body: 'Pi invokes the selected search extension’s hook. Pilot checks the model and request for search compatibility.' },
+    { from: 'core', to: 'pi', label: 'Add search', kind: 'reply', title: 'Pilot adds the provider’s search declaration', body: 'On a compatible OpenAI Responses request, the added type is `web_search`. Pilot removes the fallback search declaration and keeps the other functions.' },
+    { from: 'pi', to: 'provider', label: 'Generate', title: 'The provider receives one generation request', body: 'The provider can decide to search while generating its answer.' },
+    { from: 'provider', to: 'provider', label: 'Search', kind: 'self', title: 'The provider handles the search', body: 'The search runs outside the Pilot host, within the provider’s generation.' },
+    { from: 'provider', to: 'pi', label: 'Provider events', kind: 'event', title: 'The provider streams progress', body: 'The search events belong to the same generation as the answer.' },
+    { from: 'pi', to: 'core', label: 'Observe event', title: 'An adapter observes the raw provider events', body: 'Pi’s provider stream calls Pilot’s observer, which tracks search status and collects URL citations.' },
+    { from: 'core', to: 'pi', label: 'Live metadata', kind: 'event', title: 'Pi receives the activity on a partial message', body: 'Pilot’s stream wrapper can publish search activity before any answer text arrives.' },
+    { from: 'core', to: 'host', label: 'Live view', kind: 'event', title: 'Core projects the activity', body: 'Core reads Pi’s live message and exposes `liveSearches` on the conversation snapshot that Hono watches.' },
+    { from: 'host', to: 'tab', label: 'Live activity', kind: 'event', title: 'Hono streams the update', body: 'The browser can show the search activity before the answer text.' },
+    { from: 'core', to: 'pi', label: 'Final metadata', kind: 'event', title: 'Search activity travels with the answer', body: 'Pilot attaches the observed searches and sources to the assistant message that Pi saves. Core includes the recorded sources when it projects the transcript again.' }
+  ]
+};
+
+<Lede>
+
+Ask Pilot how much memory the Pilot host has free. With a tool-capable model and the default extensions, the model can request `system_overview`, and Pilot can give it a fresh measurement. Read the call from both sides and you’ll see where the model hands the job to ordinary code, and where Pilot decides whether that code may run.
+
+</Lede>
+
+<Learn>
+
+- Follow a tool from the host configuration into a model request.
+- Tell what makes a tool visible and what makes its execution permissible.
+- Read a small custom extension and find the built-in bundles.
+- Follow a documentation lookup from Pilot to the service that handles it.
+
+</Learn>
+
+## One tool call crosses from a model to code
+
+<Figure caption="Follow a clock call across the model request, the execution check, and the next request. The host supplies the measured value." wide>
+  <Walkthrough id="clock-round" title="One tool round" {...clockRound} />
+</Figure>
+
+A *tool* gives the model a named operation to request. It has a description, a JSON Schema that describes valid arguments, and the function `execute()` that does the work. The model gets the declaration. When it replies with a call, Pi coerces and validates the arguments, then runs the handler through Pilot’s check. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
+
+A <Term id="host-extension">host extension</Term> is how the host bundles these operations. It can also supply sections of the model’s prompt. The clock example is one extension with one tool. Its whole handler fits on screen, which makes it a good place to see what the host owns. <Source file="packages/server/src/extensions.ts" /> <Source file="examples/tools/clock.mjs" />
+
+```js title="examples/tools/clock.mjs" source
+export default {
+  name: 'example.clock',
+  tools: [{
+    name: 'current_time',
+    description: 'Get the current UTC date and time.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    async execute() {
+      return { output: [{ type: 'text', text: new Date().toISOString() }] };
+    }
+  }]
+};
+```
+
+The name `example.clock` is what the operator enables and the host grants. The model asks for `current_time`. Its only valid arguments are an empty object, and its result is the UTC time as text. Pi gives the result back to the model so it can answer in the context of your question. <Source file="examples/tools/clock.mjs" /> <Source repo="pi" file="packages/durable/README.md" />
+
+<Aside>
+
+A tool’s `output` goes to the model. A tool can also return `details` for the interface, such as the ID needed to open a specialist’s transcript. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/workers.ts" />
+
+</Aside>
+
+## The host selects the agent’s capabilities
+
+Start at `[extensions]` in `config.toml`. Use `add` to extend the defaults and `disabled` to remove capabilities. For an exact allowlist, use `enabled` alone. Put the path to your own module in `[extensions.modules]`. For <Term id="mcp">MCP</Term>, point `[mcp]` to a JSON file of service endpoints. At startup the host imports selected modules and discovers selected services. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+
+Core selects the loaded host capabilities for the shared agent. `grants()` adds enabled delegation and routine tools to top-level chats except those using OpenCode Go. Children receive the same ordinary capabilities but cannot delegate or manage routines. The server rejects a host list that includes both `pilot.project-read` and `pilot.coding`, because both supply `read`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Pilot’s project tools also need an open <Term id="workspace-location">location</Term> and a matching workspace binding. Core’s `grants()` selects tools for the run’s workspace. A [routine](/handbook/routines/) can still use the project it was scheduled in after a switch. The host registers one bundle per enabled project extension, even when multiple locations are open. The host routes each call to the run’s location. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) follows the tools to the directory where they run. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+<Callout type="key" title="Workspace checks run at execution too">
+
+Pi uses the saved extension selection and caller rules to decide which tools to offer. At execution, Pilot checks a delegated task’s cancellation marker. Project calls also require a current binding, a tool supported by that location, and any required approval. <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+A parked call can wake, and a replay-safe call interrupted in progress can execute again. Pi can enter `execute()` without repeating its earlier `beforeTool` hook. Pilot therefore checks workspace state at the execution boundary, where it can reject a stale binding or ask for approval under the current scope. <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="Where the current policy rejects a saved call">
+
+Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. Project `read` and local job inspection (`background_jobs`) run without approval. Other project tools need approval for the bound workspace or a matching YOLO grant. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" />
+
+`grants()` omits project extensions when the chat has no current binding. With a binding, it removes tools absent from that location’s `toolNames` from the model request. `createTurnContext()` describes the workspace for this turn. <Source file="packages/core/src/turn-budget.ts" /> On execution, Core supplies `executionLocation` and the project’s scope in `developmentProject`. The host’s `route()` rechecks the open location and scope, then calls that location’s implementation. The shared Bash, job and clone definitions live in `project-tool-definitions.ts`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+
+When the process dies in the middle of a tool invocation, Pi reruns it on recovery if it is declared `replay: 'safe'`, within its restart limit. An unmarked or replay-unsafe call produces an interrupted result. Repeated interruption of a replay-safe call can instead end with `restart_limit`. Follow the recoverable records in [Durable by default](/handbook/durable-by-default/). <Source repo="pi" file="packages/durable/README.md" />
+
+</DeepDive>
+
+## The built-ins cover different jobs
+
+| Extension and package | Tools and availability |
+| --- | --- |
+| `pilot.questions` (core) | `ask_user`. **Default on.** A client can allow the agent to ask questions during an interactive reply. |
+| `pilot.delegate` (core) | `delegate`, `continue_delegate`, `delegation_status`, `wait_delegate`, `cancel_delegate`. **Default on.** Top-level chats except OpenCode Go. |
+| `pilot.system-diagnostics` (server) | `system_overview`, `top_processes`, `service_status`, `listening_port`, `service_logs`. **Default on.** |
+| `pilot.web-artifacts` (core) | `publish_web_artifact`, `read_web_artifact`. **Default on.** |
+| `pilot.workspace` (core) | `workspace_list`, `workspace_search`, `workspace_read`. **Default off.** |
+| `pilot.project-read` (server) | `read`, `ls`, `find`, `grep`. **Default off.** Enable without `pilot.coding`. |
+| `pilot.coding` (server) | `read`, `edit`, `write`, `publish_file`. **In the default list.** Pilot with a current workspace binding. <Source file="packages/server/src/project-coding.ts" /> |
+| `pilot.bash` (server) | `bash` at each location. **This machine** adds `bash_background`, `background_jobs` and `stop_background_job`. **Docker** adds `git_clone` if `allow_git_clone` is enabled. **In the default list.** Requires a current binding. <Source file="packages/server/src/project-tool-definitions.ts" /> |
+| `pilot.web-search` (core) | Provider request hook. **Default on.** Pilot, with a compatible model and request. |
+| `pilot.public-web` (server) | `search_public_web` offers Exa when hosted search is unavailable. `read_url` reads a page through Jina Reader. **Default on.** Pilot can use both without a web-service API key. |
+| `pilot.clock` (server) | `current_time`. **Default on.** A fresh UTC reading. |
+| `eclipse` (server) | **Default on.** Serves [Eclipse Notes](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) over HTTP to signed-in browsers. Adds no model tools. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> |
+| `codemode` (Pi Durable) | `codemode`. **Default off.** |
+| `pilot.routines` (core) | `create_routine`, `list_routines`, `update_routine`, `pause_routine`, `delete_routine`. **Default on.** Top-level chats except OpenCode Go. The alarm and channel notification task definitions stay installed when the tools are disabled. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `pilot.direct-messages` (core) | **Installed by core.** Defines the background reply task for [Telegram private messages](/handbook/telegram/). The host enables the receiver with `telegram.dm_user_id`. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/server/src/host.ts" /> |
+| `pilot.turn-budget` (core) | Model request and tool hooks. **Installed by core.** `grants()` attaches it when applying the conversation’s host grants. It warns as tool rounds run low and reserves a final text answer. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
+
+On a fresh installation the host starts with ten built-in extensions and the Eclipse notebook module. It then applies `add` and `disabled`. A strict `enabled` list replaces the defaults and logs a warning. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how to keep a separately installed Eclipse module. <Source file="packages/server/test/extension-config.test.ts" />
+
+`pilot.workspace` needs `workspace_root`. To use `pilot.project-read`, set `coding_root` and disable `pilot.coding`. Disable `pilot.bash` as well to remove shell access. Docker works with the default project tools and a backend table. Locations stay off until enabled in Settings. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+<Aside>
+
+Core reserves its delegation, question, routine, direct-message and turn-budget extension names and the tool name `ask_user`. [The core runtime](/handbook/the-core-runtime/#the-limits-count-different-kinds-of-work) explains what the budget hooks count. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+
+With **This machine**, project commands run as the Pilot service user and can read its files, including chats and the saved model login. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+</Aside>
+
+`publish_file` passes through the workspace approval gate and attaches a copy of a project file to the chat. [Files in, artifacts out](/handbook/files-and-artifacts/) follows project file downloads and web artifacts. [Routines](/handbook/routines/) follows a schedule saved through chat or the editor, then dispatched by the alarm. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+**Questions.** When the model needs a decision about the work, it can end the reply with one to three questions. Choose an option or type an answer. **Skip** hides the form without sending anything. An answer states a preference. Project commands still go through [workspace approval](/handbook/approvals-and-yolo/). <Source file="packages/web/src/lib/QuestionPanel.svelte" />
+
+<DeepDive title="When a tool becomes available">
+
+The browser sends `allowQuestions: true`. The model must call `ask_user` alone. Each question allows up to 240 characters, with either no options or two to four distinct choices. A successful call ends the turn, so the reply clock stops. Scheduled prompts, Telegram messages and delegated tasks cannot ask this way. <Source file="packages/core/src/questions.ts" />
+
+At first the model sees just `delegate`, `create_routine` and `list_routines` from the delegation and scheduling bundles. Starting a task reveals the controls for waiting, checking, continuing and canceling it. Saving the first routine reveals its controls. Changes through chat need the routine’s current revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" />
+
+</DeepDive>
+
+**Host diagnostics.** `system_overview` reads from Node’s system APIs. The other probes start fixed executables, such as `/bin/ps` for the process list on macOS and Linux. The model can choose memory or CPU as the sort order. Inputs such as a port number or service name are bounded by the tool schema. On macOS and Linux, the host also uses diagnostics to [check a service on a schedule](/handbook/routines/#a-service-check-can-leave-the-chat-quiet). <Source file="packages/server/src/system-diagnostics.ts" />
+
+<DeepDive title="How the diagnostics keep inputs inside a probe">
+
+`runDiagnosticCommand()` uses `execFile` with an executable and an argument array. It supplies a reduced environment and a 5-second timeout, returns standard output, and reports command failures without raw stderr. An aborted call propagates cancellation. For a service lookup, the tool schema bounds the name and scope. The Linux probe requests four fixed systemd properties and puts the unit after `--`. On macOS the parser extracts selected status fields from `launchctl` output, which can also contain the service’s environment and command arguments. A few probes place validated values in fixed templates, such as an integer port in the Windows listener query. There is no arbitrary command field in the diagnostic tools. <Source file="packages/server/src/diagnostics-command.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
+
+</DeepDive>
+
+**Code Mode.** When you want memory usage and the busiest processes, `codemode` lets the model write a script that calls the available diagnostic tools and filters their results before returning them. Pi runs that JavaScript in a QuickJS sandbox and treats the calls it makes as nested tool calls. <Source repo="pi" file="packages/durable/README.md" />
+
+<Aside>
+
+Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false` and sets the sandbox memory limit to 64 MiB. Only the model can call delegation tools. The same rule covers `pilot.coding` and `pilot.bash` tools other than `read`. It includes `background_jobs` even though inspecting a job skips approval. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+<DeepDive title="Request time and a fresh clock answer different questions">
+
+`createTurnContext()` adds a `<pilot_request_time>` block before each valid timestamped user message in the model request. It uses that message’s saved timestamp, so an old request keeps its original time across later generations. The transcript stays unchanged. Local echo removes the block from its reply. For a fresh reading after a long task, `current_time` returns the current UTC time. <Source file="packages/core/src/request-time.ts" /> <Source file="packages/server/src/clock.ts" />
+
+</DeepDive>
+
+## The clock can be your first host module
+
+<Callout type="try" title="Wire up the clock in a default setup">
+
+Pilot already supplies `current_time` through `pilot.clock`. To learn how a local module loads, replace that extension with `example.clock`, which defines the same tool name. `add` and `disabled` keep all the other defaults, including future ones. Do not enable both clock extensions in the host list. <Source file="packages/server/src/clock.ts" /> <Source file="config.example.toml" />
+
+```toml title="Illustration: enable the bundled clock example"
+[extensions]
+add = ["example.clock"]
+disabled = ["pilot.clock"]
+
+[extensions.modules]
+"example.clock" = "./examples/tools/clock.mjs"
+```
+
+Restart Pilot and ask for a fresh UTC reading with a tool-capable model. The agent receives the enabled module automatically. Saved chats pick up the current instructions and tool selection on admission. <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+<Callout type="gotcha" title="Importing a module runs its code">
+
+Use code you trust with the service account’s privileges. The module runs on the host at startup as well as when its tools are called. The host grant controls invocation through the model. Startup imports the module before any chat asks to use it. <Source file="packages/server/src/extensions.ts" />
+
+</Callout>
+
+<DeepDive title="What the server expects from a module export">
+
+In production, `start.mjs` checks the module names selected by `enabled` or `add`. When one has a configured path, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. Keep the source and dependencies available. The bundled Eclipse module needs no such switch. <Source file="packages/server/src/start.mjs" />
+
+A module can default-export its extension object, as the clock does, or a function that returns the object. The loader calls a function export with `{ dataDir }` pointing to `extensions/<name>/` inside the private data directory. It checks the export’s shape, requires the exported name to match the selected name, and reports the module and path on failure. <Source file="packages/server/src/extensions.ts" />
+
+The bundled `eclipse` module returns a `fetch` handler. The server registers it in `extensionRoutes` and checks the browser session before forwarding notebook requests. Only modules that supply tools or prompt sections reach Core. Saving a note leaves the model’s prompt unchanged. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
+
+A module can also name a Code Mode namespace so scripts can discover its tools together. Pilot leaves `inlineBudget` at 0, so the prompt lists each namespace in one line and a script looks up a signature with `api()` instead of receiving every declaration. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+</DeepDive>
+
+## Hosted search happens inside the provider request
+
+<Figure caption="Follow a compatible OpenAI request with search enabled. The provider reports search activity during the same generation." wide>
+  <Walkthrough id="hosted-search-round" title="A search inside one generation" {...searchRound} />
+</Figure>
+
+With `pilot.web-search` enabled, a *generation hook* runs on the way to a compatible provider. It adds a search declaration to the request. The provider can then search while producing the answer. That’s <Term id="hosted-search">hosted search</Term>. <Source file="packages/core/src/hosted-search.ts" />
+
+Expand **Web search** in the transcript to see the queries and pages the provider reports. Pilot saves search activity and citations as metadata on the answer. Choose **Copy source links** on an answer to take the links with you. Pilot can include cited URLs in later requests, even after you change providers. <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/web/src/lib/SearchActivity.svelte" /> <Source file="packages/core/src/view.ts" />
+
+<DeepDive title="When adapters add search and what they record">
+
+The selected extension adds search through its generation hook. The adapter is chosen by provider, transport and model ID. OpenAI Responses uses an allowlist and adds `web_search`. It skips minimal reasoning effort and preserves existing search declarations, including preview variants. DeepSeek’s Chat Completions adapter adds `deepseek_web_search` for `deepseek-flash` when the request is compatible. Both skip adding search when `tool_choice` is set to anything other than `auto`. Compaction, Pi’s pass to summarize earlier context, runs without the search grant. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/hosted-search-capabilities.ts" /> <Source file="packages/core/src/responses-search.ts" /> <Source file="packages/core/src/deepseek-search.ts" /> <Source file="packages/core/test/responses-search.test.ts" />
+
+OpenAI reports search items and annotations in its event stream or terminal response. DeepSeek reports hosted activity in choice events and deltas. Pilot deduplicates HTTP and HTTPS citations and drops links with credentials, spaces, control characters, double quotes, angle brackets or backslashes. `readSearchMetadata()` accepts only version 1 of the `pilot` field on the assistant message. <Source file="packages/core/src/contracts.ts" /> When a saved answer contains a search whose last status was running, the transcript shows it as interrupted. <Source file="packages/core/src/responses-search.ts" /> <Source file="packages/core/src/deepseek-search.ts" /> <Source file="packages/core/src/hosted-search-adapter.ts" /> <Source file="packages/core/src/search-metadata.ts" /> <Source file="packages/core/src/view.ts" />
+
+</DeepDive>
+
+## The host can look up a public page
+
+Ask Pilot to check `https://nodejs.org/api/fs.html`. A link alone does not trigger a fetch. If the provider handles search, Pilot leaves Exa out of the request. If the sources it has still lack a detail, `read_url` can send the public URL to Jina Reader and return the page as Markdown. <Source file="packages/server/src/public-web.ts" />
+
+Both web extensions are on by default. When hosted search is unavailable or disabled, `search_public_web` lets the host send a query to Exa for titles, URLs and excerpts. Keep private details out of both queries and URLs. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/config.ts" />
+
+Either web extension can work in a Docker chat. Bash and ordinary file calls still run offline. Both **Settings → Workspace** and **Runtime** show “Shell commands run without network access.” The separately gated `git_clone` uses its own networked stage to bring a repository into the [Docker project](/handbook/the-docker-project/). <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+
+<DeepDive title="What Exa and Jina Reader receive">
+
+When `hostedSearchPayload()` selects hosted search, it removes `search_public_web` from tool declarations, including declarations in the input history. It keeps earlier calls and results. With both routes enabled, the hook records the choice on the generation task. Even if the model calls the old function, `checkSearchFallback()` refuses the call before it reaches Exa. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/index.ts" />
+
+`search_public_web` accepts a nonblank query of up to 400 UTF-16 code units. The host trims it and calls Exa’s `web_search_exa` tool with a JSON-RPC POST to `https://mcp.exa.ai/mcp`. Exa can reply with JSON or a stream of events. For a stream, `readExaReplyEvent()` passes the incoming bytes to Pi AI’s `SseDecoder` and selects the reply with the request’s ID. Pilot then checks the URLs in the first five hits and drops hits that fail validation. Each title is capped at 256 code units and each excerpt at 1,500. Results can include a publication date and mark a shortened excerpt as truncated. <Source file="packages/server/src/public-web.ts" />
+
+`read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends that URL to `https://r.jina.ai/` and sends a GET. The tool returns the normalized URL, up to 24,000 code units of page content and a `truncated` flag. <Source file="packages/server/src/public-web.ts" />
+
+Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
+
+</DeepDive>
+
+The clock supplies its own function, and the public-web extension knows Exa’s tool name in advance. What if your documentation service already offers a lookup tool? [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot learns its name and arguments, and when the model uses `tool_search` to find it.
+
+<Recap>
+
+- The host selects capabilities for the agent. A question can settle a preference, but a project action still needs its own permission.
+- The run’s workspace binding determines which project tools it gets and where their calls run.
+- A custom module supplies host code. Code Mode scripts can call tools made available to them.
+- Hosted search can leave activity and sources on the answer. Exa search and Jina Reader return ordinary tool results through the host.
+
+</Recap>
+
+<Quiz questions={[
+  { q: 'A saved project call wakes after its workspace binding changes. Which check prevents it from using the old approval?',
+    options: ['The original tool declaration', 'The wrapper when Pi re-enters execute()', 'The clock module when it formats its result'],
+    answer: 1,
+    why: 'The wrapper checks the binding and approval scope at execution. Pi can enter it again without running the earlier hook.' },
+  { q: 'You register example.clock under extensions.modules but do not select it with add or a strict enabled list. What happens?',
+    options: ['Pilot imports it because its path is known', 'Pilot imports it when the first chat asks for time', 'Pilot leaves it unloaded'],
+    answer: 2,
+    why: 'The path tells Pilot where to find an enabled module. The resolved extension selection determines what Pilot imports at startup.' },
+  { q: 'Pilot uses read_url in a Docker chat. Which process sends the page URL to Jina Reader?',
+    options: ['The Pilot host running the granted tool', 'The model provider during generation', 'Bash inside the Docker project'],
+    answer: 0,
+    why: 'read_url runs in the Pilot host. That request leaves the Docker shell offline. Hosted search runs separately during model generation.' }
+]} />

@@ -1,0 +1,306 @@
+---
+terms:
+  - id: docker-project
+    term: Docker project
+    definition: Pilot’s project backend that runs commands and file operations in temporary Docker containers with a shared named volume.
+---
+
+export const bashCall = {
+  lanes: [
+    { id: 'chat', label: 'Chat', layer: 'browser' },
+    { id: 'pilot', label: 'Pilot', layer: 'server' },
+    { id: 'docker', label: 'Docker', layer: 'sandbox' },
+    { id: 'bash', label: 'Bash', layer: 'sandbox' },
+    { id: 'disk', label: 'Volume', layer: 'sandbox' }
+  ],
+  steps: [
+    { from: 'chat', to: 'pilot', label: 'Approve', title: 'You let the command run', body: 'Pilot has requested `printf "ready\\n" > status.txt; cat status.txt`. The approval lets Pilot execute that Bash call.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Route Bash', title: 'Pilot checks the chat’s binding', body: 'Core checks the chat’s location and project scope. The host router checks the binding again and calls the Docker implementation of Bash.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Wait for turn', title: 'The call requests the volume lock', body: 'Pilot checks the requested starting directory first. Then the call waits for earlier calls using this open Docker location.' },
+    { from: 'pilot', to: 'docker', label: 'Inspect volume', title: 'Pilot verifies the volume still matches', body: 'It compares the creation timestamp with the value recorded when the location opened. If it matches, Pilot sweeps labeled leftovers before the first create.' },
+    { from: 'pilot', to: 'docker', label: 'Create', title: 'Docker prepares an offline container', body: 'The container uses the pinned image and sees the volume at `/workspace`. Docker creates it with `--network=none`. The command starts in the next step.' },
+    { from: 'pilot', to: 'docker', label: 'Start + attach', title: 'Pilot starts the container and watches its output', body: 'The Docker client stays attached. Inside the container, GNU `timeout` starts Bash and Bash enters the requested directory.' },
+    { from: 'bash', to: 'disk', kind: 'store', label: 'Write file', title: 'Bash writes to the volume', body: 'With no `working_dir` override, the relative path `status.txt` lands at `/workspace/status.txt`.' },
+    { from: 'docker', to: 'pilot', kind: 'event', label: 'Output', title: 'Pilot streams the tool output', body: 'The attached client carries the output of `cat` back to Pilot. As the command runs, Pilot shows the latest output. If the log is long, the final result includes the beginning too.' },
+    { from: 'docker', to: 'pilot', kind: 'reply', label: 'Exit status', title: 'The Docker client returns the exit code', body: 'Pilot checks for cancellation and timeout before returning the status from the container run.' },
+    { from: 'pilot', to: 'docker', label: 'Clean up', title: 'Pilot attempts forced removal before releasing the lock', body: 'Docker can have already removed the container on exit. The named volume still holds `status.txt`.' },
+    { from: 'pilot', to: 'chat', kind: 'reply', label: 'Result', title: 'The chat receives the result', body: 'The successful call reports exit code 0. With `pilot.coding`, a later `publish_file` call can attach `status.txt` from the volume to this chat.' }
+  ]
+};
+
+export const creationArgs = [
+  { text: "'create', " },
+  { text: "'--name', name", id: 'name', label: 'Name this container', body: 'Pilot assigns a name with a random UUID to address the same container at start, clone mount inspection, and cleanup.' },
+  { text: ',\n' },
+  { text: "'--label', `${label}=${volume}`", id: 'label', label: 'Mark the project', body: 'The label `pilot.project=<volume>` makes containers from earlier calls discoverable by the project cleanup.' },
+  { text: ',\n' },
+  { text: "...(interactive ? ['--interactive'] : [])", id: 'stdin', label: 'Keep input open for helpers', body: 'An interactive helper can receive a JSON request on standard input. Ordinary Bash is started without interactive input.' },
+  { text: ',\n' },
+  { text: "'--rm'", id: 'rm', label: 'Remove on exit', body: 'Docker removes the stopped container. The named volume has its own lifetime.' },
+  { text: ', ' },
+  { text: "'--pull=never'", id: 'pull', label: 'Use the image already present', body: 'Container creation cannot pull an image from a registry. Pilot supplies the ID it inspected when the location opened.' },
+  { text: ', ' },
+  { text: "'--init'", id: 'init', label: 'Reap child processes', body: 'Docker puts an init process in the container to forward signals and collect exited children.' },
+  { text: ',\n' },
+  { text: "cloneStage ?\n  '--network=bridge' :\n  '--network=none'", id: 'net', label: 'Keep ordinary calls offline', body: 'Bash and file helpers get no network connection to the outside. Only the staged Git fetch uses Docker’s bridge network.' },
+  { text: ',\n' },
+  { text: "'--read-only'", id: 'root', label: 'Protect the image filesystem', body: 'Docker makes the image’s root filesystem read-only. The project mount and `/tmp` are separate writable mounts.' },
+  { text: ', ' },
+  { text: "'--user=1000:1000'", id: 'uid', label: 'Run as an ordinary user', body: 'The command runs as user and group ID 1000 inside the container. Provision the volume so that user can write to it.' },
+  { text: ',\n' },
+  { text: "'--cap-drop=ALL'", id: 'caps', label: 'Drop Linux capabilities', body: 'Linux capabilities are individual privileges, such as the ability to mount filesystems. Docker drops all capabilities for this container.' },
+  { text: ', ' },
+  { text: "'--security-opt=no-new-privileges'", id: 'priv', label: 'Block privilege gains on exec', body: 'A program the command launches cannot gain privilege through executable file settings such as setuid.' },
+  { text: ',\n' },
+  { text: "'--no-healthcheck'", id: 'health', label: 'Disable image health checks', body: 'Docker skips any health-check command baked into the image. The tool call controls the lifecycle.' },
+  { text: ', ' },
+  { text: "'--pids-limit=128'", id: 'pids', label: 'Cap process and thread count', body: 'The container’s PID limit is 128. A command cannot spawn processes and threads without a bound.' },
+  { text: ',\n' },
+  { text: "'--memory=1g'", id: 'mem', label: 'Cap memory', body: 'Pilot requests a 1 GiB memory limit for the container.' },
+  { text: ', ' },
+  { text: "`--cpus=${cpus}`", id: 'cpu', label: 'Cap CPU use', body: 'Pilot requests up to two CPUs, or the engine’s CPU count if lower. An invalid count yields a one-CPU limit.' },
+  { text: ', ' },
+  { text: "'--log-driver=none'", id: 'logs', label: 'Skip Docker’s log store', body: 'Docker does not save logs through a log driver. Pilot captures output through the attached client.' },
+  { text: ',\n' },
+  { text: "'--env=HOME=/tmp'", id: 'home', label: 'Give programs a temporary home', body: 'Software writing to `$HOME` gets the container’s temporary directory. Those files disappear with the container.' },
+  { text: ', ' },
+  { text: "'--tmpfs',\n  '/tmp:rw,nosuid,nodev,size=256m'", id: 'tmp', label: 'Allocate writable scratch space', body: 'The writable temporary filesystem has a 256 MiB size limit. It disallows setuid and setgid effects and use of device nodes from that mount.' },
+  { text: ',\n' },
+  { text: "'--mount',\n  `type=volume,source=${volume},target=${workspace},volume-nocopy`", id: 'mount', label: 'Attach the project files', body: 'Docker mounts the named volume at `/workspace`. `volume-nocopy` prevents image files at that path from seeding a fresh volume.' },
+  { text: ' +\n  ' },
+  { text: "(cloneStage ? `,volume-subpath=${cloneStage}` : '')", id: 'stage', label: 'Expose only the clone stage', body: 'The networked fetch sees only its fresh subdirectory at `/workspace`. A normal operation sees the volume root.' },
+  { text: ',\n' },
+  { text: "'--workdir', cloneStage ? '/tmp' : workspace", id: 'cwd', label: 'Set the initial directory', body: 'The initial directory is `/workspace` for ordinary containers. Bash can change directory before running your command. The Git fetch starts in `/tmp` and clones into `/workspace`.' },
+  { text: ',\n' },
+  { text: "'--entrypoint',\n  '/usr/bin/timeout', imageId", id: 'entry', label: 'Start the timer before the command', body: 'GNU `timeout` replaces the image entrypoint. The immutable image ID selects the filesystem the container starts with.' },
+  { text: ',\n' },
+  { text: "'--kill-after=2s', `${timeout}s`", id: 'kill', label: 'Limit the command’s lifetime', body: 'GNU `timeout` sends `SIGTERM` when the requested number of seconds elapses, then `SIGKILL` after another two seconds if the command is still running.' },
+  { text: ', ...command' }
+];
+
+export const cloneCall = {
+  lanes: [
+    { id: 'pilot', label: 'Pilot', layer: 'server' },
+    { id: 'offline', label: 'Helper', layer: 'sandbox' },
+    { id: 'git', label: 'Git', layer: 'sandbox' },
+    { id: 'volume', label: 'Volume', layer: 'sandbox' },
+    { id: 'engine', label: 'Docker', layer: 'sandbox' }
+  ],
+  steps: [
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Route clone', title: 'Pilot checks the approved call’s binding', body: 'The host router uses the location and project scope checked by core. The call goes to the Docker implementation of `git_clone`.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Validate', title: 'Check the URL and folder name', body: 'The URL must be HTTP(S) without credentials, query, or fragment. Pilot also rejects whitespace and backslashes in the URL. The destination must be a single new directory name.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Wait for turn', title: 'The clone requests the volume lock', body: 'Pilot holds the lock through staging, fetching, and publishing or cleanup.' },
+    { from: 'pilot', to: 'engine', label: 'Prepare', title: 'Start an offline helper', body: 'Pilot asks Docker to run the helper. It checks that the destination is free and creates a fresh `.pilot-clone-…` directory with mode `0700` at the root of the volume.' },
+    { from: 'offline', to: 'volume', kind: 'store', label: 'Create stage', title: 'The empty stage is ready to mount', body: 'The offline helper sees the full volume so it can check the destination and create the temporary directory.' },
+    { from: 'pilot', to: 'engine', label: 'Create', title: 'Docker prepares the networked container', body: 'Pilot requests bridge networking and mounts the fresh stage at `/workspace` using `volume-subpath`.' },
+    { from: 'pilot', to: 'engine', label: 'Verify subpath', title: 'Check the mount recorded by Docker', body: 'Pilot reads the first mount’s `VolumeOptions.Subpath` from the container configuration. A mismatch stops the fetch before start.' },
+    { from: 'pilot', to: 'engine', label: 'Start + attach', title: 'The Git fetch gets its own network connection', body: 'Docker starts Git’s container and the client stays attached. Git runs with fixed arguments and a cleared environment. Its `/workspace` is the stage.' },
+    { from: 'git', to: 'volume', kind: 'store', label: 'Write checkout', title: 'Git fills the staging directory', body: 'The fetch updates the stage while Pilot streams progress. The publish helper will check the chosen destination again.' },
+    { from: 'engine', to: 'pilot', kind: 'reply', label: 'Exit status', title: 'The exit status decides the next offline action', body: 'Pilot attempts to remove the networked container before proceeding. Success leads to publish. A fetch or publish failure leads to an offline discard attempt before the lock is released.' },
+    { from: 'pilot', to: 'engine', label: 'Publish', title: 'Publish only a successful checkout', body: 'Docker starts a fresh offline helper to check the destination again. If it is still free, the helper renames the stage into place.' },
+    { from: 'offline', to: 'volume', kind: 'store', label: 'Rename stage', title: 'The checkout now has its final path', body: 'The next Bash or file call can use the finished checkout at `/workspace/<folder>` and still runs offline.' }
+  ]
+};
+
+<Lede>
+
+Pilot runs a test and leaves a file called `status.txt`. Its next command can open the file, even though the container that wrote it is gone. Follow the file and you can see the two lifetimes at work in a <Term id="docker-project">Docker project</Term>. The command gets a container for the length of the call. The project gets storage it can come back to.
+
+</Lede>
+
+<Learn>
+
+- Follow one Bash command from approval to cleanup.
+- Locate the files that survive and the scratch files that disappear.
+- See how a file edit and an optional Git clone reach the volume.
+- Read the isolation settings and tell what Pilot checks when it opens the location.
+
+</Learn>
+
+## The volume carries files from one container to the next
+
+<Callout type="plain" title="A work order and a parts bin">
+
+A work order gets one turn at the bench. The bench is cleared when the job ends, and the next job picks up the pieces left in the parts bin. The bench is the container. The bin is the named volume Docker attaches to it.
+
+</Callout>
+
+In [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) you saw how the operator describes the Docker destination in `[extensions.project_shell]`. Set the image and volume there. The default coding and Bash bundles already include the tools you need. Restart Pilot, then enable the <Term id="workspace-location">location</Term> in **Settings → Workspace** and use **Docker** in a new Pilot chat. If workspace settings are missing, Docker stays disabled until you enable it, even with an existing database. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Give Pilot the name of a prepared Linux image and a named <Term id="docker-volume">Docker volume</Term>, storage managed by Docker. The image supplies the starting filesystem and needs `/bin/bash` for Bash calls, Node.js for file operations, and GNU `/usr/bin/timeout` for both. The volume needs to be writable by container UID and GID `1000:1000`. The Docker CLI runs on the Pilot host, while the selected engine runs the containers and stores the volume. The engine may be on a separate machine. It mounts the volume at `/workspace` for ordinary operations. <Source file="docs/deployment.md" /> <Source file="packages/server/src/project-shell.ts" />
+
+<Aside>
+
+Docker’s *engine* is the service that creates containers and manages their volumes. Pilot asks it to do that work through the `docker` command. <Source file="packages/server/src/project-shell.ts" />
+
+</Aside>
+
+<Callout type="key" title="Save the files you will need under /workspace">
+
+A command can write a build artifact there and the next command can use it. Files in `/tmp` disappear with the container. A process started by the command has the container’s lifetime. <Source file="packages/server/src/project-shell.ts" />
+
+</Callout>
+
+If a call discovers that the pinned volume or image is gone, Docker stays enabled and Settings shows **Unavailable**. After fixing the cause, choose **Retry connection** in **Settings → Workspace**. Pilot checks the engine, volume, and image again. Existing chats can use a matching project. If the probe finds a replacement with a different identity, select Docker in a new chat. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/test/isolated-project.test.ts" />
+
+<DeepDive title="Opening the location pins the image and checks the named volume">
+
+`loadWorkspaceLocations` probes the Docker location as it opens, including at startup if it is enabled or when you enable it in Settings. A failed probe leaves a new enable request unsaved. Fix the cause and click **Save changes** with Docker selected again. If a configured location fails its startup probe, it stays selected and Settings shows the backend error with a **Retry connection** button. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+`createProjectTools` asks in parallel for the engine’s CPU count, the volume’s description, and the image’s OS and ID. The image must report Linux and a `sha256:` image ID. The volume must match the configured name, have a local driver and local scope, have no driver options, and report a nonempty creation timestamp. Pilot takes the SHA-256 hash of the JSON array `[imageId, volume, createdAt]` as a hex string for the workspace scope used when matching approvals. Enabling clones appends `git_clone` to that array. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows that match. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/core/src/index.ts" />
+
+Before each container creation, `checkVolume()` verifies the volume again and `run()` compares its creation timestamp. If Docker reports the volume missing, its details fail validation, or its timestamp changed, Pilot marks the open location **Unavailable**. Rebuilding an image tag leaves the old image ID in use. If Docker reports that pinned image missing during container creation, Pilot marks the location unavailable too. An ordinary command failure leaves the binding open. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/test/project-shell.test.ts" />
+
+Before the first create, Pilot checks the volume and removes leftover containers with the same `pilot.project=<volume>` label. The runtime already holds the store lock, so a second Pilot process opening the same store cannot run that cleanup. The lock covers the store, while the cleanup label identifies containers by volume name on the engine. Pilot attempts `docker rm --force --volumes` in `finally`, even after Stop or failure. Any error from that removal marks the location to sweep again before the next create, including an error because `--rm` has already removed the container. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/core/src/index.ts" />
+
+Core saves `projectScope` when you create a Docker chat or switch a chat to Docker. `boundWorkspace()` requires that scope to match the open location. Enabling a replacement in Settings leaves old bindings unchanged. <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## One Bash call gets one container
+
+The Docker entry in **Settings → Workspace** and the **Runtime** panel for a Docker chat show “Shell commands run without network access.” Ordinary file operations use the same offline container setup. <Source file="packages/web/src/lib/workspace-choice.ts" /> <Source file="packages/server/src/project-shell.ts" />
+
+<Figure caption="Follow the command that writes status.txt. The file is already in the volume when the container exits." wide>
+  <Walkthrough id="docker-bash" title="An approved Bash call" {...bashCall} />
+</Figure>
+
+After approval, Pilot routes the call to the location’s Bash tool, which checks where the command should start and requests the volume lock. `exclusive` uses `locks.request` from `node:worker_threads` with a name for this open backend. Calls run one at a time in the order they reach the lock. If you press **Stop response** while your call waits, its abort signal takes it out of line and earlier calls can finish. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-shell.ts" />
+
+Docker prepares the container with `docker create`. Pilot then asks Docker to start the container and attach to it, which means the client stays connected to the command’s output. You can follow the latest lines as they arrive. If the log overflows, the result keeps the beginning and end so you can see both the first errors and the final count. When a command finishes within its time allowance, Pilot reports its exit code, the number a program returns to say whether it succeeded. Pilot attempts cleanup before the next call can take its turn. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+
+<Callout type="try" title="See the directory from inside the call">
+
+In a Docker project chat, ask Pilot to run `pwd` with no working directory override. The result is `/workspace`, the mount point inside the container. That path is where the command sees the files, regardless of where the engine stores the volume. <Source file="packages/server/src/project-shell.ts" />
+
+</Callout>
+
+
+Suppose your next call runs a build and saves its output under `/workspace/build`. Open a new chat with the same Docker project and ask Pilot to list that folder with Bash. Docker will start another container and attach the volume again. That call can see the build output. If the build wrote its cache under the container’s default home, it wrote to `/tmp`, and the new call starts with fresh temporary storage. <Source file="packages/server/src/project-shell.ts" />
+
+File tools and Bash start from the image Pilot inspected, so changing the image tag alone does not change the programs the next call will find. <Source file="packages/server/src/project-shell.ts" />
+
+<Aside>
+
+An *image* supplies the container’s programs. A *mount* makes storage visible at a path inside it. Here the same volume appears at `/workspace` in successive containers. <Source file="packages/server/src/project-shell.ts" />
+
+</Aside>
+
+<DeepDive title="What Docker receives when Pilot creates the container">
+
+<Figure caption="Select an argument to see how it shapes the container. The text is the argument array from createArgs." wide>
+  <Anatomy id="create-args" title="Arguments to docker create" lang="ts" parts={creationArgs} source={{ file: 'packages/server/src/project-shell.ts' }} />
+</Figure>
+
+The flags restrict commands inside the tool container. The Pilot service account itself runs the Docker client and can ask the engine to create other containers. On a rootful engine, one running with root privileges, that access is root-equivalent. The deployment guide recommends rootless Docker or a dedicated engine. The named volume also has no size limit set by Pilot, so its files can compete for disk space with chat storage when the two share a filesystem. <Source file="docs/server.md" /> <Source file="docs/deployment.md" />
+
+</DeepDive>
+
+<DeepDive title="How Bash enters the directory and how Pilot recognizes a timeout">
+
+`working_dir` defaults to `.`. Pilot resolves it against `/workspace` and rejects a normalized path outside the project. Inside the container the prelude exits with code 2 if the path is missing or isn’t a directory. Otherwise it changes into it with `cd -P`, clears `OLDPWD`, then replaces itself with Bash so the command is interpreted by `bash -c` without profile or rc files. The requested path is checked lexically before the call. The prelude follows the physical directory when it changes into it, and the container supplies the filesystem boundary. <Source file="packages/server/src/project-shell.ts" />
+
+```ts title="packages/server/src/project-shell.ts" source
+const shell = projectShell(async ({ command, cwd: directory = '.', timeout }, onOutput, ctx) => {
+  const cwd = posix.resolve(workspace, directory);
+  if (cwd.includes('\0') || (cwd !== workspace && !cwd.startsWith(workspace + '/'))) {
+    throw new Error('Use a working directory inside /workspace.');
+  }
+  const args = ['/bin/bash', '--noprofile', '--norc', '-c', enter, 'bash', cwd, command];
+  // …
+}, allowClone ? [gitClone] : []);
+```
+
+Bash accepts a timeout from 1 to 3,600 seconds and defaults to 60. The attached client uses the command allowance through `withWorkspaceToolTime`, with a client timeout three seconds longer than the command timeout. Queueing, volume checks, and `docker create` precede that allowance and count against the response deadline. Cleanup follows the attachment. Each Docker CLI management call has a 60-second timeout and a 1 MiB output buffer limit. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/core/src/index.ts" />
+
+The elapsed-time check starts immediately before attachment, after creation and any mount check. Pilot checks for cancellation first, then reports a timeout if the attached client timed out, or if the client returned exit code 124 or 137 and at least the requested number of seconds elapsed. A command that exits before the deadline with 124 or 137 still reports that exit code. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/test/project-shell.test.ts" />
+
+The live view retains the tail, up to 50 KiB or 2,000 lines. For a longer log, `projectShell()` returns up to 4 KiB or 200 lines from the start, `[... output omitted ...]`, then up to 12 KiB or 1,000 lines from the end. A nonzero exit marks the result as an error. <Source file="packages/server/src/project-tool-definitions.ts" />
+
+</DeepDive>
+
+## One edit gets one container
+
+Suppose Pilot wants to replace two lines in `importer.test.ts`. It sends both replacements to one Node.js helper inside the container. The helper checks each against the original file. If either match is missing, ambiguous or overlaps the other, the whole batch fails and the file stays as it was. Pilot holds the volume lock throughout. <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-shell.ts" />
+
+Ask Pilot to attach the saved `status.txt` and it can call `publish_file` with that relative path. After approval or a matching YOLO grant, the tool reads the file under the volume lock in a fresh offline container. Pilot saves the bytes with the chat and serves the download from its store. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the copy after it leaves the volume. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+<Aside>
+
+A symbolic link redirects a path. A hard link gives the same file another name. The file helper declines symlinks and regular files with multiple hard links. <Source file="packages/server/src/project-files.mjs" />
+
+</Aside>
+
+<Callout type="gotcha" title="The file tools and Bash have different limits">
+
+The file helper refuses paths with a `.git` component and caps reads, writes, and publication at 512 KiB per file. An approved Bash command uses the container’s filesystem permissions and can handle larger files or run Git. <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-coding.ts" />
+
+</Callout>
+
+<DeepDive title="What travels to the Node.js file helper">
+
+`projectCoding()` rejects blank paths, NUL bytes and paths over 4 KiB at every location. For Docker, Pilot sends a path relative to `/workspace` to `project-files.mjs`. The helper accepts up to 1 MiB of input JSON for reads and 6 MiB plus 64 KiB for writes and edits. It rejects the project root, paths outside it and any `.git` component. Reads return base64. Writes carry text, and edits carry pairs of `oldText` and `newText`. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-files.mjs" />
+
+The `read` tool tries the literal path first. A text page holds up to 2,000 lines or 50 KiB. For `edit`, spaces count and a near match can only suggest a line to read. The helper preserves the byte order mark and the file’s line endings. It refuses mixed line endings or a file that changed before the final check. <Source file="packages/server/src/project-files.mjs" />
+
+Each file operation gets 15 seconds inside the container and an 18-second host attachment timeout. The Docker adapter ends the attached client’s stdin after sending the request and returns its output on a zero exit code. The shared `projectCoding` adapter checks the 512 KiB write limit before sending the request and parses the helper’s JSON reply. It turns a missing file into a `FileError` with code `not_found`. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+The worker pins each parent as its working directory before resolving the next component. After changing directory, it checks the device and inode against the directory it inspected. A read opens the target with `O_NOFOLLOW` and checks the open file again. It fails if the byte count differs from the initial size or if a second check detects a size or change-time difference. <Source file="packages/server/src/project-files.mjs" />
+
+For a write, the worker creates missing parents and stages a file with mode `0600` beside the destination. When replacing an existing regular file, it copies the file’s `0777` permission bits before renaming the staged file into place. <Source file="packages/server/src/project-files.mjs" />
+
+```js title="packages/server/src/project-files.mjs" source
+const target = await projectFile(path, content !== undefined);
+let bytes, original;
+if (content === undefined) {
+  const file = await read(target);
+  if (!edits) {
+    console.log(JSON.stringify({
+      data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs
+    }));
+    return;
+  }
+  original = file.info;
+  bytes = editFile(file.bytes, edits);
+} else bytes = Buffer.from(content);
+```
+
+</DeepDive>
+
+## Pilot can look up docs from a Docker chat
+
+The default host list includes two independent web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+
+When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+## A clone gets a network connection and a smaller mount
+
+<Figure caption="The networked container can fill a new subdirectory. An offline helper gives the finished checkout its final name." wide>
+  <Walkthrough id="staged-clone" title="Fetch into a stage, then publish" {...cloneCall} />
+</Figure>
+
+To bring a checkout into the volume, opt into `allow_git_clone = true` with `pilot.bash`. Cloning is off by default. Give Pilot an HTTP(S) repository URL the engine can reach without credentials and an unused folder name. The Git container sees only the fresh staging directory from the project volume. Once Git succeeds, a separate offline operation renames the stage to the destination. Bash and the file tools continue to work offline. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" />
+
+<DeepDive title="How Pilot limits what the networked fetch can see">
+
+The image needs Git for the fetch and Node.js for the staging helpers. The clone requires Docker CLI and Engine support for volume subpaths, which Pilot’s error message identifies as version 26 or newer. Pilot checks the subpath recorded in Docker’s container configuration before start, since an engine can ignore an unfamiliar field. Git runs with a cleared environment and a fixed argument list. An HTTPS URL allows only HTTPS, while an HTTP URL allows HTTP and HTTPS. The command disables system and global Git configuration, hooks, templates, and terminal credential prompts. The fetch gets 3,600 seconds, with the same three-second host attachment margin as Bash. <Source file="packages/server/src/project-shell.ts" />
+
+The clone holds the volume lock across prepare, fetch and publish. The offline helper checks the destination at prepare and again at publish. It refuses a destination it finds occupied. Prepare, publish, and discard each use a fresh offline container with a 60-second command timeout and a 63-second attachment timeout. If you stop the call during preparation, Pilot lets the offline helper finish, checks for cancellation and discards the new directory before starting Git. A failed fetch or publish takes the same cleanup path. Discard runs independently of the canceled call’s signal. If cleanup itself fails, the stage can remain in the volume. <Source file="packages/server/src/clone-stage.mjs" /> <Source file="packages/server/src/project-shell.ts" />
+
+</DeepDive>
+
+If you need `npm install` to reach a registry, [switch the idle chat](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) to **This machine** and use a checkout there. The Docker volume stays behind. For a build in the Docker project, supply the dependencies ahead of time in the image or volume. [The development workspace](/handbook/the-development-workspace/) follows Bash and file helpers in a persistent project folder, where you can also start a service that outlives the call. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
+
+<Recap>
+
+- Docker creates a fresh container for each Bash call or file operation. The named volume at `/workspace` keeps saved files.
+- The volume lock orders access across chats sharing the open location. Commands stream output and release their turn after the cleanup attempt.
+- Optional Git clones fetch with only a staging directory mounted, then publish to the volume offline.
+
+</Recap>
+
+<Quiz id="docker-project-quiz" questions={[
+  { q: 'One Bash call saves a report in /workspace and a cache in /tmp. What can the next container read?', options: ['Both files', 'The report in /workspace', 'The cache in /tmp'], answer: 1, why: 'Docker attaches the same named volume to the next container. The temporary filesystem belongs to the call that created it.' },
+  { q: 'A test program prints a message and the attached client returns code 124 long before the deadline. What does the Bash tool report?', options: ['Exit code 124', 'A timed-out project command', 'Success because the command finished early'], answer: 0, why: 'Pilot uses the elapsed time as well as the code to recognize GNU timeout exits. It reports the early 124 as a nonzero exit.' },
+  { q: 'git_clone reports success. Where can the next offline Bash call find the repository?', options: ['Only in the Git container’s memory', 'In the Pilot chat database', 'Under the chosen folder name in /workspace'], answer: 2, why: 'Git fills a staging directory in the volume. An offline helper renames it to the destination before the clone tool returns. Bash still runs offline when it opens the checkout.' }
+]} />

@@ -1,0 +1,71 @@
+import { pilot } from '../data/handbook.ts';
+import { inPilot } from '../data/site.ts';
+
+/** A standalone command reference for readers outside the website. */
+export function cliMarkdown(base: URL): string {
+  const chapter = (slug: string) => new URL(`/handbook/${slug}.md`, base).href;
+
+  return `# Pilot CLI and project commands
+
+Starbay Pilot ${pilot.version} · [Commit \`${pilot.commit}\`](${inPilot()}) · [All chapters](${new URL('/llms.txt', base)})
+
+Pilot has no general-purpose \`pilot\` executable. Run the [pnpm scripts](${inPilot('package.json')}) from the Pilot repository root. Use the [HTTP API](${chapter('http-api')}) to automate chat requests.
+
+## Start a local workspace
+
+Use Node.js \`>=26.13.1 <27\` and pnpm \`12.30.1\`. These commands start a fresh checkout of the revision above.
+
+\`\`\`sh
+git clone ${pilot.repo}.git &&
+  cd pilot &&
+  git checkout --detach ${pilot.commit} &&
+  pnpm install --frozen-lockfile &&
+  pnpm dev
+\`\`\`
+
+Open \`http://127.0.0.1:1969/\`. Enter the token from \`data/access-token\` in the browser. Keep it out of chat and logs. Try [your first chat](${chapter('meet-pilot')}) with **Local echo** without a model account. Remote models receive the conversation context. Web lookups can send queries to Exa and URLs to Jina Reader.
+
+\`pnpm dev\` watches the server and web client. Reload the page after a client rebuild. Check the default listener from another terminal with \`curl -fsS http://127.0.0.1:1969/healthz\`. Expect \`{"ok":true}\`.
+
+## Build and configure the server
+
+Stop the foreground host with Ctrl+C before a full rebuild. The [server](${inPilot('docs/server.md')}) still needs the checkout and installed dependencies after the build.
+
+\`\`\`sh
+pnpm build && pnpm start
+\`\`\`
+
+- For a [deployment](${chapter('deployment')}) under \`/ai/\`, build with \`pnpm build --base=/ai/\` and preserve the prefix at the proxy. The health check moves to \`/ai/healthz\`.
+- Pilot uses defaults if \`config.toml\` is absent. See [config.example.toml](${inPilot('config.example.toml')}). To select an existing file, use \`PILOT_CONFIG=/etc/pilot/config.toml pnpm start\`. Relative data and instruction paths start beside that file. Set API keys in the host environment. Restart after [configuration](${chapter('configuration')}) changes.
+- Keep \`storage.data_dir\` (default \`./data\`) private. It holds chats and credentials. Run one host per directory. Stop it before a [backup](${chapter('when-things-go-wrong')}).
+- Enable [project locations](${chapter('three-ways-to-reach-a-project')}) in **Settings → Workspace**. Commands you [approve](${chapter('approvals-and-yolo')}) on **This machine** run as the host user and can read those files.
+
+## Check and test Pilot
+
+\`\`\`sh
+pnpm pkg get version
+pnpm check
+pnpm test
+pnpm build
+pnpm exec playwright install chromium --only-shell
+pnpm test:e2e
+\`\`\`
+
+\`pnpm spike\` runs just the crash recovery tests included in \`pnpm test\`. [Contributor guide](${inPilot('CONTRIBUTING.md')}) · [Changing Pilot](${chapter('changing-pilot')})
+
+## Manage UI extensions
+
+Replace the placeholders with the extension ID, its local Git checkout and the full commit ID you reviewed. A UI extension runs with your signed-in browser access. Its imports can expose files readable by the build account.
+
+- Enable, update or roll back with \`pnpm ui-extension enable <id> <checkout> <full-commit>\`.
+- Disable with \`pnpm ui-extension disable <id>\`. Use **Settings → Extensions** for bundled extensions.
+- After either CLI change, run \`pnpm --filter @starbayhq/pilot-web build\` with the deployed base path, or wait for the development watcher. Reload the page.
+
+[Extension installer](${inPilot('scripts/ui-extension.mjs')}) · [Extending the UI](${chapter('extending-the-ui')})
+
+## Other project tools
+
+- Before enabling a [Telegram](${chapter('telegram')}) receiver, send the bot a private \`/start\`. With \`PILOT_TELEGRAM_BOT_TOKEN\` in the environment, run [\`node scripts/telegram-id.mjs\`](${inPilot('scripts/telegram-id.mjs')}). It reads pending updates from Telegram. Use only the ID matching your message’s UTC time.
+- \`pnpm brand\` regenerates [brand assets](${inPilot('branding/README.md')}) using \`rsvg-convert\`. To check SVG exports without writing, run \`node branding/generate.mjs --svg-only --check\`.
+`;
+}

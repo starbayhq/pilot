@@ -1,0 +1,351 @@
+---
+terms:
+  - id: record-scope
+    term: Record scope
+    definition: The kind of owner a stored document belongs to, such as a conversation, a task, or the whole Pi Durable store.
+  - id: chat-message
+    term: ChatMessage
+    definition: An item Pilot constructs from a saved entry for the browser’s transcript, such as a message, tool result, or artifact reference.
+---
+
+export const chatRecords = {
+  id: 'database', label: 'durable.sqlite', kind: 'file', layer: 'store', row: true,
+  body: 'Pi Durable supplies the SQLite storage. The boxes show logical records and where they attach.',
+  children: [
+    {
+      id: 'chat', label: 'Conversation', layer: 'pi', kind: 'folder', body: 'The conversation identifies this chat’s transcript. A top-level chat is ownerless. A specialist conversation belongs to a task.',
+      children: [
+        { id: 'entries', label: 'Entries', layer: 'pi', body: 'Immutable transcript records. An attachment entry holds prepared model content and the display information for an input file.', children: [
+          { id: 'workspace-change', label: 'pilot.workspace-change', layer: 'core', body: 'Stores the line naming both destinations. A switch changes the current binding in `pilot.chat` and records this entry in the same commit.' },
+          { id: 'web-artifact', label: 'pilot.web-artifact', layer: 'core', body: 'Stores a title, the HTML source, and an optional link to an earlier artifact.' },
+          { id: 'file-artifact', label: 'pilot.file-artifact', layer: 'core', body: 'Stores the plain basename as the title, the file bytes as base64, and an optional link to an earlier file artifact.' }
+        ] },
+        { id: 'agent', label: 'pi.agent', layer: 'pi', body: 'The model, thinking level, instructions, turn limit, and extension names Pilot applies through Pi’s `configure()`.' },
+        { id: 'live', label: 'pi.live', layer: 'pi', body: 'The run in progress, its partial generation and tool slots. It can also record why a run ended without an answer.' },
+        { id: 'usage', label: 'pi.usage', layer: 'pi', body: 'Token and cost totals. Pilot reads these for session statistics.' },
+        { id: 'meta', label: 'pilot.chat', layer: 'core', body: 'The chat’s title, pin order, archive flag, workspace location, revision, project binding and deadline.' },
+        { id: 'routines', label: 'pilot.routines', layer: 'core', body: 'A chat with scheduled prompts keeps their definitions, workspace bindings, service checks, last runs and next alarm here.' }
+      ]
+    },
+    {
+      id: 'work', label: 'Work records', layer: 'pi', kind: 'folder', body: 'A submission records accepted input and its outcome. Tasks carry out work for a conversation and can save a checkpoint, the state they need to continue.',
+      children: [
+        { id: 'receipt', label: 'Submission', layer: 'pi', body: 'A request ID can recover a submission within its conversation. The receipt names the submission.' },
+        { id: 'publish', label: 'Publish record', layer: 'core', body: 'The task-scoped `pilot.published-artifact` document remembers the HTML or file entry this publish call already wrote.' },
+        { id: 'routine-tool', label: 'Routine tool result', layer: 'core', body: 'The task-scoped `pilot.routine-tool-result` document saves the original JSON result with the schedule change, so replay returns it without repeating the mutation.' }
+      ]
+    },
+    {
+      id: 'session', label: 'Session documents', layer: 'core', kind: 'folder', body: 'These records are keyed to the whole Pi store. A Pi session here means the open durable store.',
+      children: [
+        { id: 'creation', label: 'Chat creation', layer: 'core', body: 'A keyed creation remembers its inputs, resolved location and original YOLO default while a project opens. Once the chat exists, the receipt also points to its conversation ID.' },
+        { id: 'pin', label: 'Pin clock', layer: 'core', body: '`pilot.pin-clock` gives two chats pinned in the same millisecond distinct positions in the list.' },
+        { id: 'slots', label: 'Worker slots', layer: 'core', body: '`pilot.delegation-slots` tracks the supervisor tasks occupying delegated-task slots across chats.' }
+      ]
+    }
+  ]
+};
+
+export const recordLinks = [
+  { from: 'receipt', to: 'entries', label: 'Names the input once placed and the answer when settled as done' },
+  { from: 'publish', to: 'entries', label: 'Names the artifact entry' },
+  { from: 'creation', to: 'chat', label: 'Names the created conversation' },
+  { from: 'routines', to: 'receipt', label: 'A dispatched routine records its submission' }
+];
+
+export const snapshotParts = [
+  { text: '{\n' },
+  { id: 'identity', label: 'The chat’s identity', body: 'The ID comes from Pi’s conversation. Title, archive flag, and creation time come from `pilot.chat`.',
+    text: '  "id": "9", "title": "UTC time",\n  "archived": false,\n  "createdAt": 1796112000000' },
+  { text: ',\n' },
+  { id: 'location', label: 'Workspace location', body: 'This chat started with **No workspace**. Its revision is still zero, so `workspaceRevision` is absent. A later switch adds the counter to the summary.',
+    text: '  "location": "none"' },
+  { text: ',\n' },
+  { id: 'settings', label: 'Agent settings', body: 'Pilot joins Pi’s model provider and model ID into one string. A null thinking level represents Auto.',
+    text: '  "model": "openai/gpt-5.4",\n  "thinkingLevel": null' },
+  { text: ',\n' },
+  { id: 'messages', label: 'Saved transcript', body: 'This user message is the first model message in entry 12. The dot separates the entry ID from its zero-based message index.',
+    text: '  "messages": [{\n    "id": "12.0", "role": "user",\n    "text": "What time is it in UTC?",\n    "timestamp": 1796112000000\n  }]' },
+  { text: ',\n' },
+  { id: 'context', label: 'Context budget', body: 'The count estimates the tokens in the saved model context. The limit comes from Pilot’s model catalog. Both numbers are illustrative.',
+    text: '  "contextWindow": { "used": 8,\n    "limit": 128000,\n    "source": "estimated" }' },
+  { text: ',\n' },
+  { id: 'progress', label: 'Work in progress', body: 'The run ID names the current generation task. It can change within one reply when Pi moves to the next generation. Partial text can be visible while the saved message list remains unchanged.',
+    text: '  "status": "running", "runId": "14",\n  "partial": "I’ll check the clock for the current",\n  "liveTools": []' },
+  { text: '\n}' }
+];
+
+<Lede>
+
+You reopen a chat and find the title you gave it, the prompt you sent, and the answer Pilot was writing. They arrive together on screen. On the host, the title is chat metadata, your prompt is a transcript entry, and the partial answer comes from live run state. Follow those records and you can tell where to look for a chat setting, a saved message, or work still in progress.
+
+</Lede>
+
+<Learn>
+
+- Locate a chat’s transcript, settings, and work records inside Pi Durable’s store.
+- Trace Pilot’s own documents, entries, signals, and tasks to their writers.
+- Distinguish IDs for conversations, messages, submissions, and uploaded files.
+- Read the snapshot and transcript types from the browser’s side.
+
+</Learn>
+
+## A Pilot chat is a Pi conversation with a Pilot document
+
+<Figure caption="Select a record to see what it holds. The boxes show logical records, with links for IDs that point from one record to another." wide>
+  <Explorer id="chat-records" title="Inside one saved chat" root={chatRecords} relations={recordLinks} start="meta" />
+</Figure>
+
+When you start a chat, Pilot asks Pi Durable to create a conversation and apply the agent settings. In the same commit, `createConversation()` fills in `pilot.chat` with the title and workspace <Term id="workspace-location">location</Term>. That document also lets Pilot recognize the conversation as one of its chats. A conversation ID without a `pilot.chat` document gets a 404 on a chat lookup. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+A *document* is typed JSON state that changes in commits. An *entry* is an immutable transcript record. One transaction can change a document and append an entry together. <Source repo="pi" file="packages/durable/README.md" />
+
+</Aside>
+
+When you send a message, Pi appends your input and creates a task to answer it. Renaming the chat changes the title in `pilot.chat`. Meanwhile, `pi.agent` holds the settings Pi uses to make requests. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+Archiving sets `pilot.chat.archived` and keeps the transcript so you can restore the chat. Pinning sets `pinnedAt`. A shared counter in `pilot.pin-clock` keeps pins in order even if two arrive in the same millisecond. <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="Pi owns the tables">
+
+Pilot writes its record kinds through Pi’s transaction API. You can trace a chat setting from the `Chat` document to the browser without depending on SQLite table names. <Source file="packages/core/src/chat.ts" /> <Source file="packages/core/src/view.ts" />
+
+</Callout>
+
+<Aside>
+
+A <Term id="record-scope">record scope</Term> says who owns a document. Here *session* scope means the Pi Durable store as a whole. A <Term id="browser-session">browser session</Term> belongs to workspace sign-in. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/auth.ts" />
+
+</Aside>
+
+Three Pi documents show the agent’s settings, progress, and spend. `pi.agent` holds the choices for running the agent. `pi.live` gives Pilot the active run, partial reply, and tool activity and can retain the reason a run ended without an answer. `pi.usage` keeps token and cost totals for session statistics even when there’s no run left to watch. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/session-info.ts" />
+
+Pi keeps a provider-facing session ID in `pi.provider` and the submission queue in `pi.inbox`. The provider ID is a UUIDv7 per conversation and survives reopen. Pi assigns a fresh one for a child or fork. <Source repo="pi" file="packages/durable/README.md" />
+
+Pi creates `pi.generation` tasks for model responses and `pi.tool` tasks for their calls. A generation owns its tool tasks and hands off to the next generation when another model response is needed. <Source repo="pi" file="packages/durable/README.md" />
+
+<DeepDive title="The Pi records Pilot reads">
+
+| Record | Writer and reader |
+| --- | --- |
+| `pi.agent` | Pilot applies shared instructions, model changes, and thinking levels through Pi’s `configure()`. Admission reads `model` and can refresh instructions and extension names. `maxTurns` limits tool rounds. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `pi.live` | Pi maintains `run`, `generation.message`, `tools`, and `runFailure` for the projection. Core checks `run` during admission and settings changes. Pilot sets approval details through Pi’s `details()` API and clears them when it reads the decision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `pi.usage` | Pi tallies usage by provider/model and by tool name, including failed attempts and compaction. Pilot reports child usage separately. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/session-info.ts" /> |
+| Transcript entries | Pi records inputs, replies and results as `pi.user`, `pi.assistant` and `pi.tool-result`. `pi.system` updates instructions or tools, `pi.compaction` stores summaries and `pi.reset` resets context. <Source repo="pi" file="packages/durable/README.md" /> |
+
+</DeepDive>
+
+## The chat document holds Pilot’s rules for this conversation
+
+Open a [development workspace](/handbook/the-development-workspace/) and the chat remembers the project name. Its saved scope ties the name to the directory Pilot checked. Replacing the directory can invalidate that binding. [Switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) and Core updates the binding and appends a transcript entry in one commit. The <Term id="workspace-revision">workspace revision</Term> counts those switches. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" />
+
+Pilot also stores whether you’ve given the chat automatic approval for that workspace, called *YOLO*. Core’s `workspaceStatus()` sends the browser a flag only when the saved grant still matches the current scope. The scope itself stays on the host. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision that uses it. <Source file="packages/core/src/index.ts" />
+
+The clock for a reply has a place in the document too. When Core starts a run, it records the deadline. If time runs out, Core saves a marker so a later snapshot can tell a time limit from a click on Stop. <Source file="packages/core/src/index.ts" />
+
+For each delegated task, the parent’s document holds the link to its child conversation. [Workers](/handbook/workers/) follows the work behind that link. <Source file="packages/core/src/workers.ts" />
+
+<DeepDive title="Every field in the pilot.chat document">
+
+Forks start fresh. Each change saves a full base. <Source file="packages/core/src/chat.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+```ts title="packages/core/src/chat.ts" source
+export const Chat = defineDoc<Metadata>({
+  kind: 'pilot.chat', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
+  initial: () => ({ title: 'New conversation', archived: false, createdAt: 0, deadline: 0 }),
+  checkpointWhen: () => true
+});
+```
+
+| Field | What writes it |
+| --- | --- |
+| `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. A manual rename stops automatic titles. <Source file="packages/core/src/index.ts" /> |
+| `archived`, `pinnedAt` | PATCH archives, restores, pins or unpins a chat. <Source file="packages/core/src/index.ts" /> |
+| `interactive` | Tracks interactive input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
+| `timezone` | Admission saves a supplied zone. Children inherit the parent’s zone per assignment. <Source file="packages/core/src/index.ts" /> |
+| `location`, `project`, `projectScope` | `bindProject()` saves the location and any project ID and scope at creation or switch. Docker has a scope without a project ID. <Source file="packages/core/src/index.ts" /> |
+| `workspaceRevision`, `switchedSinceRun` | Switching advances the revision and blocks Resume until the next admission. Children inherit the run’s revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `routineWorkspace` | `place()` saves an earlier binding for scheduled work, including recovery and resume. A fresh manual message or location switch clears it. <Source file="packages/core/src/index.ts" /> |
+| `yoloScope` | Creation or PATCH can grant YOLO. Switching or opting out clears it. Children can inherit matching grants. <Source file="packages/core/src/index.ts" /> |
+| `deadline` | Admission sets the epoch-millisecond deadline. Each delegated child has its own deadline. Approvals, tool time, reply grace, and settled delegation waits can extend it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> |
+| `timeLimit` | Expiry marks this conversation before aborting its run. Admission or a new worker budget clears the marker on that chat. <Source file="packages/core/src/index.ts" /> |
+| `toolTime` | Bounded tools reserve `{startedAt, limitMs}`. A tool exiting with an active context, or startup recovering a pending submission, adds capped elapsed time and clears the reservation. New budgets clear it. <Source file="packages/core/src/index.ts" /> |
+| `replyGraceMs` | Admission sets a finishing window. Expiry uses it once if text is streaming and the window has time left. Recovery skips it. <Source file="packages/core/src/index.ts" /> |
+| `delegations`, `published` | Parents track children and assignments. Workers retain artifact references for their supervisor. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/chat.ts" /> |
+| `closeoutRun` | Marks the generation reserved for a text reply. Admission clears it. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `delegationWait` | `wait_delegate` reserves `{tasks: [{task, until}], start, until}` on the parent. On wake it clears its reservation and adds elapsed time up to `until` to the deadline. Admission clears old reservations. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" /> |
+
+With the location registry, a missing `location` means `none`. `boundWorkspace()` checks the saved `projectScope` directly. A YOLO grant alone cannot establish a binding. <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## Features attach records where their work belongs
+
+When you send a PDF, the model can get prepared content while the transcript keeps the prompt and file name you recognize. Pilot chooses the `pilot.attachment-message` kind and supplies the display information in the entry’s `data`. Pi writes the entry during admission, including the prepared model input. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the input from the browser. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
+
+Publication captures a new copy in `durable.sqlite`. `publish_web_artifact` saves HTML in a `pilot.web-artifact` entry. `publish_file` saves an entire project file of 512 KiB or less as a <Term id="file-artifact">file artifact</Term>. The `pilot.file-artifact` entry stores the basename as the plain-text title and encodes only the file bytes as base64. The download is still there if the project file later changes or disappears. Either kind can link a new version to an earlier artifact of the same kind in the chat or its delegated tasks. Each version keeps its own entry and ID. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+A scheduled prompt illustrates the other record types. The routine’s schedule lives in a document. A background task waits for its next due time. A *signal*, a keyed message addressed to a task, can wake an alarm that has been replaced so it can check whether it still owns the schedule. A task can save a *checkpoint*, the state it needs the next time it runs. [Routines](/handbook/routines/) follows the dispatch, and [Durable by default](/handbook/durable-by-default/) follows recovery. <Source file="packages/core/src/routines.ts" />
+
+The [Telegram delivery tasks](/handbook/telegram/) belong to the chat. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+
+| Delivery | Records in the conversation |
+| --- | --- |
+| Private reply | `pilot.direct-message` marks the message ID received in the same commit as the `pilot.direct-message-reply` task. |
+| Routine post | `pilot.routine-notification` follows one occurrence. The chat’s `pilot.routine-deadline` record is keyed by submission ID. Telegram and the routine list use it to distinguish a timeout from Stop. |
+
+<DeepDive title="The other Pilot record kinds and their definitions">
+
+Pi signals the worker supervisor with `SubmissionSettled` when its submission settles. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/workers.ts" />
+
+| Kind | Scope or writer | Stored purpose |
+| --- | --- | --- |
+| `pilot.routines` | Conversation document | Schedules, workspace bindings, last runs and alarm pointer. Service routines keep `lastCheck` and the last stable `serviceState`. New base after 32 deltas. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.routine-tool-result` | Task document | Commits JSON in `text` with the schedule change. Replay returns it even after later edits or deletion. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.published-artifact` | Task document | Both tools commit the entry with its pointer. `publishProjectFile()` checks the pointer before reading the file, so replay can succeed after deletion. <Source file="packages/core/src/web-artifacts.ts" /> |
+| `pilot.chat-creation` | Keyed session document | Saves inputs, resolved location and YOLO default, then the conversation ID. <Source file="packages/core/src/index.ts" /> |
+| `pilot.pin-clock` | Session document | Last value used to order pinned chats. <Source file="packages/core/src/index.ts" /> |
+| `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID to the occupied slots. The supervisor removes it when it finishes handling the assignment, including admission failure or abort. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.delegation-assignment` | Task document | Saves the assigned child ID so replay returns the original assignment without consuming another slot. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.attachment-message` | Entry, message admission | Text and ordered attachments for display, with prepared input for the model. <Source file="packages/core/src/view.ts" /> |
+| `pilot.question-answer` | Entry, answer | Display text for the user’s answer. The model receives its earlier suggestions separately. <Source file="packages/core/src/questions.ts" /> |
+| `pilot.routine-message` | Entry, scheduled admission | `data` holds `routineId`, `name`, `scheduledAt` and, for an earlier workspace revision, `workspaceName`. The user message holds the prompt. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `pilot.workspace-change` | Entry, location switch | `data.text` names both destinations. `messages()` turns it into a system row with `workspaceChange: true`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `pilot.resume` | Entry, response resume | The model gets a continuation prompt and any recoverable text from an interrupted reply. The browser shows “Resume response”. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `pilot.web-artifact`, `pilot.file-artifact` | Entries, publish tools | `data` holds `{title, html, revises?}` or `{title, base64, revises?}`. The entries contain no model message. The tool result names the artifact by ID and title. <Source file="packages/core/src/web-artifacts.ts" /> |
+| `pilot.workspace-decision` | Signal, approval route | Delivers `{allow}` to the tool task under the key for the specific approval request. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `pilot.routines-changed` | Signal, alarm replacement | An empty payload wakes a superseded alarm so it can check whether it still owns the schedule. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.delegation-change` | Signal, worker tools and supervisor | An empty payload wakes the parent’s wait on settlement or the supervisor when the worker gets a new assignment. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.routine-alarm` | Background task owned by the chat | Waits for the due time or a replacement signal. Can checkpoint a service change while admission waits. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.delegated-task` | Background task owned by the parent chat | Supervises a worker conversation that it owns. It admits assignments, waits for submissions to settle, and updates the parent’s record. <Source file="packages/core/src/workers.ts" /> |
+
+</DeepDive>
+
+## The IDs answer different questions
+
+If an attachment has an ID, so does the message that shows it. The upload ID is a UUID assigned when the server saves the original file. The message ID tells the browser which transcript item it is looking at. Pilot makes that ID from the entry number, a dot, and the message’s zero-based position within the entry. That position stays the same if the browser loads the message on an older page. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/core/src/view.ts" />
+
+<Callout type="gotcha">
+
+The message index counts all positions in the entry’s model array, including any system message the browser skips. Published artifacts and workspace changes get index zero even though neither entry contains a model message. <Source file="packages/core/src/view.ts" />
+
+</Callout>
+
+Pi Durable’s `Storage.mintId()` contract gives conversations, entries, tasks, and submissions a shared numeric ID space within a store. It allocates fresh IDs in increasing order and above every stored ID after a reopen. Entry scans use ID order. <Source repo="pi" file="packages/durable/README.md" /> <Source repo="pi" file="packages/durable/CHANGELOG.md" />
+
+A request ID answers a different question. Suppose you press Send and the acknowledgment gets lost. The bundled browser gives that send a UUID and can reuse it for the same input. Core looks up that request ID within the conversation. If the stored input matches, the receipt returns the existing submission ID. [The core runtime](/handbook/the-core-runtime/) follows that check through admission. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+Pi’s numeric IDs can cross HTTP as decimal strings. The history cursor is a numeric entry ID, while the conversation’s `id` and its running `runId` are strings. <Source file="packages/core/src/contracts.ts" />
+
+</Aside>
+
+<DeepDive title="Where to use each kind of ID">
+
+| ID | Form and boundary |
+| --- | --- |
+| Conversation, task, submission | Pi record IDs. Chat lookup parses a positive safe integer from a decimal string. `runId` names the current generation task, `resumableRunId` names the generation available to resume, and `approval.taskId` names a tool task. In the send receipt, `id` names the submission. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" /> |
+| Entry, message, artifact | A cursor names an entry. `<entryId>.<index>` names a transcript item. Artifact IDs are decimal entry IDs shared within a chat and its delegated tasks. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/web-artifacts.ts" /> |
+| Request | Message keys use 1–128 ASCII letters, digits, underscores or hyphens. A text-only first Send uses one UUID for both receipts. Internal keys include `question:<questionId>`, `routine:<routineId>:<scheduledAt>` and `resume:<taskId>`. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" /> |
+| Upload | Lowercase UUID from the host’s `randomUUID()`. It names a directory in `uploads/`, which the host looks up by UUID alone. <Source file="packages/server/src/uploads.ts" /> |
+| Eclipse note | A UUID identifies the note. Edits include its version. If another tab saved a newer version, `updateNote()` returns HTTP 409 with that note. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> |
+| Tool call | Provider string. A provider can reuse an ID in a later round. The browser matches ID and tool name within a round. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" /> |
+
+</DeepDive>
+
+## The browser sees a projection of the records
+
+<Figure caption="Illustrative JSON for a running chat. Select a group to trace it to a saved record or to live state." wide>
+  <Anatomy id="snapshot-fields" title="Illustration: a running chat snapshot" lang="json" parts={snapshotParts} />
+</Figure>
+
+When the tab receives a <Term id="conversation-snapshot">conversation snapshot</Term>, it gets a *projection*, the view Core assembled for the browser. `snapshot()` in `view.ts` joins chat settings and the agent summary with the transcript window and live state. `readSnapshot()` supplies the context count and finds pending approval requests. `contracts.ts` names what the browser can receive. [Live streams](/handbook/live-streams/) explains how that same view travels over the connection. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
+
+A <Term id="chat-message">ChatMessage</Term> is one item in that transcript. `chatMessage()` extracts display text and maps ordinary tool results to the browser’s `tool` role. A saved compaction summary can appear as `system`, while Pi’s own system messages are skipped. [The Svelte workspace](/handbook/the-svelte-workspace/) shows how these individual items become rows. <Source file="packages/core/src/view.ts" />
+
+An `ask_user` result is special. Pilot shows its questions as an `assistant` message. If the form is still open, `pendingQuestionId` points to that message. When you submit the form, `pilot.question-answer` keeps the text you see while the model gets the questions and your answers separately. Pilot sends a selected option as a numbered preference. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/view.ts" />
+
+`messages()` turns each saved artifact into a card reference with its entry ID, publishing conversation ID, title, and optional revision link. A file adds `kind: 'file'`. The snapshot and history carry those references without the stored HTML or base64. Opening an HTML preview or downloading an artifact makes a separate signed-in request. File cards offer a download, with the original filename and the bytes decoded on the server. <Source file="packages/core/src/view.ts" /> <Source file="packages/server/src/app.ts" />
+
+Exa search and Jina Reader return ordinary tool results when Pilot uses `pilot.public-web`. [Provider-hosted search](/handbook/search-context-and-cost/) appears as search activity beside the model’s reply. <Source file="packages/server/src/public-web.ts" /> <Source file="packages/core/src/view.ts" />
+
+<Callout type="try" title="Find the two kinds of text">
+
+Select **Saved transcript**, then **Work in progress** in the figure. The first group holds a message with an entry-based ID. The second holds the partial reply on the active run. In [Live streams](/handbook/live-streams/), step once from the first snapshot to see that same partial reply arrive as an edit to `partial`.
+
+</Callout>
+
+<DeepDive title="A field guide to the browser’s JSON">
+
+`contracts.ts` marks optional fields with `?`. Serialization omits undefined values. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/app.ts" />
+
+| Snapshot fields | Meaning |
+| --- | --- |
+| `id`, `title`, `archived`, `createdAt`, `pinnedAt`, `model`, `thinkingLevel` | The conversation summary’s basic fields. An unset model becomes an empty string and Auto thinking is null. <Source file="packages/core/src/view.ts" /> |
+| `location`, `project`, `workspaceRevision`, `workspaceUnavailable`, `yolo` | Zero revision is omitted. `workspaceStatus()` flags selected locations without a matching binding. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `messages`, `before` | Projected committed transcript window and the entry immediately before it, when present. <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" /> |
+| `status`, `runId`, `resumableRunId`, `error`, `failureReason`, `pendingQuestionId`, `steering` | Running, idle, stopped or failed. A question can wait in an idle chat. An interactive run can have queued guidance. <Source file="packages/core/src/view.ts" /> |
+| `retry`, `compactions`, `lastCompactionFailure` | Scheduled generation retry, active summary tasks and the most recent summary failure. The [API reference](/handbook/http-api/#the-event-stream) lists their fields. <Source file="packages/core/src/contracts.ts" /> |
+| `partial`, `liveSearches`, `liveTools`, `delegations` | Reply text, searches, tool slots and child tasks with their assignment IDs, approvals and artifacts. <Source file="packages/core/src/contracts.ts" /> |
+| `contextWindow` | Used tokens, model limit (or null), and whether the count is reported or estimated. [Search, context and cost](/handbook/search-context-and-cost/) traces the measurement. <Source file="packages/core/src/context-window.ts" /> |
+
+| Message fields | Meaning |
+| --- | --- |
+| `id`, `role`, `text`, `timestamp`, `workspaceChange` | ID, role (`user`, `assistant`, `tool`, `system`) and text are required. Artifact cards and `workspaceChange` rows omit timestamps. Cards have empty text. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `attachments`, `routineName`, `workspaceName` | Ordered files contain `{name, text}` or `{id, name, mimeType, mode?}`. Scheduled input can name the earlier workspace. <Source file="packages/core/src/contracts.ts" /> |
+| `calls`, `failed`, `questions`, `outputLimited`, `searches`, `sources` | An output limit has its own flag. Saved searches still marked running become interrupted. <Source file="packages/core/src/view.ts" /> |
+| `name`, `callId`, `delegation`, `artifact` | Tool identity, links to delegated work and artifact references. <Source file="packages/core/src/view.ts" /> |
+
+`chatMessage()` strips echoed arguments from failed HTML publish and question calls. Successful `read_web_artifact` results show “Read saved artifact source.” The model can read saved HTML in the chat and its delegated tasks. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+</DeepDive>
+
+## Workspace settings, sign-in, and original files have their own stores
+
+**Settings → Workspace** saves `workspace-settings.json` beside `durable.sqlite`. Without that file, all locations start disabled with no default, even on an existing installation. Changing the default affects only new chats. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
+
+Uploads live at `uploads/<id>/original` beside `metadata.json`. The durable entry holds the prepared model input and the browser’s reference. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/core/src/index.ts" />
+
+[Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) opens `extensions/eclipse/notes.sqlite` under the data directory on first use. Deleting a note sets `deleted_at`. The API can restore it for 30 days. Each time `openNotes()` opens the database, it removes rows deleted more than 30 days ago. <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+
+Passkey mode keeps public keys, counters and the hostname in `passkeys/auth.sqlite`. For ChatGPT, `chatgpt-auth.json` holds a device ID, numbered connections and at most one active credential. Disconnecting tries to revoke that credential and removes it locally, keeping the connection for another sign-in. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
+
+<Aside>
+
+The host holds an exclusive transaction on `owner.sqlite` to lock the data directory. <Source file="packages/core/src/store-lock.ts" />
+
+</Aside>
+
+Once the tab has this JSON, how does it keep a transcript, tool cards and the composer in step as the view changes? [The Svelte workspace](/handbook/the-svelte-workspace/) picks up at that boundary.
+
+<Recap>
+
+- A Pilot chat is a Pi conversation with a `pilot.chat` document. Pilot writes its own record kinds through Pi’s storage API.
+- A message ID comes from a saved entry and a position. Request and upload IDs let Pilot recognize a send or original file independently.
+- Core turns chat records and live state into a conversation snapshot, with display-ready messages and references.
+
+</Recap>
+
+<Quiz id="data-model-quiz" questions={[
+  {
+    q: 'You rename a chat and leave its model unchanged. Which record receives the new title?',
+    options: ['The most recent reply', 'The pi.agent document', 'The pilot.chat document'],
+    answer: 2,
+    why: 'PATCH changes the chat’s metadata document. The transcript entries and selected model have separate records.'
+  },
+  {
+    q: 'One saved entry contributes two model messages to the transcript. How can the browser identify both?',
+    options: ['It uses the shared entry ID with a different index for each.', 'It uses the same ID and distinguishes them by their text.', 'It uses the upload UUID for the second one.'],
+    answer: 0,
+    why: 'The entry ID identifies the saved record. The index identifies the model message within that record.'
+  },
+  {
+    q: 'A file publish task replays after the project copy has been deleted. Where does it recover the published file’s ID?',
+    options: ['In the conversation title', 'In its own pilot.published-artifact document', 'In a new submission receipt from the browser'],
+    answer: 1,
+    why: 'The same commit saves the captured bytes in the entry and the entry ID under the task. Replay can recover the ID without opening the project file again.'
+  }
+]} />

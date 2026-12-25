@@ -1,0 +1,85 @@
+---
+import { Font } from 'astro:assets';
+import '../styles/tokens.css';
+import '../styles/base.css';
+import Header from '../components/site/Header.astro';
+import Footer from '../components/site/Footer.astro';
+import { site } from '../data/site';
+import { chapterBySlug } from '../data/handbook';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  preview?: { path: string; alt: string };
+  /** For pages that help us write, not people who read. */
+  noindex?: boolean;
+  handbook?: boolean;
+  /** The page starts with a picture, and the header lies on top of it. */
+  picture?: boolean;
+}
+const {
+  title = site.title, description = site.description, preview = site.preview, type = 'website', noindex, handbook, picture
+} = Astro.props;
+const address = new URL(Astro.url.pathname, Astro.site).href;
+const image = new URL(preview.path, Astro.site).href;
+/** Tells search engines who makes Pilot. */
+const facts = {
+  '@context': 'https://schema.org',
+  '@type': 'WebSite',
+  name: site.name,
+  url: address,
+  description,
+  author: { '@type': 'Person', name: site.maker.name, url: site.maker.website, sameAs: [site.maker.github] }
+};
+const slug = /^\/handbook\/([^/]+)\/$/.exec(Astro.url.pathname)?.[1];
+const markdown = slug && (slug === 'glossary' || chapterBySlug(slug)) ? `/handbook/${slug}.md` : undefined;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script is:inline>
+      // Set the reader's own choice before the first paint.
+      try {
+        const theme = localStorage.getItem('pilot.theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+    <slot name="first" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content={site.maker.name} />
+    <link rel="describedby" href="/llms.txt" />
+    {markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={address} />}
+    <Font cssVariable="--font-fraunces" preload={[{ style: 'normal' }]} />
+    <Font cssVariable="--font-literata" preload={[{ style: 'normal' }]} />
+    <Font cssVariable="--font-instrument-sans" preload={[{ style: 'normal' }]} />
+    <Font cssVariable="--font-jetbrains-mono" />
+    <meta name="theme-color" data-scheme="light" media="(prefers-color-scheme: light)" content="#fff8e9" />
+    <meta name="theme-color" data-scheme="dark" media="(prefers-color-scheme: dark)" content="#1e282b" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:type" content={type} />
+    <meta property="og:url" content={address} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content={preview.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:creator" content={site.maker.x} />
+    {Astro.url.pathname === '/' && <script is:inline type="application/ld+json" set:html={JSON.stringify(facts)} />}
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <Header handbook={handbook} over={picture} />
+    <slot />
+    <Footer />
+  </body>
+</html>

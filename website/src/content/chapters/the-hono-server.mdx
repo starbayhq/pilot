@@ -1,0 +1,264 @@
+---
+terms:
+  - id: middleware
+    term: Middleware
+    definition: Code that runs around or before an HTTP route and can end the request before the route runs.
+  - id: passkey-ceremony
+    term: Passkey ceremony
+    definition: The exchange in which a server issues a challenge and a browser returns the authenticator’s response for verification.
+---
+
+export const startup = {
+  lanes: [
+    { id: 'node', label: 'Node', layer: 'server' },
+    { id: 'host', label: 'Host', layer: 'server' },
+    { id: 'core', label: 'Core', layer: 'core' },
+    { id: 'files', label: 'Files', layer: 'store' },
+    { id: 'http', label: 'HTTP', layer: 'server' }
+  ],
+  steps: [
+    { from: 'node', to: 'host', label: 'Start bundle', title: 'Open the built server', body: '`pnpm start` runs `packages/server/dist/server.mjs`. Its launcher checks the compile cache and reads the configuration before loading the host.' },
+    { from: 'host', to: 'files', label: 'Settings', title: 'Resolve the host settings', body: 'The host sets `umask 077` and calls `loadConfig()` with the configuration from the launcher. The settings give it a bind address, a browser origin, and paths.' },
+    { from: 'host', to: 'files', label: 'Resolve paths', title: 'Find the build and private data directory', body: 'The host reads and validates `pilot-base-path.txt` in the build. Then it creates the data directory if needed, resolves its real path, and checks that it sits outside the build.' },
+    { from: 'host', to: 'core', label: 'createRuntime()', title: 'Ask Core to prepare the runtime', body: 'The host passes an initializer so the runtime can take ownership before anything loads host modules.' },
+    { from: 'core', to: 'files', kind: 'store', label: 'Store lock', title: 'Take the store lock', body: 'Core takes an exclusive SQLite lock in `owner.sqlite`. A second Pilot process cannot open the same data directory while the lease is held.' },
+    { from: 'core', to: 'host', label: 'Initialize', title: 'Load instructions, extensions, and workspace settings', body: 'Under the lock, the callback loads instructions and enabled modules, assembles extensions, and calls `loadWorkspaceLocations()` to probe enabled locations before Core opens the conversation store.' },
+    { from: 'core', to: 'files', label: 'Open durable.sqlite', title: 'Open the store and check saved deadlines', body: 'Core checks pending inputs one chat at a time, withdrawing expired work and stopping overdue tasks before `harness.resume()` lets the scheduler continue.' },
+    { from: 'host', to: 'files', label: 'Open sign-in store', title: 'Prepare workspace sign-in', body: 'Depending on the mode, load the access token or open the passkey database. Passkey setup or recovery can also write a one-time code file.' },
+    { from: 'host', to: 'http', label: 'Listen', title: 'Start taking requests', body: 'The host creates the Hono app and gives its fetch handler to Node’s HTTP server on the loopback address.' },
+    { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if private messages are enabled, starts any applicable provider warmup, then logs `ready` with the browser URL and any sign-in file path.' }
+  ]
+};
+
+export const accessModes = {
+  columns: [
+    { id: 'token', label: 'Access token', sub: 'server.auth = "token"', layer: 'server' },
+    { id: 'passkey', label: 'Passkey', sub: 'server.auth = "passkey"', layer: 'server' }
+  ],
+  rows: [
+    { label: 'First entry', cells: { token: 'Read `data/access-token` on the host and enter it in the browser.', passkey: 'Use the host’s setup code to register a passkey.' } },
+    { label: 'Later sign-in', cells: { token: 'Send the same secret to `POST /api/v1/session` as `{token}`.', passkey: 'Ask for a challenge and have your authenticator sign it.' } },
+    { label: 'What the host keeps', cells: { token: 'The token file. The app compares SHA-256 digests when you sign in.', passkey: 'Public credentials and counters in `data/passkeys/auth.sqlite`.' } },
+    { label: 'What the browser gets', cells: { token: 'A `pilot_session` cookie.', passkey: 'The same kind of `pilot_session` cookie, linked to the credential.' } }
+  ]
+};
+
+export const passkeyLanes = [
+  { id: 'tab', label: 'Browser', layer: 'browser' },
+  { id: 'key', label: 'Device', layer: 'outside' },
+  { id: 'host', label: 'Hono', layer: 'server', sub: 'passkeys.ts' },
+  { id: 'db', label: 'Store', layer: 'store' }
+];
+
+export const setupSteps = [
+  { from: 'tab', to: 'host', label: 'Enroll options', title: 'Present the setup code', body: '`POST /api/v1/session/passkey/enroll/options` sends `{code, name}`. The code comes from the host.' },
+  { from: 'host', to: 'tab', kind: 'reply', label: 'Challenge and cookie', title: 'Start a registration', body: 'Hono checks the active grant and its code digest, generates registration options, and checks that the grant is still active. It returns the options with a 200 and a temporary `pilot_passkey` cookie that identifies the enrollment in memory.' },
+  { from: 'tab', to: 'key', label: 'Create credential', title: 'Ask the authenticator to make a key', body: 'The browser hands it the registration options. The authenticator verifies you and creates a credential for this site.' },
+  { from: 'key', to: 'tab', kind: 'reply', label: 'Registration result', title: 'Return the credential response', body: 'The response carries what Pilot needs to register the public credential.' },
+  { from: 'tab', to: 'host', label: 'Enroll verify', title: 'Return the registration to Pilot', body: '`POST /api/v1/session/passkey/enroll/verify` sends the registration response as JSON. The browser sends the enrollment cookie with it. Hono takes the flow out of memory before verifying the response.' },
+  { from: 'host', to: 'db', kind: 'store', label: 'Save credential', title: 'Keep the public credential', body: 'After SimpleWebAuthn verifies the response, Pilot rechecks the flow, inserts the credential, and clears the grant in the same turn. It then tries to remove the code file.' },
+  { from: 'host', to: 'tab', kind: 'reply', label: 'Session cookie', title: 'Enter the workspace', body: 'Pilot ends any prior session named by the browser’s cookie and answers 200 with `{ok: true}` and a new `pilot_session` cookie.' }
+];
+
+export const signInSteps = [
+  { from: 'tab', to: 'host', label: 'Sign-in options', title: 'Ask for a fresh challenge', body: '`POST /api/v1/session/passkey/options` sends `{}` to request authentication options.' },
+  { from: 'host', to: 'tab', kind: 'reply', label: 'Challenge and cookie', title: 'Receive the challenge', body: 'With at least one key enrolled, Hono returns 200 with authentication options. It puts the challenge, expiry, and current epoch in a signed `pilot_passkey` cookie.' },
+  { from: 'tab', to: 'key', label: 'Request assertion', title: 'Ask the authenticator to prove it has the key', body: 'The browser hands over the options and the authenticator asks you to verify yourself.' },
+  { from: 'key', to: 'tab', kind: 'reply', label: 'Signed assertion', title: 'Return proof for this challenge', body: 'The authenticator signs using the credential it already holds.' },
+  { from: 'tab', to: 'host', label: 'Sign-in verify', title: 'Send the proof to Hono', body: '`POST /api/v1/session/passkey/verify` sends the assertion as JSON. Pilot checks the signed cookie, loads the credential by ID, checks the user handle, and asks SimpleWebAuthn to verify the assertion.' },
+  { from: 'host', to: 'db', kind: 'store', label: 'Update counter', title: 'Record the successful verification', body: 'Pilot rechecks the flow and updates the counter if the stored key and prior counter still match. Then it records the used challenge in memory.' },
+  { from: 'host', to: 'tab', kind: 'reply', label: 'Session cookie', title: 'Enter the workspace', body: 'Pilot ends any prior session named by the browser’s cookie and answers 200 with `{ok: true}` and a credential-linked `pilot_session` cookie.' }
+];
+
+<Lede>
+You start Pilot and wait for the `ready` line. By the time the URL appears, the process has read its settings, claimed the data directory, and prepared a way for your browser to sign in. The next boundary is the first request the browser sends.
+</Lede>
+
+<Learn>
+
+- Explain what must open before Pilot listens and what closes after it stops listening
+- Follow the checks a request meets before it reaches Core
+- See how a token or passkey turns into an API session
+- Distinguish the public web build from the private data it displays
+
+</Learn>
+
+## The host prepares the workspace before listening
+
+<Figure caption="Start at the launcher and follow the lock through startup. The ready line comes after the listener opens." wide>
+  <Walkthrough id="hono-startup" title="From startup to ready" {...startup} />
+</Figure>
+
+`pnpm build` builds the server and then the web client. `pnpm start` runs the server bundle. Its launcher in `start.mjs` can set up Node’s compile cache, then reads the configuration. With a custom host module enabled, it loads `host.ts` from source so the module shares Pi’s registry with the host. <Source file="package.json" /> <Source file="packages/server/src/start.mjs" />
+
+In `host.ts`, `start()` sets `umask 077` to remove group and other permissions from newly created files, then calls `loadConfig()`. A missing default configuration leaves the defaults in place. An explicitly named file must exist. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/server/src/host.ts" />
+
+A recovery request requires passkey mode. After checking that condition, the host looks for the built browser files in `packages/web/build`. It reads `pilot-base-path.txt` there to find the URL prefix the client was built for. Build for `/ai/` and the app, the API, and the health check all sit under that prefix. The private data directory must resolve outside the build so the static file server can serve the web files freely. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
+
+Next, `createRuntime()` takes the store lock. Only then does the host’s callback load instructions, import enabled modules, and assemble extensions. This order matters when a second process points at the same data directory. It fails before the callback can open resources or start loading tools for that directory. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" />
+
+Inside the callback, `loadWorkspaceLocations()` reads the saved <Term id="workspace-location">location</Term> selection and probes the enabled destinations before Pi Durable can resume work. A failed probe leaves the location selected. For a connection failure shown as **Unavailable**, use **Retry connection** in **Settings → Workspace**. The callback supplies Core with the location catalog and the project tool registrations. [The core runtime](/handbook/the-core-runtime/) follows the object the callback helps build. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+<Aside>
+The store lock is an exclusive SQLite transaction on `owner.sqlite`. Conversation data lives in the separate `durable.sqlite`. <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/core/src/index.ts" />
+</Aside>
+
+With Core open, the host prepares the selected sign-in method and creates the Hono app. Node listens only on loopback, an address that accepts connections from the same machine. The local listener speaks HTTP. A reverse proxy can supply HTTPS at the configured browser origin, so the page and its API share one origin. [Deploying Pilot](/handbook/deployment/) shows that arrangement. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+
+<DeepDive title="What the ready line and shutdown signal guarantee">
+
+If the resolved extension selection includes `pilot.public-web`, the setup callback adds `publicWebExtension` to the list it returns to core. The host contacts Exa for a search or Jina Reader for a page when Pilot calls the tool. [Tools and extensions](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) follows both requests. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+The same callback discovers tools from selected <Term id="mcp">MCP</Term> servers before the HTTP listener opens. `loadMcpExtensions()` contacts the servers in parallel. A failed discovery logs a warning and supplies an empty catalog for that server, so Pilot can reach `ready` while a configured tool service is down. [Connecting tools with MCP](/handbook/mcp-tools/#when-the-service-is-unavailable) follows what the chat sees. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+`ready` gives the configured origin and the workspace URL with its base path. It gives the token file path in token mode and the code file path when the passkey store issued a grant. After the `listening` event, the host starts the optional [Telegram receiver](/handbook/telegram/) and any background provider module warmup, then logs `ready`. The receiver asks Telegram for new messages over outbound HTTPS. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/telegram.ts" />
+
+The first `SIGINT` or `SIGTERM` aborts the host’s shutdown signal and stops the HTTP listener. Event streams use that signal and can end immediately. A timer closes any remaining HTTP connections after five seconds. If `runtime.closed` reports failure, the host logs `storage_failed`, sets exit code 1, and calls the same stop function. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+
+After HTTP closes, the host removes its signal handlers and enters cleanup. It aborts the shutdown signal, waits for any Telegram poller to finish, closes pending provider sign-in, closes the passkey store if open, and then closes Core. Core cancels deadline timers and waits for the admission queue, searches, and workspace settings changes before closing Pi Durable and releasing the lock. The outer cleanup also closes the Code Mode sandbox if one was opened. [Durable by default](/handbook/durable-by-default/) follows the tasks that are still pending when Core closes. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## The request passes through checks in order
+
+Pilot pins Hono 5.0.3 and its Node adapter 2.1.13. In the app, `request-guards.ts` defines the shared checks, `routine-routes.ts` mounts scheduling routes, and `conversation-events.ts` serves the event stream. These modules receive the runtime or session checker from `createApp()`. <Source file="packages/server/package.json" /> <Source file="packages/server/src/app.ts" />
+
+Code that runs around or before a route is called <Term id="middleware">middleware</Term>. `hostGuard()` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. It then checks the requested host against the configured origin’s host and the local listener’s host. An unrecognized host gets 403. That applies even to a health check or an app shell request. `GET /healthz` can answer `{"ok":true}` as soon as it passes that check. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
+
+<Aside>
+An origin combines scheme, hostname, and port. The write check uses the whole configured origin, while the first check uses the host and port from the request URL. <Source file="packages/server/src/request-guards.ts" />
+</Aside>
+
+Under `/api`, Hono tells caches to keep no copy of the response. For methods other than GET and HEAD it requires the exact configured `Origin`, or returns 403. It then checks the session and returns 401 if it is missing or expired. Only GET and HEAD for `/api/v1/access` and the public sign-in and enrollment POSTs for the configured mode skip that session check. Next comes the route-specific body limit, then the route handler. A public sign-in POST still has to pass the origin check. [The security model](/handbook/the-security-model/) explains the boundaries those checks enforce. <Source file="packages/server/src/request-guards.ts" />
+
+A route expecting JSON uses `body()` to check the media type, parse JSON, and validate fields. Hono keeps the status and message of a known request error or Core’s `RuntimeError`, plus the runtime error code when present. Unexpected errors become a generic 500, with the method recorded in the log. [The HTTP API at a glance](/handbook/http-api/) lists what each route accepts. <Source file="packages/server/src/request.ts" /> <Source file="packages/server/src/app.ts" />
+
+For a text-only first Send, Hono passes the chat settings and `firstMessage` to Core together and returns 201 with a snapshot and receipt. Later messages and answers to question forms go to separate `/messages` and `/answers` routes on the chat. Both return 202 with a receipt. <Source file="packages/server/src/app.ts" />
+
+<Figure caption="Settings apply across the host. The last route changes the location of one chat.">
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/v1/settings/workspace` | Read the revision, enabled locations, connection details and new-chat defaults. |
+| `PUT /api/v1/settings/workspace` | Save the location and approval preferences using the revision the owner loaded, or retry the current selection. |
+| `GET /api/v1/agent` | Report enabled locations, the default location and any YOLO default when workspace capabilities are enabled. |
+| `GET /api/v1/extensions` | List enabled extensions, omitting project tool extensions while no enabled location is open. |
+| `PATCH /api/v1/conversations/:id` | [Switch an idle chat](/handbook/http-api/#switching-a-chats-workspace) by sending `location`, any destination `project` and the chat’s `workspaceRevision`. |
+
+</Figure>
+
+The settings `revision` guards changes to the owner’s preferences. The <Term id="workspace-revision">workspace revision</Term> lets Core detect a switch in another tab before it accepts a message or a settings change. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+
+`start()` passes the configured extension list to Hono. The `GET /extensions` handler filters it against Core’s current view each time, so the list can reflect a location opening or closing while the host runs. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
+
+<Callout type="key" title="The page and its data pass different checks">
+The app shell is a public file. The browser can load it before sign-in. Requests for private chat data go through the API’s session check.
+</Callout>
+
+A refresh on `/chats/:id` gets `index.html` again, so the client can open that chat from the URL. Other paths fall through to the static files. Hono marks successful responses under `/assets/`, where Vite writes its hashed bundles, as public and immutable for 31,536,000 seconds. It asks caches to revalidate other successful static responses and sets `Vary: Accept-Encoding` if there is no `Vary` header. Hono can serve precompressed files when available. With a base path, it redirects the bare prefix to its trailing-slash URL with 308 and preserves the query string. An unknown API path gets a JSON 404 after the applicable API checks. <Source file="packages/server/src/app.ts" />
+
+<Callout type="try" title="Read the shell and API headers">
+In your own workspace’s Network panel, reload a chat and compare the response headers for the document with the headers for its API requests. The cache policy tells you which response can be reused. If you built under a prefix, you can see the same prefix on both URLs.
+</Callout>
+
+<DeepDive title="The body limit depends on the route">
+
+The API middleware selects 128 KiB for ordinary requests, 10 MiB for `POST /api/v1/uploads`, and 8 MiB for extension paths. These limits count bytes. The checks inside Core and the schema can apply different limits to individual fields. A body over its route’s limit gets 413, a JSON route with the wrong media type gets 415, and malformed JSON or a schema mismatch gets 400. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/request.ts" />
+
+```ts title="packages/server/src/request.ts" source
+export async function body<T>(c: Context, schema: Validator<T>): Promise<T> {
+  if (c.req.header('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+      !== 'application/json') {
+    throw new HTTPException(415, { message: 'Use application/json.' });
+  }
+  const value: unknown = await c.req.json().catch(() => {
+    throw new HTTPException(400, { message: 'Invalid JSON.' });
+  });
+  if (!schema.check(value))
+    throw new HTTPException(400, { message: 'Invalid request fields.' });
+  return value;
+}
+```
+
+For example, `mountRoutines()` groups the chat’s routines under `/conversations/:id/routines`. The POST handler calls `await body(c, createRoutine)` and trims the schedule before passing it to Core. The shared origin, session and size checks run before the handler. <Source file="packages/server/src/routine-routes.ts" /> <Source file="packages/server/src/request-guards.ts" />
+
+Larger reads such as the chat list, search results and history use compression. Hono passes the request’s abort signal into the list and search calls so a tab that leaves can cancel work. <Source file="packages/server/src/app.ts" />
+
+</DeepDive>
+
+## Both sign-in methods open the same workspace
+
+<Figure caption="Compare what proves your identity at sign-in and what the browser uses afterward.">
+  <Compare id="hono-access" title="Two ways to sign in" {...accessModes} />
+</Figure>
+
+Token mode is the default. If the token file is absent, Pilot writes a secret generated from 32 random bytes to `data/access-token` with mode 0600. On startup it opens the file without following symlinks and requires a regular file with one link, no group or other permissions, and at most 256 bytes. After trimming, the token must be 43 base64url characters. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/auth.ts" />
+
+The browser learns the sign-in mode from `GET /api/v1/access`. If startup fails because a protected request returns 401, App passes that same lookup to the sign-in screen. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
+
+In token mode, the browser trims what you enter and sends `{token}` to `POST /api/v1/session`. A wrong token gets 401 and leaves the form ready for another try. A match creates a session and returns 200 with `{ok: true}`. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/app.ts" />
+
+<DeepDive title="What token sign-in returns and what sign-out clears">
+
+The route accepts a token string of 0 to 256 UTF-16 code units. The session code hashes it with `tokenDigest()` using SHA-256 and compares it to the stored digest with `timingSafeEqual()`. Successful token sign-in issues a new session record and sets the cookie. A previous token session can still exist in the host’s map until it expires or is evicted. Sign-out uses `DELETE /api/v1/session`, ends the session named by the cookie, clears that cookie, and returns `{ok: true}`. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request.ts" /> <Source file="packages/server/src/auth.ts" />
+
+</DeepDive>
+
+A <Term id="browser-session">browser session</Term> is an in-memory record that lets your tab keep making requests after sign-in. The browser sends its random ID in the `pilot_session` cookie. The ID comes from 32 random bytes encoded as base64url. The server record lasts 12 hours from issue, and requests use the same expiry. The host holds at most 32 records and evicts the oldest issued session before creating another at capacity. <Source file="packages/server/src/auth.ts" />
+
+<Aside>
+The cookie has no Domain attribute, so it is host-only. It is HttpOnly so page scripts cannot read it, uses SameSite=Strict, and has Max-Age=43200 (12 hours). Its Path is the base path plus `/api/v1`. Secure is set when the configured origin uses HTTPS. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
+</Aside>
+
+Sign-out, expiry, and eviction end the session and signal its open watches to close. Passkey removal also ends sessions issued to that key, and passkey recovery revokes all existing sessions. Restarting Pilot drops the entire in-memory map. [Live streams](/handbook/live-streams/) follows how an open stream ends when its session does. [The agent and models](/handbook/agent-and-models/) covers sign-in to the model account. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
+
+## A passkey answers a fresh challenge
+
+<Figure caption="Compare setting up a key with signing in using one. Each path makes an options POST and a verify POST. The device is your authenticator, and the store is auth.sqlite. Follow what the browser holds between the requests." wide>
+  <Walkthrough id="hono-passkey" title="From challenge to session" lanes={passkeyLanes} scenarios={[
+    { id: 'setup', label: 'Set up', steps: setupSteps },
+    { id: 'sign-in', label: 'Sign in', steps: signInSteps }
+  ]} />
+</Figure>
+
+Use a passkey-capable browser at the configured HTTPS origin or at localhost. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/lib/Access.svelte" />
+
+Passkey setup starts with a code from `data/passkeys/setup-code`, using the default data directory. The browser asks the host for a challenge, then asks an authenticator, such as your device’s passkey manager, to create a credential. The browser sends the result back so Pilot can verify it and save the public key. This exchange is a <Term id="passkey-ceremony">passkey ceremony</Term>. On a later sign-in, the authenticator uses the existing key to sign a new challenge. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/web/src/lib/Access.svelte" />
+
+<Callout type="gotcha" title="The hostname belongs to the passkeys">
+The configured origin’s hostname is the WebAuthn relying-party ID, the site identity for the credential. Pilot refuses to open a store with enrolled keys under a different hostname. <Source file="packages/server/src/passkey-store.ts" />
+</Callout>
+
+<DeepDive title="Where the two passkey requests keep their state">
+
+Registration requests a discoverable credential and user verification, with no attestation requested. The host stores the enrollment flow in memory for 120 seconds and sends its ID in a temporary `pilot_passkey` cookie. The verify handler consumes that record before verifying the response. Ordinary sign-in requests user verification with an empty allow-list and puts the challenge, expiry, and recovery epoch in a signed cookie of the same name. Issuing those options needs no entry in the flow map. Both flow cookies inherit the session cookie’s Path, HttpOnly, SameSite, and Secure settings, with Max-Age=120. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/passkeys.ts" />
+
+Authentication checks the saved credential and stored user handle before calling SimpleWebAuthn. Registration and authentication both verify the challenge, configured origin, relying-party ID, and user verification. After an assertion verifies, Pilot checks the flow again and conditionally updates the counter using the previous counter and public key. A successful sign-in challenge is remembered until its expiry to reject reuse. The server caps pending in-memory flows at 128 and concurrent verification calls at eight. Either limit returns 429. Flow expiry or failed verification gets 403, while a duplicate registered credential gets 409. A new key’s trimmed name must be 1–80 UTF-16 code units long. <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/server/src/passkey-store.ts" />
+
+Passkey startup opens `auth.sqlite` in the private `passkeys/` directory. It removes old code files and issues a setup code if no key exists, or `recovery-code` if a key exists and `PILOT_PASSKEY_RECOVERY=1`. Requesting recovery without an enrolled key fails startup. The code file is created with mode 0600 and holds a 43-character code generated from 32 random bytes, while the in-memory grant holds its digest and expires in ten minutes. Successful enrollment inserts the credential and clears the grant in the same turn, then tries to delete the file. Recovery keeps the existing credentials, increments the recovery epoch, clears pending flows, and revokes sessions before issuing the new session. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/server/src/passkeys.ts" />
+
+To change keys while signed in, the browser posts `{name}` to add or `{remove}` with the target ID to remove at `/api/v1/passkeys/change/options`. It uses an enrolled key to answer that challenge at `/api/v1/passkeys/change/verify`. Removal checks the target twice, keeps at least one key, and revokes the removed key’s sessions. The response’s `signedOut` indicates whether that includes the current session. For an addition, change verification returns new registration options. The browser creates the credential and posts it to `/api/v1/passkeys/add/verify`. Pilot checks that the same session and confirming key are still valid before saving the new credential and returning `{ok: true}`. <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/server/src/passkey-store.ts" />
+
+</DeepDive>
+
+Once a signed-in message has passed the HTTP checks, what decides whether it can start a run? [The core runtime](/handbook/the-core-runtime/#admission) takes the request from there.
+
+<Recap>
+
+- The host claims the store and opens Core and workspace sign-in before it listens.
+- Hono checks host, origin, session, size, and request shape at different points. The shell can load before sign-in.
+- A token or verified passkey issues a browser session. The session map lives in the process.
+
+</Recap>
+
+<Quiz id="hono-quiz" questions={[
+  { q: 'You refresh a saved chat URL after Pilot restarts. What can the old tab still load?',
+    options: ['The app shell, then it must sign in for the chat data', 'Private chat data using its pre-restart session', 'Only the health check'],
+    answer: 0, why: 'The shell is served from the build. Restart removes the map that made the old cookie a valid API session.' },
+  { q: 'The token is correct but its sign-in POST has a different Origin. How far does the request get?',
+    options: ['It creates a session', 'It fails before the token comparison', 'It waits for Core’s admission queue'],
+    answer: 1, why: 'The sign-in route is public for session purposes. The Origin check runs first and still applies to the POST.' },
+  { q: 'Two Pilot processes point at one data directory. When does the second discover the conflict?',
+    options: ['After both start listening', 'When its first message is sent', 'Before it loads host modules in the initializer'],
+    answer: 2, why: 'createRuntime acquires the store lock before calling the initializer.' }
+]} />

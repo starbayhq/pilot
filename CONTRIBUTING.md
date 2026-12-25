@@ -20,6 +20,10 @@ The test suite kills and restarts a host during model generation and tool execut
 
 To exercise the same browser tests on the subpath deployment, run `pnpm build --base=/ai/` before `pnpm test:e2e`. Stop Pilot before taking a filesystem backup. [Backup and restore](docs/backup.md)
 
+## Website
+
+The homepage and Pilot’s Handbook are in [website/](website/README.md). They have their own lockfile and checks, and `pnpm install`, `pnpm build` and `pnpm test` at the repository root leave them out. Cloudflare publishes them from `main`. `.gitattributes` keeps the folder out of release archives.
+
 ## Versioning
 
 Pilot's core, server, and web client ship together. The root `package.json` holds their shared version. Read it with `pnpm pkg get version` from the repository root. **Settings → Account → Workspace session** shows the web build's version, and the server logs its version in the `ready` event at startup. For an untagged checkout, include the output of `git describe --tags --match 'v[0-9]*' --always --dirty` in bug reports to identify the revision.

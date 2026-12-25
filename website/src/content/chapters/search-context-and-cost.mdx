@@ -1,0 +1,215 @@
+---
+terms:
+  - id: full-text-index
+    term: Full-text index
+    definition: A lookup structure that lets Pilot find words in saved messages without reading every message again for each query.
+  - id: context-window
+    term: Context window
+    definition: The selected model’s capacity, measured in tokens, for the material it can work with in a request.
+  - id: cache-rebilling
+    term: Cache re-billing
+    definition: Pilot’s estimate of how much of a prompt was paid for again, based on consecutive prompt sizes and how many tokens the provider read from its cache.
+---
+
+export const searchTrip = {
+  lanes: [
+    { id: 'tab', label: 'Browser', layer: 'browser' },
+    { id: 'host', label: 'Hono', layer: 'server', sub: 'app.ts' },
+    { id: 'core', label: 'Core', layer: 'core', sub: 'index.ts' },
+    { id: 'saved', label: 'Saved chats', layer: 'store' },
+    { id: 'index', label: 'FTS5 index', layer: 'store' }
+  ],
+  steps: [
+    { from: 'tab', to: 'tab', kind: 'self', label: 'Type a query', title: 'The browser waits for a pause in typing', body: 'After 180 milliseconds it can send the current query and the current sidebar view.' },
+    { from: 'tab', to: 'host', label: 'GET search', title: 'The host receives the query', body: 'The request carries the query and an archive filter for the current sidebar view.' },
+    { from: 'host', to: 'core', label: 'Search chats', title: 'Hono calls core', body: 'Core validates the query and takes a turn on its search queue.' },
+    { from: 'core', to: 'index', label: 'Open index', title: 'The first valid search creates an empty index', body: 'SQLite FTS5 runs in memory. The recent and archived views each build their own index.' },
+    { from: 'core', to: 'saved', label: 'Check entry IDs', title: 'Core checks which chats have new entries', body: 'On later searches Pilot can check just the chats touched by recent commits.' },
+    { from: 'saved', to: 'core', kind: 'reply', label: 'Read new entries', title: 'Core reads the missing entries in small pages', body: 'A chat the index has never seen needs a full pass. For an indexed chat, core picks up after the newest entry it already checked.' },
+    { from: 'core', to: 'index', label: 'Index text', title: 'Only the selected message text enters the index', body: 'Attached text files count. Extracted PDF input stays out of the index.' },
+    { from: 'core', to: 'index', label: 'Match prefixes', title: 'The index ranks matching messages', body: 'Each distinct query word becomes a prefix. Core keeps the best matching row per chat and places title substring matches first.' },
+    { from: 'host', to: 'tab', kind: 'reply', label: 'Return chats', title: 'The sidebar displays one result per chat', body: 'Hono returns the results from core. A text hit comes with an excerpt and a message ID. Open it to jump to the matching message.' }
+  ]
+};
+
+export const sessionReport = [
+  { text: '{\n  ' },
+  { id: 'tokens', text: '"tokens": {\n    "input": 12000, "cached": 8000,\n    "uncached": 4000, "output": 1000,\n    "total": 13000 }',
+    label: 'This chat’s tokens', body: 'Input includes cache reads and writes. Uncached includes fresh input and cache writes.' },
+  { text: ',\n  ' },
+  { id: 'cost', text: '"cost": 0.04', label: 'This chat’s cost', body: 'This is the sum of costs in the chat’s model and tool ledgers, in US dollars.' },
+  { text: ',\n  ' },
+  { id: 'specialists', text: '"specialists": {\n    "count": 1, "tokens": 2000,\n    "cost": 0.01 }', label: 'Delegated tasks',
+    body: 'The dialog shows this usage on its own line. The combined total for this example is 15,000 tokens and $0.05.' },
+  { text: ',\n  ' },
+  { id: 'cache', text: '"cacheRebilled": {\n    "tokens": 2000, "misses": 1,\n    "cost": 0.006 }',
+    label: 'Estimated re-billing', body: 'This estimates the extra cost of missed cache reads. The dialog reports it under Cache activity estimates and uses the recorded usage for the overall total.' },
+  { text: '\n}' }
+];
+
+<Lede>
+
+You remember asking about a train connection, but the chat title was something like “April plans.” The sidebar can find the old question by its words. Open that chat and the composer meter tells you how much room the model has now. Open **Session info** to see how much work the chat has recorded over time.
+
+</Lede>
+
+<Learn>
+
+- Find out which saved words the sidebar can match and why one chat appears before another.
+- Read the context meter and tell when its number is estimated.
+- Interpret recorded spend, delegated task usage, and the estimate for cache misses.
+
+</Learn>
+
+## The sidebar searches saved chat text
+
+<Figure caption="The first search indexes chats in the selected view. Step through the request to see what later searches can reuse." wide>
+  <Walkthrough id="search-trip" title="A search from the sidebar" {...searchTrip} />
+</Figure>
+
+Type a few remembered words into **Search chats**. The browser waits for a short pause, then sends the query to `GET /api/v1/conversations/search` with the current view, recent or archived. Core searches the chats in that view. Title matches come first, including titles whose matching text never occurs in the conversation. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/transcript-search.ts" />
+
+Open a hit with an excerpt and Pilot takes you to the matching message. If it sits far back in a long chat, the browser loads a page around it. Choose **Load messages in between** to read forward or **Latest message** to jump to the end. A title-only hit opens the chat at the end. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+
+The first line of your message or the name of your first attachment gives a new web chat its initial title. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Pilot skips question turns and replies cut short at the output limit. Local echo and OpenCode Go skip automatic titles altogether. Rename the chat to keep your own title, even if a suggestion is on its way. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="plain" title="The catalog and the books">
+
+Think of the sidebar as a library catalog that can point you to a page. The chat store holds the pages. Pilot builds a catalog of their words in memory and updates it as more pages arrive.
+
+</Callout>
+
+The catalog is a <Term id="full-text-index">full-text index</Term> built with SQLite FTS5, SQLite’s text-search extension. Pilot builds a separate index for each view on its first search after startup. That keeps archived messages from affecting the order of recent results. It records the newest entry it has read for each chat. For each previously indexed chat, the next search only needs to fetch entries after that point. The first search can take longer on a large collection, but a message send has its own admission queue. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+
+<Aside>
+
+Sidebar search looks through saved chats on the host. With `pilot.web-search`, a compatible model provider can search during a reply. With `pilot.public-web`, the host can fall back to Exa when hosted search is unavailable or ask Jina Reader for missing page content. [Tools and extensions](/handbook/tools-and-extensions/) explains the two grants enabled by default. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+</Aside>
+
+The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
+
+If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+
+<Callout type="try" title="Search for a distinctive word you remember">
+
+Try a word from the body of a saved conversation whose title leaves it out. Shorten the word from the end to see whether the prefix still finds the chat. If the chat is archived, switch to **Archived** and try the same search there. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+<DeepDive title="How core turns a query into one ranked hit per chat">
+
+Core trims the query and accepts 1 to 256 UTF-16 code units. It lowercases the whole query for a substring match on titles. For message text it extracts distinct runs of Unicode letters, numbers, and marks. A query such as “train connection?” becomes `"train"* OR "connection"*`. Punctuation never enters the FTS expression as syntax, and a message can match either prefix. The index uses the Porter stemmer with SQLite’s Unicode tokenizer. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+
+```ts title="packages/core/src/transcript-search.ts" source
+const words = /[^\p{ASCII}]/u.test(query)
+  ? terms.all((query + ' ' + needle).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' '))
+      .map(row => row.token)
+  : [...new Set(needle.match(/[a-z0-9]+/g))];
+if (words.length && chats.size) {
+  // …
+  const expression = words.map(word => `"${word}"*`).join(' OR ');
+```
+
+Core keeps the best FTS5 rank in each chat, taking the higher row ID on a tie. It orders these winners by rank, then higher chat ID. Only winners need excerpts. An excerpt is at most 240 UTF-16 code units, including ellipses. Literal title matches lead the combined list, which stops at 50 chats. <Source file="packages/core/src/transcript-search.ts" />
+
+Core reads up to four entries per page because an entry can carry large attachment inputs. It writes all new entries for a chat into the in-memory index in one transaction, then advances its record of how far it read. The search chain serializes these updates and drains at shutdown. On refresh it removes rows for chats that left the view. When a browser cancels a search, the host releases the caller immediately. The queue handles any rollback before a later search runs. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/app.ts" />
+
+For a `pilot.resume` entry, `indexEntry()` indexes **Resume response**, the label you see in the transcript. Searching for that label can find the chat. The longer continuation instructions go to the model and stay out of the search index. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/view.ts" />
+
+</DeepDive>
+
+## The meter measures the current context
+
+<Figure caption="Illustrative numbers. The meter divides the context in use by the selected model’s window.">
+  <svg viewBox="0 0 360 89" role="img" aria-label="Example context meter at 40 percent, with 8,000 of 20,000 tokens used and 12,000 free" style={{ width: '100%', display: 'block', fontFamily: 'var(--interface)' }}>
+    <text x="12" y="20" font-size="14" fill="currentColor">8,000 tokens in context</text>
+    <text x="348" y="20" text-anchor="end" font-size="14" fill="currentColor">40%</text>
+    <rect x="12" y="34" width="336" height="16" style={{ rx: 'var(--corner-small)' }} fill="var(--starbay-border)" />
+    <rect x="12" y="34" width="134.4" height="16" style={{ rx: 'var(--corner-small)' }} fill="var(--layer-pi)" />
+    <text x="12" y="75" font-size="13" fill="currentColor">12,000 free</text>
+    <text x="348" y="75" text-anchor="end" font-size="13" fill="currentColor">20,000-token window</text>
+  </svg>
+</Figure>
+
+Open the meter beside Send. A *token* is a unit the model uses to count pieces of its input and output. The <Term id="context-window">context window</Term> is the selected model’s capacity in those units. The meter shows how much of the current conversation context is in use and how much room the selected model has left. If the model catalog has no positive limit, you get a token count and the window size reads **Unknown**. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ContextUsage.svelte" />
+
+<Aside>
+
+The meter reads `contextWindow` from the chat snapshot. It measures committed entries, so the number can stay put while new words are streaming. <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+Look beside the model name for **reported** or **estimated**. After a straightforward reply from the selected model, Pilot can use the token measurement from that reply. Once you send a new message, its tokens need estimating until a new applicable measurement arrives. If you change models, Pilot can also reuse a measurement from the old model while labeling the current figure estimated. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
+
+Pi can make room by summarizing earlier messages. For that summary, Pilot keeps the beginning and end of long tool results, marks failures and includes citation links. <Source file="packages/core/src/turn-budget.ts" /> The transcript tells you when a summary runs in the background and when the reply is waiting for one. If the summary fails, open the context meter and look for **Last compaction failure**. That entry can outlast the task, including when a background summary failed and the answer finished successfully. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="tests/browser/run-status.spec.ts" />
+
+<Callout type="key" title="The meter measures space, and session stats measure work">
+
+The context meter follows the active material for the model. The session report adds up recorded usage across the chat’s history. An old conversation can cost more over its lifetime than a new one even while their meters show the same amount in context. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/session-info.ts" />
+
+</Callout>
+
+<DeepDive title="What makes a token count reported">
+
+`measureContext()` can use measurements from replies that called tools. It matches results to calls and estimates the extra tokens for the results, missing-result markers and any later user messages. The count can be `reported` only for a final measurement at the newest entry, with no missing results, for the selected provider and model. A `toolUse` stop always gives an estimate. <Source file="packages/core/src/context-window.ts" />
+
+If the backward scan encounters a head change, edits, or an entry the fast path cannot use before it finds a usable reply, core asks Pi for the active context at the newest entry. It looks for a usage measurement after the active head and estimates the messages beyond that measurement, or estimates the active messages from the beginning if it finds none. This path always returns an estimated count. Core caches the measurement by the newest immutable entry, then reads the current model’s limit separately. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## Session info covers the chat’s history
+
+<Figure caption="This is an illustrative subset of the session response. Select a field to see how the dialog accounts for it." wide>
+  <Anatomy id="session-report" title="Reading a session report" lang="json" parts={sessionReport} />
+</Figure>
+
+From the context meter choose **Session stats**, or enter `/session` in the composer. For a saved chat the **Session info** dialog fetches `GET /api/v1/conversations/:id/session-info` on open and offers **Refresh statistics**. Alongside the current context it shows cumulative tokens, recorded times for models and tools, and an **Estimated total cost** based on reported charges or API prices. Token counts and estimated costs exclude automatic titles. The storage section gives the conversation ID and the SQLite file that holds it. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
+
+The **Input** row counts fresh input together with prompt-cache reads and writes. A *prompt cache* lets a provider reuse work it did on an earlier prompt. The **Cached** row shows how much input was read from that cache. **Uncached** includes tokens written into the cache as well as fresh input. If the chat owns delegated child conversations, their combined usage has a separate row and the cost at the top includes it. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
+
+<Aside>
+
+Pi’s *usage ledger* is the saved accounting for model and tool usage in a conversation. **Usage in this chat** lists models and metered tools together. <Source file="packages/core/src/session-info.ts" />
+
+</Aside>
+
+Under **Cache activity estimates**, <Term id="cache-rebilling">cache re-billing</Term> estimates how much of a prompt might have been paid for again when cache reads dropped. Pilot compares the lengths of consecutive prompts and checks how many tokens the provider says it read from cache. If two successive prompts each use 8,000 tokens and only 6,000 are read from cache on the second, the estimate can count 2,000 re-billed tokens. It has token counts to work with, so equal-length prompts can look alike to this estimate even when their text has changed. <Source file="packages/core/src/cache-rebilled.ts" />
+
+<Callout type="gotcha" title="Recorded spend already covers the re-billed input">
+
+Read the cache figure as an estimate of the premium for input already counted in recorded spend. The dialog includes it in **Estimated total cost**. Adding the cache estimate again would double count it. The public-web tools return search hits or page text without adding a usage record for the lookup. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+</Callout>
+
+<DeepDive title="How the report keeps a cutoff and prices a cache miss">
+
+`readLedger()` captures the latest entry ID and Pi Durable’s `UsageDoc` together. It tallies the children listed in `pilot.chat` under `specialists`. The reader from `createSessionInfoReader()` can reuse the last chat’s counters and read only newer entries up to the captured ID, in pages of up to 16, to count activity, add durations, and estimate re-billing. Hosted searches contribute to the tool call count, as do tool-call blocks. An absent or invalid duration makes that category’s total unavailable. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/core/src/workers.ts" />
+
+For each assistant usage block with a nonzero prompt size, the estimate takes the smaller of the current and previous prompt sizes, then subtracts the current cache reads. It needs reported cache reads or writes since the last compaction or reset, including the current response. It counts the entire result if it exceeds 1,024 tokens. Compaction and reset clear that comparison baseline and the cache-use flag. A model switch on its own leaves the baseline in place. Accumulated totals stay in the report. <Source file="packages/core/src/cache-rebilled.ts" />
+
+The price per re-billed token is the current prompt’s average paid input rate, including cache writes, minus the cache-read rate, floored at zero. When a miss has no cache reads to price from, Pilot prices a fully cached prompt at the request’s context tier. For OpenAI it also estimates the price adjustment from the recorded charges. If that rate is missing, the estimated dollar amount becomes unavailable while misses and tokens still accumulate. <Source file="packages/core/src/cache-rebilled.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+A report can tell you how many tool calls a chat used, but where did those calls read or change files? [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) shows how host readers and Pilot’s workspace tools reach project files.
+
+<Recap>
+
+- Sidebar search finds saved text and live titles for the current sidebar view. The text index lives in memory.
+- The context meter shows the current token count against the selected model’s capacity.
+- Session info reports recorded usage, with a separate row for delegated tasks and a cache re-billing estimate.
+
+</Recap>
+
+<Quiz id="search-quiz" questions={[
+  { q: 'You search for a number that occurs only in pages extracted from an attached PDF. What should you expect?',
+    options: ['A match because the model could read the number', 'A match only when the meter says reported', 'The PDF’s extracted input alone won’t produce a match'],
+    answer: 2, why: 'Search indexes selected user and assistant text and attached text files. Model-only PDF parts stay out.' },
+  { q: 'The model changes but no new reply has committed. How can the meter react?',
+    options: ['It can reuse the last count, apply the new limit, and label the count estimated', 'It must wait for a new reply before showing anything', 'It uses the new model’s exact token count immediately'],
+    answer: 0, why: 'Core caches the measurement for the newest entry. It reads the selected model separately for the limit and the reported label.' },
+  { q: 'Compaction happens after several cache misses. What should the re-billing estimate do?',
+    options: ['Clear all recorded misses from the report', 'Keep the accumulated misses but start a fresh prompt baseline', 'Treat the first prompt after compaction as a full miss'],
+    answer: 1, why: 'Compaction clears the previous prompt size and the cache-use flag. The report keeps the estimated misses it already counted.' }
+]} />

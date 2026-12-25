@@ -165,6 +165,7 @@ the menu. Some versions put it under **Add to home screen** or
 | [Customization](docs/customization.md) | Write a theme or an extension |
 | [Architecture](docs/architecture.md) | See how it works inside |
 | [Contributing](CONTRIBUTING.md) | Run the checks and prepare a change |
+| [Website](website/README.md) | Build and test the homepage and Pilot’s Handbook |
 
 ## Part of Starbay
 

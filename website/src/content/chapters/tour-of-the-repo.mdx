@@ -1,0 +1,236 @@
+---
+terms:
+  - id: contract
+    term: Contract
+    definition: The agreed shape of the data that two parts of Pilot send to each other.
+---
+
+export const checkout = [
+  {name: 'packages/', open: true, children: [
+    {name: 'core/', layer: 'core', note: 'Conversation rules', children: [
+      {name: 'src/', open: true, children: [
+        {name: 'index.ts', note: 'Runtime and message rules', body: 'Start at `createRuntime()` for startup and `submit()` for a send.'},
+        {name: 'contracts.ts', note: 'Shared shapes and helpers', body: 'Look here for `ConversationSnapshot` or `messageLimit`.'},
+        {name: 'chat.ts', note: 'Defines the saved chat record'},
+        {name: 'view.ts', note: 'Turns saved state into views'}
+      ]},
+      {name: 'test/', kind: 'dir', note: 'Runtime and policy tests'}
+    ]},
+    {name: 'server/', layer: 'server', note: 'HTTP and host adapters', children: [
+      {name: 'src/', open: true, children: [
+        {name: 'main.ts', note: 'Service entry point'},
+        {name: 'start.mjs', note: 'Selects how to load the host'},
+        {name: 'host.ts', note: 'Opens the runtime and HTTP server'},
+        {name: 'app.ts', note: 'Assembles the routes', body: 'Look here for message handlers and the route modules they sit beside.'},
+        {name: 'request-guards.ts', note: 'Checks host, Origin, session and body size'},
+        {name: 'routine-routes.ts', note: 'Scheduling routes and their JSON schemas'},
+        {name: 'conversation-events.ts', note: 'Snapshots, deltas and stream cleanup'},
+        {name: 'config.ts', note: 'Reads operator settings'},
+        {name: 'workspace-locations.ts', note: 'Opens locations and routes tool calls'},
+        {name: 'project-tool-definitions.ts', note: 'Shared tool definitions for Bash and Git clone'},
+        {name: 'project-shell.ts', note: 'Runs isolated Docker tools'},
+        {name: 'public-web.ts', note: 'Host tools for Exa search and Jina Reader'},
+        {name: 'extensions/', note: 'Host modules', children: [
+          {name: 'eclipse/', children: [{name: 'notes.mjs', note: 'HTTP routes and SQLite storage for Notes'}]}
+        ]}
+      ]},
+      {name: 'test/', kind: 'dir', note: 'Routes, startup and tools'}
+    ]},
+    {name: 'web/', layer: 'browser', note: 'Svelte browser client', children: [
+      {name: 'src/', open: true, children: [
+        {name: 'main.ts', note: 'Mounts the app'},
+        {name: 'App.svelte', note: 'Layout and dialogs', body: 'App creates ChatWorkspace. Follow send() and #select() in lib/chat-workspace.svelte.ts.'},
+        {name: 'extensions/', note: 'Bundled UI extensions', children: [
+          {name: 'prompt-starters/', kind: 'dir', note: 'Editable prompts'},
+          {name: 'eclipse/', kind: 'dir', note: 'New chat panel, palettes and Markdown notebook'}
+        ]},
+        {name: 'lib/', note: 'Components and client helpers', children: [
+          {name: 'chat-workspace.svelte.ts', note: 'Selects chats and coordinates sends'},
+          {name: 'message-delivery.ts', note: 'Sends text, files and answers'},
+          {name: 'DeveloperWorkspace.svelte', note: 'The Settings → Workspace panel'},
+          {name: 'workspace-choice.ts', note: 'Location options, remembered projects and Docker shell hint'}
+        ]}
+      ]},
+      {name: 'test/', kind: 'dir', note: 'Client behavior tests'}
+    ]}
+  ]},
+  {name: 'agents/', kind: 'dir', note: 'The shared chat.md instructions'},
+  {name: 'patches/', kind: 'dir', note: 'Pi Durable runtime and Pi AI OpenAI patches'},
+  {name: 'branding/', kind: 'dir', note: 'Logo sources and the export script'},
+  {name: 'docs/', kind: 'dir', note: 'Operator guides and decisions'},
+  {name: 'deploy/', note: 'Deployment examples', children: [{name: 'linux/', kind: 'dir', note: 'Caddy and systemd files'}]},
+  {name: 'examples/', note: 'Code to read or adapt', children: [{name: 'tools/', children: [{name: 'clock.mjs', note: 'A host tool example'}]}]},
+  {name: 'scripts/', note: 'Project utilities', children: [{name: 'telegram-id.mjs', note: 'Finds your Telegram user ID'}, {name: 'ui-extension.mjs', note: 'Manages external UI extensions'}]},
+  {name: 'tests/', note: 'Across package boundaries', children: [
+    {name: 'browser/', kind: 'dir', note: 'Browser flows'},
+    {name: 'recovery.test.ts', note: 'Process-death recovery'},
+    {name: 'sse-delta.test.ts', note: 'Stream updates and reconnects'}
+  ]},
+  {name: 'config.example.toml', note: 'Example operator settings'},
+  {name: 'package.json', note: 'Commands for the whole checkout'},
+  {name: 'pnpm-workspace.yaml', note: 'Packages and dependency pins'},
+  {name: 'tsconfig.base.json', note: 'Shared TypeScript settings'}
+];
+
+export const interfaces = {
+  root: {id: 'repo', label: 'Pilot packages', row: true, children: [
+    {id: 'web', label: 'packages/web', layer: 'browser', kind: 'folder', body: 'The browser sends HTTP requests and reads an event stream. It imports shared definitions and helpers from core.'},
+    {id: 'server', label: 'packages/server', layer: 'server', kind: 'folder', body: 'Hono translates HTTP requests into calls on the object returned by `createRuntime()`.'},
+    {id: 'core', label: 'packages/core', layer: 'core', kind: 'folder', body: 'Core owns the conversation rules. The server calls it directly in the same process.'}
+  ]},
+  relations: [
+    {from: 'web', to: 'server', label: 'HTTP and event stream'},
+    {from: 'server', to: 'core', label: 'Direct function calls'}
+  ]
+};
+
+<Lede>
+
+Say you want to change what happens when you press Send. You could start by searching the whole checkout. It’s quicker to decide which part of the send you mean. The button lives in one package, the request in another, and the rules for accepting the message in a third.
+
+</Lede>
+
+<Learn>
+
+- Find your way from the root to the three packages
+- Follow the two interfaces a browser action crosses
+- Pick a source file and a test for the behavior you’re tracing
+
+</Learn>
+
+## Start with the three packages
+
+<Figure caption="This is a selected tree of the pinned checkout. Open a folder or select a file with a note to see where to start." wide>
+  <FileTree id="repo-tree" title="Inside the checkout" root={checkout} />
+</Figure>
+
+Start at `packages/web/src/main.ts`, which mounts `App.svelte`. App opens dialogs and connects the sidebar, thread and composer. To follow a send, open `lib/chat-workspace.svelte.ts`. Its `send()` method hands the HTTP requests to `message-delivery.ts`. Its `#select()` method starts the watch for the chat you opened. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
+Open `packages/server/src/host.ts` if the question is what Pilot starts with. It reads the settings and instructions, sets up the available tools, and gives the runtime to Hono. Move to `app.ts` to see what the browser can ask the server to do. For project tools, follow `loadWorkspaceLocations()` to see how the host opens a <Term id="workspace-location">location</Term> and routes a call. For **Docker**, follow command execution into `project-shell.ts`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Open `packages/core/src/index.ts` if the question is whether a message should be accepted. Core applies the rules for the conversation and uses Pi Durable to keep its state. Core also has tools of its own. For instance, the read-only workspace tools are in `workspace.ts`. Start with the name the agent sees and trace it to the code that runs it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace.ts" />
+
+<Aside>
+
+Treat these files as entry points and follow their imports to find the implementation. For example, core’s `index.ts` calls `snapshot()` from `view.ts` to assemble the chat view the browser receives. <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+Two files at the root are worth keeping open as you read. `pnpm-workspace.yaml` tells pnpm where the packages are. `package.json` tells you what commands run across them. For example, `pnpm build` bundles the server and builds the web client. `pnpm start` runs `packages/server/dist/server.mjs`. <Source file="package.json" />
+
+## A send crosses two interfaces
+
+<Figure caption="Select a package to see how it talks to its neighbor. The browser speaks HTTP. Hono calls the runtime in the same process." wide>
+  <Explorer id="repo-interfaces" title="How the packages meet" {...interfaces} start="server" />
+</Figure>
+
+Press **Send** in a new chat with only text in the box. The browser posts your settings and `firstMessage` together to `/api/v1/conversations`. Hono reads the JSON and calls `runtime.submit()`. The server returns a receipt and a snapshot with HTTP 201. The browser follows the conversation on a separate <Term id="event-stream">event stream</Term>. <Source file="packages/server/src/app.ts" />
+
+Attach a file to that first message and the browser needs a chat ID first. It creates the chat, prepares the files and posts to `/api/v1/conversations/:id/messages`. That’s also the route for messages in an existing chat. It returns a receipt with HTTP 202. [Follow one message](/handbook/follow-one-message/) traces the exchange. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+Both ends need to agree on what a conversation update looks like. That agreement is the <Term id="contract">contract</Term>. Look in `packages/core/src/contracts.ts` for the shared TypeScript types, limits, and helpers. For example, sharing the message length limit lets the browser check what you typed against the same number core enforces. <Source file="packages/core/src/contracts.ts" />
+
+Say you change the message limit. Sharing the number lets the browser give you immediate feedback. Core still checks the request when it arrives. A direct API caller can skip the browser check, and attached text files count toward the same limit in both places. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="Follow the handoff">
+
+For a browser feature, start at the page. For a request, start at the route. For a decision about a conversation, follow the route into core.
+
+</Callout>
+
+<DeepDive title="Where the in-process interface starts">
+
+`host.ts` imports `createRuntime` from `@starbayhq/pilot-core`, whose root export points at `src/index.ts`. The runtime returns operations such as `submit`, `history`, and `watch`. `PilotRuntime` derives its type from that return value. Hono receives it through the app options and calls it directly. A change to how `submit` decides whether to take an input belongs in core. A change to how that outcome is represented over HTTP belongs at the route and its error handling. <Source file="packages/core/package.json" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+
+```ts title="packages/server/src/app.ts" source
+const chat = api.basePath('/conversations/:id');
+// …
+chat.post('/messages', async c => {
+  const { text, requestId, ...options } = await body(c, message);
+  return c.json(await runtime.submit(c.req.param('id'), text, requestId,
+    { ...options, prepare: uploads.prepare }), 202);
+});
+```
+
+The browser’s `apiPath()` prefixes routes with the build’s base URL and `api/v1/`. The `attachments` list keeps uploaded IDs and inline text files in the order you picked them. `Composer.svelte` imports the text formatting helper from `@starbayhq/pilot-core/contracts`. `ChatGPTLogin.svelte` imports a separate helper to parse the sign-in redirect. The runtime stays in the server process. <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/ChatGPTLogin.svelte" />
+
+</DeepDive>
+
+## Find the file by the question you have
+
+| I want to find… | Open… |
+| --- | --- |
+| A route accepting a request | `packages/server/src/app.ts`. Scheduling routes live in `routine-routes.ts` beside it |
+| Shared HTTP checks and event frames | `packages/server/src/request-guards.ts` and `conversation-events.ts` |
+| A rule for accepting a message | `packages/core/src/index.ts`, at `admission()` |
+| A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `packages/core/src/direct-messages.ts` saves the receipt and reply task. |
+| The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
+| The chat screen | `packages/web/src/App.svelte` |
+| The Bash tool for a Docker project | `packages/server/src/project-shell.ts` |
+| Pilot’s optional Exa search and Jina Reader tools | `packages/server/src/public-web.ts` |
+| A server default | `packages/server/src/config.ts` |
+
+<Callout type="try" title="Find the send route in your checkout">
+
+From the repository root, search for where the browser’s message enters the runtime. Then find the limit the browser and runtime share. Both commands read source files. You’ll find one call for a first message and another for a chat with an ID.
+
+```sh
+rg -n -F 'runtime.submit' packages/server/src/app.ts
+rg -n 'messageLimit' packages/core/src/contracts.ts
+```
+
+</Callout>
+
+<Aside>
+
+Read `config.example.toml` for an example. Follow the fallback in `loadConfig()` when you need to know what happens with a setting omitted. With no `PILOT_CONFIG` override, Pilot can start without a `config.toml`. A file explicitly selected through `PILOT_CONFIG` must exist. <Source file="packages/server/src/config.ts" />
+
+</Aside>
+
+<DeepDive title="Why a host module can change which files run">
+
+The server bundle starts in `start.mjs`. If the operator explicitly enables a configured host module, startup imports the source version of `host.ts`. A host module imports the installed Pi packages. Loading the host from source lets both use the same Pi registry for signals. <Source file="packages/server/src/start.mjs" />
+
+To find the two changesets Pilot applies to Pi at install time, look under `patchedDependencies` in `pnpm-workspace.yaml`. The files in `patches/` cover Pi Durable’s runtime and Pi AI’s handling of OpenAI requests and sign-in. [What Pi gives you](/handbook/what-pi-gives-you/) explains how they affect a chat. <Source file="pnpm-workspace.yaml" />
+
+</DeepDive>
+
+If you want to change how Pilot is asked to work, open `agents/chat.md`. It is plain Markdown, with no settings frontmatter. The host reads the configured instruction file at startup, so changes require a restart. Operational guides live in `docs/`, and Linux deployment files live in `deploy/linux/`. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/host.ts" />
+
+## Find a test that crosses the same boundary
+
+Look in a package’s `test/` directory if you’re changing one piece. For example, `packages/server/test/app.test.ts` sends requests to the app and checks what the browser would get back. The root `tests/` directory covers work that crosses boundaries, including recovery after a process dies. Look in `tests/browser/` for cases that drive the page itself. [Changing Pilot](/handbook/changing-pilot/) covers running the checks. <Source file="packages/server/test/app.test.ts" /> <Source file="tests/recovery.test.ts" />
+
+<Aside>
+
+If a behavior depends on a restart, look for the recovery test as well as the test for the route. A passing response says little about what a new process can recover.
+
+</Aside>
+
+<DeepDive title="How the tests choose what to exercise">
+
+The app test subscribes to a conversation, sends a message, waits for the run to start, closes the stream, and opens a fresh one. It asserts that your accepted message and Pilot’s reply are both in the result. The recovery suite starts a separate process and stops it during work. Its replacement opens the saved store and verifies the recovered result. These test different boundaries even though both start with a send. <Source file="packages/server/test/app.test.ts" /> <Source file="tests/recovery.test.ts" />
+
+The root script runs Vitest for `pnpm test` and Playwright for `pnpm test:e2e`. Package checks type-check the source without producing a server build. The root check also covers the shared tests. That gives you distinct places to look for a type mismatch, a route regression, or a browser flow. <Source file="package.json" /> <Source file="tsconfig.base.json" />
+
+The workspace tree also holds tests for behaviors that do not need a browser. Core’s package tests can exercise runtime decisions directly, and the separate stream suite checks the versioned updates that cross the HTTP boundary. Before adding a browser case, check whether the behavior lives at one of those smaller boundaries. <Source file="packages/core/test/runtime.test.ts" /> <Source file="tests/sse-delta.test.ts" />
+
+The TypeScript configuration supports the same split. The shared compiler settings allow explicit TypeScript extensions and set `noEmit`, so a type check does not create a second copy of the server sources. The web package builds the files that the browser actually loads. <Source file="tsconfig.base.json" /> <Source file="packages/web/package.json" />
+
+</DeepDive>
+
+The checkout tells you where to read. Where do the conversation, the model, and a file Pilot edits actually live? [Where everything lives and runs](/handbook/where-everything-lives/) moves from the source tree to the machines.
+
+<Recap>
+
+- Web owns the screen, server owns HTTP, and core owns conversation rules.
+- The browser uses HTTP and an event stream. Hono calls the runtime directly.
+- Use the question you have to pick the file, then find a test at the same boundary.
+
+</Recap>
+
+<Quiz questions={[
+  {q: 'You want to change how the message route reads a request. Where do you start?', options: ['app.ts in server', 'App.svelte in web', 'agents/chat.md'], answer: 0, why: 'The Hono route reads the request and hands the input to core.'},
+  {q: 'You want to check whether a busy chat can accept another message. Which code decides?', options: ['The sidebar', 'Core’s admission rules', 'The Caddy configuration'], answer: 1, why: 'Core applies the conversation rules. Hono carries the result back to the browser.'},
+  {q: 'Where would you look for a test that kills Pilot during a reply?', options: ['The instruction file', 'The server manifest', 'tests/recovery.test.ts'], answer: 2, why: 'The recovery suite kills a child process and opens the same store in a fresh process.'}
+]} />

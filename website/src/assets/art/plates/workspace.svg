@@ -1,0 +1,31 @@
+<svg viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <path id="workspace-pine-a" d="M0 -100l6 12-3-1 7 14-5-1 11 12-8-2 9 14-10-3 10 18-9-3 13 16-13-3 21 18-27-3 0 12-4 0 0-12-29 2 20-17-9 3 9-18-11 4 14-17-8 3 9-13-9 3 11-15-4 2 6-16-3 1z"/>
+    <path id="workspace-pine-b" d="M0 -100l5 9-3-1 5 11-4-2 5 12-4-2 8 11-7-3 7 14-5-3 5 14-8-3 14 10-10-3 8 18-9-4 12 11-17-1 0 12-4 0 0-12-19 1 13-11-11 4 11-15-9 4 10-14-7 3 9-12-5 2 4-13-6 2 8-14-4 3 5-13-5 1 6-10-2 1z"/>
+  </defs>
+  <path fill="var(--art-sky)" d="M0 0H960V640H0Z"/>
+
+  <g fill="none" stroke="var(--art-ring)" stroke-width="2">
+    <circle cx="557" cy="297" r="138" opacity=".6"/>
+    <circle cx="557" cy="297" r="126" stroke-dasharray="2 11"/>
+  </g>
+  <circle cx="557" cy="297" r="112" fill="var(--art-sun)"/>
+
+  <path fill="var(--art-ridge)" d="M0 265L104 289L156 285L326 345L500 363L717 303L764 259L839 241L960 166V410H0Z"/>
+  <path fill="var(--art-lit)" d="M717 303L764 259L839 241L960 166L843 248L769 266Z"/>
+  <path fill="var(--art-ridge-near)" d="M0 302L168 342L222 337L380 381L635 375L741 340L777 342L960 254V405H0Z"/>
+  <path fill="var(--art-water)" d="M0 386H960V640H0Z"/>
+  <path fill="var(--art-water-far)" d="M0 386H960V412L791 424L675 417L370 441L0 423Z"/>
+  <path fill="var(--art-water-near)" d="M0 535L209 520L327 544L640 523L730 538L960 508V640H0Z"/>
+  <path fill="var(--art-shard-gray)" d="M68 447L284 442L169 454ZM645 463L844 454L781 466ZM672 587L825 581L716 592Z"/><path fill="var(--art-gold)" d="M541 395l65 -2 -22 4Z"/><path fill="var(--art-sun)" d="M567 410l48 -2 -16 4Z"/><path fill="var(--art-ivory)" d="M532 425l75 -2 -25 4Z"/><path fill="var(--art-pink)" d="M497 440l43 -2 -14 4Z"/><path fill="var(--art-gold)" d="M504 455l55 -3 -18 6Z"/><path fill="var(--art-sun)" d="M480 470l80 -3 -27 6Z"/><path fill="var(--art-ivory)" d="M532 485l87 -3 -29 6Z"/><path fill="var(--art-pink)" d="M514 500l94 -3 -31 6Z"/><path fill="var(--art-gold)" d="M530 515l97 -4 -32 8Z"/><path fill="var(--art-sun)" d="M555 530l56 -4 -19 8Z"/>
+  <g transform="translate(156 0) scale(0.98)">
+  <path fill="var(--art-land)" d="M0 364L119 394L190 385L278 427L335 439L162 449L0 440Z"/>
+  <g fill="var(--art-land)"><g transform="translate(0 391) scale(1.2)"><use href="#workspace-pine-a"/></g><g transform="translate(39 390) scale(1.6)"><use href="#workspace-pine-b"/></g><g transform="translate(73 402) scale(0.8)"><use href="#workspace-pine-a"/></g><g transform="translate(96 411) scale(0.5)"><use href="#workspace-pine-a"/></g><g transform="translate(122 402) scale(0.6)"><use href="#workspace-pine-b"/></g><g transform="translate(157 404) scale(0.9)"><use href="#workspace-pine-a"/></g><g transform="translate(185 403) scale(1.2)"><use href="#workspace-pine-b"/></g><g transform="translate(216 408) scale(0.8)"><use href="#workspace-pine-a"/></g><g transform="translate(239 417) scale(0.7)"><use href="#workspace-pine-b"/></g><g transform="translate(264 427) scale(0.4)"><use href="#workspace-pine-a"/></g><g transform="translate(290 437) scale(0.3)"><use href="#workspace-pine-a"/></g></g></g>
+  <path fill="var(--art-land)" d="M584 480L724 401L915 349V509Z"/>
+  <path fill="var(--art-ground)" fill-rule="evenodd" d="M0 0H960V640H0Z M316 63Q236 63 236 143V495Q236 575 316 575H644Q724 575 724 495V143Q724 63 644 63Z"/>
+  <rect x="211" y="38" width="538" height="562" rx="105" fill="none" stroke="var(--art-ridge-near)" stroke-width="44"/>
+  <path fill="var(--art-slate)" d="M254 111Q274 65 332 65H631Q684 65 704 107Q672 84 626 84H340Q289 84 254 111Z"/>
+  <path fill="var(--art-ivory)" opacity=".15" d="M236 285L458 82H540L236 364ZM236 393L565 82H594L236 427Z"/>
+  <path fill="var(--art-land)" d="M0 0H105V640H0ZM862 0H960V640H862Z"/>
+  <circle cx="148" cy="98" r="9" fill="var(--art-slate-deep)"/><circle cx="148" cy="320" r="9" fill="var(--art-slate-deep)"/><circle cx="148" cy="542" r="9" fill="var(--art-slate-deep)"/><circle cx="812" cy="98" r="9" fill="var(--art-slate-deep)"/><circle cx="812" cy="320" r="9" fill="var(--art-slate-deep)"/><circle cx="812" cy="542" r="9" fill="var(--art-slate-deep)"/>
+</svg>

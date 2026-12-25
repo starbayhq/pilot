@@ -1,0 +1,260 @@
+---
+terms:
+  - id: model-registry
+    term: Model registry
+    definition: The collection of models Pilot can select for a conversation, addressed by provider and model ID.
+  - id: thinking-level
+    term: Thinking level
+    definition: A setting that asks a compatible model to use a particular level of reasoning effort.
+---
+
+export const modelPaths = {
+  columns: [
+    { id: 'echo', label: 'Local echo', layer: 'pi' },
+    { id: 'chatgpt', label: 'ChatGPT', layer: 'outside' },
+    { id: 'api', label: 'Provider API', layer: 'outside' }
+  ],
+  rows: [
+    { label: 'How to set it up', cells: {
+      echo: 'Available at startup.',
+      chatgpt: 'Connect ChatGPT in Settings.',
+      api: 'Configure each model and supply its provider’s key on the host.'
+    } },
+    { label: 'What the picker shows', cells: {
+      echo: 'Local echo.',
+      chatgpt: 'Models available to this account that Pi supports.',
+      api: 'The models the operator listed.'
+    } },
+    { label: 'Where the input goes', cells: {
+      echo: 'The Pilot host.',
+      chatgpt: 'OpenAI, using the connected plan.',
+      api: 'The selected provider, using the host’s key.'
+    } }
+  ]
+};
+
+export const signInLanes = [
+  { id: 'browser', label: 'Browser', layer: 'browser' },
+  { id: 'host', label: 'Pilot', layer: 'server' },
+  { id: 'pi', label: 'Pi AI', layer: 'pi' },
+  { id: 'openai', label: 'OpenAI', layer: 'outside' },
+  { id: 'disk', label: 'Disk', layer: 'store' }
+];
+
+export const signInStart = [
+  { from: 'browser', to: 'host', label: 'Start sign-in', title: 'Continue with ChatGPT', body: 'The dialog starts an attempt tied to your Pilot session, then polls for its status.' },
+  { from: 'host', to: 'pi', label: 'Start OAuth', title: 'Pi prepares both ways back', body: 'Pi opens a temporary listener on the host. It supplies an authorization link and a prompt that can receive the return link manually.' },
+  { from: 'host', to: 'browser', label: 'Ready', kind: 'reply', title: 'Pilot offers the checked link', body: 'Pilot checks the authorization endpoint, the expected return address and the presence of sign-in state. It reports the attempt as ready once Pi is also waiting for manual input.' },
+  { from: 'browser', to: 'openai', label: 'Approve', title: 'Choose the account at OpenAI', body: 'Open the authorization link in a new tab, choose the ChatGPT account and approve access. Keep the Pilot tab open.' }
+];
+
+export const signInFinish = [
+  { from: 'pi', to: 'openai', label: 'Exchange code', title: 'Pi exchanges the authorization code', body: 'The code from the return link is exchanged for credentials that the host can use for model requests.' },
+  { from: 'pi', to: 'host', label: 'Credential', kind: 'reply', title: 'Pi’s OAuth login returns a credential to Pilot', body: 'Pilot receives the grant, including an ID token.' },
+  { from: 'host', to: 'openai', label: 'Verify identity', title: 'Pilot checks the ID token', body: 'Pilot gets OpenAI’s signing keys, verifies the account and remembers its connection. If verification or model discovery fails, Pilot asks OpenAI to revoke the grant.' },
+  { from: 'host', to: 'openai', label: 'List models', title: 'Pilot checks what the account can use', body: 'It requests the model list with the new access token and keeps listed models supported by the installed Pi catalog.' },
+  { from: 'openai', to: 'host', label: 'Model list', kind: 'reply', title: 'Discovery must find an eligible model', body: 'Pilot includes the filtered list with the credential it returns to Pi. An empty list or a failed request ends sign-in before saving the credential.' },
+  { from: 'host', to: 'disk', label: 'Save grant', kind: 'store', title: 'The credential and model list go to disk together', body: 'Pi persists the credential through Pilot’s store. The store replaces `chatgpt-auth.json` with a complete file containing the device ID, credential and discovered models.' },
+  { from: 'host', to: 'browser', label: 'Connected', kind: 'reply', title: 'The dialog sees the connection', body: 'The workspace refreshes its model catalog and agent settings when the connection status changes. Saved chats keep their model choice.' }
+];
+
+export const signInScenarios = [
+  { id: 'same-device', label: 'Same device', steps: [
+    ...signInStart,
+    { from: 'openai', to: 'browser', label: 'Redirect', kind: 'reply', title: 'OpenAI sends the browser back to loopback', body: 'The return address is `http://127.0.0.1:1455/auth/callback`.' },
+    { from: 'browser', to: 'pi', label: 'Deliver code', title: 'The browser reaches Pi’s listener', body: 'The browser is running on the Pilot host, so loopback leads to the same computer as Pi.' },
+    ...signInFinish
+  ] },
+  { id: 'another-device', label: 'Another device', steps: [
+    ...signInStart,
+    { from: 'openai', to: 'browser', label: 'Redirect', kind: 'reply', title: 'Loopback leads to the browser’s own device', body: 'A browser on another device cannot reach the host listener at that address. The URL can still be copied from the address bar.' },
+    { from: 'browser', to: 'host', label: 'Paste URL', title: 'Paste the whole address into Return link', body: 'The Pilot tab checks the pasted link and posts it as `callback` to the attempt’s callback route.' },
+    { from: 'host', to: 'pi', label: 'Deliver URL', title: 'Pilot answers Pi’s manual prompt', body: 'The server checks that your session owns the waiting attempt, validates the URL against its state, and supplies the URL to Pi’s manual prompt.' },
+    ...signInFinish
+  ] }
+];
+
+<Lede>
+
+Open a new chat and ask Pilot to investigate a bug, research a question, or revise a draft. Your choice of model decides who gets that question and the files Pilot reads to answer it. The workspace decides where the agent can work. You choose both in the composer.
+
+</Lede>
+
+<Learn>
+
+- Find the instruction file and understand which settings it can change.
+- Separate host capabilities from a conversation’s saved model and workspace.
+- Choose a model and reasoning effort.
+- Follow ChatGPT sign-in from the browser back to the host.
+
+</Learn>
+
+## One instruction file serves every chat
+
+<Figure caption="The host loads instructions and tools once. Each conversation keeps its own model and workspace choices.">
+  <Explorer id="agent-settings" title="From host configuration to a chat" root={{
+    id: 'host', label: 'Pilot host', kind: 'process', layer: 'server', children: [
+      { id: 'instructions', label: 'agents/chat.md', kind: 'file', layer: 'store', body: 'Plain Markdown instructions read by loadAgent. The file supplies instructions for the model.' },
+      { id: 'tools', label: 'Enabled extensions', kind: 'folder', layer: 'server', body: 'The host list controls available capabilities. Workspace tools also need a current binding.' },
+      { id: 'chat', label: 'Saved conversation', kind: 'folder', layer: 'core', children: [
+        { id: 'agent', label: 'pi.agent', kind: 'file', layer: 'pi', body: 'Instructions, selected extensions, model, thinking level, and turn cap.' },
+        { id: 'meta', label: 'pilot.chat', kind: 'file', layer: 'store', body: 'Title, deadline, workspace binding, and delegated task records.' }
+      ] }
+    ]
+  }} />
+</Figure>
+
+The <Term id="agent-settings">agent settings</Term> begin with `agents/chat.md`. `loadAgent()` reads the file as plain text, trims it, and rejects an empty result. The host uses `[agent].instructions` to choose another file. Relative paths start beside the configuration file. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/config.ts" />
+
+The bundled instructions explain how to handle evidence, cite sources and treat untrusted material in a file or a web page. You can edit them to ask for a particular writing style. Giving the model a tool takes a separate step. <Source file="agents/chat.md" />
+
+<Aside>
+
+A missing instruction file fails startup. To choose another model, open **Runtime**. <Source file="packages/core/src/agent.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+
+</Aside>
+
+The host starts with default capabilities. `extensions.add` and `extensions.disabled` customize them. `extensions.enabled` selects an exact allowlist instead. Project tools also depend on the workspace for this run and the operations it supports. [Tools and extensions](/handbook/tools-and-extensions/) follows that selection into a model request. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+
+Core’s `grants()` adds instructions about [delegation](/handbook/delegation/) and scheduling to the text from `agents/chat.md`. For example, a request to schedule a daily report belongs in Pilot’s **Routines** unless you ask for an external scheduler. A delegated child leaves scheduling to the parent chat. If the parent has no routine tools, Core asks the model to give you a prompt and schedule for the editor. <Source file="packages/core/src/index.ts" />
+
+For each model request, `createTurnContext()` supplies details about the workspace, model and thinking level. A saved browser time zone gives the model a default for dates and times. A zone you specify takes precedence. [Routines](/handbook/routines/) explains how a schedule keeps its own zone. <Source file="packages/core/src/turn-budget.ts" />
+
+<Callout type="try" title="Read the instructions you are changing">
+
+Open `agents/chat.md` in your Pilot checkout. It is ordinary Markdown. To use another file, set `instructions = "./my-agent.md"` under `[agent]` and restart Pilot. Keep the new file nonempty. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/config.ts" />
+
+</Callout>
+
+## A chat saves the settings it will use
+
+<Callout type="key" title="Each chat keeps its own choices">
+
+Each chat saves its model, thinking level, and workspace binding. Editing the shared instructions does not move a chat to another project or select a different model. <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+Click the model name in the composer to open **Runtime** and choose the model and reasoning effort. The **Workspace** button lets you [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) in an idle chat. A switch keeps your model and thinking level. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/test/runtime.test.ts" />
+
+`GET /api/v1/agent` gives the browser one object containing the default model, optional thinking level, and workspace choices. A saved chat reads its runtime choices from its own snapshot. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/chat-runtime.svelte.ts" />
+
+Restart Pilot after editing instructions or host extensions. On the next accepted input, including Resume or a routine prompt, Core refreshes instructions, extension selection, and the workspace tool filter. A top-level chat keeps its saved model, thinking level, and turn cap. New chats use the current runtime cap. Delegated follow-up assignments refresh their own instructions, tools, and worker cap. <Source file="packages/core/src/index.ts" />
+
+Pi writes a full prompt baseline after a compaction or a reset. On a later request it appends a system entry only for a section or a tool declaration that changed. The same sections and tools in another order send nothing. <Source repo="pi" file="packages/durable/README.md" />
+
+<DeepDive title="The settings a direct runtime caller can supply">
+
+`AgentConfig` contains `instructions` and optional `model`, `thinkingLevel`, and `maxTurns`. These are Core API fields. `loadAgent()` returns only instructions from the Markdown file. The host’s TOML schema exposes the instruction path and runtime limits. `settings()` chooses the input model, the agent default, or the model registry default, in that order. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/index.ts" />
+
+Without a global override, top-level chats get 50 tool rounds when workspace extensions are available and 20 otherwise. An optional direct-Core agent cap lowers that value. Child assignments use `workerMaxTurns`, default 100, subject to the same optional agent cap. A model-only or thinking-only PATCH changes those settings without recalculating a top-level chat’s turn cap. Runtime settings changes during a run return 409. <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## Check the provider before you send
+
+When you switch an existing chat to a different remote provider, **Runtime** asks you to confirm. Future replies can send earlier messages, files and tool results to the new provider. Scheduled prompts can do that too. Finish the reply and any delegated work first, then let any summaries finish. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+
+A draft remembers its model. If another tab switches models, the composer asks you to confirm the destination before sending. If the model is unavailable, choose another. A fresh send carries `expectedModel` so a change while the request is in flight gets HTTP 409. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/message-delivery.ts" />
+
+## The model picker shows what this host can use
+
+<Figure caption="Compare the setup and the destination of a message. The host can use ChatGPT or the OpenAI API for OpenAI models." wide>
+  <Compare id="model-paths" title="Three ways to get a reply" {...modelPaths} />
+</Figure>
+
+Start with **Local echo** to see the chat work with no provider account. It sends back the text of your last user message after the prefix `Local echo:`, from inside the host process. Pilot gives each choice in its <Term id="model-registry">model registry</Term> an address of the form `provider/modelId`, so the ID for Local echo is `faux/faux-1`. <Source file="packages/core/src/models.ts" />
+
+To use OpenAI in API-key mode, the operator sets `runtime.openai_model` and supplies `OPENAI_API_KEY` in the host environment. That makes the configured model the only OpenAI entry in the picker and disables ChatGPT sign-in. If you supply the key alone, the host stays in ChatGPT mode and gets its OpenAI choices from a connected account. An optional `runtime.deepseek_model` and `DEEPSEEK_API_KEY` add one DeepSeek model alongside either mode. <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/config.ts" />
+
+To offer more choices, list model IDs under `runtime.api_models`. The key goes in the server environment. Restart Pilot to apply the list. You can keep ChatGPT connected. <Source file="packages/core/src/api-models.ts" /> <Source file="config.example.toml" />
+
+| Provider | Example ID | Environment variable |
+| --- | --- | --- |
+| Claude | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| Gemini | `google/gemini-3.5-flash` | `GEMINI_API_KEY` |
+| OpenCode Go | `opencode-go/kimi-k3` | `OPENCODE_API_KEY` |
+| OpenRouter | `openrouter/anthropic/claude-sonnet-4.6` | `OPENROUTER_API_KEY` |
+
+**OpenCode Go** needs a paid plan and an explicit choice in a chat you drive. Pause any routines before switching to it. The chat cannot run schedules or delegate work on this model. **Runtime** shows the five-hour, weekly and monthly usage and reset times. <Source file="packages/web/src/lib/OpenCodeUsage.svelte" /> <Source file="packages/core/src/index.ts" />
+
+If you leave the choice to the host, Pilot tries the first eligible ChatGPT model, then the OpenAI API model, DeepSeek and the first listed API model outside OpenCode Go. Local echo is the fallback. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/models.ts" />
+
+<Aside>
+
+The order lives in `defaultModel()`. API-key mode leaves the saved ChatGPT connection untouched on disk. Switching back lets Pilot read it again. <Source file="packages/core/src/models.ts" />
+
+</Aside>
+
+For a reasoning model, open **Thinking** in Runtime settings. A <Term id="thinking-level">thinking level</Term> tells Pi what effort to request for the model’s reasoning. The picker offers the levels the current model supports, plus **Auto**, which leaves the choice to Pi. If you switch models, Pilot keeps an explicit level when the new model supports it and falls back to Auto otherwise. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+
+ChatGPT model access can change after sign-in. Opening **Runtime** in ChatGPT mode asks the host for the current choices. The host serves its saved list while it checks for changes in the background when the list is stale. A later read picks up new models and thinking levels. If a saved chat’s model disappears from the list, select an available model before sending again. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/core/src/models.ts" />
+
+<Aside>
+
+Auto is stored as `null`. **Off**, where offered, is the explicit level `off`. <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+<DeepDive title="How the registry validates model choices and reasoning levels">
+
+Each configured API model needs the matching key and a supported ID from the pinned Pi catalog. A Claude subscription token cannot serve as the API key. <Source file="packages/core/src/api-models.ts" /> In ChatGPT mode, an absent credential file is fine. An existing `chatgpt-auth.json` that Pilot cannot open, parse, or validate fails startup. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/credentials.ts" />
+
+If you disconnect ChatGPT mid-reply, a fresh send to that busy chat gets HTTP 409. Once the chat is idle, admission looks up its saved `provider/modelId` and returns 400 if that model is unavailable. A separate lookup, `recordedModel()`, can still retrieve catalog information such as the old model’s context window after its credential disappears. <Source file="packages/core/test/chatgpt.test.ts" /> <Source file="packages/core/src/models.ts" />
+
+Pi names the levels `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. To build the ChatGPT choices, Pilot applies the account’s advertised efforts, when present, to Pi’s model-specific mapping. For example, Pi’s `off` can map to OpenAI’s `none`. The picker uses the resulting supported list, and core rejects an explicitly requested level outside it with HTTP 400. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## ChatGPT sign-in has two ways back
+
+<Figure caption="Switch devices to see where the same return address leads. Both paths converge before model discovery." wide>
+  <Walkthrough id="chatgpt-sign-in" title="Connecting ChatGPT" lanes={signInLanes} scenarios={signInScenarios} />
+</Figure>
+
+From the signed-in workspace, choose **Settings → Account → Connect ChatGPT**, then **Continue with ChatGPT**. When the dialog offers **Continue to OpenAI**, open that link and approve access in the new tab. This flow uses *OAuth*, a way for OpenAI to give the Pilot host credentials for model requests after you consent. Anyone signed in to this Pilot workspace can use the connected plan by selecting an available OpenAI model. [The Hono server](/handbook/the-hono-server/) covers the token or passkey that gets you into the workspace. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/ChatGPTLogin.svelte" />
+
+OpenAI sends your browser back to `127.0.0.1:1455`. Loopback leads to the computer the browser is running on. If that’s the Pilot host, Pi’s temporary listener can receive the return link there. From another device, copy the whole address after the redirect and choose **Paste and connect** in the Pilot tab. If the button is missing or clipboard access fails, paste the address into **Return link**. Both paths submit a valid link automatically. Pilot checks the link in the browser and again on the server, then hands it to Pi to finish the exchange. <Source file="packages/web/src/lib/ChatGPTLogin.svelte" /> <Source file="packages/server/src/provider-login.ts" />
+
+<Callout type="gotcha" title="An existing chat keeps its model choice">
+
+Connecting adds eligible OpenAI models to the picker and makes the first one the default for the agent when no model is explicitly configured. In a saved Local echo chat, select the connected model and confirm the switch. After disconnecting, a saved chat that points to a removed OpenAI model needs an available model before it can accept another message. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+Pilot remembers numbered ChatGPT connections, one active at a time. To change accounts, open **Manage connection** and choose **Disconnect from Pilot**. Pilot asks OpenAI to revoke access and deletes the stored tokens. If OpenAI doesn’t confirm sign-out, the dialog tells you how to remove Starbay Pilot in ChatGPT Settings. <Source file="packages/core/src/credentials.ts" />
+
+Choose a saved connection to sign in again or select **Use a different account**. Anyone signed in to this Pilot workspace can see the account email when available. Choose **Forget connection** to remove a saved entry. <Source file="packages/web/src/lib/ChatGPTLogin.svelte" />
+
+<DeepDive title="How the host checks and saves the connection">
+
+`providerLogin()` allows one live attempt and exposes its details only to the owning session. The attempt has a 10-minute timeout and ends on cancellation, session closure, or host shutdown. Under `/api/v1/providers/openai`, `POST /login` starts the attempt and `POST /login/:id/callback` submits the pasted link. In OpenAI API-key mode the start and disconnect routes return HTTP 409. In ChatGPT mode sign-in requires `PI_OAUTH_CALLBACK_HOST` to be unset or `127.0.0.1`. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/models.ts" />
+
+Pi waits for either the loopback listener or the manual prompt. The pasted link must match the callback address and the attempt’s state and carry one nonblank code. A new connection requires a `client_id`. For a saved connection Pilot can supply the registered ID, and any ID on the link must match. <Source file="packages/core/src/chatgpt-callback.ts" />
+
+After the exchange, `verifyChatGPT()` checks the ID token’s signature, issuer, audience, nonce, expiry and account identifier. Pilot remembers the verified connection. If verification or model discovery fails, it tries to revoke the grant. <Source file="packages/core/src/chatgpt-session.ts" />
+
+For discovery, Pilot requests OpenAI’s `/v1/models` with a 20-second timeout and redirects disabled. Discovery keeps listed models that match the pinned Pi catalog, deduplicates IDs and records compatible reasoning efforts. Sign-in requires at least one eligible model before it saves the credential. The saved list carries its own fetch time, `pilotModelsFetchedAt`, which token rotation preserves. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/credentials.ts" />
+
+On a catalog or account-status read, `accountCatalog()` can start one background refresh when the list is at least five minutes old or has no saved timestamp. A failed refresh keeps the last good list and delays the next try for one minute. A valid refresh with zero eligible models saves an empty list. The account stays connected and a later refresh can restore choices. Signing out cancels a pending refresh so its result cannot restore the old account. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/test/chatgpt.test.ts" />
+
+`ChatGPTStore` serializes credential changes. It writes a private temporary file, flushes it, replaces `chatgpt-auth.json` with a rename, and flushes the directory. The rename installs the access token, refresh token, and discovered model list together. **Disconnect from Pilot** removes the stored credential and retains the device ID. <Source file="packages/core/src/credentials.ts" /> <Source file="packages/core/src/models.ts" />
+
+If a later model request fails during credential refresh, look at the [failure message](/handbook/when-things-go-wrong/#retry-delivery-or-continue-the-reply). A revoked refresh token calls for reconnecting ChatGPT in Settings. A provider rate limit during refresh still reads as `rate_limit`. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/contracts.ts" />
+
+</DeepDive>
+
+When Pilot sees a capability such as `read`, where did that capability come from, and who checks whether this chat can use it? [Tools and extensions](/handbook/tools-and-extensions/) follows a call all the way to the function that runs it.
+
+<Recap>
+
+- Pilot loads one plain Markdown instruction file. The host enables tools. Each chat keeps its model and workspace.
+- Check the account in Runtime. Switching providers can send earlier messages and files to the new provider.
+- ChatGPT sign-in returns through loopback on the host or through the checked return link you paste into Pilot.
+
+</Recap>
+
+<Quiz questions={[
+  { q: 'You edit agents/chat.md and restart. What happens to a saved chat on its next accepted input?', options: ['It gets the new instructions while retaining its model and saved cap', 'It moves to the default workspace', 'It selects the newest model automatically'], answer: 0, why: 'Admission refreshes grants and instructions. Model, cap, and workspace are separate saved choices.' },
+  { q: 'You connect ChatGPT while viewing a saved Local echo chat. How do you use the connected account there?', options: ['Send again to switch providers automatically', 'Select an available OpenAI model in Runtime', 'Change Thinking to High'], answer: 1, why: 'Connecting changes the catalog. The saved conversation keeps its model until you choose another.' },
+  { q: 'After approving access on your phone, the browser cannot reach the return address. What can finish sign-in?', options: ['Start another attempt', 'Enter the workspace token at OpenAI', 'Paste the full return address into the original Pilot tab'], answer: 2, why: 'Loopback leads to the phone. Pilot relays the checked Return link to Pi on the host.' }
+]} />

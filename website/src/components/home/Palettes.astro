@@ -1,0 +1,141 @@
+---
+/**
+ * The real app with an invented chat, in all 11 palettes of Eclipse. `pnpm pictures` takes the pictures.
+ * A phone gets a picture of Pilot on a phone. Without JavaScript you see the palette that belongs to your theme.
+ */
+import type { ImageMetadata } from 'astro';
+import { getImage } from 'astro:assets';
+import { palettes } from '../../data/palettes';
+
+const desktop = import.meta.glob<{ default: ImageMetadata }>('../../assets/screenshots/chat/*.webp', { eager: true });
+const phone = import.meta.glob<{ default: ImageMetadata }>('../../assets/screenshots/chat-phone/*.webp', { eager: true });
+const sizes = '(width >= 66rem) 62rem, 100vw';
+const pictures = await Promise.all(palettes.map(async palette => {
+  const large = await getImage({ src: desktop[`../../assets/screenshots/chat/${palette.id}.webp`].default, widths: [1080, 1440, 1984], sizes, quality: 85 });
+  const small = await getImage({ src: phone[`../../assets/screenshots/chat-phone/${palette.id}.webp`].default, quality: 90 });
+  return { ...palette, src: large.src, srcset: large.srcSet.attribute, small: small.src };
+}));
+const own = { light: pictures.find(picture => picture.id === 'starship-day')!, dark: pictures.find(picture => picture.id === 'starship-dawn')! };
+const alt = 'A chat in Pilot. It found out why the tests are slow, compares the times in a table and asks before it runs a command.';
+---
+<figure data-palettes>
+  <!-- Each palette paints the same little view of the bay. -->
+  <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+    <defs>
+      <path id="palette-pine" d="M0 0L-4 12L-1.5 10L-6 20L-2 18L-8 28L-3 26L-10 36L-1 33V40H1V33L10 36L4 26L8 28L2 18L6 20L1.5 10L4 12Z" />
+    </defs>
+    <symbol id="palette-bay" viewBox="0 0 96 64">
+      <g fill="var(--ink)">
+        <circle cx="10" cy="15" r="0.9" /><circle cx="39" cy="7" r="0.8" />
+        <circle cx="73" cy="12" r="1" /><circle cx="87" cy="6" r="0.7" />
+        <path d="M24 7l.8 3.2L28 11l-3.2.8L24 15l-.8-3.2L20 11l3.2-.8Z" />
+      </g>
+      <circle cx="52" cy="36" r="24" fill="none" stroke="var(--sun)" opacity=".45" />
+      <circle cx="52" cy="36" r="20" fill="var(--sun)" />
+      <path fill="var(--haze)" d="M0 20Q9 18 14 26Q24 24 28 33Q36 30 40 37L48 41H0ZM61 41Q64 32 72 33Q74 24 85 25Q88 18 96 17V41Z" />
+      <path fill="var(--cloud)" d="M0 27Q8 25 15 31Q22 29 26 35Q32 33 37 39L47 41H0ZM57 41Q63 36 69 38Q73 31 80 32Q85 25 96 26V41Z" />
+      <path fill="var(--water)" d="M0 41H96V64H0Z" />
+      <path fill="var(--sun)" d="M27 41H79L58 43H36ZM34 46L56 45L67 46L48 47ZM39 52L51 51H62L56 53ZM47 59L59 58L54 60Z" />
+      <path fill="var(--glint)" d="M17 43H53L36 45ZM56 48H79L60 50ZM34 49H54L46 50.5ZM41 56L62 54L56 56ZM47 62H55L51 63Z" />
+      <path fill="var(--sea)" d="M0 33L16 36L36 41L0 43ZM96 34L69 41L96 43Z" />
+      <path fill="var(--shore)" d="M0 39L24 45L33 49L0 52ZM96 38L76 44L67 47L96 48Z" />
+      <g fill="var(--trees)">
+        <path d="M0 47L14 50L24 55L42 62L52 64H0ZM96 46L80 52L70 58L54 64H96Z" />
+        <use href="#palette-pine" transform="translate(10 23) scale(.83)" />
+        <use href="#palette-pine" transform="translate(21 38) scale(.54)" />
+        <use href="#palette-pine" transform="translate(86 16)" />
+        <use href="#palette-pine" transform="translate(74 35) scale(.62)" />
+      </g>
+    </symbol>
+  </svg>
+  <div class="screen">
+    {Object.entries(own).map(([theme, { src, srcset, small }]) => <picture class={`for-${theme}`}>
+      <source media="(width < 40rem)" srcset={small} width="824" height="1560" />
+      <img {src} {srcset} {sizes} width="2880" height="1920" {alt} loading="lazy" decoding="async" />
+    </picture>)}
+    <picture data-chosen hidden>
+      <source media="(width < 40rem)" width="824" height="1560" />
+      <img {sizes} width="2880" height="1920" {alt} />
+    </picture>
+  </div>
+  <fieldset hidden>
+    <legend>An example chat in Pilot. Try the eleven palettes included with <strong>Eclipse</strong>.</legend>
+    <div>
+      {pictures.map(({ id, name, src, srcset, small, background, text, colors, scheme }) =>
+        <label style={{
+          '--sky': background, '--ink': text, '--trees': scheme === 'light' ? text : background,
+          '--sun': colors[0], '--cloud': colors[1], '--glint': colors[2], '--sea': colors[4], '--mist': colors[6]
+        }}>
+          <input type="radio" name="palette" value={id} data-src={src} data-srcset={srcset} data-small={small} />
+          <svg viewBox="0 0 96 64" aria-hidden="true"><use href="#palette-bay" /></svg>
+          <span>{name}</span>
+        </label>)}
+    </div>
+  </fieldset>
+</figure>
+<script>
+  for (const figure of document.querySelectorAll<HTMLElement>('[data-palettes]')) {
+    const chosen = figure.querySelector<HTMLPictureElement>('[data-chosen]')!;
+    const source = chosen.querySelector('source')!;
+    const image = chosen.querySelector('img')!;
+    const own = figure.querySelectorAll<HTMLPictureElement>('.for-light, .for-dark');
+    const inputs = [...figure.querySelectorAll<HTMLInputElement>('input')];
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    let picked = false;
+
+    // Until someone picks a palette, the picture follows the theme of the page.
+    function follow() {
+      if (picked) return;
+      const theme = document.documentElement.dataset.theme ?? (dark.matches ? 'dark' : 'light');
+      inputs.find(input => input.value === (theme === 'dark' ? 'starship-dawn' : 'starship-day'))!.checked = true;
+    }
+    follow();
+    dark.addEventListener('change', follow);
+    new MutationObserver(follow).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    figure.querySelector('fieldset')!.hidden = false;
+
+    figure.addEventListener('change', async event => {
+      const input = event.target as HTMLInputElement;
+      const { src, srcset, small } = input.dataset;
+      picked = true;
+      const next = new Image();
+      if (matchMedia(source.media).matches) next.src = small!;
+      else Object.assign(next, { sizes: image.sizes, srcset, src });
+      await next.decode().catch(() => {});
+      if (!input.checked) return; // Another one was picked meanwhile.
+      source.srcset = small!;
+      image.srcset = srcset!;
+      image.src = src!;
+      chosen.hidden = false;
+      for (const picture of own) picture.hidden = true;
+    });
+  }
+</script>
+<style>
+  figure { margin: 0; }
+  .screen { overflow: clip; aspect-ratio: 824 / 1560; border: var(--line); border-radius: var(--corner); background: var(--starbay-surface); }
+  img { display: block; width: 100%; height: auto; }
+  @media (width >= 40rem) { .screen { aspect-ratio: 3 / 2; } }
+  fieldset { margin: 1.25rem 0 0; padding: 0; border: 0; min-width: 0; }
+  legend { padding: 0; margin-block-end: 0.75rem; color: var(--starbay-secondary); font: 400 1rem/1.5 var(--interface); }
+  strong { color: var(--starbay-text); font-weight: 600; }
+  fieldset > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.75rem, 1fr)); gap: 0.75rem 0.5rem; }
+  label { position: relative; display: block; cursor: pointer; color: var(--starbay-secondary); font: 500 0.75rem/1.3 var(--interface); text-align: center; }
+  input { position: absolute; opacity: 0; }
+  label svg {
+    --haze: color-mix(in oklab, var(--sky), var(--mist) 65%);
+    --water: color-mix(in oklab, var(--sky), var(--sea) 48%);
+    --shore: color-mix(in oklab, var(--sky), var(--sea) 25%);
+    display: block;
+    width: 100%;
+    margin-block-end: 0.4rem;
+    border-radius: var(--corner-small);
+    background: var(--sky);
+    outline: 1px solid var(--starbay-border);
+    outline-offset: -1px;
+  }
+  label:hover, :checked ~ span { color: var(--starbay-heading); }
+  :checked ~ svg { outline: 2px solid var(--starbay-accent); outline-offset: 2px; }
+  :focus-visible ~ svg { outline: 2px solid var(--starbay-heading); outline-offset: 4px; }
+  @media (width >= 56rem) { fieldset > div { grid-template-columns: repeat(11, 1fr); } }
+</style>

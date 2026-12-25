@@ -1,0 +1,24 @@
+<svg viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <path id="running-pine-a" d="M0 -100l6 12-3-1 7 14-5-1 11 12-8-2 9 14-10-3 10 18-9-3 13 16-13-3 21 18-27-3 0 12-4 0 0-12-29 2 20-17-9 3 9-18-11 4 14-17-8 3 9-13-9 3 11-15-4 2 6-16-3 1z"/>
+    <path id="running-pine-b" d="M0 -100l5 9-3-1 5 11-4-2 5 12-4-2 8 11-7-3 7 14-5-3 5 14-8-3 14 10-10-3 8 18-9-4 12 11-17-1 0 12-4 0 0-12-19 1 13-11-11 4 11-15-9 4 10-14-7 3 9-12-5 2 4-13-6 2 8-14-4 3 5-13-5 1 6-10-2 1z"/>
+  </defs>
+  <path fill="var(--art-ground)" d="M0 0H960V640H0Z"/>
+  <circle cx="231" cy="153" r="1.6" fill="var(--art-ivory)"/><circle cx="429" cy="94" r="1.6" fill="var(--art-ivory)"/><circle cx="897" cy="121" r="3" fill="var(--art-ivory)"/><circle cx="366" cy="140" r="1.6" fill="var(--art-ivory)"/><circle cx="26" cy="259" r="1.6" fill="var(--art-ivory)"/><circle cx="265" cy="52" r="1.6" fill="var(--art-ivory)"/><circle cx="914" cy="303" r="1.6" fill="var(--art-ivory)"/><circle cx="54" cy="179" r="3" fill="var(--art-ivory)"/><circle cx="389" cy="71" r="1.6" fill="var(--art-ivory)"/><circle cx="109" cy="217" r="1.6" fill="var(--art-ivory)"/><circle cx="606" cy="212" r="3" fill="var(--art-ivory)"/><circle cx="649" cy="241" r="3" fill="var(--art-ivory)"/><circle cx="144" cy="52" r="1.6" fill="var(--art-ivory)"/><circle cx="692" cy="221" r="1.6" fill="var(--art-ivory)"/><circle cx="835" cy="24" r="1.6" fill="var(--art-ivory)"/><circle cx="209" cy="45" r="1.6" fill="var(--art-ivory)"/><circle cx="663" cy="91" r="1.6" fill="var(--art-ivory)"/><circle cx="733" cy="136" r="1.6" fill="var(--art-ivory)"/><circle cx="566" cy="315" r="1.6" fill="var(--art-ivory)"/><circle cx="26" cy="322" r="1.6" fill="var(--art-ivory)"/><circle cx="146" cy="102" r="1.6" fill="var(--art-ivory)"/><circle cx="937" cy="203" r="3" fill="var(--art-ivory)"/><circle cx="662" cy="104" r="1.6" fill="var(--art-ivory)"/><circle cx="777" cy="248" r="1.6" fill="var(--art-ivory)"/><circle cx="351" cy="332" r="1.6" fill="var(--art-ivory)"/><circle cx="497" cy="275" r="1.6" fill="var(--art-ivory)"/>
+  <circle cx="268" cy="149" r="70" fill="var(--art-ivory)"/>
+  <circle cx="296" cy="123" r="66" fill="var(--art-ground)"/>
+  <path fill="var(--art-land)" d="M0 332L240 358L400 347L600 415H0Z"/>
+  <path fill="var(--art-ridge-near)" d="M0 398H960V640H0Z"/>
+  <path fill="var(--art-land)" d="M0 485L212 495L470 486L960 510V640H0Z"/>
+  <path fill="var(--art-gold)" d="M213 412l109 -2 -36 4Z"/><path fill="var(--art-sun)" d="M170 428l89 -2 -30 4Z"/><path fill="var(--art-ivory)" d="M118 444l159 -2 -53 4Z"/><path fill="var(--art-pink)" d="M132 460l130 -2 -43 4Z"/><path fill="var(--art-gold)" d="M162 476l76 -3 -25 6Z"/><path fill="var(--art-sun)" d="M147 492l130 -3 -43 6Z"/><path fill="var(--art-ivory)" d="M202 508l89 -3 -30 6Z"/><path fill="var(--art-pink)" d="M214 524l48 -3 -16 6Z"/><path fill="var(--art-gold)" d="M178 540l135 -4 -45 8Z"/><path fill="var(--art-sun)" d="M176 556l146 -4 -49 8Z"/><path fill="var(--art-ivory)" d="M128 572l137 -4 -46 8Z"/><path fill="var(--art-pink)" d="M124 588l136 -4 -45 8Z"/><path fill="var(--art-gold)" d="M215 604l114 -5 -38 10Z"/>
+  <path fill="var(--art-gold)" opacity=".22" d="M668 216L0 103V333L668 241Z"/>
+  <path fill="var(--art-ivory)" d="M631 391L652 248H704L725 399Z"/>
+  <path fill="var(--art-coral)" d="M644 302L647 280H709L712 302ZM635 360L639 338H717L720 360Z"/>
+  <path fill="var(--art-ground)" opacity=".36" d="M687 248H704L725 399H690Z"/>
+  <path fill="var(--art-ridge)" d="M625 241H731V252H625ZM633 208L678 172L723 208Z"/>
+  <path fill="var(--art-gold)" d="M645 212H711V241H645Z"/>
+  <path fill="var(--art-ground)" d="M674 210H682V243H674ZM660 318H672V334H660Z"/>
+  <path fill="var(--art-ground)" d="M960 280L847 348L786 343L698 380L606 388L574 437L388 493L567 553L774 540L876 613L960 634Z"/>
+  <path fill="var(--art-lit)" d="M574 437L606 388L697 381L616 397ZM388 493L574 437L479 478Z"/>
+  <g fill="var(--art-ground)"><g transform="translate(789 385) scale(0.86)"><use href="#running-pine-a"/></g><g transform="translate(838 379) scale(1.57)"><use href="#running-pine-a"/></g><g transform="translate(892 349) scale(2.83)"><use href="#running-pine-b"/></g><g transform="translate(951 372) scale(1.94)"><use href="#running-pine-a"/></g></g>
+</svg>

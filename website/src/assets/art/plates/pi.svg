@@ -1,0 +1,42 @@
+<svg viewBox="0 0 960 640" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <path fill="var(--art-sky)" d="M0 0H960V640H0Z"/>
+
+  <g fill="none" stroke="var(--art-ring)" stroke-width="2">
+    <circle cx="268" cy="204" r="128" opacity=".6"/>
+    <circle cx="268" cy="204" r="116" stroke-dasharray="2 11"/>
+  </g>
+  <circle cx="268" cy="204" r="102" fill="var(--art-sun)"/>
+  <g transform="translate(0 -160) scale(1)">
+  <path fill="var(--art-ridge)" d="M0 265L104 289L156 285L326 345L500 363L717 303L764 259L839 241L960 166V410H0Z"/>
+  <path fill="var(--art-lit)" d="M717 303L764 259L839 241L960 166L843 248L769 266Z"/>
+  <path fill="var(--art-ridge-near)" d="M0 302L168 342L222 337L380 381L635 375L741 340L777 342L960 254V405H0Z"/></g>
+  <path fill="var(--art-ridge)" d="M600 196L768 128L850 119L960 69V248H600Z"/>
+  <path fill="var(--art-ridge-near)" d="M0 176L320 227L632 199L960 145V240H0Z"/>
+  <g transform="translate(540 -54) scale(1)"><path fill="var(--art-ship-bell)" d="M-10 243H10C11 253 14 261 16 268H-16C-14 261-11 253-10 243Z"/>
+      <path fill="var(--art-ship-bell-dark)" d="M2 243H10C11 253 14 261 16 268H5C5 260 4 251 2 243Z"/>
+      <path fill="var(--art-ship-dark)" d="M-23 229H23L19.5 246H-19.5Z"/>
+      <path fill="var(--art-ship-bell)" d="M-20.7 235H20.7L20.1 237.5H-20.1Z"/>
+      <path fill="var(--art-ship-hull)" d="M0 0C-10 15-24 58-24 106V156L-58 220V262L-19 246L-22 231H9V106C9 62 6 22 0 0Z"/>
+      <path fill="var(--art-ship-shade)" d="M0 0C10 15 24 58 24 106V156L58 220V262L19 246L22 231H9V106C9 62 6 22 0 0Z"/>
+      <path fill="var(--art-ship-dim)" d="M0 0C-10 15-24 58-24 106V156L-58 262L-19 246L-22 231L-18.5 156V106C-18.5 60-8 18 0 0Z"/>
+      <path fill="var(--art-ship-deep)" d="M0 0C10 15 24 58 24 106V156L58 262L19 246L22 231L18 156V106C18 60 8 18 0 0Z"/>
+      <path fill="var(--art-gold)" d="M-58 262L-19 246L-19.5 242L-56 257ZM58 262L19 246L19.5 242L56 257Z"/>
+      <path fill="var(--art-ship-edge)" d="M0 0C6 22 9 62 9 106V231H6.8V106C6.8 62 5 22 0 0Z"/>
+      <path fill="none" stroke="var(--art-ship-seam)" stroke-width="1.2" d="M-24 150Q0 146.5 24 150M-22 224Q0 220.5 22 224M9 72Q16 73 21.5 75"/>
+      <path fill="var(--art-ship-pane)" d="M-13 84H3V130H-13Z"/>
+      <path fill="var(--art-ship-glint)" d="M-13 113L3 95V104L-13 122Z"/>
+      <path fill="var(--art-ship-dim)" d="M-1 166L-4 220V262H-1Z"/>
+      <path fill="var(--art-ship-deep)" d="M-1 166L2.5 220V262H-1Z"/></g>
+  <path fill="var(--art-pad)" d="M427 212H653L692 248H388Z"/>
+  <path fill="var(--art-water-far)" d="M0 231H960V640H0Z"/>
+  <path fill="var(--art-water)" d="M0 245Q187 277 506 254T960 266V640H0Z"/>
+  <path fill="var(--art-water-near)" d="M0 351Q266 309 522 352T960 300V640H0Z"/>
+  <path fill="var(--art-ridge-near)" d="M0 374Q258 344 540 426T960 386V640H0Z"/>
+  <path fill="var(--art-land)" d="M0 480L150 443L364 494L732 501L960 412V640H0Z"/>
+  <path fill="var(--art-ground)" d="M400 232H677L710 391H741L772 482H814V533H299V478H337L362 392H380Z"/>
+  <path fill="var(--art-ridge-near)" d="M400 232H514L498 391H380ZM362 392H498L480 477H337ZM299 478H480L470 530H299Z"/>
+  <path fill="var(--art-lit)" d="M0 229H960V235H0ZM381 392H718L379 398ZM339 477H742L336 485Z"/>
+  <path fill="var(--art-ground)" d="M0 552L119 512L257 537L363 511L470 533L716 494L960 543V640H0Z"/>
+  <path fill="var(--art-gold)" d="M103 242l163 -2 -54 4Z"/><path fill="var(--art-sun)" d="M183 252l50 -2 -17 4Z"/><path fill="var(--art-ivory)" d="M103 262l136 -2 -45 4Z"/><path fill="var(--art-pink)" d="M136 272l83 -2 -28 4Z"/>
+  <circle cx="742" cy="279" r="2" fill="var(--art-shard-gray)"/><circle cx="753" cy="300" r="3" fill="var(--art-shard-gray)"/><circle cx="764" cy="321" r="4" fill="var(--art-shard-gray)"/><circle cx="775" cy="342" r="2" fill="var(--art-shard-gray)"/><circle cx="786" cy="363" r="3" fill="var(--art-shard-gray)"/><circle cx="797" cy="384" r="4" fill="var(--art-shard-gray)"/><circle cx="808" cy="405" r="2" fill="var(--art-shard-gray)"/><circle cx="819" cy="426" r="3" fill="var(--art-shard-gray)"/>
+</svg>

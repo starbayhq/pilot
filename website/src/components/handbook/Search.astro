@@ -1,0 +1,11 @@
+---
+import Icon from '../site/Icon.astro';
+---
+<dialog class="search-dialog" aria-label="Search the handbook" data-search-dialog>
+  <form method="dialog">
+    <label><Icon name="search" /><input type="search" autofocus aria-label="Search the handbook" placeholder="Search the handbook" autocomplete="off" /></label>
+    <button class="close" aria-label="Close search"><Icon name="close" /></button>
+  </form>
+  <p class="label" role="status"></p>
+  <div class="results"></div>
+</dialog>

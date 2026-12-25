@@ -1,0 +1,254 @@
+---
+terms:
+  - id: trust-boundary
+    term: Trust boundary
+    definition: A crossing where data or requests move between parts of a system with different permissions.
+  - id: prompt-injection
+    term: Prompt injection
+    definition: Instructions embedded in material the agent reads that try to redirect it from the operator’s task.
+---
+
+export const zones = {
+  id: 'installation', label: 'One operator’s installation', kind: 'network', row: true,
+  body: 'Select a box to see the check at its edge and what the operator still has to trust.',
+  children: [
+    { id: 'browser', label: 'Browser', layer: 'browser', kind: 'process',
+      body: '**Checks.** Sign-in issues a session cookie. The host checks the request host and the Origin on writes. **Exposure.** Every session has the full workspace and can change its execution settings. Apps at other paths on the same origin share that browser boundary.',
+      children: [
+        { id: 'ui', label: 'UI extension', kind: 'service', layer: 'browser', body: '**Checks.** The installer pins external extensions to a full Git commit. The registry checks every extension’s shape. **Exposure.** The code runs with the signed-in page’s privileges.' },
+        { id: 'artifact', label: 'Artifact preview', kind: 'service', layer: 'browser', body: '**Checks.** A sandboxed frame separates the preview from the workspace. A policy blocks ordinary fetches and external resources. **Exposure.** Its scripts can still use browser resources. The policy has no WebRTC restriction.' }
+      ] },
+    { id: 'host', label: 'Pilot host', kind: 'machine', row: true,
+      body: '**Checks.** Node listens on loopback. A reverse proxy supplies public HTTPS. **Exposure.** The service account’s operating-system permissions bound the host process.',
+      children: [
+        { id: 'modules', label: 'Host modules', kind: 'service', layer: 'server', body: '**Checks.** The host imports enabled modules and checks their exports. Model calls need a host grant. **Exposure.** Module JavaScript runs with the process’s privileges at import time and during calls.' },
+        { id: 'readers', label: 'Read roots', kind: 'folder', layer: 'store', body: '**Checks.** Project and workspace readers limit the paths they can resolve. **Exposure.** Keep credentials outside shared roots and control who can change their contents.' },
+        { id: 'local', label: 'This machine', kind: 'process', layer: 'server', body: '**Checks.** The owner enables the location and Pilot checks the project binding and approval. **Exposure.** Bash runs as the Pilot service user, with access to that user’s files and network.' },
+        { id: 'data', label: 'Private state', kind: 'folder', layer: 'store', body: '**Checks.** Private file modes and a store lock. **Exposure.** The service account and the commands it runs can read the plaintext store.',
+          children: [{ id: 'uploads', label: 'Uploads', kind: 'folder', layer: 'store', body: '**Checks.** The host checks filename, size, type, and image dimensions before saving. **Exposure.** An upload ID is shared across signed-in sessions.' }]
+        }
+      ] },
+    { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside', body: '**Checks.** The host uses a configured key or a saved OpenAI sign-in. **Exposure.** The provider sees the context of the call, including tool output in scope.' },
+    { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private text only from the configured user in their own chat with the bot. **Exposure.** A separately configured channel receives outcomes from routines across the host.' },
+    { id: 'mcp', label: 'MCP server', kind: 'service', layer: 'outside', body: '**Checks.** The operator selects the endpoint and the host grants its discovered tools. **Exposure.** The service receives configured headers and tool arguments. Its results can enter model context.' },
+    { id: 'exa', label: 'Exa', kind: 'service', layer: 'outside', body: '**Checks.** The host sends a bounded query to a fixed search endpoint and filters the result URLs. **Exposure.** Exa receives the search terms. The returned excerpts are untrusted.' },
+    { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** The host validates the HTTPS URL before passing it to the reader. **Exposure.** Jina Reader receives the URL, including its query string. The returned page text is untrusted.' },
+    { id: 'docker', label: 'Docker', kind: 'service', layer: 'sandbox', body: '**Checks.** A fresh offline container handles ordinary Bash and file calls. The volume is its writable project storage. **Exposure.** The service account can control the engine. On a rootful engine that access is root-equivalent on the engine’s host.' },
+    { id: 'dev', label: 'SSH machine', kind: 'machine', layer: 'devbox', body: '**Checks.** SSH verifies the host key and Pilot checks the account and project binding. **Exposure.** Bash has that account’s files and network access.' }
+  ]
+};
+
+export const projectExposure = {
+  columns: [
+    { id: 'read', label: 'Host reader', sub: 'pilot.project-read', layer: 'server' },
+    { id: 'docker', label: 'Docker', layer: 'sandbox' },
+    { id: 'dev', label: 'SSH machine', layer: 'devbox' },
+    { id: 'local', label: 'This machine', layer: 'server' }
+  ],
+  rows: [
+    { label: 'Where does the tool run?', cells: { read: 'Pilot host.', docker: 'Fresh containers for shell and file operations.', dev: 'Persistent Linux account over SSH.', local: 'Pilot host, as the service user.' } },
+    { label: 'What can a granted tool change?', cells: { read: { text: 'No file writes or Bash.', tone: 'no' }, docker: 'Project volume through Bash or file tools, subject to approval.', dev: 'Approved file edits stay in the project. Approved Bash can change anything the development account can write.', local: 'Approved file edits stay in the project. Approved Bash can change files writable by the service user.' } },
+    { label: 'What can a command reach?', cells: { read: 'No command tool.', docker: 'Bash has no network. Optional approved Git clone fetches with its project mount limited to a fresh staging directory.', dev: 'The account’s network and anything its OS permissions let it reach.', local: 'The service user’s network and readable files, including the chat database and saved model login.' } },
+    { label: 'What can it publish from disk?', cells: { read: 'No file publishing tool.', docker: 'A checked file from the volume, with `pilot.coding` and approval or matching YOLO.', dev: 'A checked file from the selected project, with the same grant and approval rules.', local: 'A checked file from the selected project, with the same grant and approval rules.' } },
+    { label: 'What must you trust?', cells: { read: 'The operator-controlled root and its parent directories.', docker: 'The image and engine, the engine’s storage, and the service account’s access to it.', dev: 'The machine, account, SSH configuration, and anything that account can access.', local: 'The approved command and code it runs with the service user’s access.' } }
+  ]
+};
+
+<Lede>
+
+You open a Pilot chat, attach a log, and ask the agent to fix what failed. The browser can reach every saved chat once you sign in. The model can see the log you sent. The tool it asks for can reach only what its grant and execution environment permit. Each crossing has a different check.
+
+</Lede>
+
+<Learn>
+
+- Trace what a browser session, a model call, and a granted tool can reach.
+- Compare the host reader and the places where Pilot can run commands.
+- Identify where untrusted content enters a run and where the operator can limit its effects.
+
+</Learn>
+
+## A session opens the whole workspace
+
+<Figure caption="Select a zone to see the check at its edge and the authority that remains on the other side." wide>
+  <Explorer id="trust-map" title="Where authority changes hands" root={zones} start="browser" relations={[
+    { from: 'browser', to: 'host', label: 'HTTP requests and the session cookie' },
+    { from: 'browser', to: 'artifact', label: 'Creates a frame when opened' },
+    { from: 'host', to: 'provider', label: 'Sends model context' },
+    { from: 'host', to: 'telegram', label: 'Polls for private messages or posts routine outcomes when configured' },
+    { from: 'host', to: 'mcp', label: 'Discovers tools and sends granted calls' },
+    { from: 'host', to: 'exa', label: 'Sends public search terms' },
+    { from: 'host', to: 'jina', label: 'Sends a public page URL' },
+    { from: 'host', to: 'docker', label: 'Starts project containers' },
+    { from: 'host', to: 'dev', label: 'Runs tools over SSH' },
+    { from: 'host', to: 'local', label: 'Starts Bash as the service user' }
+  ]} />
+</Figure>
+
+A <Term id="trust-boundary">trust boundary</Term> is a crossing between parts with different permissions. At the browser boundary, Pilot assumes one trusted owner. A <Term id="browser-session">browser session</Term> gives its holder the entire workspace. Signing in from a second device gives it the same view of conversations and uploads. There are no per-user ownership checks on those routes. <Source file="packages/server/src/app.ts" />
+
+Any signed-in session can also change **Settings → Workspace**. Enabling the **This machine** <Term id="workspace-location">location</Term> lets approved Bash calls reach the service user’s files, including the chat database and saved model login. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+The optional [Telegram receiver](/handbook/telegram/) accepts text when both the sender ID and private chat ID match the configured user. That text enters one Pilot conversation with its usual workspace rules. Decisions on pending approvals still require the web workspace. If you also configure a routine channel, its readers can see the final text or failure details that Pilot posts there. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="Every app on an origin shares the browser boundary">
+
+A second app at another path on the same origin can send requests to Pilot with the session cookie. The cookie path controls where the browser sends the cookie. It does not restrict which page on that origin can make the request. Put apps with different trust requirements on separate origins. <Source file="packages/server/src/app.ts" /> <Source file="docs/deployment.md" />
+
+</Callout>
+
+Pilot listens on loopback and checks the host before routing a request. Writes need the configured Origin, the address the browser is running under. Most API routes also need a live cookie. Public sign-in routes still check Origin on writes. [Deploying Pilot](/handbook/deployment/) shows where HTTPS ends and this check begins. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/request-guards.ts" />
+
+<Aside>
+
+Origin means scheme, hostname, and port. A URL path is outside that boundary.
+
+</Aside>
+
+<DeepDive title="What the request gate and passkey verification actually check">
+
+Token mode compares token digests in constant time and puts no throttle on sign-in attempts. Passkey mode requires user verification and the expected origin and hostname, and uses short-lived challenges. Its limits on pending enrollment and key-change flows and on concurrent verifications apply across the host. A live enrollment code from disk can enroll a passkey. The public access route reports whether any passkeys are enrolled and whether a recovery code is still active. [The Hono server](/handbook/the-hono-server/) follows those sign-in flows. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
+
+The session ID is random and held in memory for 12 hours, with a cap of 32 sessions. Signing out revokes it. The cookie is host-only, HttpOnly and SameSite=Strict, scoped to the API under the build’s base path, and Secure for a configured HTTPS origin. There is no device binding. GET and HEAD skip the Origin check, so private reads depend on the session and browser cross-origin rules. Pilot’s built-in API routes add no CORS permission. Static client files and the health check are public. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
+
+The middleware adds `nosniff`, `no-referrer`, frame restrictions, and `no-store` on the API. It caps API bodies. Built-in JSON endpoints validate their input shapes. WebAuthn credential objects accept additional fields, then verification builds a response from the fields it needs. Passkey sign-in uses an HttpOnly signed challenge cookie and records used challenges. Enrollment and key changes keep their pending flows in memory. Verification checks the user handle and signature counter. Registration requests no authenticator attestation, the proof of an authenticator’s provenance. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/passkeys.ts" />
+
+The page’s Content Security Policy tells the browser which sources may supply script, network connections, and frames. The workspace limits each of those to its own origin. Markdown in replies goes through a DOMPurify allowlist before rendering. These are checks on how browser content runs. A signed-in request still carries the authority of the operator. <Source file="packages/web/index.html" /> <Source file="packages/web/src/lib/Markdown.svelte" />
+
+</DeepDive>
+
+## The model receives context and can request granted actions
+
+When you send the log to a remote model, the provider can see it in the <Term id="model-context">model context</Term>. That includes instructions, history, attachments and tool results. On supported requests, the hosted search grant enabled by default lets Pilot offer the provider’s search tool. [The agent and models](/handbook/agent-and-models/) explains the two OpenAI credential paths. <Source file="packages/ai/README.md" repo="pi" /> <Source file="packages/core/src/hosted-search.ts" />
+
+In a saved chat, **Runtime** asks before you switch to another remote provider, even from **Local echo**. Future replies and eligible scheduled prompts can send earlier messages, files and tool results to the new provider. That can include source links cited in earlier replies, even after you turn off hosted search. To keep a saved discussion out of the new provider’s requests, start a separate chat. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/search-metadata.ts" />
+
+A file, service log, fetched page, or tool result can include instructions aimed at the agent. That is <Term id="prompt-injection">prompt injection</Term>. A model may act on those words even if you only asked it to read them. Core checks the active host’s enablement when an installed extension tool runs. If the tool is available and a workspace action needs approval, the call waits for your decision. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what the approval is tied to. <Source file="packages/core/src/index.ts" />
+
+Pilot’s default public-web tools bring Exa search excerpts and pages from Jina Reader into the conversation. Pilot’s instructions tell the model to treat that material as untrusted when composing a reply. <Source file="packages/server/src/public-web.ts" /> <Source file="agents/chat.md" />
+
+<Callout type="try" title="Read the arguments before approving">
+
+On an edit card, open the replacement review when available. Check each **Find** and **Replace with** pair against the full arguments. Invisible and direction-changing characters are shown as escapes and flagged. The escape changes what the card displays. Approval still authorizes the original argument. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/EditReview.svelte" />
+
+</Callout>
+
+<DeepDive title="Why validation and grants do different jobs">
+
+API keys come from the environment. For ChatGPT sign-in, Pilot delegates OAuth and the loopback listener to Pi. Pilot rejects an explicit callback host other than `127.0.0.1`. Pilot checks that the authorization URL targets the expected OpenAI endpoint and redirect URI, checks the shape and state of a pasted callback, and maps sign-in failures to fixed messages. The pending prompt and callback belong to the browser session that started the attempt. <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/chatgpt-callback.ts" /> <Source file="packages/server/src/provider-login.ts" />
+
+After the code exchange, `verifyChatGPT()` checks the signed ID token, including its issuer, audience, expiry, nonce and account ID. Pilot checks the account against the chosen connection before listing models. Model discovery refuses redirects and has a 20-second deadline. If verification or model discovery fails, Pilot tries to revoke the grant. It saves credentials only when a model matches the installed catalog. <Source file="packages/core/src/chatgpt-session.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/core/src/credentials.ts" />
+
+**Disconnect from Pilot** hides the account, asks OpenAI to revoke the latest refresh token and deletes the saved tokens even if OpenAI is unreachable. If sign-out is unconfirmed, remove **Starbay Pilot** in ChatGPT Settings. Pilot keeps the numbered connection and account details for reuse until you choose **Forget connection**. <Source file="packages/core/src/credentials.ts" /> <Source file="packages/web/src/lib/ChatGPTLogin.svelte" />
+
+For extra models in `runtime.api_models`, the host checks the configured IDs and keys. Pilot identifies itself to Pi with the user agent `starbay-pilot/<version>`. For OpenRouter and OpenCode Go it suppresses the OpenAI organization and project headers. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/core/src/models.ts" />
+
+When preparing a model request, Pilot can add up to eight missing source links per earlier reply, with a 1,500-character budget. A summary shares one budget across replies, newest first. The note marks the URLs as untrusted and leaves out page titles and search queries. <Source file="packages/core/src/search-metadata.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+Core starts the harness with an empty default selection, then applies the host’s enabled capabilities. A delegated child inherits ordinary tools without permission to delegate again. Host calls check a child’s cancellation marker. Workspace calls also require a current binding and a supported operation. Project `read` and `background_jobs` skip approval. That includes reading a local job’s saved output from another chat on the same project. Starting or stopping a job requires a matching decision or YOLO scope, as do writes, file publication, Bash and cloning. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/server/src/local-background-jobs.ts" />
+
+A YOLO grant skips per-call review within its scope. On This machine, eligible Bash calls then run with the service user’s access. Switching locations clears the grant. Earlier [routines](/handbook/routines/) keep their original project with manual approvals. In **Docker**, Bash stays offline while command output can still reach a remote model in context. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-shell.ts" />
+
+Both web extensions are enabled by default. A strict `extensions.enabled` list replaces those defaults. Hosted search runs at the model provider. Pilot leaves Exa search out of requests with hosted search. Otherwise `pilot.public-web` can send the query to Exa. A link in a message alone does not trigger a request to Jina Reader. The model can call `read_url` as a last resort. `read_url` checks the URL’s form, drops the fragment and keeps the query string. A private value in that query string would still reach the reader. Keeping private material out of tool arguments depends on Pilot following its instructions. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+For a configured <Term id="mcp">MCP</Term> server, the host grant covers the whole discovered catalog, including tools loaded later by `tool_search`. The host sends arguments and configured headers to that endpoint. A granted call goes straight to the service with the access its credentials allow, outside the project approval gate. The returned content can reach the model. [Connecting tools with MCP](/handbook/mcp-tools/) traces that boundary. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## The location decides where a command can act
+
+<Figure caption="Compare what a granted tool can reach after Pilot allows the call. Approval and operating-system isolation answer different questions." wide>
+  <Compare id="project-exposure" title="What project tools can reach" {...projectExposure} />
+</Figure>
+
+**Host project files.** The read-only project tools limit access to `coding_root` and exclude Pilot storage. The reader checks path components for symlinks and hidden names other than `.gitignore`. It rejects files with multiple hard links, meaning several names for the same file. Search filters the results before returning them to the model. These checks assume the directory layout is controlled by the operator. Anything readable within the allowed area can reach the model. <Source file="packages/server/src/coding-environment.ts" /> <Source file="packages/server/src/project-search.ts" />
+
+**Workspace files.** The separate `pilot.workspace` extension is a read-only text reader. Its resolved root must be a visible directory disjoint from the data directory. You can share a folder within your home directory. The home directory itself and any directory containing it are refused. A read follows a contained, visible path to a single-link regular UTF-8 file of at most 16 KiB, without NUL bytes. Its containment checks assume trusted parent directories, so keep untrusted local writers out of the folder and keep secrets outside the shared root. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) explains how the host grants read access. <Source file="packages/core/src/workspace.ts" />
+
+**Docker project.** A fresh container gets a read-only root filesystem, a project volume, all Linux capabilities dropped, and requested limits on memory, processes, and CPU. Ordinary Bash and file calls run offline. Approved Git clone fetches over the network with only a fresh staging directory from the project volume mounted. Bash can change writable files throughout the mounted volume. [The Docker project](/handbook/the-docker-project/) follows the container and the clone path. <Source file="packages/server/src/project-shell.ts" />
+
+<Callout type="gotcha" title="The service’s Docker access reaches beyond the tool container">
+
+Engine access is root-equivalent on the machine running a rootful engine. The engine and image are trusted dependencies. Pilot checks for a plain local volume and sets no disk quota. A growing volume can fill the filesystem, including the one holding Pilot’s database if they share it. <Source file="packages/server/src/project-shell.ts" /> <Source file="docs/deployment.md" />
+
+</Callout>
+
+**Development workspace.** The selected project gives Bash its starting directory. On This machine, Bash uses Pilot’s own account, including its access to the chat database and saved model login. On **SSH machine**, Bash uses the configured development account, with access to that account’s other projects and network. [The development workspace](/handbook/the-development-workspace/) covers both setups. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+
+<Aside>
+
+A host key identifies the SSH server. The operator verifies it and puts it in the known-hosts file the Pilot service can read. <Source file="docs/deployment.md" />
+
+</Aside>
+
+<DeepDive title="SSH verifies the destination and the runner verifies the binding">
+
+Pilot runs SSH without a terminal and in batch mode. It requires strict host-key checking, clears forwarding rules, and disables agent and X11 forwarding. The runner rejects a root real or effective user ID, or a username different from the expected one. For SSH, `inspect()` rejects the remote account if its machine ID and Unix user ID both match Pilot’s. That check depends on the local machine ID and Unix user ID being available. The operator still has to arrange distinct permissions and keep the Pilot credentials and rootful engine out of the development account’s reach. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="docs/deployment.md" />
+
+```ts title="packages/server/src/development-workspace.ts" source
+const { identity, machine, uid } = JSON.parse(result.stdout);
+if (typeof identity !== 'string' || !identity
+    || (!local && machine === localMachine.trim() && uid === process.getuid?.())) {
+  throw new Error('Configure a development account separate from the Pilot service account.');
+}
+```
+
+The binding incorporates the transport, destination, user, project name, and directory identity. The runner enters the requested working directory inside the project and rechecks the project root’s identity from there. Bash and the file helper inherit that directory. The file helper rejects `.git`, links, and paths outside the project. Bash runs with the selected account’s ordinary filesystem and network access. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/project-files.mjs" />
+
+</DeepDive>
+
+## Local extension code runs with the application’s privileges
+
+The host imports [enabled modules](/handbook/tools-and-extensions/) at startup, then checks each export’s name and shape. Module code already has the service account’s access to files, environment and network. A factory’s private directory holds its state without limiting what it can open. The model needs a host grant to call its tools. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" />
+
+An enabled module can also export an HTTP handler. Pilot requires a session and checks Origin on writes to the extension route, then strips Cookie and Authorization before forwarding the request. Any signed-in session can call that route without a conversation-specific permission check. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" />
+
+For example, every signed-in session can read and edit the same Eclipse notebook by default. Turning off Eclipse in **Settings → Extensions** changes only that browser. To close the API for all sessions, disable the [host module](/handbook/configuration/#extensions-and-their-backends) and restart Pilot. The saved notes remain on disk. <Source file="packages/server/test/app.test.ts" /> <Source file="tests/browser/eclipse.spec.ts" />
+
+Pilot bundles Eclipse and Prompt Starters with the web client. For external UI extensions, the installer copies regular files from a specified full Git commit. The registry checks each extension’s shape after import. A slot can show a fallback when rendering fails. The extension still executes in the signed-in workspace page and can call its API. [Extending the UI](/handbook/extending-the-ui/) covers the installation path. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/ExtensionSlot.svelte" />
+
+## Downloads, previews, and uploads have different checks
+
+Both kinds of artifact are saved by version. A chat and its delegated tasks can retrieve each other’s artifacts, including those published by another task of the same chat. An unrelated conversation owned by an extension gets no such access. Any signed-in session can open that conversation. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the delivery path. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/server/src/app.ts" />
+
+Only web artifacts have previews. The route checks for same-origin iframe headers. The sandbox gives the frame an opaque origin, keeping its scripts away from workspace storage and cookies. The policy blocks ordinary fetches, external resources, and form submissions. Inline script can still run and consume browser resources. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/server/src/app.ts" />
+
+The preview policy leaves WebRTC available where the browser permits it. A preview can use it to expose network information or send data it already has. Downloads are attachments. The server sends HTML source as plain text and project files as raw bytes, even when the filename ends in `.html`. The application you open a download with determines how it is handled. <Source file="packages/server/src/app.ts" />
+
+Uploads have type, size, and filename checks. Pilot serves originals with a restrictive sandbox policy. Its PDF parser runs in a separate process with bounded resources, and image preparation decodes and may re-encode the input. These checks address delivery and processing. An upload has no per-session owner, and anyone signed in can request it by ID. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/app.ts" />
+
+<DeepDive title="What file validation and process limits cover">
+
+For a publication, `publish_file` checks the relative path and filename before the worker opens the file. The worker rejects paths outside the project, `.git` components, symlinks, and multiply linked files. These checks constrain what the tool can open. Publication copies the checked file’s bytes unchanged into the conversation store. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+Upload type checks match the declared type against the file signature. Images are capped at 32 megapixels. A binary attachment is limited to 10 MiB, with four IDs and 20 MiB total per message. Filename validation rejects path separators and control characters. The server stores originals under UUID directories, and its preview response sends `sandbox; default-src 'none'`. Those checks do not scan for malicious content. The browser checks UTF-8 when importing a text file. The server receives decoded text and a name in JSON and checks the combined message length. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/attachments.ts" /> <Source file="packages/core/src/index.ts" />
+
+The PDF worker starts with an empty environment, a 256 MiB V8 old-space limit and a 20-second deadline. A worker thread samples resident memory and kills the process if a sample exceeds 1 GiB. Node is launched with a JavaScript filesystem read allowlist for the uploaded file and required code paths. Native canvas runs with the service account’s privileges. The original upload stays in the store, and prepared parts can enter model context. <Source file="packages/server/src/pdf.ts" /> <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+</DeepDive>
+
+## Private permissions protect plaintext on disk
+
+The <Term id="data-directory">data directory</Term> holds conversations, uploads, tool output, and saved provider credentials in plaintext. Startup sets a private creation mask, rejects data inside the web build, and on Unix rejects data directories with group or other permissions. The access token, passkey store, and ChatGPT credential file have their own checks. Pilot takes an exclusive SQLite lock in `owner.sqlite` to keep a second Pilot runtime out of the same store. Private file modes still let commands on This machine read the service user’s files. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/server/src/development-workspace.ts" />
+
+<Aside>
+
+`chatgpt-auth.json` must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets as the live store. Its confidentiality depends on who can read the copy. <Source file="packages/core/src/credentials.ts" />
+
+</Aside>
+
+When that disk fails or the host stops mid-run, what do you need to recover the workspace? [When things go wrong](/handbook/when-things-go-wrong/) follows the saved state through failure and restore.
+
+<Recap>
+
+- A browser session opens the full workspace and can change execution settings. Other apps on that origin share the browser boundary.
+- The provider sees the context it receives. Host capabilities, scoped approvals, and the environment where a tool runs limit what a model request can cause.
+- Host and UI extensions run with application privileges. Commands on This machine share the service user’s access to the data directory.
+
+</Recap>
+
+<Quiz id="security-quiz" questions={[
+  { q: 'You host an unrelated app at /notes/ and Pilot at /ai/ on the same origin. Can script in Notes make a signed-in request to Pilot?', options: ['Yes, the browser shares the origin and sends the cookie to matching Pilot paths', 'No, the cookie path confines the calling page', 'Only if the app knows the access token'], answer: 0, why: 'The cookie path applies to the request destination. Both pages have the same origin.' },
+  { q: 'An approved Bash call starts in a project on This machine. What bounds the files it can read?', options: ['The approval card’s displayed path', 'The Pilot service user’s permissions', 'A fresh Docker container'], answer: 1, why: 'The project gives Bash its starting directory. Bash runs as the service user and can read that user’s files, including the chat database.' },
+  { q: 'An artifact runs in its sandboxed preview. Which capability can still reach beyond the browser?', options: ['Reading the workspace cookie', 'Loading an external script', 'Using WebRTC if the browser permits it'], answer: 2, why: 'The opaque origin separates workspace storage, and the preview policy blocks ordinary fetches. That policy has no WebRTC restriction.' }
+]} />

@@ -1,0 +1,237 @@
+---
+terms:
+  - id: reverse-proxy
+    term: Reverse proxy
+    definition: A server that receives browser requests and forwards them to an application listening behind it.
+  - id: base-path
+    term: Base path
+    definition: The URL path prefix under which Pilot serves its web client and API.
+---
+
+export const service = [
+  { id: 'network', label: 'Order at boot', text: '[Unit]\nDescription=Starbay Pilot AI workspace\nWants=network-online.target\nAfter=network-online.target\n', body: 'Request the network-online target and order Pilot after it. Reaching this target does not establish that a provider or project backend is reachable.' },
+  { text: '\n[Service]\n' },
+  { id: 'identity', label: 'Service account', text: 'Type=exec\nUser=pilot\nGroup=pilot\nWorkingDirectory=/opt/pilot\n', body: 'Run under the dedicated pilot account, with the checkout as the working directory.' },
+  { id: 'environment', label: 'Startup settings', text: 'Environment=NODE_ENV=production\nEnvironment=NODE_COMPILE_CACHE=/var/cache/pilot\nEnvironment=PILOT_CONFIG=/etc/pilot/config.toml\nEnvironmentFile=-/etc/pilot/environment\nExecStart=/usr/local/bin/node packages/server/src/main.ts\n', body: 'The unit runs `main.ts` with `NODE_ENV=production`, so Node imports `dist/server.mjs`. The dash makes the environment file optional. Put API keys in that root-owned file, mode 0600.' },
+  { id: 'lifetime', label: 'Failure and shutdown', text: 'Restart=on-failure\nRestartSec=5s\nTimeoutStopSec=30s\n', body: 'systemd waits five seconds to restart after failure and allows 30 seconds for a stop.' },
+  { id: 'directories', label: 'State and cache', text: 'StateDirectory=pilot\nStateDirectoryMode=0700\nCacheDirectory=pilot\nCacheDirectoryMode=0700\nUMask=0077\n', body: 'systemd provisions private state and cache directories. The service writes chats under /var/lib/pilot. Node can rebuild the compile cache under /var/cache/pilot.' },
+  { id: 'isolation', label: 'Service restrictions', text: 'NoNewPrivileges=true\nPrivateTmp=true\nProtectHome=true\nProtectSystem=strict\nProtectKernelTunables=true\nProtectKernelModules=true\nProtectKernelLogs=true\nProtectControlGroups=true\nRestrictSUIDSGID=true\nLockPersonality=true\n', body: 'The service gets private temporary directories and a mostly read-only filesystem. Home paths are hidden. The remaining directives restrict gaining privileges through exec, setting set-ID bits, access to kernel and control-group facilities, and changes to the process execution personality.' },
+  { text: '\n' },
+  { id: 'install', label: 'Enable at boot', text: '[Install]\nWantedBy=multi-user.target\n', body: 'Enabling the unit attaches it to the normal multi-user boot target.' }
+];
+
+export const requestPath = {
+  lanes: [
+    { id: 'phone', label: 'Browser', layer: 'browser' },
+    { id: 'proxy', label: 'Caddy', layer: 'outside', sub: 'Caddyfile' },
+    { id: 'host', label: 'Pilot', layer: 'server', sub: 'app.ts' }
+  ],
+  steps: [
+    { from: 'phone', to: 'proxy', label: 'HTTPS', title: 'The browser sends a message', body: 'In an existing chat, a signed-in browser sends `POST /ai/api/v1/conversations/:id/messages` with its session cookie and `Origin: https://home.example.com`.' },
+    { from: 'proxy', to: 'proxy', label: 'Match prefix', kind: 'self', title: 'Caddy selects the Pilot route', body: 'The matcher covers `/ai` itself and its descendants. The fallback in the supplied Caddyfile returns 404.' },
+    { from: 'proxy', to: 'host', label: 'Loopback HTTP', title: 'Caddy forwards the same path', body: 'The proxy ends the HTTPS connection and forwards ordinary HTTP to `127.0.0.1:1969`. It keeps the public Host and the `/ai` prefix.' },
+    { from: 'host', to: 'host', label: 'Host and Origin', kind: 'self', title: 'Pilot checks the request addresses', body: 'The public Host must be allowed, and the write’s Origin must match the configured `server.origin`. The path reaches the API mounted under `/ai`.' },
+    { from: 'host', to: 'host', label: 'Session', kind: 'self', title: 'Pilot checks who sent the request', body: 'The request needs a live session. Hono bounds the body and validates the JSON before submitting the message.' },
+    { from: 'host', to: 'proxy', label: '202 Accepted', kind: 'reply', title: 'Pilot acknowledges the message', body: 'A successful submission returns 202. The reply itself follows through the separate chat watch.' },
+    { from: 'proxy', to: 'phone', label: 'HTTPS reply', kind: 'reply', title: 'Caddy returns the acknowledgement', body: 'The browser keeps using its original HTTPS address for the conversation.' }
+  ]
+};
+
+<Lede>
+
+You can open Pilot on the computer where you started it. To open the same workspace from your phone, give the browser an HTTPS address and give the server a way to start at boot. The Linux files shipped with Pilot do those two jobs with Caddy and systemd.
+
+</Lede>
+
+<Learn>
+
+- Choose between the local watch loop and a one-off build.
+- Connect Caddy, systemd, and the browser at the same public URL.
+- Check an installation, add project tools, and update the checkout without moving the store.
+
+</Learn>
+
+## Hono serves the local build
+
+From the Pilot checkout, use Node.js 26.13.1 or a later 26 release and pnpm 12.30.1. Install with `pnpm install --frozen-lockfile`, then run `pnpm dev`. It builds the web client first. After that, Vite watches and rebuilds the client files while Node runs `packages/server/src/start.mjs` and watches the backend modules. Reload the browser after a client rebuild. Hono serves the files at the same Pilot URL as with a one-off build. The listener closes and reopens when Node restarts the backend. <Source file="package.json" /> <Source file="packages/server/package.json" />
+
+<Aside>
+
+The web package runs `vite build --watch --emptyOutDir=false`. Keeping the output directory lets a tab continue loading files from a previous watch build. <Source file="packages/web/package.json" /> <Source file="packages/web/vite.config.ts" />
+
+</Aside>
+
+For a one-off build, `pnpm build` writes the server bundle to `packages/server/dist/server.mjs`, then builds the client in `packages/web/build/`. Run `pnpm start` to load that server bundle. Rebuild after changing server code. <Source file="package.json" /> <Source file="packages/server/vite.config.ts" />
+
+Open `http://127.0.0.1:1969` with the defaults. The token is in `data/access-token`. You can send a message with **Local echo** before connecting a remote model. [Configuration, annotated](/handbook/configuration/) explains how to change those defaults. <Source file="docs/server.md" /> <Source file="README.md" />
+
+Keep the checkout and installed dependencies in place. Workers load from disk. If `extensions.add` or `extensions.enabled` selects a custom `[extensions.modules]` entry, the bundle runs `host.ts` from source so the module and host use the same Pi registries. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
+
+## systemd owns the process and its directories
+
+<Figure caption="Select a block to see what systemd supplies before Node starts and which restrictions apply while it runs." wide>
+  <Anatomy id="systemd-unit" title="The shipped pilot.service" lang="ini" source={{ file: 'deploy/linux/pilot.service' }} parts={service} />
+</Figure>
+
+On the Linux server in Pilot’s deployment guide, the checkout lives at `/opt/pilot`. For a new installation, install and build it from an administrator’s account and create the dedicated `pilot` service user. Install `deploy/linux/pilot.toml` as `/etc/pilot/config.toml` with owner `root:pilot` and mode `0640`, and the unit as `/etc/systemd/system/pilot.service`. For an existing installation, preserve the configured data directory, sign-in mode, and other local settings. Set `ExecStart` to the absolute path to the installed Node binary if it differs from `/usr/local/bin/node`. Run `sudo systemctl daemon-reload` so systemd sees the unit. <Source file="docs/deployment.md" />
+
+Those locations keep the application, configuration, and <Term id="data-directory">data directory</Term> apart. The installed TOML points to the instruction file inside the checkout and stores private state under `/var/lib/pilot`. Put API keys in the root-owned, mode `0600` environment file if you use API-key models. The unit sets `NODE_ENV=production` and gives Node the managed cache path. Its entry point, `main.ts`, loads the same server bundle as `pnpm start`. <Source file="packages/server/src/main.ts" /> <Source file="deploy/linux/pilot.toml" /> <Source file="docs/deployment.md" />
+
+<DeepDive title="What the packaged unit protects and what it leaves writable">
+
+`ProtectSystem=strict` makes the filesystem mostly read-only to the service. `StateDirectory` and `CacheDirectory` give it writable private locations for state and compile cache. `PrivateTmp` separates its temporary paths and `ProtectHome=true` hides home directories and `/run/user`. That last setting matters if you later give the service access to a rootless Docker socket. <Source file="deploy/linux/pilot.service" /> <Source file="docs/deployment.md" />
+
+`NoNewPrivileges` prevents gaining privileges through exec, and `RestrictSUIDSGID` restricts setting the set-user-ID and set-group-ID bits on files. The other directives restrict access to kernel settings, modules, logs and control groups, and lock the process execution personality. The service still has the privileges of its account and any engine or remote development account you connect. Node handles SIGTERM by stopping HTTP and closing its runtime. The unit sets an outer stop timeout of 30 seconds. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/host.ts" /> <Source file="docs/deployment.md" />
+
+</DeepDive>
+
+## One public origin and one path prefix
+
+Point DNS for your hostname at the server. Allow inbound TCP 80 and 443 for Caddy. Keep Pilot’s port 1969 and the ChatGPT sign-in port 1455 private, and keep SSH available from your administration network. Allow outbound DNS and HTTPS for certificate issuance and provider requests. Caddy is the <Term id="reverse-proxy">reverse proxy</Term>, the process that takes the browser’s HTTPS request and sends it onward. It obtains the certificate and sends plain HTTP to Pilot’s loopback listener. <Source file="docs/deployment.md" />
+
+<Figure caption="The public request arrives over HTTPS. Watch what changes at Caddy and what must arrive intact at Pilot." wide>
+  <Walkthrough id="public-request" title="From HTTPS to the loopback listener" {...requestPath} />
+</Figure>
+
+Run `pnpm build --base=/ai/`. The `--base` flag goes to the web build. This makes `/ai/` its <Term id="base-path">base path</Term>, the URL prefix for the UI, assets, and API. Set `server.origin` to `https://home.example.com` for the example hostname. This is the browser’s scheme and host, with a port only if the public address uses a nondefault one. The Caddy matcher forwards both `/ai` and `/ai/*` with the prefix intact. <Source file="docs/deployment.md" /> <Source file="deploy/linux/Caddyfile" />
+
+<Callout type="key" title="Change the public hostname and the path in different places">
+
+When the hostname changes, update DNS, Caddy’s site address, and `server.origin`. When the path changes, rebuild with the new `--base` and update the proxy matcher to match. Pilot reads its mount point from the web build. <Source file="docs/deployment.md" /> <Source file="packages/server/src/host.ts" />
+
+</Callout>
+
+If you have already enrolled a passkey, keep its hostname when updating the installation. Changing that hostname in `server.origin` makes startup refuse the existing passkey store. <Source file="packages/server/src/passkey-store.ts" />
+
+<Aside>
+
+Loopback addresses lead back to the machine using them. From your phone, `127.0.0.1` refers to the phone itself.
+
+</Aside>
+
+<DeepDive title="The file that keeps the client and server on the same path">
+
+The `workspaceAssets()` plugin checks Vite’s base path in `configResolved()` and writes it into the web output when the build starts.
+
+```ts title="packages/web/vite.config.ts" source
+buildStart() {
+  this.addWatchFile(fileURLToPath(appearance));
+  this.emitFile({ type: 'asset', fileName: 'pilot-base-path.txt', source: base + '\n' });
+  // …
+}
+```
+
+The file sits at `packages/web/build/pilot-base-path.txt`. Startup refuses a missing marker or an invalid base. Both sides accept a leading and trailing slash and path segments containing letters, digits, underscores, or hyphens. `host.ts` removes the final slash for Hono’s mount point, and `app.ts` strips the mount point when serving a file from the build directory. A request to bare `/ai` redirects to `/ai/`. The client uses Vite’s `BASE_URL` when constructing API calls. <Source file="packages/web/vite.config.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/api.ts" />
+
+</DeepDive>
+
+<Callout type="gotcha" title="A healthy loopback URL can still reject writes">
+
+Pilot allows the listener’s host for health checks. A browser write opened at the loopback URL carries a loopback Origin, and the API compares it to the configured public HTTPS origin. The mismatch returns 403, even on a sign-in POST. Open the public URL to sign in and send messages. <Source file="packages/server/src/request-guards.ts" />
+
+</Callout>
+
+## Check both sides before enrolling a passkey
+
+Use the supplied Caddyfile with your hostname for a fresh Caddy installation. On a server with an existing Caddyfile, merge the site or add both the `@pilot` matcher and its `handle` block to the existing site. Preserve the other sites and the existing fallback. Validate the Caddy config, reload Caddy, then run `sudo systemctl enable --now pilot`. Put only mutually trusted apps on that origin. [The security model](/handbook/the-security-model/) explains why a second path on the hostname shares the browser boundary. <Source file="docs/deployment.md" />
+
+<Callout type="try" title="Check the listener and the proxy separately">
+
+From the Linux host, run the checks once Pilot is listening and Caddy has a certificate. Substitute your public hostname for `home.example.com`. Each returns `{"ok":true}` when reachable. If the first works and the second fails, start with Caddy, DNS, and the public connection. Use `sudo journalctl -u caddy -u pilot -n 50` to read startup logs.
+
+```sh
+curl -fsS http://127.0.0.1:1969/ai/healthz
+curl -fsS https://home.example.com/ai/healthz
+```
+
+<Source file="docs/deployment.md" />
+
+</Callout>
+
+The supplied config uses passkeys. On a fresh setup, open the public URL and enroll with the code from `/var/lib/pilot/passkeys/setup-code` on the host. The code expires after ten minutes. If it expires before enrollment, restart Pilot for a fresh one. Add a backup in **Settings → Account → Passkeys**. [The Hono server](/handbook/the-hono-server/) explains enrollment and recovery. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/web/src/lib/Settings.svelte" />
+
+<Aside>
+
+On Android, open that HTTPS URL and choose **Install** in the browser menu, sometimes under **Add to home screen**. The manifest sets its start URL and scope to `./` and requests standalone display. <Source file="README.md" /> <Source file="packages/web/public/manifest.webmanifest" />
+
+</Aside>
+
+## Give project work its own place
+
+The signed-in owner enables each project <Term id="workspace-location">location</Term> in **Settings → Workspace**. Without saved settings all locations start off, even on an existing installation. The SSH and Docker tables are mutually exclusive. Either location can be enabled alongside the local one. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+**This machine.** Enable it and choose **Save changes**. In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can access the chat database and saved model login. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
+
+With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash`. Use **Workspace** in the composer to select **This machine** and a project. Ask for `pwd` to check the folder. <Source file="docs/deployment.md" /> <Source file="packages/core/src/index.ts" />
+
+A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) can outlive the Pilot process. Restarting the supplied systemd unit stops the whole service group, including job supervisors. <Source file="docs/server.md" /> <Source file="deploy/linux/pilot.service" />
+
+**SSH machine.** Prepare a separate unprivileged Linux account with Bash, Node.js 18 or newer, and a writable projects directory. Keep that account away from Pilot’s credentials and the host’s rootful socket. For Docker workloads, give the account its own rootless engine and enable linger for its systemd user manager. <Source file="docs/deployment.md" />
+
+Install the OpenSSH client on the Pilot host and give the service account a dedicated client key. Add its public key to the development account’s `authorized_keys` and record the verified server key in a known-hosts file. In `/etc/pilot/development.ssh`, define `Host development` with the remote `HostName`, and point `IdentityFile` and `UserKnownHostsFile` to files the unit can read, such as files under `/var/lib/pilot/ssh/`. <Source file="docs/deployment.md" />
+
+For a project that uses Docker Compose, check the noninteractive login from the Pilot host. The command checks the directory is writable and should print `pilot-dev`, Node and Compose versions, and engine security options including `name=rootless`. <Source file="docs/deployment.md" />
+
+```sh
+sudo -u pilot -H ssh -T -F /etc/pilot/development.ssh \
+  -o BatchMode=yes -o StrictHostKeyChecking=yes -o ClearAllForwardings=yes \
+  -l pilot-dev development 'set -e
+    id -un
+    cd /home/pilot-dev/projects
+    test -w .
+    node --version
+    docker info --format "{{json .SecurityOptions}}"
+    docker compose version'
+```
+
+Set `[extensions.development_workspace]` as shown in [Configuration, annotated](/handbook/configuration/#four-small-configurations), restart, and enable SSH machine in **Settings → Workspace**. With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash` for the project tools and `pilot.delegate` for workers. Select **SSH machine** and a project in a new or idle chat. Check the path with `pwd`. [The development workspace](/handbook/the-development-workspace/) covers project selection and persistent services. <Source file="docs/deployment.md" />
+
+**Docker.** Use rootless Docker as `pilot` or a dedicated engine in a separate VM. Set `DOCKER_HOST` in the environment file. The packaged account’s default rootless storage is under `/var/lib/pilot`, alongside the database. Put the engine’s storage on a separate filesystem or set a quota to leave room for the database. Prepare a trusted Linux image with Bash, Node.js and GNU `/usr/bin/timeout`, and a plain local volume writable by container user `1000:1000`. <Source file="docs/deployment.md" /> <Source file="packages/server/src/project-shell.ts" />
+
+Configure `[extensions.project_shell]` and restart. The default coding and Bash tools suffice. If you use a strict allowlist, include both there. Enable Docker in **Settings → Workspace** and save to check the engine, image, and volume. Select **Docker** in the composer. Ask for `pwd`, approve when prompted and expect `/workspace`. [Switching locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) leaves files and routines in place. [The Docker project](/handbook/the-docker-project/) follows what the engine starts for each call. <Source file="docs/deployment.md" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+
+<DeepDive title="How the local rootless Docker socket reaches the service">
+
+On the local rootless setup, the engine runs under the same Linux account as Pilot. The deployment guide starts that account’s systemd user manager with linger, so it can run without an interactive login. Check the engine reports rootless mode, its intended storage directory, and the controllers needed for the container limits. The user manager and engine live outside the Pilot unit. <Source file="docs/deployment.md" />
+
+The unit’s default home protection hides the socket under `/run/user`. The guide’s drop-in switches to `ProtectHome=tmpfs` and binds in the socket alone with `BindReadOnlyPaths`. The leading dash lets Pilot start if the socket is absent. Reload systemd after adding the drop-in, and restart Pilot after Docker recreates its socket so the unit binds the current one. This applies to the Docker location and to Docker commands issued from This machine on the packaged service. <Source file="docs/deployment.md" />
+
+</DeepDive>
+
+A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart to apply TOML edits or refresh an obsolete socket bind mount. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+<DeepDive title="Which external services the host needs to reach">
+
+For [Telegram](/handbook/telegram/), put `PILOT_TELEGRAM_BOT_TOKEN` in `/etc/pilot/environment` and the user ID or routine channel in `/etc/pilot/config.toml`. Restart the service to load them. The host needs outbound HTTPS to `api.telegram.org` for both features. Private messages arrive on a request the host opens, so they need no public webhook or extra Caddy route. <Source file="docs/server.md" /> <Source file="packages/server/src/telegram.ts" />
+
+Using [extensions.add](/handbook/configuration/#add-a-tool-and-keep-public-web-access) preserves the default `pilot.public-web` tools. A strict `enabled` allowlist must include that name. The service account needs outbound HTTPS to `mcp.exa.ai` for search and `r.jina.ai` for page reading. Both work without API keys while Docker shell commands stay offline. Restart after configuration changes. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+After signing in, check `/ai/api/v1/extensions` for `pilot.public-web`. This list omits the project tools when no enabled location is open. <Source file="packages/core/src/index.ts" /> To verify extraction from a chat, choose a tool-capable model, ask it to use `read_url` on `https://nodejs.org/api/fs.html`, and check that the tool returns page content. Hosted search has its own model compatibility check. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/test/isolated-project.test.ts" /> <Source file="packages/core/src/hosted-search-capabilities.ts" />
+
+If a lookup fails, the tool result names the service that could not be reached or that reported a rate limit. A request has a 30-second deadline and a 1 MiB response limit. On a successful page read, `truncated: true` means the host shortened the content to fit the tool result. <Source file="packages/server/src/public-web.ts" />
+
+</DeepDive>
+
+## Update the build alongside the server
+
+For a UI-only change on a running server, rebuild just the client with the deployed base path, for example `pnpm --filter @starbayhq/pilot-web build --base=/ai/`, then reload the page. Stop Pilot before a full build. A running process can still need files that a rebuild replaces. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
+
+Choose the release tag or revision you intend to run. Stop Pilot before backing up its data directory or replacing the checkout. Back up `/etc/pilot/` separately with the same private access as the store. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers which files to copy. Keep that backup to restore if you return to the previous release. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
+
+Update the checkout, run `pnpm install --frozen-lockfile` and rebuild both packages with `pnpm build --base=/ai/` for this example. If the unit changed, install it again and reload systemd. Start Pilot against the same data directory, repeat both health checks, and read the version in the journal’s `ready` event. <Source file="docs/deployment.md" /> <Source file="packages/server/src/host.ts" />
+
+Once the service is live, where does your browser’s trust end and a model’s or tool’s authority begin? [The security model](/handbook/the-security-model/) follows that boundary through the installation.
+
+<Recap>
+
+- `pnpm dev` watches the source. `pnpm build` builds both packages and `pnpm start` runs the server bundle.
+- Caddy owns the public HTTPS connection. Pilot checks the public origin and mounts the routes at the path recorded by the build.
+- systemd runs Pilot under its own account and manages state and cache directories. Enable and verify project locations in **Settings → Workspace**.
+
+</Recap>
+
+<Quiz id="deployment-quiz" questions={[
+  { q: 'The local health check works, but sign-in from the local HTTP page gets 403 after you configure HTTPS. What should you open?', options: ['The public HTTPS URL', 'The same loopback URL in a private tab', 'The cache directory'], answer: 0, why: 'The health route accepts the listener host. The API checks that the browser’s Origin on a write matches the public origin.' },
+  { q: 'You change the public path from /ai/ to /tools/ai/ on the same origin. What needs to change?', options: ['The passkey hostname', 'The build base and Caddy matcher', 'The storage directory'], answer: 1, why: 'The base sets the UI and API paths. The proxy must forward that path intact, and the origin stays the same.' },
+  { q: 'The service is healthy after startup, but an enabled Pilot location failed its probe. Where can you see why and retry?', options: ['The phone’s install menu', 'The certificate expiration date', 'Settings → Workspace'], answer: 2, why: 'The health route can respond even when a project location fails its probe. Settings shows the reason and lets you retry after fixing it.' }
+]} />

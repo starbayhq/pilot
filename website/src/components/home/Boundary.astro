@@ -1,0 +1,72 @@
+---
+/** Follow a request from the host to the services it can reach. */
+const out = [
+  { name: 'Your model provider', what: 'Your messages, relevant files and tool results.' },
+  { name: 'Exa', what: 'Search terms when Pilot uses Exa for web search.' },
+  { name: 'Jina Reader', what: 'The URL of a public page Pilot opens through Reader.' }
+];
+const kept = [
+  ['Chats', 'durable.sqlite'],
+  ['Images and PDFs', 'uploads/'],
+  ['Access token', 'access-token'],
+  ['Local projects', 'projects/']
+];
+---
+<figure>
+  <div class="out">
+    <h3>What goes out</h3>
+    <ul>{out.map((place, index) => <li style={`--route: ${index}`}><strong>{place.name}</strong> {place.what}</li>)}</ul>
+    <svg viewBox="0 0 100 76" aria-hidden="true">
+      <path fill="var(--art-ridge)" d="M8 20 22 9H79L92 20V76H8Z" />
+      <path fill="var(--art-land)" d="M8 20H92V76H8Z" />
+      {[26, 43, 60].map(y => <g transform={`translate(14 ${y})`}>
+        <path fill="var(--art-ground)" d="M0 0H72V12H0Z" />
+        <circle fill="var(--art-gold)" cx="7" cy="6" r="2.6" />
+        <path stroke="var(--art-ridge)" stroke-width="2" d="M41 6H66" />
+      </g>)}
+    </svg>
+  </div>
+  <div class="kept">
+    <h3>On your machine</h3>
+    <ul>{kept.map(([name, path]) => <li>{name} <code>{path}</code></li>)}</ul>
+  </div>
+</figure>
+<style>
+  figure { margin: 0; overflow: clip; border-radius: var(--corner); font: 400 1rem/1.5 var(--interface); }
+  h3 { font: 600 var(--text-label)/1.4 var(--interface); color: inherit; }
+  ul { margin: 0; list-style: none; padding: 0; }
+  .out { position: relative; padding: 1.25rem 1.25rem 0; background: var(--art-sky); }
+  .out ul { margin-block-start: 1rem; padding-block-end: 4.75rem; overflow: clip; }
+  .out li { position: relative; padding-inline-start: 5.25rem; }
+  .out li + li { margin-block-start: 1.25rem; }
+  strong { display: block; color: var(--starbay-heading); font: 560 1.25rem/1.35 var(--display); }
+  .out li::before, .out li::after { content: ''; position: absolute; }
+  .out li::before {
+    inset: 0.85rem calc(100% - 4.25rem) auto calc(1rem + var(--route) * 1.15rem);
+    height: 60rem;
+    border: dashed var(--starbay-accent);
+    border-width: 1.5px 0 0 1.5px;
+    border-start-start-radius: var(--corner);
+  }
+  .out li::after { inset: 0.6rem auto auto 4rem; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--starbay-accent); }
+  svg { position: absolute; inset: auto auto -1px 0.9rem; width: 5.25rem; }
+  .kept { background: var(--art-land); color: var(--art-ivory); }
+  .kept h3 { padding: 1.1rem 1.25rem 0.9rem; }
+  .kept li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-block-start: -0.6rem;
+    padding: 1.3rem 1.25rem 1.5rem;
+    background: color-mix(in oklab, var(--art-land), var(--art-ground) var(--depth));
+  }
+  .kept li:nth-child(1) { --depth: 25%; }
+  .kept li:nth-child(2) { --depth: 50%; }
+  .kept li:nth-child(3) { --depth: 75%; }
+  .kept li:nth-child(4) { --depth: 100%; }
+  .kept li:nth-child(odd) { clip-path: polygon(0 0.5rem, 22% 0, 58% 0.55rem, 100% 0.1rem, 100% 100%, 0 100%); }
+  .kept li:nth-child(even) { clip-path: polygon(0 0.1rem, 36% 0.55rem, 74% 0, 100% 0.45rem, 100% 100%, 0 100%); }
+  .kept li:last-child { padding-block-end: 1.25rem; }
+  code { padding: 0; background: none; font-size: var(--text-label); }
+</style>

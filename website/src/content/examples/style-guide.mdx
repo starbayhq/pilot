@@ -1,0 +1,290 @@
+import { deepPlaces, relations, dataTree, dockerArgs, mountArgs, columns, rows, reconnect, resync, quiz } from './figures';
+
+export const lanes = [
+  { id: 'host', label: 'Host', layer: 'server', sub: 'host.ts' },
+  { id: 'web', label: 'Web', layer: 'store', sub: 'build/' },
+  { id: 'core', label: 'Core', layer: 'core', sub: 'index.ts' },
+  { id: 'lock', label: 'Lock', layer: 'store', sub: 'owner.sqlite' },
+  { id: 'pi', label: 'Pi', layer: 'pi', sub: 'Durable' },
+  { id: 'hono', label: 'Hono', layer: 'server', sub: 'app.ts' },
+  { id: 'http', label: 'HTTP', layer: 'server', sub: 'node:http' }
+];
+
+export const startup = [
+  { from: 'host', to: 'web', label: 'realpath',
+    title: 'The host locates the built web files',
+    body: 'The host looks for the Svelte client in `packages/web/build/`.' },
+  { from: 'host', to: 'web', label: 'readFile',
+    title: 'The host reads the base path',
+    body: 'The build records the path to the client in `pilot-base-path.txt`. The host checks that the path starts and ends with a slash.',
+    code: { lang: 'ts', file: 'packages/server/src/host.ts', text: 'const base = baseFile.trim();' } },
+  { from: 'host', to: 'core', label: 'createRuntime',
+    title: 'The host opens the core runtime',
+    body: 'It passes the resolved data directory as `dataDir`.' },
+  { from: 'core', to: 'lock', label: 'BEGIN EXCLUSIVE', kind: 'store',
+    title: 'The runtime takes the store lock',
+    body: 'An exclusive transaction in `owner.sqlite` keeps another host from opening the same data directory.' },
+  { from: 'core', to: 'host', label: 'initialize',
+    title: 'The host loads instructions and extensions',
+    body: 'The callback reads the agent instructions and loads the enabled extensions and workspace locations.' },
+  { from: 'core', to: 'pi', label: 'Harness.open',
+    title: 'The runtime opens Pi Durable',
+    body: 'The SQLite storage passed to `Harness.open` uses `durable.sqlite` inside `dataDir`.' },
+  { from: 'core', to: 'host', label: 'Runtime', kind: 'reply',
+    title: 'The host gets the runtime',
+    body: 'The host puts the runtime in the options for the Hono app.' },
+  { from: 'host', to: 'hono', label: 'createApp',
+    title: 'The host builds the Hono app',
+    body: 'The app receives the runtime, web root and base path.' },
+  { from: 'host', to: 'http', label: 'server.listen',
+    title: 'The server begins listening',
+    body: 'Node’s request listener hands HTTP requests to `app.fetch`.' }
+];
+
+export const scenarios = [
+  { id: 'built', label: 'Client built', steps: startup },
+  { id: 'missing', label: 'Missing build', steps: [
+    { from: 'host', to: 'web', label: 'realpath',
+      title: 'The host cannot find the web build',
+      body: 'The call to `realpath` fails because the build directory is missing.' },
+    { from: 'host', to: 'host', label: 'Error', kind: 'self',
+      title: 'Startup stops before the runtime opens',
+      body: 'The error tells you to run `pnpm build` before starting the server.' }
+  ] }
+];
+
+export const checkout = [
+  { name: 'packages/', open: true, children: [
+    { name: 'web/', open: true, layer: 'browser', children: [
+      { name: 'build/', kind: 'dir', note: 'Generated web assets', children: [
+        { name: 'pilot-base-path.txt', note: 'The client’s mount path' }
+      ] }
+    ] },
+    { name: 'server/', layer: 'server', children: [
+      { name: 'src/', children: [{ name: 'host.ts', note: 'The host’s startup checks' }] }
+    ] },
+    { name: 'core/', layer: 'core', children: [
+      { name: 'src/', children: [{ name: 'index.ts', note: 'The runtime opens Pi Durable here' }] }
+    ] }
+  ] }
+];
+
+<Lede>
+
+You start Pilot from its repository. Before the browser can open a chat, the host finds the built web files, opens the runtime, and starts listening for requests. The order gives you a way to read the startup code one piece at a time.
+
+</Lede>
+
+<Learn>
+
+- Where to look for the browser build
+- How the host connects the runtime to Hono
+- What keeps two operations from taking the same turn in the core
+
+</Learn>
+
+## From the build to the browser
+
+<Figure caption="The browser sends HTTP requests to the host. The host uses the runtime to work with the durable store.">
+  <svg viewBox="0 0 640 144" role="img" aria-label="The Svelte tab connects to the Hono host, which connects to the durable store" class="guide-diagram">
+    <path d="M185 72h52m-8-6 8 6-8 6m176-6h50m-8-6 8 6-8 6" fill="none" stroke="var(--starbay-secondary)" stroke-width="1.5" />
+    <g stroke-width="1.5">
+      <rect x="15" y="39" width="170" height="66" style="rx: var(--corner)" fill="var(--starbay-background)" stroke="var(--layer-browser)" />
+      <rect x="237" y="39" width="168" height="66" style="rx: var(--corner)" fill="var(--starbay-background)" stroke="var(--layer-server)" />
+      <rect x="455" y="39" width="170" height="66" style="rx: var(--corner)" fill="var(--starbay-background)" stroke="var(--layer-store)" />
+    </g>
+    <g class="guide-diagram-labels">
+      <text x="100" y="80">Svelte tab</text><text x="321" y="80">Hono host</text><text x="540" y="80">SQLite</text>
+    </g>
+  </svg>
+</Figure>
+
+<Aside>
+
+The <Term id="base-path">base path</Term> can be `/` or a prefix such as `/ai/`. <Source file="docs/server.md" />
+
+</Aside>
+
+The <Layer name="server">host</Layer> looks for the web build in `packages/web/build/`. It reads `pilot-base-path.txt` there to learn where to serve the client. When the runtime is ready, `createApp` receives both the runtime and the web root. <Source file="packages/server/src/host.ts" />
+
+<Figure caption="The host starts accepting HTTP requests after it opens the runtime and builds the Hono app." wide>
+  <Walkthrough id="startup-flow" title="Starting the host" lanes={lanes} scenarios={scenarios} />
+</Figure>
+
+<Callout type="key" title="Startup has an order">
+
+The Node server starts listening after the runtime and Hono app have been created.
+
+</Callout>
+
+### Three places to look
+
+<Figure caption="Follow host.ts for startup order. Open build/ to find the file that records the base path.">
+  <FileTree id="startup-files" title="Startup files in the checkout" root={checkout} />
+</Figure>
+
+| Place | What you can find there |
+| --- | --- |
+| `packages/web/build/` | The web files and their base path |
+| `packages/server/src/host.ts` | The order in which the host starts |
+| `packages/core/src/index.ts` | Runtime startup, from taking the lock to opening `durable.sqlite` |
+
+<Source file="packages/core/src/index.ts" />
+
+<Callout type="gotcha">
+
+If the built client directory is missing, the host tells you to build it before starting. <Source file="packages/server/src/host.ts" />
+
+</Callout>
+
+<Callout type="try">
+
+With the host stopped, build the server and the web client from the root of your Pilot checkout. <Source file="docs/server.md" />
+
+```sh
+pnpm build
+```
+
+</Callout>
+
+---
+
+## One turn at a time
+
+The core keeps a promise named `line`. When an operation takes a turn through `exclusive`, it joins the end of that line. <Source file="packages/core/src/index.ts" />
+
+<Callout type="plain">
+
+Think of a line at a counter. The next person steps up when the previous turn ends. In the core, `line.then(operation)` schedules the next turn.
+
+</Callout>
+
+<DeepDive title="How the next turn starts after a failed operation">
+
+The caller receives `result`, which can still reject. The stored `line` uses a separate promise with a rejection handler. The next call can therefore run even if the caller before it received an error. <Source file="packages/core/src/index.ts" />
+
+```ts title="packages/core/src/index.ts" source
+function exclusive<T>(operation: () => Promise<T>) {
+  const result = line.then(operation);
+  line = result.catch(() => {});
+  return result;
+}
+```
+
+</DeepDive>
+
+<Figure caption="Each call hands its own result back to the caller and leaves a promise for the next call.">
+
+```text title="Illustration: two calls to exclusive"
+first operation  →  result for the first caller
+        ↓
+second operation →  result for the second caller
+```
+
+</Figure>
+
+<Callout type="history">
+
+Admissions, workspace decisions and deadline aborts all take a turn on the same line. If one operation takes a long time, the others wait for it. <Source file="packages/core/src/index.ts" />
+
+</Callout>
+
+### Web build
+
+The **web build** is the set of *static files* Hono serves to the browser. The app points a chat URL at `index.html` and serves other web assets from the same directory. <Source file="packages/server/src/app.ts" />
+
+> Keep the directory for private data outside the directory the server publishes.
+
+<Callout type="note">
+
+Startup checks this boundary before it creates the runtime. <Source file="packages/server/src/host.ts" />
+
+</Callout>
+
+Follow the host’s startup in the snapshot.
+
+1. Find `webRoot` and read through the base-path check.
+2. Follow `runtime` into `createApp`.
+3. Stop at `server.listen`.
+
+## Inside the host
+
+<Figure caption="Select Core to see which parts of the host it talks to." wide>
+  <Explorer id="places" title="The server and its files" root={deepPlaces} relations={relations} start="hono" />
+</Figure>
+
+<Figure caption="Open uploads/ to see the two files Pilot saves for each upload. The sign-in files depend on the authentication mode.">
+  <FileTree id="storage" title="Inside the data directory" root={dataTree} />
+</Figure>
+
+### Comparing project access
+
+The Docker shell runs offline. Pilot can still send your question and the files it reads to your model provider. When it uses the public web tools, search terms go to Exa and page URLs go to Jina Reader. <Source file="README.md" /> <Source file="packages/server/src/public-web.ts" />
+
+<Figure caption="Choose a project location to see which account runs commands and where files stay." wide>
+  <Compare id="project-access" title="Three ways to reach a project" columns={columns} rows={rows}
+    filters={[{ id: 'files', label: 'Files' }, { id: 'execution', label: 'Execution' }]} />
+</Figure>
+
+<Figure caption="The host reader can inspect files. A Docker project can also change them.">
+  <Compare id="project-pair" title="File access" columns={columns.slice(0, 2)} rows={rows.filter(row => row.tags.includes('files'))} />
+</Figure>
+
+<Figure caption="The network flag depends on whether the container fetches a Git repository." wide>
+  <Anatomy id="docker-args" title="Options for a project container" lang="ts" parts={dockerArgs} source={{ file: 'packages/server/src/project-shell.ts' }} />
+</Figure>
+
+<Figure caption="The project volume outlives the container. The temporary filesystem lasts for one call." wide>
+  <Anatomy id="docker-mounts" title="The container’s writable paths" lang="ts" parts={mountArgs} source={{ file: 'packages/server/src/project-shell.ts' }} />
+</Figure>
+
+## A chat after a connection drops
+
+These examples show shortened events beside the chat they produce. The times are for playback. <Source file="packages/server/src/conversation-events.ts" />
+
+<Figure caption="When the browser reconnects, the first snapshot includes the reply so far." wide>
+  <StreamPlayer id="reconnect" title="Reconnecting during a reply" frames={reconnect} />
+</Figure>
+
+<Figure caption="After a resync event, the browser opens a fresh stream to see how the tool call ended." wide>
+  <StreamPlayer id="resync" title="Starting a fresh stream" frames={resync} />
+</Figure>
+
+<Quiz id="message-quiz" title="Check your understanding of a chat" questions={quiz} />
+
+### The host’s reading list
+
+- [x] Start in `host.ts`.
+- [ ] Follow the runtime into the [core chapter](/handbook/the-core-runtime/).
+  - The serialized queue is one place to resume.
+- Replace ~~the database~~ with the name of the file you mean, `durable.sqlite`.
+
+Search the handbook with <Kbd>⌘K</Kbd> or <Kbd>Ctrl+K</Kbd>, or continue to [the Hono server](/handbook/the-hono-server/) to follow the routes.
+
+<Recap>
+
+- `host.ts` locates the web build before it opens the runtime.
+- `exclusive` lets a caller see its own failure while the queue moves on.
+
+</Recap>
+
+<Quiz id="startup-quiz" title="Check your reading" questions={[
+  {
+    q: 'You start the host before building the Svelte client. What happens first?',
+    options: ['The host stops while resolving the web build.', 'The runtime starts and serves an empty page.', 'Hono builds the client on the first request.'],
+    answer: 0,
+    why: 'The host resolves the built web directory before it opens the runtime.'
+  },
+  {
+    q: 'One call to exclusive fails. What can the next call do?',
+    options: ['Wait for a server restart.', 'Take its turn after the rejected call settles.', 'Take over the first call’s promise.'],
+    answer: 1,
+    why: 'The queue keeps a promise with a rejection handler, so the next operation can run.'
+  },
+  {
+    q: 'A chat URL needs to load the client. Which file is served there?',
+    options: ['pilot-base-path.txt', 'durable.sqlite', 'index.html'],
+    answer: 2,
+    why: 'Hono serves the built index.html for a chat URL. The Svelte client runs in that page.'
+  }
+]} />

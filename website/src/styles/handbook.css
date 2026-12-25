@@ -1,0 +1,273 @@
+/* The handbook: the chapter layout and everything a chapter can contain. */
+
+/* In a chapter the contents stand beside the page, so the whole layout is wider. */
+body:has(.handbook-grid) { --page: 80rem; }
+
+.handbook-grid { width: min(100% - 2 * var(--gutter), var(--page)); margin-inline: auto; }
+.sidebar { display: none; }
+.small-bar { display: flex; gap: 0.5rem; padding-block: 0.5rem; }
+@media (width >= 64rem) {
+  .handbook-grid { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3.5rem; }
+  .sidebar {
+    position: sticky;
+    top: 0;
+    display: block;
+    align-self: start;
+    max-height: 100dvh;
+    overflow-y: auto;
+    padding-block: 1.5rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--starbay-border) transparent;
+  }
+  .small-bar { display: none; }
+}
+
+/* ---- Contents ------------------------------------------------------- */
+.contents { font: 400 var(--text-label)/1.45 var(--interface); }
+.contents a { color: var(--starbay-text); text-decoration: none; }
+.contents a:hover { color: var(--starbay-accent); }
+.contents .title { color: var(--starbay-heading); font: 560 1.125rem/1.4 var(--display); letter-spacing: -0.015em; }
+.contents .search { justify-content: start; width: 100%; margin-block: 0.75rem 1rem; color: var(--starbay-secondary); }
+.contents .search kbd { margin-inline-start: auto; }
+.contents details { border-block-start: var(--line); }
+.contents summary, .contents .glossary {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  color: var(--starbay-text);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.contents .glossary { border-block-start: var(--line); }
+.contents summary::-webkit-details-marker { display: none; }
+.contents summary::after { content: '+'; margin-inline-start: auto; color: var(--starbay-secondary); font-weight: 400; }
+.contents details[open] > summary::after { content: '−'; }
+.contents summary:hover { color: var(--starbay-accent); }
+.contents :is(summary, a, button):focus-visible { outline-offset: -2px; }
+.contents ol, .contents ul { margin: 0; padding: 0; list-style: none; }
+.contents ol { padding-block-end: 0.75rem; }
+.contents ol a { display: flex; gap: 0.5rem; padding: 0.3rem 0.5rem; }
+.contents .number { flex: none; width: 1.25rem; color: var(--starbay-secondary); font-variant-numeric: tabular-nums; }
+.contents a[aria-current] { background: var(--tint); box-shadow: inset 2px 0 var(--starbay-accent); color: var(--starbay-accent); font-weight: 600; }
+.contents a[aria-current] .number { color: inherit; }
+.contents ul { margin-block: 0.25rem 0.5rem; }
+.contents ul a { padding-inline-start: 2.25rem; color: var(--starbay-secondary); }
+.read { margin-inline-start: auto; color: var(--starbay-green); font: 500 var(--text-detail)/1.6 var(--interface); }
+@media (pointer: coarse) {
+  .contents summary, .contents .glossary { min-height: 2.75rem; }
+  .contents ol a { padding-block: 0.7rem; }
+}
+
+/* ---- Chapter -------------------------------------------------------- */
+.opening { container-type: inline-size; max-width: calc(var(--measure) + 15.5rem); padding-block-start: 0.5rem; }
+.opening > div:last-child { max-width: var(--measure); }
+.opening h1 { margin-block: 0.5rem 1rem; font-size: min(2.25em, 10vw); overflow-wrap: normal; }
+.opening .number { margin-inline-end: 0.35em; color: var(--starbay-accent); font-weight: 400; }
+.opening .label:first-child { margin: 0; }
+.opening .plate { float: right; width: min(25%, 7.5rem); margin: 0 0 0.75rem 1rem; }
+.opening .summary { clear: right; }
+@media (width >= 64rem) { .opening { padding-block-start: 1.5rem; } }
+/* When there's room beside the text column, give the drawing its own margin. */
+@container (width >= 49rem) {
+  .opening .plate { width: calc(100% - var(--measure) - 2rem); }
+  .opening .summary { clear: none; }
+}
+.summary { font-size: 1.2em; line-height: 1.5; }
+.reading-bar { margin-block-end: 1.75rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1.5rem; padding-block: 0.5rem; border-block: var(--line); }
+.reading-bar label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: var(--control); cursor: pointer; }
+input[type='checkbox'] { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--starbay-accent); }
+[data-reading-end] { clear: both; height: 1px; }
+.sources, .neighbors { max-width: var(--measure); margin-block-start: 3rem; }
+.sources { padding-block-start: 1.5rem; border-block-start: var(--line); }
+.sources h2 { font: 650 1rem/1.5 var(--interface); letter-spacing: 0; }
+.sources ul { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: var(--text-label); }
+.sources li { padding-block: 0.15rem; }
+.sources code { padding: 0; background: none; font-size: 0.8125rem; }
+.neighbors { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; }
+.neighbors a {
+  padding: 0.75rem 1rem;
+  border: var(--line);
+  border-radius: var(--corner);
+  color: var(--starbay-heading);
+  font: 560 1.125rem/1.4 var(--display);
+  text-decoration: none;
+}
+.neighbors a:hover { background: var(--tint); color: var(--starbay-heading); }
+.neighbors .label { display: block; }
+.neighbors [data-chapter-nav='next']:only-child { grid-column: 1 / -1; }
+
+/* ---- Text ----------------------------------------------------------- */
+/* Figures bring their own type. :where() keeps these rules weaker than theirs. */
+.prose { display: flow-root; counter-reset: figure; }
+.prose > :where(*) { max-width: var(--measure); }
+.prose > :where(h2) { margin-block: 2.75rem 0.75rem; }
+.prose :where(h3, h4):where(:not(astro-island *)) { margin-block: 2rem 0.5rem; }
+.prose :where(ul, ol):where(:not(astro-island *)) { margin-block: 0 1em; padding-inline-start: 1.4em; }
+.prose :where(li + li):where(:not(astro-island *)) { margin-block-start: 0.35em; }
+.prose :where(li):where(:not(astro-island *))::marker { color: var(--starbay-accent); }
+.prose :where(blockquote):where(:not(astro-island *)) {
+  margin: 1.5rem 0;
+  padding-inline-start: 1.25rem;
+  border-inline-start: 4px solid var(--starbay-rose);
+  font-style: italic;
+}
+.prose :where(hr) { margin-block: 2.5rem; border: 0; border-block-start: var(--line); }
+.prose :where(img) { height: auto; }
+kbd {
+  padding: 0.1em 0.4em;
+  border: var(--line);
+  border-radius: var(--corner-small);
+  background: var(--starbay-raised);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.lede { font-size: 1.15em; line-height: 1.6; }
+.lesson { margin-block: 2rem; padding: 1rem 1.25rem; border: var(--line); border-radius: var(--corner); }
+.lesson > .label { margin-block-end: 0.5rem; font-weight: 600; }
+.lesson > :last-child { margin-block-end: 0; }
+
+.callout {
+  --note: var(--starbay-secondary);
+  margin-block: 1.75rem;
+  padding: 0.25rem 0 0.25rem 1.25rem;
+  border-inline-start: 2px solid var(--note);
+}
+.callout[data-note='key'] { --note: var(--starbay-accent); }
+.callout[data-note='plain'] { --note: var(--starbay-sea); }
+.callout[data-note='gotcha'] { --note: var(--starbay-gold); }
+.callout[data-note='try'] { --note: var(--starbay-green); }
+.callout .label { margin: 0; color: var(--note); font-weight: 600; }
+.callout strong.heading { display: block; margin-block-end: 0.25rem; color: var(--starbay-heading); font: 560 1.15em/1.4 var(--display); letter-spacing: -0.015em; }
+.callout > :last-child, .dive > :last-child, .side-note > :last-child { margin-block-end: 0; }
+
+.deep-dive { margin-block: 1.75rem; border: var(--line); border-radius: var(--corner); }
+.deep-dive summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  color: var(--starbay-heading);
+  font: 560 1.1em/1.4 var(--display);
+  letter-spacing: -0.015em;
+  list-style: none;
+  cursor: pointer;
+}
+.deep-dive summary::-webkit-details-marker { display: none; }
+.deep-dive summary .label { display: block; letter-spacing: 0; }
+.deep-dive summary::after { content: '+'; margin-inline-start: auto; color: var(--starbay-accent); font: 400 1.5rem/1 var(--interface); }
+.deep-dive[open] > summary::after { content: '−'; }
+.deep-dive summary:hover { background: var(--tint); }
+.deep-dive summary:focus-visible { outline-offset: -2px; }
+.dive { padding: 0.5rem 1.25rem 1.25rem; }
+
+/* A remark that would interrupt the text. It stands in the margin where there is one. */
+.side-note {
+  margin-block: 1.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--corner);
+  background: var(--starbay-surface);
+  font: 400 var(--text-label)/1.6 var(--interface);
+}
+@media (width >= 80rem) {
+  .prose > .side-note, .prose > :not(astro-island) > .side-note {
+    float: right;
+    clear: right;
+    width: 14rem;
+    margin: 0.4rem 0 1.5rem 2rem;
+    padding: 0 0 0 1rem;
+    border-inline-start: var(--line);
+    border-radius: 0;
+    background: none;
+  }
+}
+
+/* ---- Figures -------------------------------------------------------- */
+.prose > .figure { counter-increment: figure; margin: 2rem 0; }
+.prose > .figure-wide { max-width: 62rem; clear: right; }
+.figure > figcaption { max-width: var(--measure); margin-block-start: 0.75rem; color: var(--starbay-secondary); font: 400 var(--text-label)/1.55 var(--interface); }
+.figure > figcaption::before { content: 'Figure ' var(--chapter) counter(figure) '  '; color: var(--starbay-text); font-weight: 600; }
+.guide-diagram { display: block; width: 100%; }
+.guide-diagram-labels { fill: var(--starbay-text); font: 500 24px var(--interface); text-anchor: middle; }
+
+.source, .place {
+  padding: 0.1em 0.4em;
+  border-radius: var(--corner-small);
+  font: 500 0.78em/1.5 var(--interface);
+  text-decoration: none;
+}
+.source { background: var(--starbay-raised); white-space: nowrap; }
+.place { border: 1px solid var(--layer-line); background: var(--layer-fill); color: var(--starbay-text); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+.term { position: relative; text-decoration-style: dotted; }
+.definition {
+  position: fixed;
+  z-index: 2;
+  inset: auto 1rem 1rem;
+  margin-inline: auto;
+  max-width: 24rem;
+  padding: 0.75rem 1rem;
+  border: var(--line);
+  border-radius: var(--corner);
+  background: var(--starbay-background);
+  box-shadow: var(--float);
+  color: var(--starbay-text);
+  font: 400 var(--text-label)/1.5 var(--interface);
+  display: none;
+}
+.term:is(:hover, :focus-visible) > .definition { display: block; }
+@supports (position-area: top) and (anchor-scope: --term) {
+  @media (width >= 40rem) {
+    .term { anchor-name: --term; anchor-scope: --term; }
+    .definition {
+      position-anchor: --term;
+      position-area: top;
+      position-try-fallbacks: flip-block;
+      inset: auto;
+      width: 17rem;
+      margin: 0.25rem;
+    }
+  }
+}
+
+.scroll { overflow-x: auto; margin-block: 1.5rem; }
+.prose > .scroll { max-width: 62rem; }
+.scroll table { border-collapse: collapse; font: 400 0.9375rem/1.5 var(--interface); }
+.scroll :is(th, td) { padding: 8px; border: var(--line); text-align: start; vertical-align: top; }
+.scroll th { background: var(--starbay-surface); color: var(--starbay-heading); font-weight: 600; }
+
+.prose .expressive-code { margin-block: 1.5rem; }
+.expressive-code :is(figure, pre) { max-width: 100%; }
+
+/* ---- Search and the drawer ------------------------------------------ */
+.close { display: inline-grid; place-items: center; width: var(--control); height: var(--control); padding: 0; border-radius: var(--corner-small); color: var(--starbay-secondary); }
+.close:hover { background: var(--tint); color: var(--starbay-text); }
+.search-dialog { width: min(100% - 2rem, 40rem); max-height: 80dvh; margin-block-start: 10vh; padding: 0.75rem; }
+.search-dialog form { display: flex; align-items: center; gap: 0.5rem; }
+.search-dialog form label { display: flex; flex: 1; align-items: center; gap: 0.75rem; padding-inline-start: 0.5rem; color: var(--starbay-secondary); }
+.search-dialog input { width: 100%; min-height: 2.75rem; border: 0; outline: 0; background: none; color: var(--starbay-text); font: 400 1.125rem/1.5 var(--interface); }
+.search-dialog input::placeholder { color: var(--starbay-secondary); opacity: 1; }
+.search-dialog [role='status'] { margin: 0; padding-inline: 0.5rem; }
+.results section { margin-block-start: 0.5rem; padding-block-start: 0.5rem; border-block-start: var(--line); }
+.results a { display: block; padding: 0.4rem 0.5rem; border-radius: var(--corner-small); color: var(--starbay-text); font: 400 var(--text-label)/1.55 var(--interface); text-decoration: none; }
+.results a:is(:hover, :focus-visible) { background: var(--tint); outline-offset: -2px; }
+.results .found { color: var(--starbay-heading); font: 560 1.125rem/1.4 var(--display); }
+mark { background: none; color: var(--starbay-accent); font-weight: 600; }
+
+.drawer { position: fixed; inset: 0 auto 0 0; width: min(100% - 3rem, 22rem); height: 100dvh; max-height: none; margin: 0; padding: 1rem 1.25rem 2rem; border-width: 0 1px 0 0; border-radius: 0; }
+.drawer .close { position: absolute; inset: 0.75rem 0.75rem auto auto; }
+
+@media print {
+  .prose > .figure, .deep-dive, .callout { break-inside: avoid; }
+  .deep-dive::details-content { content-visibility: visible; }
+}
+
+/* A citation is a small sign in the text. Its file name shows when the deep dives are open. */
+.source .mark { display: none; }
+@media screen {
+  :root:not([data-depth='deep']) .source:where(:not(.deep-dive *)) { padding: 0 0.25em; background: none; color: var(--starbay-secondary); }
+  :root:not([data-depth='deep']) .source:where(:not(.deep-dive *)):hover { color: var(--starbay-accent); }
+  :root:not([data-depth='deep']) .source:where(:not(.deep-dive *)) .name { display: none; }
+  :root:not([data-depth='deep']) .source:where(:not(.deep-dive *)) .mark { display: inline; }
+}

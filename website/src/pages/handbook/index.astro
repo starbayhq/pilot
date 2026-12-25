@@ -1,0 +1,148 @@
+---
+import Handbook from '../../layouts/Handbook.astro';
+import Icon from '../../components/site/Icon.astro';
+import Map from '../../components/handbook/Map.astro';
+import Layer from '../../components/mdx/Layer.astro';
+import Panorama from '../../components/site/Panorama.astro';
+import cover from '../../assets/art/cover.svg?raw';
+import Plate from '../../components/site/Plate.astro';
+import { chapters, chapterBySlug, chapterNumber, handbook, layers, pagePath, parts, paths, pilot, type LayerName } from '../../data/handbook';
+import { inPilot } from '../../data/site';
+import { chapterMinutes } from '../../lib/chapters';
+
+const checked = new Date(pilot.checked).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+---
+<Handbook picture>
+  <main id="main">
+    <section class="cover">
+      <Panorama drawing={cover} />
+      <div class="wrap">
+        <h1>{handbook.title}</h1>
+        <p class="subtitle">{handbook.subtitle}</p>
+        <div class="actions">
+          <a class="button main" href={pagePath(chapters[0].slug)}>Start reading</a>
+          <button type="button" class="button" data-open-search><Icon name="search" size={16} /> Search</button>
+        </div>
+        <a class="continue" data-continue hidden>Continue with <span></span> →</a>
+      </div>
+    </section>
+
+    <section class="wrap" aria-labelledby="ways">
+      <h2 id="ways">Where to start</h2>
+      <div class="ways">
+        {paths.map(path => <section id={path.id}>
+          <h3>{path.title}</h3>
+          <p>{path.blurb}</p>
+          <ol>{path.chapters.map(slug => <li><a href={pagePath(slug)}>{chapterBySlug(slug)!.title}</a></li>)}</ol>
+        </section>)}
+      </div>
+    </section>
+
+    <section class="wrap" aria-labelledby="contents">
+      <div class="contents-heading">
+        <h2 id="contents">Contents</h2>
+        <a href="/handbook/glossary/">Glossary</a>
+      </div>
+      {parts.map(part => <section id={part.id} class="part">
+        <header>
+          <Plate name={part.id} />
+          {part.numeral && <p class="label">Part {part.numeral}</p>}
+          <h3>{part.title}</h3>
+          <p>{part.blurb}</p>
+        </header>
+        <ol>
+          {chapters.filter(chapter => chapter.part === part.id).map(chapter => <li>
+            <a href={pagePath(chapter.slug)} data-chapter-link={chapter.slug} data-title={chapter.title}>
+              <span class="number">{chapterNumber(chapter.slug)}</span>
+              <span class="name">{chapter.title}</span>
+              <span class="label">{chapterMinutes(chapter.slug) ? `${chapterMinutes(chapter.slug)} min` : 'Being written'}</span>
+            </a>
+            <p>{chapter.summary}</p>
+          </li>)}
+        </ol>
+      </section>)}
+    </section>
+
+    <section class="wrap" aria-labelledby="how">
+      <h2 id="how">How to read it</h2>
+      <div class="how">
+        <section>
+          <h3>Read as deep as you like</h3>
+          <p>The main text explains how Pilot behaves. Deep dives hold the mechanisms, the file names and the code. They stay closed until you open one, or all of them with the switch at the top of a chapter.</p>
+          <p>Use <kbd>←</kbd> and <kbd>→</kbd> to change chapters and <kbd>/</kbd> to search.</p>
+        </section>
+        <section>
+          <h3>Every quote is checked</h3>
+          <p>The § beside a sentence opens the source file. We compare code excerpts with <a href={inPilot()}>Pilot {pilot.version} ({pilot.commit.slice(0, 7)})</a>. We last checked them on {checked}.</p>
+        </section>
+        <Map />
+        <section>
+          <h3>One color for each place</h3>
+          <p>A place where something runs or is stored has the same color in every figure.</p>
+          <dl>
+            {(Object.keys(layers) as LayerName[]).map(name => <div><dt><Layer name={name}>{layers[name].label}</Layer></dt><dd>{layers[name].what}</dd></div>)}
+          </dl>
+        </section>
+      </div>
+    </section>
+  </main>
+</Handbook>
+<style>
+  main > section + section { margin-block-start: 4rem; }
+  .cover {
+    --height: clamp(20rem, 66vw, 31rem);
+    --subject: 48%;
+    position: relative;
+    overflow: clip;
+    background: var(--art-sky);
+    padding-block: 6.5rem calc(var(--height) * 0.84);
+  }
+  .cover .wrap { position: relative; }
+  .cover + section { margin-block-start: 1.5rem; }
+  .cover .button { min-height: 2.75rem; padding-inline: 1.25rem; font-size: 1rem; }
+  .continue { display: inline-block; font: 540 1rem/1.45 var(--interface); color: var(--starbay-text); }
+  .contents-heading { display: flex; align-items: baseline; justify-content: space-between; margin-block-end: 1rem; }
+  .contents-heading a { font: 500 1rem/1.4 var(--interface); }
+  h1 { font-size: clamp(2rem, 10.2vw, 4.125rem); letter-spacing: -0.03em; line-height: 1.05; }
+  .subtitle { max-width: 30rem; margin-block: 1rem 1.5rem; font-size: 1.2em; line-height: 1.5; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block-end: 1rem; }
+  .ways, .how { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 2rem; margin-block-start: 1.25rem; }
+  .ways :is(p, ol), .how :is(p, dl), .part p { font-size: 1rem; line-height: 1.6; }
+  .ways h3, .how h3 { margin-block-end: 0.25rem; }
+  .ways ol { margin: 0; padding-inline-start: 1.4em; }
+  .ways li::marker { color: var(--starbay-accent); }
+  .how { grid-template-columns: 1fr; gap: 1rem 4rem; }
+  .how :global(nav) { align-self: start; }
+  dl { margin: 0; font-family: var(--interface); }
+  dl div { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem; padding-block: 0.25rem; font-size: var(--text-label); }
+  dd { margin: 0; color: var(--starbay-secondary); }
+  .part { display: grid; gap: 0.5rem 3rem; padding-block: 1.5rem; border-block-start: var(--line); scroll-margin-block-start: 1rem; }
+  .part :global(.plate) { max-width: 13.5rem; margin-block-end: 1rem; }
+  .part header h3 { margin-block: 0.25rem 0.5rem; font: 560 1.55rem/1.18 var(--display); }
+  .part li .name { padding-inline-end: 0.75rem; }
+  @media (width < 52rem) {
+    .part :global(.plate) { float: right; width: min(25%, 6rem); margin: 0 0 0.75rem 1rem; }
+    .part header p:last-child { clear: right; }
+  }
+  .part header .label { margin: 0; }
+  .part header p:last-child { color: var(--starbay-secondary); }
+  .part ol { margin: 0; padding: 0; list-style: none; }
+  .part li { padding-block: 0.5rem; }
+  .part li a { display: grid; grid-template-columns: 1.75rem auto 1fr auto; align-items: baseline; color: var(--starbay-heading); text-decoration: none; }
+  .part li a:hover { color: var(--starbay-accent); }
+  .part .number { color: var(--starbay-accent); font: 500 var(--text-label)/1 var(--interface); font-variant-numeric: tabular-nums; }
+  .part .name { grid-column: 2 / span 2; font: 560 1.125rem/1.4 var(--display); }
+  .part li .label { white-space: nowrap; }
+  .part li p { max-width: 54ch; margin: 0.15rem 0 0 1.75rem; }
+  .part :global(.read) { grid-column: 2; margin: 0; }
+  @media (width >= 52rem) {
+    .how { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .how :global(nav) { grid-area: 1 / 2 / span 3; }
+    .part { grid-template-columns: 1fr 2fr; }
+  }
+  @media (width >= 64rem) {
+    .cover + section { margin-block-start: -1.25rem; position: relative; }
+    .cover { --height: 38rem; --subject: calc(50% + 17rem); padding-block: 7.5rem 22rem; }
+    .continue { max-width: 31rem; }
+  }
+</style>

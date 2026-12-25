@@ -1,0 +1,156 @@
+---
+terms:
+  - id: long-polling
+    term: Long polling
+    definition: A way to receive updates by asking a service for new messages, letting it hold the request open until it has news or the wait expires, then asking again.
+---
+
+export const privateMessage = {
+  lanes: [
+    { id: 'telegram', label: 'Telegram', layer: 'outside', sub: 'Bot API' },
+    { id: 'host', label: 'Host', layer: 'server', sub: 'telegram.ts' },
+    { id: 'core', label: 'Core', layer: 'core', sub: 'direct-messages.ts' },
+    { id: 'pi', label: 'Pi Durable', layer: 'pi' }
+  ],
+  steps: [
+    { from: 'host', to: 'telegram', label: 'getUpdates', title: 'The host asks for new messages', body: 'After the HTTP listener opens, the host starts a long poll if you enabled private messages.' },
+    { from: 'telegram', to: 'host', kind: 'reply', label: 'Updates', title: 'Your question arrives in a batch', body: 'The host checks the private chat ID, the sender and the text before handing a message to Core.' },
+    { from: 'host', to: 'core', label: 'ID and text', title: 'Find the conversation for this bot and user', body: 'On the first message, Core asks for a chat titled **Telegram**. A saved creation receipt lets it find the same chat after a restart.' },
+    { from: 'core', to: 'pi', kind: 'store', label: 'Commit', title: 'Save the question and the work of replying', body: 'For this new question in an idle chat, one transaction admits the input, records its Telegram message ID as received, and creates a background reply task.' },
+    { from: 'host', to: 'telegram', label: 'Next poll', title: 'The receiver can acknowledge saved input', body: 'Once it has handled this batch, the host sends the next update offset. It can keep polling while the model works.' },
+    { from: 'pi', to: 'pi', kind: 'self', label: 'Settle input', title: 'The chat finishes answering', body: 'The reply task follows the submission through any tool rounds. Once the answer is saved, the task reads its text.' },
+    { from: 'core', to: 'host', label: 'Reply text', title: 'Hand the answer to the configured sender', body: 'Core checks the saved destination and records the send attempt before calling the host’s sender with the text and original message ID.' },
+    { from: 'host', to: 'telegram', label: 'sendMessage', title: 'The bot replies in the private chat', body: 'The host sends one plain-text message addressed to your original question. The full answer is also in the web workspace.' }
+  ]
+};
+
+<Lede>
+
+You’re away from your desk when you think of a question. Send it to your Telegram bot and Pilot can answer there. Back at your desk, open **Telegram** in the web sidebar. Your question and its answer are already in the conversation. The same bot can also post the outcome of a scheduled <Term id="routine">routine</Term> to a channel you choose.
+
+</Lede>
+
+<Learn>
+
+- Choose who can ask a question and where scheduled results will appear.
+- Follow a private message into the same kind of saved chat you use in the browser.
+- Tell when Pilot can retry a delivery and where to find an answer if a post goes missing.
+
+</Learn>
+
+## One bot has two independent settings
+
+<Figure caption="Choose a destination by what you want to do. Each setting works on its own.">
+
+| What you want | Set in `[telegram]` | What travels |
+| --- | --- | --- |
+| Ask a question privately | `dm_user_id` | Your text goes into one Pilot chat. The bot replies to the original message. |
+| Receive scheduled results in a channel | `routine_channel` | The bot posts outcomes from routines across this host to the selected channel. |
+
+</Figure>
+
+Create a bot through BotFather and give the Pilot server its token in `PILOT_TELEGRAM_BOT_TOKEN`. The host uses that credential when it calls Telegram over HTTPS. Both features start off. Put the settings you want in the active TOML file and restart Pilot. With the supplied systemd service, the token belongs in `/etc/pilot/environment`. [Configuration](/handbook/configuration/#telegram-destinations) shows the accepted values. <Source file="docs/server.md" /> <Source file="packages/server/src/telegram.ts" />
+
+```toml title="Illustration · A private sender and a routine channel"
+[telegram]
+dm_user_id = 123456789
+routine_channel = "@my_channel"
+```
+
+To find your numeric user ID, send `/start` in a private chat with the bot before enabling the receiver. With the bot token in the environment, run `node scripts/telegram-id.mjs` from the Pilot checkout. The script reads pending updates without acknowledging them. Use only the `dm_user_id` that matches the time of your own message. <Source file="scripts/telegram-id.mjs" />
+
+Give Pilot sole use of incoming updates for the bot. Stop any other poller or remove its webhook before enabling private messages. <Source file="docs/server.md" />
+
+<Aside>
+
+A webhook gives Telegram an address to call when a message arrives. Pilot opens the connection in the other direction, so you can keep its web listener on loopback. <Source file="packages/server/src/telegram.ts" />
+
+</Aside>
+
+For routine posts, choose a channel and make the bot an administrator with **Post Messages** permission there. Channel readers will see the text your routines produce, including an answer about a project if that is what the routine requested. The channel is set once for the host. You can schedule a routine from any eligible chat and leave the browser closed. <Source file="docs/server.md" /> <Source file="packages/core/src/routines.ts" />
+
+## A private message opens one ordinary chat
+
+<Figure caption="Follow one accepted question. Telegram can release the incoming update as soon as Pilot has saved the work of answering it." wide>
+  <Walkthrough id="private-message" title="From the bot to a saved reply" {...privateMessage} />
+</Figure>
+
+In the bot’s private chat, send `/start` or `/help` for a short note about asking questions and approving work. Pilot answers both commands without calling a model. Your next text question goes to the chat’s selected model. <Source file="packages/core/src/direct-messages.ts" />
+
+The host uses <Term id="long-polling">long polling</Term> to collect messages. It passes along nonblank text from a human sender only when the private chat ID and sender ID both match the configured user. A photo caption, an edit to a message, or text posted in a group does not start a Pilot reply. <Source file="packages/server/src/telegram.ts" />
+
+Open the web sidebar to find the chat. Refresh the page if the chat is missing. You can read the full transcript, choose a model, rename the chat, or carry on from the web composer. A question you send from the browser gets its answer there. Sending a new question from Telegram adds it to that same history and asks the bot to deliver the reply. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
+
+<Callout type="key" title="Open the web chat for an approval">
+
+If the model asks to run a command that needs your approval, open the request in the web workspace. The Telegram reply waits while you decide. After you allow the call, Pilot can run the command, finish the answer and reply to the message that started it. The saved request can survive a host restart. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision. <Source file="packages/core/test/runtime.test.ts" />
+
+</Callout>
+
+If you choose OpenCode Go in the web chat, the bot asks you to choose another model for automated requests. Use a different model for Telegram replies and [routines](/handbook/routines/). <Source file="packages/core/src/index.ts" />
+
+If you send another question while that chat is busy, the bot asks you to send it again after the current response finishes. Only an accepted question becomes a user entry in the transcript. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+If you archive the chat, your next new private message restores it with its history. Even `/start` or `/help` brings it back without starting a model reply. Any [routines paused by archiving](/handbook/routines/#the-schedule-and-the-reply-have-their-own-states) stay paused until you resume them. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routines.ts" />
+
+<DeepDive title="The poll offset and the message receipt protect different steps">
+
+`telegramDirectMessages()` asks `getUpdates` for message updates with a 30-second long poll. The update ID tells the host what offset to send on its next poll. It awaits `receiveDirectMessage()` for an eligible message before advancing past that update. If a write fails partway through a batch, the next poll can acknowledge the earlier updates and receive the unsaved one again. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/test/telegram.test.ts" />
+
+The message ID identifies the question *inside* the private chat. Core uses `telegram:dm:<bot-id>:<user-id>` as the chat creation key and the message ID as the key of a conversation-scoped `pilot.direct-message` receipt. In one transaction it checks the receipt, clears `archived` for a new message, admits the question or prepares a notice, creates the reply task, and marks the ID received. If Telegram delivers the same message again, even after a restart or out of order, Core finds the receipt and skips the duplicate. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/direct-messages.ts" />
+
+Renaming the chat keeps its creation key. Changing the configured user gives the next sender a different key and a fresh chat. A pending reply also carries its original destination. The delivery task checks it against the current sender before it sends anything, so an answer for the old account stays out of the new account’s chat. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+</DeepDive>
+
+## A channel post belongs to one occurrence
+
+Suppose your Monday [routine](/handbook/routines/) asks for a project update at nine. The post gives the routine’s name and status, its scheduled time, its actual start if it ran, and its finish time, all in the routine’s saved time zone. A completed run includes the final answer. A failed run includes a reason. A run you stop is labeled **stopped**. A run waiting for approval still has an open question, so the bot waits for the outcome. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/server/src/telegram.ts" />
+
+The scheduler saves a delivery task when it dispatches the occurrence. That task carries Monday’s routine name, time zone, destination and a reference to Monday’s submission, or the dispatch error if the prompt could not start. You can rename the routine for Tuesday or delete its schedule. The pending task still has what it needs to report Monday’s outcome. If you change the configured channel before delivery, it skips the old post. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/message-delivery.ts" />
+
+<Aside>
+
+If the host misses several scheduled times, the [routine alarm](/handbook/routines/#one-alarm-covers-the-chats-next-occurrence) catches up with the most recent due occurrence. A [service check](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) that finds no change produces no post. <Source file="packages/core/test/runtime.test.ts" />
+
+</Aside>
+
+Each post is one plain-text message. Pilot caps it at 4,096 UTF-16 code units. When only the Telegram copy of a private reply runs long, the bot ends the shortened text with “Full reply in Pilot.” You can read the complete answer in the original web conversation, including the work that led to it. <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
+
+If the model itself runs out of space for the answer, the message starts with “Response cut short at the model’s output limit.” You get the partial text, and Pilot says if it skipped proposed tool calls. A routine that ends this way counts as **failed**. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+
+<DeepDive title="A delivery can follow an answer through several model calls">
+
+Both `pilot.direct-message-reply` and `pilot.routine-notification` use `deliveryTask()`. While the submission belongs to a live generation, the task waits for that generation and checks again when it settles. A tool round can hand the same input to a successor. Once the input has a terminal receipt, `readAnswer()` follows its answer entry or reads its unanswered reason. This is how the bot gets the final text after a tool call. <Source file="packages/core/src/message-delivery.ts" />
+
+A queued prompt can wait before its first generation. The delivery task listens for the submission to settle. If Pilot withdraws the prompt before it starts, the post has no start time. A conversation-scoped `pilot.routine-deadline` marker is keyed by submission. When the receipt says `aborted`, that marker distinguishes a deadline failure from a user stop, even if a later occurrence has replaced the routine’s last-run record. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## A missing post can still have a saved answer
+
+If the channel is quiet, open the originating chat and check **Last run** in its routines list. A routine can be waiting for an approval, or its answer can already be on disk while the post is waiting to be sent. A delivery failure leaves the routine’s result and its next scheduled occurrence intact. For a private question, open the bot’s conversation to see how far the reply got. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/message-delivery.ts" />
+
+<DeepDive title="Why a rate limit gets another attempt and a lost acknowledgment does not">
+
+Telegram’s `sendMessage` has no key Pilot can use to identify a repeated post. Core saves a marker for each attempt before making the request. If the process dies after that write and before it records a result, recovery treats the attempt as unconfirmed. The post might already be visible. If the process died before making the network call, the same marker prevents another send and the post never arrives. <Source file="packages/core/src/message-delivery.ts" />
+
+Pilot can retry if every connection attempt failed before sending. An HTTP 429 or 5xx response must also contain an explicit Telegram rejection, `ok: false`, to qualify. Core allows up to six retries. The first waits at least five seconds, the minimum doubles for each retry, and a longer Telegram `retry_after` takes precedence. A lost response or an ambiguous gateway error ends the attempt as unconfirmed. The task fault in the host log carries an error code, so you can investigate without logging the bot token or message text. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/fault-log.ts" />
+
+</DeepDive>
+
+The saved conversation is also where you can find an answer weeks after the bot posted it. [Search, context and cost](/handbook/search-context-and-cost/) explains how Pilot finds an old message and how much of a chat the model sees on your next question.
+
+<Recap>
+
+- The bot accepts private text from one configured user. Questions and answers share a regular Pilot chat, where you can change the model and handle approvals.
+- A host-wide routine channel receives the outcome of each dispatched occurrence. A later edit to the schedule leaves its pending result intact.
+- Pilot remembers incoming message IDs and outgoing send attempts. It retries known temporary rejections and leaves uncertain deliveries for you to check against the web chat.
+
+</Recap>
+
+<Quiz id="telegram-quiz" questions={[
+  { q: 'You rename the Telegram chat in the browser, then send the bot another question after a restart. Where does it go?', options: ['Into a new chat titled Telegram', 'Into the renamed chat', 'Into the routine channel'], answer: 1, why: 'The saved creation receipt uses the bot and user IDs. The title is an editable chat setting.' },
+  { q: 'Your routine needs approval for a command. What will you see before you decide?', options: ['A completed channel post', 'An approval button in the channel', 'A pending request in the web chat'], answer: 2, why: 'The channel delivery follows the submission to its outcome. You decide the workspace request in Pilot.' },
+  { q: 'Telegram may have accepted a post, but Pilot lost the response. What happens next?', options: ['Pilot marks delivery unconfirmed and keeps the answer in the chat', 'Pilot repeats the post until Telegram replies', 'Pilot runs the original prompt again'], answer: 0, why: 'A second send could duplicate the first. The saved answer and the network delivery have separate outcomes.' }
+]} />

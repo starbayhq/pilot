@@ -1,0 +1,61 @@
+---
+import { pilot } from '../../data/handbook';
+import ThemeControl from './ThemeControl.astro';
+
+interface Props { handbook?: boolean; over?: boolean }
+const { handbook, over } = Astro.props;
+---
+<header class:list={['wrap no-print', { over }]}>
+  <a class="home" href="/">
+    <img class="for-light" src="/brand/logo-with-name.svg" alt="Starbay Pilot" width="138" height="36" />
+    <img class="for-dark" src="/brand/logo-with-name-dark.svg" alt="Starbay Pilot" width="138" height="36" />
+  </a>
+  <nav aria-label="Site">
+    <a href="/handbook/" aria-current={handbook ? 'true' : undefined}>Handbook</a>
+    <a class="github" href={pilot.repo}>GitHub</a>
+  </nav>
+  <ThemeControl />
+</header>
+<style>
+  header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 4.5rem;
+  }
+  .over { position: absolute; z-index: 1; inset-inline: 0; }
+  .home {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: var(--control);
+    margin-inline-end: auto;
+    line-height: 0;
+  }
+  .home img { width: auto; height: 2.25rem; object-fit: contain; }
+  nav { display: flex; font: 500 var(--text-label)/1.5 var(--interface); }
+  nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control);
+    padding-inline: 0.75rem;
+    color: var(--starbay-text);
+    text-decoration: none;
+  }
+  nav a:hover, nav a[aria-current] { color: var(--starbay-accent); }
+  @media (width >= 48rem) {
+    .home img { height: 2.75rem; }
+    .over { min-height: 6rem; }
+    .over .home img { height: 3.5rem; }
+    .over nav { font-size: 1rem; }
+  }
+  @media (width < 26rem) {
+    header { gap: 0.25rem; }
+    .home img { height: 2rem; }
+    nav a { padding-inline: 0.4rem; }
+  }
+  /* On the narrowest phones, the source link stays in the footer. */
+  @media (width < 22.5rem) {
+    nav .github { display: none; }
+  }
+</style>

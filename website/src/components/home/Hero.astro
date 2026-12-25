@@ -1,0 +1,76 @@
+---
+// The SVG is the final frame. Start just above the pad, with a short plume.
+import Panorama from '../site/Panorama.astro';
+import bay from '../../assets/art/bay.svg?raw';
+---
+<section class="hero">
+  <Panorama drawing={bay} />
+  <div class="wrap words">
+    <h1>Your AI agent. <br />Always on board.</h1>
+    <p><strong>Pilot</strong> is an open-source AI agent you run on your own computer or server. Talk to it in your browser. Close the tab and it keeps working.</p>
+    <div class="actions">
+      <a class="button main" href="#start">Try Pilot</a>
+      <a class="button" href="/handbook/">Read the handbook</a>
+    </div>
+  </div>
+  <button type="button" class="launch" aria-label="Launch rocket" hidden></button>
+</section>
+<script>
+  const launch = document.querySelector<HTMLButtonElement>('.launch')!;
+  const liftOff = () => { launch.disabled = true; };
+  launch.hidden = false;
+  launch.addEventListener('click', liftOff);
+  // A stationary cursor on page load and a finger scrolling past the bay should leave it still.
+  launch.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse' && !event.buttons) liftOff();
+  });
+</script>
+<style>
+  .hero { --height: min(118vw, 36rem); --subject: 48%; position: relative; overflow: clip; background: var(--art-sky); padding-block-end: calc(var(--height) * 0.87); }
+  .words { position: relative; padding-block-start: 6rem; }
+  h1 { font-size: clamp(2.25rem, 12vw, 4.5rem); line-height: 1; letter-spacing: -0.03em; }
+  strong { color: var(--starbay-heading); font-weight: 650; }
+  p { max-width: 31rem; margin-block: 1.25rem 1.75rem; font-size: 1.125rem; line-height: 1.55; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+  .button { min-height: 2.75rem; padding-inline: 1.25rem; font-size: 1rem; }
+  @media (width < 23rem) {
+    h1 { font-size: 11.2vw; }
+    .actions { gap: 0.5rem; }
+    .button { padding-inline: 0.8rem; }
+  }
+  @media (width >= 60rem) {
+    .hero { --height: clamp(42rem, min(100svh, 72vw), 62rem); --subject: min(71%, 50% + 19rem); min-height: var(--height); padding: 0; }
+    .words { padding-block-start: calc(4.5rem + clamp(1.5rem, 17vh - 5.5rem, 7rem)); }
+    h1 { font-size: min(5.25rem, 10svh, 6.35vw); }
+    p { max-width: min(46vw, 31rem); margin-block: 1.25rem 1.5rem; font-size: clamp(1.0625rem, 2.4svh, 1.25rem); }
+  }
+
+  /* Keep the invisible target over the rocket in its starting position. */
+  .launch {
+    position: absolute;
+    left: var(--subject);
+    bottom: calc(var(--height) * 0.38);
+    width: max(3rem, var(--height) * 0.14);
+    height: calc(var(--height) * 0.3);
+    transform: translateX(-50%);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .launch:disabled { display: none; }
+  @media (prefers-reduced-motion: reduce) { .launch { display: none; } }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Anchor the plume to the pad. Shorten it by the same 144 units as the lift. */
+    .hero :global(.bay-flame) { transform-origin: 2000px 709px; }
+    .hero :global(.bay-burst) { transform-origin: 2000px 718px; }
+    .hero:has(.launch:enabled) :global(.bay-ship) { transform: translateY(144px); }
+    .hero:has(.launch:enabled) :global(.bay-flame) { transform: scaleY(0.42); }
+    .hero:has(.launch:enabled) :global(.bay-burst) { transform: scale(0.68, 0.56); }
+    .hero:has(.launch:enabled) :global(.bay-light) { opacity: 0.65; }
+
+    .hero:has(.launch:disabled) :global(:is(.bay-ship, .bay-flame)) {
+      transition: transform 1.1s cubic-bezier(0.35, 0, 0.3, 1);
+    }
+    .hero:has(.launch:disabled) :global(.bay-burst) { transition: transform 900ms ease-out; }
+    .hero:has(.launch:disabled) :global(.bay-light) { transition: opacity 800ms ease-out; }
+  }
+</style>

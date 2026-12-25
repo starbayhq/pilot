@@ -1,0 +1,378 @@
+---
+terms:
+  - id: development-account
+    term: Development account
+    definition: The operating system user whose permissions and network access the development workspace tools use.
+  - id: process-group
+    term: Process group
+    definition: A set of processes the operating system can signal together, used here to stop a foreground command and the children that stay in its group.
+---
+
+export const workspaceMap = {
+  root: {
+    id: 'installation', label: 'One setup, two machines', kind: 'network', row: true,
+    body: 'The Linux machine can be a virtual machine on the Pilot host or a separate server.',
+    children: [
+      { id: 'host', label: 'Pilot host', kind: 'machine', layer: 'server',
+        children: [
+          { id: 'pilot', label: 'Pilot server', kind: 'process', layer: 'server', body: 'Keeps the chat, checks workspace permission and starts a separate SSH client for each remote request.' },
+          { id: 'sqlite', label: 'Chat database', kind: 'file', layer: 'store', body: 'A new project chat records the location, project name and scope in `durable.sqlite`.' },
+          { id: 'ssh', label: 'SSH client', kind: 'process', layer: 'server', body: 'Runs on the Pilot host and connects as the development user. Its input stream stays open while the tool works.' }
+        ] },
+      { id: 'linux', label: 'Linux machine', kind: 'machine', layer: 'devbox',
+        children: [
+          { id: 'account', label: 'Development account', kind: 'person', layer: 'devbox', body: 'Runs the tools with its own permissions and uses the network available on this machine. The account’s filesystem permissions set the boundary for Bash.',
+            children: [
+              { id: 'runner', label: 'Node.js runner', kind: 'process', layer: 'devbox', body: 'Receives its source in the SSH command. It checks the project and starts Bash or the file helper.' },
+              { id: 'folder', label: 'Project folder', kind: 'folder', layer: 'devbox', body: 'Holds the files later calls and new chats can open. Bash starts here by default.' }
+            ] },
+          { id: 'engine', label: 'Docker engine', tag: 'Optional', kind: 'service', layer: 'sandbox', body: 'When a Bash command starts an app under Docker, the engine manages the app container independently of the tool call.' }
+        ] }
+    ]
+  },
+  relations: [
+    { from: 'pilot', to: 'sqlite', label: 'Stores the project binding and published file copies' },
+    { from: 'pilot', to: 'ssh', label: 'Starts the client' },
+    { from: 'ssh', to: 'runner', label: 'Starts remote Node.js and sends the request' },
+    { from: 'runner', to: 'folder', label: 'Checks the folder before starting the command' },
+    { from: 'engine', to: 'folder', label: 'Can mount source files into an app' }
+  ]
+};
+
+export const projectLayouts = [
+  { name: '<data dir>/projects/', kind: 'dir', layer: 'store', open: true, note: 'This machine', children: [
+    { name: 'pilot-scratch/', kind: 'dir', layer: 'store', note: 'Suggested project', body: 'With the default data directory, this is `data/projects/pilot-scratch/` on the Pilot host.' }
+  ] },
+  { name: '/srv/projects/', kind: 'dir', open: true, note: 'SSH machine with projects_root', children: [
+    { name: 'pilot-scratch/', kind: 'dir', note: 'Suggested project', body: 'The first Send can create this folder directly under `projects_root`.' },
+    { name: 'Demo app/', kind: 'dir', note: 'Another project', body: 'Spaces are allowed inside a project name. Pilot discovers validly named, real direct subdirectories when it opens the location.' }
+  ] },
+  { name: '/srv/source/', kind: 'dir', open: true, note: 'Example named project “source”', children: [
+    { name: 'pantry/', kind: 'dir', note: 'The pantry checkout', body: 'In this example the app container mounts this folder at `/app`.' },
+    { name: 'pantry-dev/', kind: 'dir', note: 'Scripts to start and stop the app' },
+    { name: '.pilot-projects/', kind: 'dir', open: true, note: 'New names go here', children: [
+      { name: 'pilot-scratch/', kind: 'dir', note: 'Suggested project', body: 'With named bindings alone, a new name goes inside `.pilot-projects` under the first named directory.' }
+    ] }
+  ] }
+];
+
+export const firstSend = {
+  lanes: [
+    { id: 'browser', label: 'Composer', layer: 'browser' },
+    { id: 'hono', label: 'Hono', layer: 'server', sub: 'app.ts' },
+    { id: 'core', label: 'Core', layer: 'core' },
+    { id: 'store', label: 'SQLite', layer: 'store' },
+    { id: 'backend', label: 'Host backend', layer: 'server', sub: 'development-workspace.ts' },
+    { id: 'runner', label: 'Remote runner', layer: 'devbox' }
+  ],
+  steps: [
+    { from: 'browser', to: 'browser', kind: 'self', label: 'Name project', title: 'Choose a location and name in the draft', body: 'The location and project belong to the draft. Here the location is SSH machine.' },
+    { from: 'browser', to: 'hono', label: 'Send text', title: 'One request carries the settings and your message', body: 'The browser posts to `/api/v1/conversations` with the draft settings, including `location` and `project`, a UUID `requestId` and `firstMessage`.' },
+    { from: 'hono', to: 'core', label: 'Call submit()', title: 'Hono calls Core in the host process', body: 'The route validates the body and passes the settings, text and request ID to `submit()`. Core calls `createConversation()` first.' },
+    { from: 'core', to: 'store', kind: 'store', label: 'First commit', title: 'Core checks the receipt and the location', body: 'For a new chat it saves the request signature and selected location when a request ID is supplied. The transaction returns the name to open.' },
+    { from: 'core', to: 'backend', label: 'openProject()', title: 'Core calls the host’s project opener', body: 'The call happens outside the SQLite transaction. The host backend handles the selected location.' },
+    { from: 'backend', to: 'runner', label: 'Open over SSH', title: 'The host backend starts SSH and sends the request', body: 'For this new name the runner creates the directory with mode `0700` or reuses an existing canonical directory. A file or symlink with that name blocks the request.' },
+    { from: 'runner', to: 'backend', kind: 'reply', label: 'Return identity', title: 'The runner reports the directory and its identity', body: 'The host derives the project’s scope and makes the binding available by name.' },
+    { from: 'backend', to: 'core', kind: 'reply', label: 'Project opened', title: 'The opener returns to Core', body: 'Core can look up the binding in the backend’s project catalog.' },
+    { from: 'core', to: 'store', kind: 'store', label: 'Second commit', title: 'Core creates the chat with the binding', body: 'It rechecks the receipt and backend, saves the location, project name and scope, and records the chat ID for retries.' },
+    { from: 'core', to: 'store', kind: 'store', label: 'Admit message', title: 'Core saves the message in a separate commit', body: 'Core takes a snapshot of the new chat, then admits the text with the same request ID. Tool calls can use the saved binding.' },
+    { from: 'core', to: 'hono', kind: 'reply', label: 'Receipt', title: 'Core returns two IDs', body: 'The receipt identifies the submission in `id` and the chat in `snapshot.id`.' },
+    { from: 'hono', to: 'browser', kind: 'reply', label: '201 Created', title: 'The browser selects the chat', body: 'Hono sends the receipt with the snapshot. The browser can remember the project for that location.' },
+    { from: 'browser', to: 'hono', label: 'Watch chat', title: 'The tab opens the event stream', body: 'The chat ID identifies the stream that carries the reply and tool progress.' }
+  ]
+};
+
+export const sshParts = [
+  { text: "['-T', '-oBatchMode=yes'", id: 'batch', label: 'Run without a terminal or prompts', body: '`-T` disables terminal allocation. Batch mode makes authentication fail instead of prompting in a tool call.' },
+  { text: ',\n' },
+  { text: "'-oStrictHostKeyChecking=yes'", id: 'hostkey', label: 'Require a verified host key', body: 'SSH requires a trusted host key and refuses an unknown or changed key instead of accepting it during the tool call.' },
+  { text: ',\n' },
+  { text: "'-oClearAllForwardings=yes',\n'-oForwardAgent=no',\n'-oForwardX11=no'", id: 'forwards', label: 'Keep the connection for the tool', body: 'SSH clears port forwards and disables forwarding of the host’s SSH agent and X11 desktop connections.' },
+  { text: ',\n' },
+  { text: "'-oConnectTimeout=8',\n'-oServerAliveInterval=10',\n'-oServerAliveCountMax=3'", id: 'timeouts', label: 'Bound connection setup and detect a dead link', body: 'The SSH connection and initial handshake have an eight-second timeout. If SSH receives no data for ten seconds, it sends a keepalive and gives up after three unanswered probes.' },
+  { text: ',\n' },
+  { text: "...(config.ssh_config ?\n  ['-F', config.ssh_config] : [])", id: 'config', label: 'Read the operator’s SSH config', body: 'The optional file can specify the host alias, private key, and known-hosts file the Pilot account uses.' },
+  { text: ',\n' },
+  { text: "'-l', config.user,\n'--', config.host", id: 'login', label: 'Select the account and destination', body: 'Pilot supplies the login user explicitly. `--` ends the option list before the destination.' },
+  { text: ',\n' },
+  { text: "\"exec node --input-type=module -e '\" +\n  runner.replaceAll(\"'\", \"'\\\\''\") + \"'\"]", id: 'node', label: 'Send the runner as source', body: 'The remote shell uses `exec` to replace itself with Node.js. `-e` evaluates the quoted source of `development-runner.mjs` as an ES module. Pilot sends the request separately on stdin.' }
+];
+
+export const bashFlow = local => ({
+  lanes: [
+    { id: 'pilot', label: 'Pilot', layer: 'server' },
+    { id: 'runner', label: 'Runner', layer: local ? 'server' : 'devbox' },
+    { id: 'bash', label: 'Bash', layer: local ? 'server' : 'devbox' }
+  ],
+  steps: [
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Resolve project', title: 'The approved call looks up its location and binding', body: 'Core checks the scope at the pinned location. The host routes the call there and resolves the scope to a directory and identity.' },
+    local
+      ? { from: 'pilot', to: 'runner', label: 'Spawn Node.js', title: 'Pilot starts Node.js on its own host', body: 'Pilot starts the runner as the service user using its own Node executable.' }
+      : { from: 'pilot', to: 'runner', label: 'Start SSH', title: 'SSH starts Node.js on Linux', body: 'The remote command contains the runner’s source code.' },
+    { from: 'pilot', to: 'runner', label: 'Send JSON', title: 'The request arrives as one line', body: 'It carries the operation, expected user, project directory and identity, command, optional working directory, and timeout in seconds. The input stream remains open.' },
+    { from: 'runner', to: 'runner', kind: 'self', label: 'Check identity', title: 'Enter the directory and recheck the project', body: 'The runner verifies the account and project, resolves the working directory inside the project, and enters it. From there it checks the project root against the saved identity again.' },
+    { from: 'runner', to: 'bash', label: 'Start Bash', title: 'Bash inherits the checked directory', body: 'With the input stream still open, the runner starts Bash with `--noprofile --norc -c` and its own process group. Bash inherits the runner’s working directory. Its standard input is ignored.' },
+    { from: 'bash', to: 'pilot', kind: 'event', label: 'Stream output', title: local ? 'Local pipes carry command output back to Pilot' : 'SSH carries command output back to Pilot', body: 'Bash inherits the runner’s standard output and standard error. The host forwards both streams to the tool output as the command runs.' },
+    { from: 'bash', to: 'runner', kind: 'reply', label: 'Process exit', title: 'The runner gets the exit status', body: 'The runner uses Bash’s exit code, or 1 if there is no code. If the runner’s timer expires, it kills the group, then prints a timeout message and sets its own exit code to 124 when the child exits.' },
+    { from: 'runner', to: 'bash', label: 'Kill group', title: 'The runner cleans up the command group', body: 'Any children still in the group are stopped. A service Docker owns has its own lifecycle.' },
+    { from: 'runner', to: 'pilot', kind: 'reply', label: 'Exit status', title: 'The tool records the exit code', body: 'For a completed call, Pilot shows the code as a diagnostic and treats a nonzero code as an error. Over SSH, 254 and 255 trigger extra checks.' }
+  ]
+});
+
+<Lede>
+
+You ask Pilot to install the pantry app’s dependencies and start it. The next day you open a fresh chat on the same project. The installed files are still there, and if the app’s service stayed up, it can still answer. The <Term id="development-workspace">development workspace</Term> gives the agent a place to do that kind of work.
+
+</Lede>
+
+<Learn>
+
+- Locate the chat, checkout, and running app in a development setup.
+- Follow the first Send that opens the project folder.
+- Choose between a foreground command and a local background job.
+- Tell what survives a new chat, a Pilot restart, and a machine reboot.
+
+</Learn>
+
+## Two locations can keep a checkout across chats
+
+The development workspace has two choices for the <Term id="workspace-location">location</Term> of your project. **This machine** runs Pilot’s tools on the Pilot host. **SSH machine** runs them through a separate login, which can be on the same host or another machine. <Source file="packages/server/src/development-workspace.ts" />
+
+<Figure caption="An SSH setup. Follow the client on the Pilot host to the runner and project folder on Linux." wide>
+  <Explorer id="development-map" title="Where tools run over SSH" start="folder" {...workspaceMap} />
+</Figure>
+
+Suppose you run Pilot on a Mac and keep your checkout on Linux. Pilot keeps the chat in `durable.sqlite` on the Mac. Over SSH it uses a separate <Term id="development-account">development account</Term> to run commands and open files on Linux. [Where everything lives](/handbook/where-everything-lives/) follows the files on both machines. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" />
+
+<Aside>
+
+*SSH* is the connection Pilot uses to run a command as a user on another machine. A key identifies the login. A known-hosts entry lets Pilot check the machine’s identity. <Source file="docs/deployment.md" />
+
+</Aside>
+
+Bash can download dependencies from registries the account can reach. Installed packages stay on disk between calls. You can set up your pantry app and migrate its database in one chat. From another chat on the same project, you check that the app responds after a service restart. <Source file="packages/server/src/development-workspace.ts" /> <Source file="docs/adr-development-workspace.md" />
+
+<Figure caption="Compare what the operator maintains and what the account can reach at each location." wide>
+  <Compare id="development-locations" title="Two places to run project commands" columns={[
+    { id: 'local', label: 'This machine', layer: 'server' },
+    { id: 'ssh', label: 'SSH machine', layer: 'devbox' }
+  ]} rows={[
+    { label: 'Who runs Bash?', cells: { local: 'The unprivileged Pilot service user on Linux or macOS.', ssh: 'The configured, separate login on Linux.' } },
+    { label: 'Where are the files and containers?', cells: { local: 'Project files are under the Pilot data directory. Any app containers live on the Docker engine the service account uses.', ssh: 'Project files are on the SSH machine. Any app containers live on the Docker engine the development account uses.' } },
+    { label: 'What can an approved command reach?', cells: { local: 'Files the service account can access, including `durable.sqlite` and the saved model login.', ssh: 'Files the development account can access, including its other projects.' } },
+    { label: 'Can Pilot track a background build?', cells: { local: 'Yes. Ask for a job ID and check it from another chat on this project.', ssh: 'The job tools are local only. A service manager on the SSH machine can own long-running work.' } },
+    { label: 'What does the operator maintain?', cells: { local: 'A writable data directory and project tools on the host, including Docker if the app uses it.', ssh: 'A writable project directory and project tools, plus the SSH login, client key and verified host key.' } }
+  ]} />
+</Figure>
+
+<Callout type="key" title="The account sets the boundary">
+
+The selected folder tells Bash where to start. On This machine, an approved command runs with the Pilot service user’s access to its files, including the chat database and saved model login. As the owner, you can enable This machine in **Settings → Workspace** and choose **Save changes**. On SSH machine, use a separate login and keep those files outside that login’s permissions. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+</Callout>
+
+Put Bash and Node.js on the Linux machine and give Pilot’s service account a dedicated SSH key for the login. The corresponding public key goes in the development account’s `authorized_keys`. In Pilot’s `config.toml`, `host` names the destination and `user` names the Linux account. The optional `ssh_config` points to a file on the Pilot host that can specify which key and known-hosts file to use. <Source file="docs/deployment.md" /> <Source file="packages/server/src/config.ts" />
+
+```toml title="config.example.toml" source
+# [extensions.development_workspace]
+# host = "development"
+# user = "pilot-dev"
+# ssh_config = "./development.ssh"
+# projects_root = "/home/pilot-dev/projects"
+# The first chat suggests pilot-scratch. Users can enter their own folder name.
+```
+
+The example ships commented out. To use this layout, add the stanza and point it at an existing Linux project root and your local SSH configuration. If you omit `user`, Pilot uses `pilot-dev`. With a custom `extensions.enabled` list, include `pilot.coding` or `pilot.bash` to make the location available. Restart Pilot to load the configuration, then enable SSH machine in **Settings → Workspace** and choose **Save changes** if it is off. [Deploying Pilot](/handbook/deployment/) covers provisioning. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+A fresh installation starts with all locations off. An existing `durable.sqlite` does not enable locations when `workspace-settings.json` is missing. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) covers workspace settings. <Source file="packages/server/src/workspace-locations.ts" />
+
+## The first Send opens a real directory
+
+<Figure caption="Compare the local projects directory with two SSH layouts. Each puts chat-named folders under a different parent." wide>
+  <FileTree id="development-layouts" title="Where named project folders go" root={projectLayouts} />
+</Figure>
+
+This machine puts projects under `projects/` in Pilot’s data directory. For SSH machine, use `projects_root` to discover validly named, real directories directly under a parent and put new projects there. You can also configure `projects`, a table that maps names to existing directories, with or without `projects_root`. With named entries alone, Pilot lists and opens chat-named projects under `.pilot-projects` inside the first configured directory. The first new name creates that parent if needed. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/development-workspace.ts" />
+
+In the composer, open **Workspace**, select **This machine** or **SSH machine**, and choose or name a project. The browser remembers one per location and suggests `pilot-scratch` when it has no name to use. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+
+In a new chat, the first Send opens or creates the folder. In an idle chat, [switching to another location](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) opens it when you confirm. For another project on the same machine, start a new chat or switch through **No workspace** first. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/test/workspace-locations.test.ts" />
+
+<Aside>
+
+Use 1 to 64 characters. Start with an ASCII letter or digit. After that you can use ASCII letters, digits, spaces, hyphens, or underscores. The last character must be a letter, digit, hyphen, or underscore. <Source file="packages/core/src/contracts.ts" />
+
+</Aside>
+
+<DeepDive title="How the first Send opens the directory outside the chat transaction">
+
+<Figure caption="A first Send without attachments opens the SSH project between two commits. A separate commit saves the message." wide>
+  <Walkthrough id="open-development-project" title="First Send on a new project name" {...firstSend} />
+</Figure>
+
+With text alone, the browser sends one request to `POST /api/v1/conversations`. The same UUID identifies chat creation and the first message. With attachments, the browser creates the chat first, prepares the files and sends a separate request to `/conversations/:id/messages`. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
+When opening a location, `persistentTools()` inspects any named directories, then lists projects under the chosen parent. It keeps explicit bindings when a discovered name or directory matches one already in the catalog. The SSH config requires distinct named paths and absolute, normalized Linux paths. The runner further requires a directory path to equal its real path. Pilot resolves `ssh_config` on its host relative to `config.toml`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+
+`createConversation()` and `switchWorkspace()` share `resolveProject()`. Even a listed development project goes through `openProject()` outside the transaction. The opener inspects configured paths again and opens other names under the project parent. Core checks that the same backend is still open before saving `location`, `project` and `projectScope` in `pilot.chat`. When a request ID is supplied, both passes use the same creation receipt. A retry with the same input reuses the saved chat ID, and different input returns a conflict. The opt-in integration test checks that concurrent creates with one request ID return one chat ID and leave one binding for the name. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/test/development-workspace.test.ts" />
+
+</DeepDive>
+
+## Both locations use the same Bash runner
+
+<Figure caption="Watch the request and exit status travel over SSH while Bash works in the project directory." wide>
+  <Walkthrough id="development-bash" title="A foreground Bash call over SSH" {...bashFlow(false)} />
+</Figure>
+
+After [approval](/handbook/approvals-and-yolo/), Pilot starts the runner with its own Node executable or sends it over SSH to Node.js on Linux. The runner checks the project directory and starts Bash there by default. A foreground call streams output into the chat and reports its exit code when it finishes. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+
+<Callout type="try" title="Find the checkout from the chat">
+
+Ask Pilot to run `pwd` with no working directory override. In the example `source` project, the starting directory is `/srv/source`. For a new project, `pwd` prints the folder Pilot opened. <Source file="packages/server/src/development-runner.mjs" />
+
+</Callout>
+
+While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first. When a longer command finishes, Pilot keeps up to 4 KiB or 200 lines from the start of the log and 12 KiB or 1,000 lines from the end. Pilot marks the gap with `[... output omitted ...]`. That gives the model a chance to see both the first error and the test summary. <Source file="packages/server/src/project-tool-definitions.ts" />
+
+`read`, `edit` and `write` use the same file helper as [the Docker project](/handbook/the-docker-project/). An edit checks all replacements against the original file in one call. Each passage must match exactly once, including whitespace. If a match is missing, repeated or overlaps another, the entire edit fails without changing the file. <Source file="packages/server/src/project-files.mjs" />
+
+`read` tries the path as written first. For a long file, ask for the next page at the reported offset. Line numbers start at one. Each page holds up to 2,000 lines or 50 KiB. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+
+With `pilot.coding` in either location, ask Pilot to attach a saved project file. `publish_file` reads it through the same helper after approval or with matching YOLO. For an SSH project the bytes come back over SSH. The copy lives with the chat on the Pilot host, where you can [download it](/handbook/files-and-artifacts/#pilot-publishes-a-copy-of-a-project-file). <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+An enabled SSH machine stays selected if its startup connection fails or a tool call detects a dropped link. Settings shows **Unavailable** with the reason. Once the machine is reachable, use **Retry connection** in **Settings → Workspace** to reopen it without restarting Pilot. Existing chats regain tool access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+<Figure caption="On This machine, the same request passes through local pipes. Both child processes run with the service user’s permissions." wide>
+  <Walkthrough id="development-bash-local" title="A foreground Bash call on the Pilot host" {...bashFlow(true)} />
+</Figure>
+
+<DeepDive title="What Pilot passes to SSH and what the runner checks">
+
+<Figure caption="Select a group of SSH arguments to see which part of the connection it controls." wide>
+  <Anatomy id="development-ssh" title="Arguments to the SSH client" lang="ts" parts={sshParts} source={{ file: 'packages/server/src/development-workspace.ts' }} />
+</Figure>
+
+On **This machine**, Node.js opens `development-runner.mjs` from disk. The runner imports `project-files.mjs` and performs a file operation itself. Over SSH, Pilot sends the runner’s source in the command and the file helper’s source in the request. The remote runner starts a second Node.js process for the helper. Both runners read one line of JSON and keep the input stream open during the operation. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+
+For **This machine**, `localProjectEnvironment()` passes selected variables to the runner. These include `PATH`, `HOME`, locale settings and Docker connection settings. Foreground commands and background jobs start without the host’s model API keys or `NODE_ENV`. The runner still has the service account’s file access, so it can read credentials saved on disk. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/test/workspace-locations.test.ts" />
+
+Foreground Bash defaults to 60 seconds and accepts an integer from 1 to 3,600 seconds. Core reserves that much time for the tool outside the ordinary response budget. For Bash, the runner starts its timer after spawning the child. At launch, `waitForWorker()` starts a separate timer for the runner or SSH client, set to the requested time plus 12 seconds. File operations use 20 seconds on the runner and 32 seconds on the host. Catalog operations and inspection use a 20-second host timer and return before the child timer is installed. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-worker.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/core/src/index.ts" />
+
+For foreground Bash the host streams both output channels. For non-streaming requests it caps buffered stdout at 1,048,576 JavaScript string code units and stops the local runner or SSH client on overflow. It keeps the last 2,048 code units of stderr. The file helper accepts up to 1 MiB of JSON for a read and 6 MiB plus 64 KiB for a write or edit. The file itself is limited to 512 KiB. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-files.mjs" />
+
+The runner rejects real or effective UID 0 and a username that differs from the request with exit status 1. On a local Mac, `createLocalTools()` supplies the platform UUID so the identity survives hostname changes. On Linux the runner reads the trimmed `/etc/machine-id`. The runner resolves the directory and requires its canonical path to match the request. An inode is the filesystem’s identifier for a file or directory. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/development-workspace.ts" />
+
+```js title="packages/server/src/development-runner.mjs" source
+async function identify(path, from = path) {
+  const root = await realpath(from);
+  const info = await stat(from, { bigint: true });
+  if (path !== root || !info.isDirectory()) throw new Error('Use a canonical development directory.');
+  return [machine, process.getuid(), root,
+    String(info.dev), String(info.ino), String(info.birthtimeNs)].join(':');
+}
+const actual = await identify(directory).catch(error => {
+  if (operation === 'inspect') throw error;
+  return undefined;
+});
+if (operation === 'inspect') {
+  await access(directory, constants.W_OK | constants.X_OK);
+  await access('/bin/bash', constants.X_OK);
+  console.log(JSON.stringify({ identity: actual, machine, uid: process.getuid() }));
+  return;
+}
+```
+
+`inspect` checks that the account can write to and traverse the directory and can execute `/bin/bash`. The host requires a nonempty identity string. For SSH it also rejects a login whose machine ID and UID match its own. `scoped()` computes the approval scope as a hex SHA-256 hash of the JSON array containing the transport (`local` or `ssh`), configured host, user, project ID and directory identity. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/development-workspace.ts" />
+
+For other requests the runner returns status 254 if it cannot match the directory identity. Bash can return 254 too, so `invoke()` inspects the directory again before removing a stale Bash binding. A new chat can open the replacement and pin its new identity. If the project parent changed and the open fails, retry the location in Settings first. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/index.ts" />
+
+With named entries alone, an `openProject` runner request creates or verifies `.pilot-projects` first. A `listProjects` request checks that it is writable and traversable, or returns an empty list if it is missing. The runner lists real directories that match the name pattern and skips ones that vanish during identification. It opens a new name by creating a directory with mode `0700` or reusing a canonical directory. A file or symlink at the path yields a conflict. <Source file="packages/server/src/development-runner.mjs" />
+
+For a Bash or file call the runner enters the resolved working directory inside the project with `process.chdir(cwd)`. From there, `identify()` follows the relative path back to the project root and compares its identity with the one the chat saved. A mismatch ends the call with status 254. If the check succeeds and the input stream is still open, Bash or the remote file helper inherits the runner’s current directory. Renaming the folder before the child starts won’t redirect it. Local file operations use the checked directory directly. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/test/development-runner.test.ts" />
+
+Over SSH, status 255 on a Bash call triggers a read-only inspection because Bash can also exit 255. A 255 on the inspection or another non-Bash request reports the location unavailable. The lifecycle callback closes the binding and notifies watchers, so Settings can offer **Retry connection**. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+</DeepDive>
+
+## A local build can outlive the reply
+
+On **This machine**, ask Pilot to run the tests in the background and give you the job ID. Once you approve, you can carry on in the chat. Open another chat on the same project and ask how the tests are going. If you lost the ID, ask for recent jobs. <Source file="packages/server/test/workspace-locations.test.ts" />
+
+<Figure caption="The job belongs to the local project. You can check its output without approving another command.">
+
+| <span style={{ whiteSpace: 'nowrap' }}>Your request</span> | What Pilot does |
+| --- | --- |
+| Start the tests | `bash_background` returns a job ID and initial status. |
+| List jobs | `background_jobs` lists up to 20 summaries without output, newest IDs first. |
+| Check a job | `background_jobs` with an ID returns the status and up to the last 16 KiB of output. `outputTruncated: true` means earlier output was dropped. |
+| Stop the tests | `stop_background_job` returns the final summary if the job has ended. Otherwise it requests a stop. Check again with `background_jobs`. |
+
+</Figure>
+
+For an `exited` job, `outcome` is `succeeded` if Bash exited with code zero and no signal, or `failed` otherwise. A late stop leaves that result intact. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
+
+Starting and stopping need approval or a matching [YOLO grant](/handbook/approvals-and-yolo/). Jobs run for up to an hour. Set `timeout` to a shorter limit in seconds. Disabling **This machine** hides the job tools. For work that needs to start again after reboot, use a service manager. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="docs/server.md" />
+
+<DeepDive title="How a second chat finds a job after Pilot restarts">
+
+After checking the working directory, the runner starts a detached Node.js process to supervise Bash. It updates `workspace-jobs/<scope>/<id>/status.json` under the data directory every second. A stop request writes a `stop` file there. The supervisor signals its own command group. Only inspection is marked safe to replay. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+
+Killing the Pilot process alone can leave the supervisor running. The recovery test reopens the project in another chat, reads the same job’s output and stops it. A supervisor that handles a termination signal can record `interrupted`. If a nonterminal record goes more than 15 seconds without an update, `visible()` reports `lost` with the last saved output still available by ID. <Source file="tests/recovery-worker.ts" /> <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
+
+</DeepDive>
+
+## A service can outlive a command and a chat
+
+<Callout type="plain" title="Give the app someone to keep it running">
+
+A foreground Bash call is like holding a door open while a delivery comes through. You need someone inside to look after the delivery once you let the door close. Start a long-lived app under Docker or a user service manager so that program owns the app when Bash returns.
+
+</Callout>
+
+<Aside>
+
+A <Term id="process-group">process group</Term> lets the runner stop Bash and the children that stay in its group with one signal. <Source file="packages/server/src/development-runner.mjs" />
+
+</Aside>
+
+Suppose `source` maps to `/srv/source` on Linux. It contains `pantry/`, `pantry-dev/`, and `.pilot-projects/`. You run the pantry app in a Docker container there. Inside the container, `/app` points to the same `pantry/` checkout, so an edit to the Linux folder changes the file the container sees. The database has its own Docker-managed storage.
+
+The development runner starts Bash under the development account. If a command starts an app under Docker, the engine that command talks to manages the app. With **Docker** selected as the workspace location, Pilot itself creates a container with no network for each Bash call or file-helper operation. Settings and Runtime say “Shell commands run without network access.” <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+
+Even in a Docker chat, [public web lookups](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) run separately through the model provider or Pilot host. Both grants are on by default. <Source file="config.example.toml" /> <Source file="packages/server/src/public-web.ts" />
+
+If the Docker backend has `allow_git_clone` enabled and the host enables `pilot.bash`, `git_clone` fetches a checkout in its own networked stage. <Source file="packages/server/src/project-shell.ts" />
+
+A new chat on the same project can open the same saved files. It can check a separately managed service if the service is still running and reachable. The opt-in integration test starts a detached container serving a file written through the tool, closes and reopens the runtime, reads the file in another chat, and fetches it from the service. After a development machine reboot, files saved to persistent storage are still there. The service’s restart policy determines whether it starts again. <Source file="packages/server/test/development-workspace.test.ts" /> <Source file="docs/adr-development-workspace.md" />
+
+<Callout type="gotcha" title="Loopback leads back to the machine using it">
+
+If the app listens on `127.0.0.1`, a command on the app’s machine can check it. With This machine, a browser on the Pilot host can use that address too. In the SSH example, the same address in the Mac browser leads back to the Mac. A browser on a different machine from the app needs a route or tunnel. <Source file="docs/deployment.md" /> <Source file="docs/adr-development-workspace.md" />
+
+</Callout>
+
+<DeepDive title="How the open input controls the command’s lifetime">
+
+The runner treats the open input stream as a *lease*, permission for the foreground command to keep running while the pipe or connection holds. On Stop, the host closes the input pipe and signals the local runner or SSH client to terminate. The runner attempts `SIGKILL` on the child’s process group when input ends, when the runner receives `SIGHUP` or `SIGTERM`, when the timer expires, and in cleanup after the child exits or fails to start. That reaches Bash and children still in its group. A service managed by Docker or a user service manager can keep running separately. A timeout prints a message and sets exit code 124. The runner destroys its input stream when the request finishes. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+
+`read`, `edit`, `write`, and the file read for `publish_file` queue by project scope within the open backend. With named SSH projects, directories can nest, so Pilot queues by absolute file path instead. An edit holds the lock from read through write. `locks.request()` takes the call’s abort signal, so a cancelled waiter can leave the queue. Bash calls and project opens bypass the lock. A build in one chat can overlap a health check or an edit in another, even in the same directory. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+</DeepDive>
+
+For a build that takes several steps, [Workers](/handbook/workers/) explains how Pilot can delegate a longer assignment with its own budget on the same project.
+
+What has to happen before a command gets the account’s permissions in the first place? [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision from the chat to the tool.
+
+<Recap>
+
+- Pilot keeps the conversation on its host. Tools run as the service user on This machine or under the separate login on SSH machine.
+- The first Send or a confirmed switch opens the project. Any chat on that location and project can return to the same checkout.
+- A foreground command ends with its call. A local background job has its own ID and time limit. Docker or a service manager can keep an app running independently.
+
+</Recap>
+
+<Quiz id="development-workspace-quiz" questions={[
+  { q: 'You choose a new project name in a new chat draft. When does Pilot create the folder?', options: ['When you first type the name', 'When the first Send creates a chat with that name', 'When Bash first writes a file'], answer: 1, why: 'The browser holds the selection in the draft. For a new name, chat creation opens the directory before saving the chat.' },
+  { q: 'On SSH machine, Pilot starts the pantry app under Docker on Linux. You restart Pilot while Linux stays up. Where is the running service?', options: ['In the old SSH connection', 'In the new Pilot process', 'In Docker on the development machine'], answer: 2, why: 'Docker owns the service. A new chat can select SSH machine and the same project to check it.' },
+  { q: 'An old chat’s project directory is replaced by a different one at the same path. What makes the replacement usable?', options: ['Open a new chat with the replacement binding loaded', 'Reuse the old chat because the path still matches', 'Increase Bash’s timeout in the old chat'], answer: 0, why: 'The saved binding includes the directory’s identity. A new chat can open the replacement and save its identity.' }
+]} />

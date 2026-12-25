@@ -1,0 +1,145 @@
+---
+terms:
+  - id: development-worker
+    term: Worker supervisor
+    definition: A durable background task that owns a delegated child conversation and manages its assignments across waits and restarts.
+---
+
+<Lede>
+
+Pilot starts a long build in a child conversation, then finishes answering a different part of your request. The build keeps going. Its lifetime belongs to a saved supervisor, which can collect the result even after the parent’s response is over.
+
+</Lede>
+
+<Learn>
+
+- Trace the records that keep a delegated assignment alive.
+- Understand the shared slot pool and each child’s separate budget.
+- Follow continuation and cancellation across a restart.
+- Explain how workspace approvals affect parent and child clocks.
+
+</Learn>
+
+## Each delegated task has a supervisor
+
+The implementation lives in `workers.ts`. Its `pilot.delegate` extension exposes `delegate`, `continue_delegate`, `delegation_status`, `wait_delegate`, and `cancel_delegate`. A task can research or write without a workspace, or share any selected project location, including Docker. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Figure caption="The parent conversation owns the supervisor. The supervisor owns the child, so ending one parent response leaves the child intact.">
+  <Explorer id="worker-records" title="Who owns a delegated task" root={{
+    id: 'parent', label: 'Parent conversation', kind: 'folder', layer: 'core', children: [
+      { id: 'metadata', label: 'pilot.chat', kind: 'file', layer: 'store', body: 'delegations stores the child ID, supervisor ID, assignment generation, status, and waiters.' },
+      { id: 'response', label: 'Current response', kind: 'service', layer: 'pi', body: 'Can launch work, wait, finish, or stop without owning the child.' },
+      { id: 'supervisor', label: 'pilot.delegated-task', kind: 'service', layer: 'pi', body: 'A background task with start and collect phases.', children: [
+        { id: 'child', label: 'Child conversation', kind: 'folder', layer: 'core', body: 'Has its own transcript, pi.agent settings, live run, and deadline.' }
+      ] }
+    ]
+  }} />
+</Figure>
+
+A <Term id="development-worker">worker supervisor</Term> is a Pi task owned by the parent conversation. `assign()` creates it together with its child and the parent’s assignment record in one commit. It also claims a slot and saves the child ID in a receipt belonging to the invoking tool task. The tool can return that ID without waiting for the supervisor to admit the child’s message. <Source file="packages/core/src/workers.ts" />
+
+This ordering gives the parent something stable to display immediately. It also separates “the assignment was saved” from “the child has started answering.” A supervisor that cannot admit the assignment records a failure and frees its slot. <Source file="packages/core/src/workers.ts" />
+
+<Aside>
+
+A follow-up keeps the child conversation and gives it a new title. Pilot uses the first 160 characters of the latest assignment after trimming whitespace. <Source file="packages/core/src/workers.ts" />
+
+</Aside>
+
+For a running task, `delegation_status` reports tools that have not finished and the last 1,024 UTF-16 code units of each retained output. This is a progress summary. Open the child transcript when you need the assignment and full recorded conversation. <Source file="packages/core/src/workers.ts" />
+
+## The slot pool bounds parallel work
+
+Several children can belong to one parent. Across the runtime, `pilot.delegation-slots` records active supervisor IDs. `maxConcurrentRuns`, default two, bounds that pool separately from top-level input admission. When the pool is full, another assignment returns a tool error. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+When the pool looks full, `assign()` checks the saved owners and removes missing or terminal tasks before refusing a slot. A normal settlement releases the owner’s slot in the same commit that records the final task status and signals waiters. A continuation must claim a slot again. <Source file="packages/core/src/workers.ts" />
+
+<Callout type="key" title="Concurrency does not provide filesystem isolation">
+
+Independent children share the workspace binding of the run that launched them. Use separate files or read-only assignments when work overlaps in time. Two active tasks can change the same file. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+
+</Callout>
+
+<DeepDive title="The receipt, generation, and submission identify different things">
+
+`pilot.delegation-assignment` is task-scoped and stores the child ID for one assignment tool invocation. A replay reads it before attempting another launch. The parent’s `delegations` record stores `owner` for the supervisor and `generation` for the assigning tool task. The supervisor admits with `requestId: 'delegate:' + key(w)`, where `key()` stringifies that generation. <Source file="packages/core/src/workers.ts" />
+
+Before a fresh `continue_delegate` can signal the supervisor, `workers.ts` compares the child’s <Term id="workspace-revision">workspace revision</Term> with `(parent.routineWorkspace ?? parent).workspaceRevision`. Switching away and back changes the counter even if the directory is the same. An interactive follow-up then needs a new task. A [routine](/handbook/routines/) still using the original revision can continue the old child. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+A follow-up signals `next-<generation>` on the existing supervisor before replacing the record’s generation with the new assigning tool ID. It clears the prior submission, error and collected artifacts, and saves the new prompt. If that signal cannot be delivered, the tool fails instead of claiming that the follow-up was accepted. The child ID stays the same. <Source file="packages/core/src/workers.ts" />
+
+In `start`, authorization, budget setup, child admission, saved submission ID, and the transition to the collect phase happen in one commit. In `collect`, it reads the submission receipt, records completed, failed, or stopped, and gathers artifact references. `finish()` copies the child’s `published` list to the parent in publication order, including files from earlier assignments. The supervisor then waits for the next assignment. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+</DeepDive>
+
+While a child waits for approval, its assignment remains active and retains its delegated-task slot. The parent can release its root admission slot by sleeping in `wait_delegate`, but that does not increase child capacity. Think of the two counts separately when deciding whether to launch another task or collect one already in progress. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+## Each assignment owns its clock
+
+<Figure caption="The same configuration key bounds two separate pools. Child time and turn limits are independent of the parent’s response." wide>
+  <Compare id="worker-budgets" title="Parent and child budgets" columns={[
+    { id: 'parent', label: 'Top-level response', layer: 'core' },
+    { id: 'child', label: 'Child assignment', layer: 'pi' }
+  ]} rows={[
+    { label: 'Initial time', cells: { parent: '20 minutes by default for each reply (`runtime.run_timeout_ms`).', child: '20 minutes by default for each assignment (`runtime.worker_timeout_ms`).' } },
+    { label: 'Tool rounds', cells: { parent: '50 with workspace capabilities, otherwise 20, unless runtime.max_turns overrides it.', child: 'runtime.worker_max_turns: 100 by default.' } },
+    { label: 'Capacity', cells: { parent: 'A top-level run takes no slot during approval waits or sleeping `wait_delegate` calls.', child: 'Separate delegated-task pool, bounded by runtime.max_concurrent_runs.' } },
+    { label: 'Stop parent', cells: { parent: 'Ends this response.', child: 'Keeps running. Cancel the assignment separately.' } }
+  ]} />
+</Figure>
+
+`beginBudget()` starts each child assignment with the current worker timeout, refreshes instructions and tools, and saves the current worker turn cap, lowered by an optional Core `AgentConfig.maxTurns`. It clears earlier timeout, tool-time, and closeout markers. `continue_delegate` therefore reuses the transcript while giving the next assignment a new budget. <Source file="packages/core/src/index.ts" />
+
+If you switch models between assignments, the next follow-up uses the parent’s model and thinking level, including Auto. If you change only the thinking level, the child keeps its own. To switch models, finish or cancel all active tasks first. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/provider-switch.test.ts" />
+
+If the model runs out of output space, the parent gets a warning and the text so far. The task counts as failed even when that text looks like an answer. The parent can inspect the result and use `continue_delegate` for the remaining checks. **Resume response** is available only in a top-level conversation. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/view.ts" />
+
+A turn limit works differently. A task can complete by using its reserved final reply to explain unfinished work. If the task reaches Pi’s hard turn limit, it fails. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
+
+<Aside>
+
+`worker_timeout_ms` accepts 1,000–3,600,000 milliseconds. `worker_max_turns` accepts 1–500. These host settings limit the assignment. Its transcript remains available for follow-ups. <Source file="packages/server/src/config.ts" />
+
+</Aside>
+
+`wait_delegate` reserves up to five minutes on the parent’s clock. Five minutes is also the default. While it sleeps, Core includes the reservation when checking expiry and does not count the parent as occupying a root run slot. When the parent wakes, it gets back the time it spent waiting, up to the amount reserved. A timeout reports the current child state and leaves the assignment running. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="Waiting credits time without merging the budgets">
+
+The parent’s `delegationWait` stores waiter task IDs, their end times, and a shared start and end. On wake, the handler adds elapsed time up to that end to the parent deadline, removes its waiter, and updates the remaining reservation. `finishWait()` asks Core to check the adjusted deadline. The child’s own deadline is separate throughout. <Source file="packages/core/src/workers.ts" />
+
+Even with a `done` receipt, a reply cut short at the model’s output limit makes the assignment `failed`. Otherwise a `done` receipt means `completed`. A cancellation marker makes an unsettled or aborted assignment `stopped`. Other unanswered receipts become `failed`. When the reason is an abort and the child’s own `timeLimit` marker is set, it reports the time-limit error. Cancellation after completion leaves the completed record unchanged. <Source file="packages/core/src/workers.ts" />
+
+Core observes Pi’s commits and keeps one deadline timer per chat. On wake, `checkRunDeadline()` reads the saved budget again. At startup it checks each chat with pending work before `harness.resume()`. If the parent’s time is up, a child with time left can still finish, and vice versa. A recovered reply gets no extra time for text already on screen. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+</DeepDive>
+
+## Approvals and cancellation stay attached to the child
+
+A child can ask for workspace approval while the parent continues working or is idle. Its request appears in the parent’s delegation row, with the child ID used when you decide it. The child pauses its budget for the approval. A parent waiting on that child can also suspend expiry while the child waits for you. Other children keep their own clocks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
+
+At creation a child can inherit a matching YOLO grant. At execution Core checks the parent’s delegation permission, then requires the parent and child to agree on both the workspace revision and YOLO scope for automatic approval. That comparison uses the parent chat’s own revision. A scheduled run in an earlier workspace cannot revive a child’s old grant. <Source file="packages/core/src/index.ts" />
+
+`cancel_delegate` and the parent’s HTTP cancellation endpoint both save a cancellation marker and wake the supervisor. The HTTP request must name the assignment you saw. If a follow-up has already started, Pilot returns 409 so you can review it before cancelling. The supervisor aborts the child’s active assignment and records the outcome. A separately managed service in the workspace can keep running. <Source file="packages/core/src/workers.ts" />
+
+<Callout type="try" title="Read the continuation recovery case">
+
+Open `packages/core/test/delegation.test.ts` and find the follow-up-after-restart case. It opens the same store with new instructions and a different tool, continues the saved child, and verifies the original child ID, both assignment messages, and preserved thinking level. Trace those assertions back to `beginBudget()` without starting Pilot. <Source file="packages/core/test/delegation.test.ts" />
+
+</Callout>
+
+Disabling a location also marks active delegated work there as stopping and aborts owned live runs, even if the parent is idle. The child’s transcript remains available. [Configuration, annotated](/handbook/configuration/) shows the runtime limits and the host list that enables delegation. <Source file="packages/core/src/index.ts" />
+
+<Recap>
+
+- A conversation-owned supervisor keeps one child alive across parent response stops and restarts.
+- Children share a limited number of slots. Each assignment gets its own time and turn limits.
+- A follow-up refreshes tools and limits and uses the parent’s current model. The supervisor handles saved cancellation requests.
+
+</Recap>
+
+<Quiz questions={[
+  { q: 'The assignment tool replays after a crash. What prevents a duplicate child?', options: ['The browser remembers its title', 'A task-scoped assignment receipt already contains the child ID', 'The model repeats the same wording'], answer: 1, why: 'assign checks the saved receipt before creating another supervisor or claiming a slot.' },
+  { q: 'A child finishes and you want one more check without switching workspaces. Which operation retains its context?', options: ['delegate with the original text', 'continue_delegate with the existing ID', 'Resume response directly on the child'], answer: 1, why: 'Continuation reuses the child conversation and workspace with a new assignment budget.' },
+  { q: 'The cancellation endpoint replies, then Pilot restarts. What keeps cancellation from being lost?', options: ['A browser retry is mandatory', 'Cancellation is only in memory', 'The marker and supervisor signal were committed together'], answer: 2, why: 'The supervisor sees the persisted cancellation and aborts the child before collecting the result.' }
+]} />

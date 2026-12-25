@@ -1,0 +1,171 @@
+---
+terms:
+  - id: host
+    term: Host
+    definition: The computer running the Pilot server process.
+  - id: agent-settings
+    term: Agent settings
+    definition: The shared instructions and defaults Pilot uses to configure a conversation.
+---
+
+export const firstChat = {
+  lanes: [
+    { id: 'terminal', label: 'Terminal', layer: 'server' },
+    { id: 'pilot', label: 'Pilot', layer: 'server' },
+    { id: 'browser', label: 'Browser', layer: 'browser' }
+  ],
+  steps: [
+    { from: 'terminal', to: 'pilot', label: 'pnpm dev', title: 'Start Pilot', body: 'The development command builds the browser files. It starts the server and watches for changes to the server and the page.' },
+    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Go to `http://127.0.0.1:1969`. With the default settings, sign in using the token from `data/access-token`.' },
+    { from: 'browser', to: 'pilot', label: 'Send text', title: 'Start a Local echo chat', body: 'Check that the model button says **Local echo**. Type a line and press **Send**. With no files attached, the browser sends the chat settings and the first message together.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Accept', title: 'Pilot saves the message', body: 'Pilot records the line and the work of answering it on the host.' },
+    { from: 'pilot', to: 'browser', kind: 'reply', label: 'Receipt', title: 'The browser gets a chat to watch', body: 'The receipt includes a snapshot of the conversation with its ID.' },
+    { from: 'browser', to: 'pilot', label: 'Watch chat', title: 'Start watching the conversation', body: 'The browser uses the ID to open a stream. The first update tells it how far the reply has come.' },
+    { from: 'pilot', to: 'browser', kind: 'event', label: 'Reply', title: 'See your words come back', body: 'Local echo prefixes your message text with `Local echo:`. The server sends the browser the conversation as it changes.' }
+  ]
+};
+
+export const capabilities = {
+  columns: [{ id: 'ask', label: 'Try asking for' }, { id: 'job', label: 'What it does' }],
+  rows: [
+    { label: 'Writing', cells: { ask: 'A clearer project update', job: 'Writes and plans in the same conversation.' } },
+    { label: 'Coding', cells: { ask: 'A fix for the code you pasted', job: 'Works with supplied code or a project you give it access to.' } },
+    { label: 'Review', cells: { ask: 'A review of an attached patch', job: 'Looks for regressions and points to their locations.' } },
+    { label: 'Diagnostics', cells: { ask: 'A check on disk space', job: 'Uses enabled diagnostics on the host when the model can call tools.' } }
+  ]
+};
+
+<Lede>
+
+Open a browser tab, type a line, and press Send. The reply can come from a model online, or from a tiny echo model on the computer in front of you. Either way, Pilot keeps the conversation. When you come back tomorrow, you can open the same chat.
+
+</Lede>
+
+<Learn>
+
+- Send your first message with Local echo
+- Know what stays when you leave the tab
+- Choose a model and understand what it receives
+
+</Learn>
+
+## Your first chat can stay on your machine
+
+<Figure caption="Follow a first chat from the terminal to a reply. With Local echo, the whole exchange can take place on one computer." wide>
+  <Walkthrough id="first-chat" title="From a checkout to a reply" {...firstChat} />
+</Figure>
+
+Pilot is a chat workspace you run yourself. You open it in a browser, but the computer running Pilot has the job of answering messages and keeping the history. That computer is the <Term id="host">host</Term>. One long-lived Node.js process serves the page, coordinates model and tool calls, and keeps conversation data in a private directory. [Where everything lives and runs](/handbook/where-everything-lives/) takes you through those places. <Source file="packages/server/src/host.ts" />
+
+<Aside>
+
+Use Node.js 26.13.1 or a later release in the Node 26 series and pnpm 12.30.1 for this checkout. <Source file="package.json" />
+
+</Aside>
+
+<Callout type="try" title="Send a line to Local echo">
+
+In a terminal, get Pilot and start the development server.
+
+```sh
+git clone https://github.com/starbayhq/pilot.git
+cd pilot
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open `http://127.0.0.1:1969`. Unlock Pilot with the token from `data/access-token` in your checkout. A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="README.md" />
+
+</Callout>
+
+The reply reads `Local echo: The price list is ready`. The host made that reply itself. You can check the connection and the saved history this way before you give Pilot a model account. <Source file="packages/core/src/models.ts" />
+
+For an answer in the model’s own words, open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**. You can also [configure models](/handbook/agent-and-models/) with keys for OpenAI, DeepSeek, Claude, Gemini or OpenRouter, or use a paid OpenCode Go plan for interactive chat. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+
+<Callout type="key" title="What goes to a provider">
+
+An online model receives your request and the material Pilot uses to answer it, which can include earlier messages, file contents and tool results. When Pilot searches the web, the query can go to the model provider or to Exa. To read a public page, Pilot can send its address to Jina Reader. [Web access](/handbook/tools-and-extensions/) explains the choices. <Source file="README.md" />
+
+</Callout>
+
+Pilot is built for one operator. Signing in from a second browser gives you another view of the same workspace. The server listens only on loopback, an address on the host itself, and serves HTTP. To reach it from another device over HTTPS, put a proxy in front of it and set `server.origin` to the public HTTPS origin. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/app.ts" />
+
+Try keeping a line from the reply. Select the text. **Quote** puts it above your draft, and **Save note** keeps it in the notebook. Open **Notes** in another chat and follow the link in the note back to the original message. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) supplies the Markdown notebook and the panel that shows your model in a new chat. Pilot enables both by default. <Source file="tests/browser/eclipse.spec.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+
+You can also ask a question from your phone in a private message to a [Telegram bot](/handbook/telegram/) you configure. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. If a question needs a workspace approval, open that chat to decide. <Source file="packages/core/src/direct-messages.ts" /> <Source file="docs/server.md" />
+
+To run without file watchers, stop the development server, run `pnpm build` and then `pnpm start`. The build produces a server bundle and the browser files. The second command starts `packages/server/dist/server.mjs`. Both ways of starting use the same data directory with the same configuration. <Source file="package.json" />
+
+<DeepDive title="What starts when you run pnpm dev">
+
+The root script runs the web build first, then starts the server and web watch scripts in parallel. The web watch script rebuilds the files Hono serves, and a browser refresh loads those files. The server’s watch script starts `start.mjs` from the repository root. This keeps the same web output directory in use whether you start the watchers or build the web client once and run `pnpm start`. <Source file="package.json" /> <Source file="packages/server/package.json" /> <Source file="packages/web/package.json" />
+
+The config loader defaults to token mode and port 1969. After it opens the runtime, the host loads or creates the token and hands it to the app before listening. The token loader uses an exclusive create so later starts can reuse the existing file. Local echo comes from Pi AI’s faux provider, with a response function supplied by Pilot. That function adds `Local echo:` before the text of the latest user message. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/core/src/models.ts" />
+
+The login route issues a browser cookie after it verifies the token. Other protected API routes look up the session named by that cookie. You can therefore reload the page without pasting the token for every request. Starting a new server process clears its sign-in sessions. Sign in again with the same token file. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/auth.ts" />
+
+</DeepDive>
+
+## The chat stays when the tab goes away
+
+<Callout type="key" title="You can come back to the same chat">
+
+Once Pilot accepts your message, the browser can go away. The reply can finish on the server, and the saved conversation survives a server restart.
+
+</Callout>
+
+To see the difference, type a draft in a second chat and reload that tab before pressing Send. The browser can restore the draft from its own storage. It becomes part of the server’s conversation history only after Pilot accepts it. <Source file="packages/web/src/lib/drafts.ts" /> <Source file="packages/core/src/index.ts" />
+
+Wait for Pilot to accept your message, then close the tab. When you reopen Pilot, you can find the chat in the workspace and read the reply. Pilot records the message and the work of answering it together. If the server itself stops during a reply, a new process can recover unfinished work that is still within its deadline. [Durable by default](/handbook/durable-by-default/) follows what gets saved and how Pilot decides what to pick up. <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="What the reconnect and restart tests look for">
+
+The API test closes its stream after the run starts. It opens a fresh stream and waits for the saved answer, then compares the messages against a separate request for the conversation. The stream is a way of following the conversation. Its lifetime is separate from the lifetime of the work the server accepted. <Source file="packages/server/test/app.test.ts" />
+
+The recovery test goes further. It kills a child process during a model call, then opens the same store in a fresh process. The test checks that work resumes and that retrying a send keeps its original receipt. Recovery still has a deadline to honor. Pilot checks which replies have run out of time before it lets the model pick up the remaining work. <Source file="tests/recovery-worker.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## Pick a job for Pilot
+
+<Figure caption="The model you choose and the tools you enable determine which jobs Pilot can take on." wide>
+  <Compare id="first-capabilities" title="Four jobs for Pilot" {...capabilities} />
+</Figure>
+
+Pilot uses one set of <Term id="agent-settings">agent settings</Term>, with instructions in `agents/chat.md`. Use the same chat to ask for help with writing or a project, or to inspect the host with its enabled diagnostics. Click the model name in the composer to change the model or reasoning effort. Workspace controls choose where project tools run. <Source file="agents/chat.md" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+
+For project work, the signed-in owner enables a <Term id="workspace-location">location</Term> in **Settings → Workspace**. Pilot can work on the host with **This machine**, connect to a development account with **SSH machine**, or work in a container with **Docker**. Local commands run as the Pilot service user and can read its files, including chats and the saved model login. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+The first Send saves your choice with the chat. Later, when the work is finished, open **Workspace** beside the chat title to [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). You keep the conversation. The files stay where you worked on them. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+
+With **Docker**, the shell runs without network access. Pilot can use separately enabled web tools for public documentation. [Where everything lives and runs](/handbook/where-everything-lives/#project-files-live-where-the-tools-run) follows those paths. <Source file="packages/server/src/project-shell.ts" /> <Source file="agents/chat.md" />
+
+<Aside>
+
+For a review, start with an attached patch. You can give Pilot that material without opening a project folder to it. <Source file="agents/chat.md" />
+
+</Aside>
+
+## Where to go from here
+
+You have a chat and a way to reach it. What if you remember a line from a reply but forget which chat it was in? [Using Pilot](/handbook/using-pilot/) walks you through a day in the workspace, from finding a chat to deciding what Pilot should do next.
+
+<Aside>
+
+Curious about the code? Start with [The cast](/handbook/the-cast/) for a guide to the parts of Pilot and [A tour of the repository](/handbook/tour-of-the-repo/) to find them in your checkout.
+
+</Aside>
+
+<Recap>
+
+- Pilot keeps your conversations in a workspace you run yourself.
+- Local echo lets you try the chat with no model account.
+- When you use an online model, the provider receives your question and the context Pilot sends with it.
+
+</Recap>
+
+<Quiz questions={[
+  {q: 'You want to check your new workspace before signing up for a model provider. What do you choose?', options: ['Local echo', 'A second browser', 'A different theme'], answer: 0, why: 'Local echo replies on the host. It lets you exercise the chat without a model account.'},
+  {q: 'You close the tab after Pilot accepts a message. Who can finish the answer?', options: ['The closed tab', 'The Pilot server', 'A browser extension'], answer: 1, why: 'The server keeps the accepted work. You can reopen the conversation later.'},
+  {q: 'You have a patch to review and a bug to fix. How do you ask Pilot to do both?', options: ['Install a specialist first', 'Start a separate server for each task', 'Ask Pilot in the same chat'], answer: 2, why: 'The same agent handles review and coding, using supplied material and the tools available in the conversation.'}
+]} />

@@ -1,0 +1,11 @@
+---
+import Chapter from '../../layouts/Chapter.astro';
+import { Content, getHeadings } from '../../content/examples/style-guide.mdx';
+import source from '../../content/examples/style-guide.mdx?raw';
+import { components } from '../../components/mdx';
+import { readingTime } from '../../lib/words';
+
+---
+<Chapter title="Style guide" summary="Everything a chapter can use, on one page." headings={getHeadings()} minutes={readingTime(source)}>
+  <Content components={components} />
+</Chapter>

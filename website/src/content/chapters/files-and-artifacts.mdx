@@ -1,0 +1,244 @@
+---
+terms:
+  - id: web-artifact
+    term: Web artifact
+    definition: A self-contained HTML document Pilot publishes in a chat for you to preview or download.
+  - id: content-security-policy
+    term: Content Security Policy
+    definition: Rules a web server sends to tell the browser which resources a document can load and what actions it can take.
+---
+
+export const pdfTrip = {
+  lanes: [
+    { id: 'tab', label: 'Browser', layer: 'browser' },
+    { id: 'host', label: 'Server', layer: 'server', sub: 'app.ts' },
+    { id: 'core', label: 'Core', layer: 'core' },
+    { id: 'pdf', label: 'PDF worker', layer: 'server', sub: 'pdf-worker.ts' },
+    { id: 'pi', label: 'Pi Durable', layer: 'pi' },
+    { id: 'disk', label: 'Disk', layer: 'store' }
+  ],
+  steps: [
+    { from: 'tab', to: 'tab', kind: 'self', label: 'Attach PDF', title: 'The draft holds the file', body: 'The browser recognizes the PDF. Press Send to start the upload.' },
+    { from: 'tab', to: 'host', label: 'POST /uploads', title: 'The browser sends raw bytes', body: 'The server checks the filename and compares the declared type with the signature in the bytes.' },
+    { from: 'host', to: 'disk', kind: 'store', label: 'Save original', title: 'The original gets its own directory', body: 'The server writes `original` and `metadata.json` under `uploads/<uuid>/` in the data directory.' },
+    { from: 'host', to: 'tab', kind: 'reply', label: 'Upload ID', title: 'The draft keeps the upload ID', body: 'If Send needs another try, the browser can refer to the same original.' },
+    { from: 'tab', to: 'host', label: 'POST /messages', title: 'The message refers to the upload', body: 'The message carries the prompt, its request ID, the expected model and an ordered `attachments` list.' },
+    { from: 'host', to: 'core', label: 'First check', title: 'Core checks the chat and model', body: 'Core looks for a prior receipt first. For a new message it checks the chat, model, capacity and any workspace revision, then leaves the queue with the selected model and its image capability.' },
+    { from: 'core', to: 'host', label: 'Prepare uploads', title: 'The upload service checks the original', body: 'Outside the admission queue, the service reads the upload metadata and checks the batch size.' },
+    { from: 'host', to: 'pdf', label: 'Fork PDF worker', title: 'A separate process opens the original', body: 'The worker extracts selectable text and renders pages if the model accepts images.' },
+    { from: 'pdf', to: 'host', kind: 'reply', label: 'Page parts', title: 'The worker returns prepared content', body: 'The upload service adds the filename label and counts it with the page text and image data against the batch limit.' },
+    { from: 'host', to: 'core', kind: 'reply', label: 'Prepared upload', title: 'Core checks the chat again', body: 'Core checks the returned IDs and their order, then takes another turn in the admission queue. In this example the same model is still selected.' },
+    { from: 'core', to: 'pi', label: 'Admit input', title: 'Core hands Pi the prepared parts', body: 'Core supplies the prepared model input and display fields that record the original’s ID and the PDF mode.' },
+    { from: 'pi', to: 'disk', kind: 'store', label: 'Commit input', title: 'The conversation keeps the prepared parts', body: 'Pi Durable saves the entry and the work to answer it in `durable.sqlite`.' },
+    { from: 'core', to: 'host', kind: 'reply', label: 'Submission ID', title: 'Core returns the receipt reference', body: 'Core arms the run deadline after the commit and returns the submission ID and request ID.' },
+    { from: 'host', to: 'tab', kind: 'reply', label: '202 Accepted', title: 'The browser can clear the sent draft', body: 'The response acknowledges admission. The reply itself arrives through the conversation stream.' }
+  ]
+};
+
+export const pdfModes = {
+  columns: [
+    { id: 'text', label: 'Text-only model' },
+    { id: 'image', label: 'Image-capable model' }
+  ],
+  rows: [
+    { label: 'Page with selectable text', cells: { text: 'Numbered page text', image: 'Numbered page text and a rendered page image' } },
+    { label: 'Scan with no selectable text anywhere', cells: { text: 'Preparation rejects the PDF', image: 'Page images with `[No selectable text on this page.]` for each page' } },
+    { label: 'Standalone screenshot', cells: { text: 'The composer disables Send. The server also rejects the image during preparation.', image: 'Prepared image content' } }
+  ]
+};
+
+export const previewPolicy = [
+  { text: 'sandbox', id: 'sandbox', label: 'Frame permissions', body: 'Scripts, form controls, and modal dialogs work. Without `allow-same-origin`, the frame gets a separate, opaque origin.' },
+  { text: ' allow-scripts allow-forms allow-modals; ' },
+  { text: "default-src 'none';", id: 'default', label: 'Resource defaults', body: 'The default blocks external subresources and connections such as fetch and WebSocket. WebRTC falls outside this policy.' },
+  { text: ' ' },
+  { text: 'script-src', id: 'code', label: 'Local code', body: 'The document can run inline scripts, use eval and WebAssembly, and supply inline styles.' },
+  { text: " 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; " },
+  { text: 'img-src', id: 'assets', label: 'Embedded assets', body: 'Images and media can use data or blob URLs. Fonts can use data URLs, and workers can use blob URLs.' },
+  { text: ' data: blob:; media-src data: blob:; font-src data:; worker-src blob:; ' },
+  { text: "form-action 'none';", id: 'document', label: 'Document rules', body: 'JavaScript can handle a form inside the frame. The browser blocks form submissions and prevents the document from setting a base URL.' },
+  { text: " base-uri 'none'; " },
+  { text: "frame-ancestors 'self'", id: 'parents', label: 'Allowed parents', body: 'The browser checks who embeds the preview. The server also checks for a same-origin iframe request.' }
+];
+
+<Lede>
+
+You drop a PDF into a chat, ask for a calculator based on a table inside it, and get a card with a preview. In a Pilot chat, you can ask for a report or Git patch from the project and get a card that downloads the file. The PDF takes one route into the conversation. The calculator and the project file take two routes out.
+
+</Lede>
+
+<Learn>
+
+- Follow a file from the composer into the material the model receives.
+- Tell what changes when the selected model can look at images.
+- Ask Pilot to publish a project file and find the saved download.
+- Trace a published HTML document from the conversation to its preview.
+
+</Learn>
+
+## A PDF is uploaded before the message is sent
+
+<Figure caption="Follow the original to the upload directory, then follow the prepared pages to the conversation. The upload ID connects the two paths." wide>
+  <Walkthrough id="pdf-trip" title="Sending a PDF from an existing chat" {...pdfTrip} />
+</Figure>
+
+Drop a file into the composer and the browser decides how to send it. `attachments.ts` recognizes PDFs and PNG, JPEG, GIF, and WebP images by the reported file type, falling back to the extension when the type is missing or generic. Those files wait in the draft for Send. Other files have to decode as UTF-8 text and pass a check for binary control characters before they can join the draft. <Source file="packages/web/src/lib/attachments.ts" />
+
+<Aside>
+
+UTF-8 is a way of encoding text as bytes. A filename ending in `.txt` still has to pass the browser’s decoder.
+
+</Aside>
+
+Before you send, open an image thumbnail to check the attachment. For a PDF, the composer tells you whether the model can also see the pages as images. Press **Send** and the browser creates the chat if needed, then uploads each PDF or image. You can follow the count or choose **Cancel upload**. <Source file="packages/web/src/lib/ComposerInput.svelte" />
+
+Each `POST /api/v1/uploads` returns an ID. The message request combines those IDs with inline text files as `{name, text}` in a single `attachments` list. The transcript and the model see your files in the order you picked them. Pilot puts a quoted filename above each text file and wraps the contents in matching tags. <Source file="packages/core/src/attachments.ts" />
+
+<Aside>
+
+Each uploaded image or PDF can be up to 10 MiB. A message can reference up to four of those originals totaling 20 MiB. Your prompt and formatted text files share a budget of 32,768 UTF-16 code units, including file headings and separators. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+A successful upload is a saved original. The message still has to make it through [admission](/handbook/the-core-runtime/#admission), the step that accepts it for a reply. The browser keeps the upload ID so a retry can use the copy already on the host. If Pilot already accepted the exact message under that request ID, core can return the original receipt before opening any of its files. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
+
+<DeepDive title="What the upload route checks before it writes">
+
+The browser sends two neighboring uploads together when they total at most 1 MiB. An upload gets 30 seconds plus a second per 40 KiB of the batch, rounded up. The message itself gets 30 seconds plus 20 per upload. If it times out, check the chat before retrying. The host may already have accepted it. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+`POST /api/v1/uploads` takes the raw request body, the URL-encoded `X-Filename` header, and `Content-Type`. `save()` decodes and trims the filename, rejecting an empty name, a name over 255 UTF-16 code units, ASCII control characters, and either kind of slash. It checks the 10 MiB limit and compares the declared type against recognizable bytes at the start of the file. An image also needs readable, positive dimensions within 32 megapixels. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+The filename stays in `metadata.json`, alongside the ID, detected type, and byte size. The generated UUID names the directory, and the bytes go in `original`. If saving the pair fails, `save()` removes the directory. The signed-in `GET /api/v1/uploads/:id` route serves the original by ID, without a chat-specific ownership check. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/app.ts" />
+
+</DeepDive>
+
+## The model gets prepared content
+
+<Figure caption="Compare what Pilot prepares for the same file, assuming it passes the size and decoding checks.">
+  <Compare id="pdf-modes" title="What reaches the model" {...pdfModes} />
+</Figure>
+
+Ask a text-only model to explain a PDF with selectable text and Pilot sends the text in page order. If the model accepts images, Pilot also renders each page, so the model gets the layout of the table as well as the words in it. A scan may contain no selectable text at all. In that case the text-only request fails during preparation, while an image-capable model can receive the rendered pages. <Source file="packages/server/src/pdf-worker.ts" />
+
+<Callout type="gotcha" title="A screenshot needs an image-capable model">
+
+Attach a screenshot with a text-only model selected and the composer disables Send. The upload route can store the original independently of any model, so the server checks model support again when preparing a message that refers to it. <Source file="tests/browser/chat.spec.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+</Callout>
+
+A PDF can take time to open and render. Core checks whether the chat can take a message and whether the model accepts images, then lets go of the admission queue before preparing the files. Another chat can take its turn during that work. On the way back in, Core checks again. If another tab changed the model or the <Term id="workspace-revision">workspace revision</Term>, you get HTTP 409. Check the destination before sending again. Once the message is accepted, the server responds with HTTP 202 and the submission and request IDs. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/app.ts" />
+
+<Callout type="key" title="The original and the model input have different jobs">
+
+The original is what you can open again from the transcript. The prepared parts are saved with the accepted message in `durable.sqlite`, so later model calls and recovery can use them from the conversation store. The transcript tells you when Pilot resized an image, turned it upright or took a still frame. If only some pages of a PDF had text, you see a count such as **Text from 2 of 3 pages**. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
+
+</Callout>
+
+<DeepDive title="How preparation stays outside the admission lock">
+
+Even if the client omits `expectedModel`, Core saves the model from the first check for the second. Switching between two image-capable models also interrupts a fresh send. The upload service allows two batches at once and returns HTTP 429 if both slots are in use. It prepares each batch’s files in order. The 12 MiB limit counts the UTF-8 bytes of every text part, including each `File: ` label and filename, plus the length of each base64 image. Crossing the limit returns HTTP 413. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+For a standalone image, `uploads.ts` asks the shared `pi-images` processor for at most 2,000 pixels per side and 2 MiB of base64. Orientation information counts for PNG and JPEG images. Animated GIF, WebP and PNG uploads reach the model as still images. The transcript link opens the original animation. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
+
+```ts title="packages/core/src/index.ts" source
+for (;;) {
+  const result = await exclusive(admit);
+  if (result.id !== undefined) {
+    // …
+    return { id: String(result.id), requestId, ...(snapshot && { snapshot }),
+      ...(steerId === undefined && result.entry && { messageId: result.entry + '.0' }) };
+  }
+  // …
+  expectedModel = result.model;
+  files = await result.prepare();
+  if (files.length !== attachmentIds.length ||
+      files.some((file, i) => file.id !== attachmentIds[i])) {
+    throw new Error('Prepared uploads differ from the originals.');
+  }
+}
+```
+
+Each PDF gets a forked Node.js process with an empty environment and Node permissions that restrict JavaScript filesystem reads. The parent sets a 256 MiB V8 old-space limit and kills the child if it takes longer than 20 seconds. A thread in the child samples resident memory every 25 milliseconds and kills the child above 1 GiB. That second check covers memory outside the JavaScript heap, including native canvas allocations. <Source file="packages/server/src/pdf.ts" /> <Source file="packages/server/src/pdf-worker.ts" />
+
+A document can have up to 12 pages and a budget of 32,768 UTF-16 code units for selectable text. Each page must fit in the remaining budget before trimming. The worker then deducts the trimmed text. Rendered pages scale to 1,536 pixels on the longer edge. The worker tries PNG for pages with enough matching neighboring pixels and keeps it if it fits within 512 KiB. Otherwise it uses JPEG. The base64 image data has a 3 MiB ceiling per page and a 6 MiB ceiling per PDF. <Source file="packages/server/src/pdf-worker.ts" />
+
+</DeepDive>
+
+<Callout type="try" title="Compare the two PDF modes">
+
+Use a one-page PDF with selectable text that you’re comfortable sending to the model. In a chat with a text-only model, attach it and ask for the headings. After Send, look for **Page text only** on the saved attachment. Try the same PDF with an image-capable model and look for **Page text and images**. Both attachment links still open the original PDF. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/web/src/lib/SentMessage.svelte" />
+
+</Callout>
+
+## Pilot publishes a copy of a project file
+
+Ask Pilot to save a report in the selected project and attach it to the chat. With `pilot.coding` available in that workspace, Pilot calls `publish_file` with a project-relative path such as `out/report.csv`. Publication waits for [approval](/handbook/approvals-and-yolo/) unless a matching YOLO grant covers it. The tool reads an existing regular file of up to 512 KiB and saves its bytes with the filename, `report.csv` in this example. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/index.ts" />
+
+Click **Download file** on the card to retrieve that saved copy. You can still download it after the workspace file has changed or been deleted. If Pilot publishes a correction with `revises` set to the first file’s artifact ID, the new card says **Download updated file**. Both cards stay available. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/web/src/lib/WebArtifact.svelte" />
+
+For a Git patch, ask Pilot to include new files, verify the patch and attach it. If the chat has no project, you can ask for the diff in the reply instead.
+
+If the turn limit arrives after publication, the patch stays available to download and [**Resume response**](/handbook/the-core-runtime/#the-last-outcome-determines-what-you-can-resume) can continue verification in the same top-level chat. <Source file="tests/browser/patch-delivery.spec.ts" />
+
+<DeepDive title="What the publisher accepts from the selected project">
+
+`publish_file` rejects absolute paths and any `..` component. It checks that the path is well-formed Unicode and that its basename contains no backslashes or Unicode control or format characters. The shared `project-files.mjs` worker checks the resolved project path, rejects `.git` components regardless of case, and requires real directories and a single-link regular file. It rejects reads if the byte count, size, or change time indicates that the file changed during the read. Core saves the bytes as base64 in a `pilot.file-artifact` entry, so binary files and text files both retain their original bytes. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+</DeepDive>
+
+## Web artifacts carry HTML for a preview
+
+When Pilot has access to `publish_web_artifact`, it can save a self-contained HTML document of up to 64 KiB as a <Term id="web-artifact">web artifact</Term>. The card offers **Open preview** and **Download HTML**. Ask for a larger input field and Pilot can use `read_web_artifact` to recover the HTML, then publish a new entry with `revises` pointing to the old ID. An `.html` file published through `publish_file` gets a file download card. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/web/src/lib/WebArtifact.svelte" />
+
+<Callout type="plain" title="Two cards for two versions">
+
+Think of the revision as a second marked-up copy on the desk. Pilot saves it as a new entry and writes the earlier entry’s ID on it. The first copy stays where you found it.
+
+</Callout>
+
+Each time a delegated task publishes a file or web artifact, Pilot records the reference on the child chat. Its supervisor collects those references when the assignment ends. They appear with the child in the parent snapshot and in status or wait results, including after a failed assignment that already published something. Pilot follows the ownership chain to the root chat for artifact lookup. You can revise only an artifact of the same kind from that chat or its delegated tasks. `read_web_artifact` returns HTML and rejects file IDs. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+
+<Aside>
+
+The artifact ID is the ID of its immutable conversation entry in `durable.sqlite`. The HTML limit counts UTF-8 bytes. <Source file="packages/core/src/web-artifacts.ts" />
+
+</Aside>
+
+<DeepDive title="Why retrying a publish call keeps the same artifact ID">
+
+`saveArtifact()` commits either kind of entry and saves its ID in the task’s `pilot.published-artifact` document in the same transaction. On replay after that commit, `publishProjectFile()` finds the saved ID before trying to read the workspace file. The transcript projection emits card metadata, including `kind: 'file'` for a project file. For the web artifact tools, it strips the HTML argument from displayed publish calls and substitutes a short label for successful reads. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/core/src/view.ts" />
+
+</DeepDive>
+
+## Opening a preview creates a frame
+
+<Figure caption="Scroll across the exact header value or step through the annotations to see what each directive controls." wide>
+  <Anatomy id="preview-policy" title="The policy for an HTML artifact preview" lang="text" parts={previewPolicy}
+    source={{ file: 'packages/server/src/app.ts' }} />
+</Figure>
+
+Click **Open preview** and `WebArtifact.svelte` creates an iframe, a document inside the chat page. The signed-in preview route checks for a same-origin iframe request and returns the HTML with a <Term id="content-security-policy">Content Security Policy</Term>. That policy lets the calculator run its inline code while restricting where it can load resources. Close the preview and Svelte removes the frame. **Download HTML** uses a separate route that sends the source as a plain-text attachment with an `.html` filename. The preview policy applies to the frame. Open the downloaded file and the application you use determines how its code runs. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/server/src/app.ts" />
+
+The frame’s sandbox gives it an *opaque origin*, an identity separate from the signed-in chat page. The policy blocks ordinary fetches and external subresources. It leaves WebRTC, a browser feature for direct connections between devices, available where the browser permits it. A preview can use those connections to send data it already has, including text typed into it. [The security model](/handbook/the-security-model/) follows the browser boundary in full. <Source file="packages/server/src/app.ts" />
+
+What happens when the prompt comes from a calendar instead of the composer? [Routines](/handbook/routines/) follows a message that Pilot sends while the browser is closed.
+
+<Recap>
+
+- A message carries text files inline and refers to uploaded images and PDFs by ID.
+- Preparation runs outside the admission queue. The accepted conversation entry keeps the prepared model input.
+- Publishing a project file saves its bytes for download. Publishing a web artifact saves HTML you can download or run in a sandboxed preview.
+
+</Recap>
+
+<Quiz id="files-quiz" questions={[
+  { q: 'A PDF uploads, but Send fails on a text-only model. The PDF is a scan with no selectable text. What changes if you retry with an image-capable model?',
+    options: ['The upload now has selectable text', 'The PDF worker can supply page images from the same original', 'The browser sends the original PDF directly to the provider'],
+    answer: 1, why: 'The original can stay the same. The active model determines which parts the host prepares.' },
+  { q: 'Another chat sends a message while your PDF pages render. What lets that chat proceed?',
+    options: ['Preparation runs outside the admission queue', 'PDF messages bypass admission', 'The PDF worker admits messages itself'],
+    answer: 0, why: 'Core releases its place after the first check, then comes back to recheck the chat before committing the prepared input.' },
+  { q: 'Pilot publishes a patch, publishes a correction, then deletes the workspace file. What does the first card download?',
+    options: ['The corrected patch', 'The original patch', 'Nothing once the workspace file is gone'],
+    answer: 1, why: 'Publishing a revision appends a new entry. Each download uses the bytes saved with its own artifact ID.' }
+]} />

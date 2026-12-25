@@ -1,0 +1,167 @@
+---
+import { Image } from 'astro:assets';
+import { Code } from 'astro-expressive-code/components';
+import Page from '../layouts/Page.astro';
+import Hero from '../components/home/Hero.astro';
+import Palettes from '../components/home/Palettes.astro';
+import Night from '../components/home/Night.astro';
+import Boundary from '../components/home/Boundary.astro';
+import Commands from '../components/home/Commands.astro';
+import Plate from '../components/site/Plate.astro';
+import { handbook, pagePath, partPath, parts } from '../data/handbook';
+import { inPilot } from '../data/site';
+import phoneDark from '../assets/screenshots/approval-dark.webp';
+import phoneLight from '../assets/screenshots/approval-light.webp';
+import welcome from '../assets/screenshots/welcome.png';
+import notes from '../assets/screenshots/notes.png';
+
+const asks = [
+  { say: 'What’s taking the most RAM?', does: 'Looks at the machine it runs on. These checks only read.' },
+  { say: 'Every morning at 7, post the top 15 Hacker News stories in this chat.', does: 'Confirms the schedule with you, then runs it on the server while your browser is closed.' },
+  { say: 'Check Caddy every five minutes and tell me when it goes down or comes back.', does: 'Watches the service, and calls the model only when something changes.' },
+  { say: 'Where is this function called?', does: 'Searches the project you select. By default, Pilot asks before it runs a shell command.' },
+  { say: 'Make me a tip calculator.', does: 'Builds a small web page that you open in a sandboxed preview or download.' }
+];
+const clock = `export default {
+  name: 'example.clock',
+  tools: [{
+    name: 'current_time',
+    description: 'Get the current UTC date and time.',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    async execute() {
+      return { output: [{ type: 'text', text: new Date().toISOString() }] };
+    }
+  }]
+};`;
+const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the tests, with the buttons Approve and Deny.';
+---
+<Page picture>
+  <main id="main">
+    <Hero />
+
+    <div class="wrap"><Palettes /></div>
+
+    <section class="wrap split night">
+      <div class="words">
+        <h2>Close the tab. <br />It keeps working.</h2>
+        <p>Pilot runs on your machine. It saves each step in a database, so even if the server restarts, Pilot can pick up an unfinished reply.</p>
+        <p>We test this by stopping the server in the middle of a reply and again during a tool call.</p>
+        <p><a href={pagePath('durable-by-default')}>How a reply survives a restart</a></p>
+      </div>
+      <Night />
+    </section>
+
+    <section class="wrap">
+      <h2>Things to ask</h2>
+      <dl class="asks">
+        {asks.map(ask => <div><dt>“{ask.say}”</dt><dd>{ask.does}</dd></div>)}
+      </dl>
+    </section>
+
+    <section class="wrap split phone">
+      <div class="words">
+        <h2>It asks. <br />You decide.</h2>
+        <p>By default, Pilot asks before it edits a project file or runs a shell command. The sidebar shows you which chat needs a decision.</p>
+        <p>If you run Pilot on a server, you can review the request from your phone. You can also turn on automatic approvals for a chat.</p>
+        <p><a href={pagePath('approvals-and-yolo')}>What needs your approval</a></p>
+      </div>
+      <div class="device">
+        <Image class="for-light" src={phoneLight} alt={phoneAlt} widths={[412, 824]} sizes="21rem" loading="lazy" />
+        <Image class="for-dark" src={phoneDark} alt={phoneAlt} widths={[412, 824]} sizes="21rem" loading="lazy" />
+      </div>
+    </section>
+
+    <section class="wrap split">
+      <div class="words">
+        <h2>Your machine, your model</h2>
+        <p>Pilot stores your chats and uploads on your machine. Your question and the material Pilot reads to answer it go to the model provider you choose.</p>
+        <p>Use your ChatGPT or OpenCode Go plan, or an API key for OpenAI, DeepSeek, Claude, Gemini or OpenRouter.</p>
+        <p>To turn off Exa search and Jina Reader, disable <code>pilot.public-web</code> in <a href={pagePath('configuration')}>Pilot’s configuration</a> and restart.</p>
+        <p><a href={pagePath('the-security-model')}>What Pilot protects, and what it can’t</a></p>
+      </div>
+      <Boundary />
+    </section>
+
+    <section class="wrap">
+      <div class="split">
+        <div class="words">
+          <h2>Make it yours</h2>
+          <p>This extension gives Pilot a clock. The description tells the model what the tool does. The function returns the current time in UTC.</p>
+          <p>You can also connect <a href={pagePath('mcp-tools')}>an MCP server</a>, add <a href={pagePath('extending-the-ui')}>a theme, a button or a panel</a>, or replace the whole interface.</p>
+        </div>
+        <Code code={clock} lang="js" meta='title="examples/tools/clock.mjs" source' />
+      </div>
+      <div class="gallery">
+        <figure><Image src={welcome} alt="Eclipse’s welcome screen in Starship Dawn, with Pilot’s logo drawn in dots beside the model, theme and font in use." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>Eclipse’s welcome screen, for people who like their terminal</figcaption></figure>
+        <figure><Image src={notes} alt="A Markdown checklist open beside the chat, in Starship Day." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>A Markdown note, open beside the chat</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="wrap split" id="start">
+      <div class="words">
+        <h2>Try it</h2>
+        <p>Use Node.js 26 LTS (at least 26.13.1) and pnpm 12.30.1. No account at hand? Skip step 3. Pilot starts with <strong>Local echo</strong>, a test model that repeats what you send.</p>
+        <p>To reach Pilot from another device, <a href={pagePath('deployment')}>put it on a server</a>.</p>
+      </div>
+      <div>
+        <Commands />
+        <ol class="steps">
+          <li>Open <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
+          <li>Unlock Pilot with the token from <code>data/access-token</code>.</li>
+          <li>Open <strong>Settings</strong> and choose <strong>Connect ChatGPT</strong>, or add an API key.</li>
+          <li>Say hello.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="wrap">
+      <div class="split book">
+        <h2>{handbook.title}</h2>
+        <div>
+          <p>{handbook.subtitle}</p>
+          <p><a class="button" href="/handbook/">Open the handbook</a></p>
+        </div>
+      </div>
+      <ul class="plates">
+        {parts.map(part => <li><a href={partPath(part)}><Plate name={part.id} /><span>{part.title}</span></a></li>)}
+      </ul>
+    </section>
+  </main>
+</Page>
+<style>
+  main > * + * { margin-block-start: clamp(5rem, 12vw, 9rem); }
+  main > :global(.hero) + * { margin-block-start: clamp(2rem, 5vw, 4rem); }
+  h2 { max-width: 16ch; font-size: clamp(2.1rem, 5vw, 3.1rem); line-height: 1.06; letter-spacing: -0.025em; }
+  @media (width >= 56rem) and (height >= 38rem) {
+    .night .words { position: sticky; top: 4rem; align-self: start; }
+  }
+  .split { display: grid; gap: 2.5rem 4rem; }
+  .split > * { min-width: 0; }
+  .words p { max-width: 30rem; margin-block: 1.25rem 0; }
+  .asks { margin: 2rem 0 0; border-block-end: var(--line); }
+  .asks div { display: grid; gap: 0.35rem 3rem; padding-block: 1.4rem; border-block-start: var(--line); }
+  dt { color: var(--starbay-heading); font: italic 480 clamp(1.35rem, 3vw, 1.75rem)/1.3 var(--display); letter-spacing: -0.015em; text-wrap: balance; }
+  dd { margin: 0; line-height: 1.6; }
+  .device { justify-self: center; }
+  .device img { width: 21rem; height: auto; border: var(--line); border-radius: var(--corner); }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 2rem; margin-block-start: 3.5rem; }
+  .gallery img { width: 100%; height: auto; border: var(--line); border-radius: var(--corner); }
+  figure { margin: 0; }
+  figcaption { margin-block-start: 0.6rem; color: var(--starbay-secondary); font: 400 var(--text-label)/1.5 var(--interface); }
+  .steps { margin: 1.75rem 0 0; padding-inline-start: 1.4em; }
+  .steps li + li { margin-block-start: 0.6rem; }
+  li::marker { color: var(--starbay-accent); }
+  .book p { max-width: 34rem; }
+  .book .button { min-height: 2.75rem; padding-inline: 1.25rem; font-size: 1rem; }
+  .plates { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.5rem 1rem; margin: 2.5rem 0 0; padding: 0; list-style: none; }
+  .plates a { display: block; color: var(--starbay-heading); font: 560 1.0625rem/1.35 var(--display); text-decoration: none; }
+  .plates a:hover { color: var(--starbay-accent); }
+  .plates span { display: block; margin-block-start: 0.6rem; }
+  @media (width >= 56rem) {
+    .split { grid-template-columns: 5fr 7fr; }
+    .asks div { grid-template-columns: 7fr 5fr; align-items: baseline; }
+    .phone { grid-template-columns: 1fr 1fr; align-items: center; }
+    .device { grid-row: 1; grid-column: 1; }
+    .plates { grid-template-columns: repeat(4, 1fr); gap: 2rem 1.5rem; }
+  }
+</style>

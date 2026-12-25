@@ -1,0 +1,147 @@
+---
+terms:
+  - id: steering
+    term: Steering
+    definition: Sending a correction while a reply is in progress. Pilot queues it for the next step of the work.
+---
+
+<Lede>
+
+You have ten minutes before a meeting. Yesterday Pilot found out why the tests for your pantry app take so long. You remember the file name, `importer.test.ts`, but the chat could be anywhere in the sidebar.
+
+</Lede>
+
+<Learn>
+
+- Find a passage and use it in a follow-up
+- Steer work in progress, answer a question and review an edit
+- Tell which parts of your work will be there when you come back
+
+</Learn>
+
+## Find the line you remember
+
+Type `importer.test.ts` into **Search chats** in the sidebar. Pilot looks through titles and saved messages on the host. A match in a message comes with an excerpt. Choose it to open the chat at that message. If you put the conversation away, choose **Archived** at the foot of the sidebar and search there. Use **Chat options → Restore** to continue an archived chat. <Source file="packages/web/src/lib/Sidebar.svelte" />
+
+The highlighted message sits among the replies around it. If the discussion went on for a while, you may see a gap before the latest messages. Choose **Load messages in between** to read on. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+
+<Callout type="try" title="Keep a link to the finding">
+
+Select the time beside the reply, then **Copy message link**. Open the link in another tab to see where it takes you. You need access to the same Pilot installation to read it. <Source file="packages/web/src/lib/MessageActions.svelte" />
+
+</Callout>
+
+Clear the search box and give the chat a name you’ll remember. Open **Chat options** beside it, choose **Rename** and enter “Pantry test times”. Choose **Pin** in the same menu to keep it above recent chats. The most recently pinned chat comes first, above **Today** and **Earlier**. <Source file="packages/web/src/lib/SidebarChatActions.svelte" />
+
+### Two shortcuts worth keeping
+
+| When you know… | Try this |
+| --- | --- |
+| The title | Press <Kbd>Ctrl K</Kbd> or <Kbd>⌘ K</Kbd> on a Mac. The quick switcher finds recent and archived chats by title, as well as actions. |
+| The command | Type `/` in an empty message box. Use the arrow keys to highlight a command. <Kbd>Enter</Kbd> runs it, <Kbd>Tab</Kbd> fills it in and <Kbd>Escape</Kbd> closes the menu. |
+
+The switcher is handy when you’re halfway through a sentence. You can open an action there without clearing your draft to type its command. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/ComposerInput.svelte" />
+
+## Bring the finding into your next question
+
+Here’s the line you were looking for. “Each of the 48 tests downloads the price list.” Select it and choose **Quote**. Pilot puts the passage above your draft, leaving room for your question underneath. If you already attached a file, it stays there. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
+
+To keep a passage for later, choose **Save note** instead. Open **Notes** beside **Appearance** to find it from any chat. Signed-in browsers share this notebook. Both selection tools come with [Eclipse](/handbook/extending-the-ui/) and need the notebook enabled. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" />
+
+<Aside>
+
+Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or pick **System** to follow your device. **Eclipse preferences** lets you enlarge the chat text or change its font independently of the controls. These choices stay in this browser. <Source file="packages/web/src/extensions/eclipse/README.md" />
+
+</Aside>
+
+## Check the destination before you send
+
+Below the quote, write “Could we download the list once in `beforeAll`? Check whether any of those tests change the data.” You’ll need a [model](/handbook/agent-and-models/) that can use tools and a [workspace](/handbook/three-ways-to-reach-a-project/) with access to `pantry`. In an existing chat, check the workspace beside the title. In a new chat, choose it beside the model, then click **Use workspace**. <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
+
+Click the model name to open **Runtime**. If you switch an existing chat to another online provider, Pilot asks you to confirm. Earlier messages, files and tool results can go to that provider with the next request. If you see **Confirm the model for this draft**, check the name before accepting it. Another tab may have changed the chat while you were writing. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
+
+If you have a test log to share, choose **Attach files**. The model gets the full text of a log, so check it for private details first. For a screenshot, select the thumbnail to preview it. A PDF shows **Page text only** or **Page text and images**, depending on the model. [Files in, artifacts out](/handbook/files-and-artifacts/) covers the limits. <Source file="packages/web/src/lib/ComposerInput.svelte" />
+
+Press **Send**. At a keyboard, <Kbd>Enter</Kbd> sends and <Kbd>Shift Enter</Kbd> starts a fresh line. On a touchscreen, Return gives you a fresh line, so use **Send** when the question is ready. <Source file="packages/web/src/lib/ComposerInput.svelte" />
+
+## Change course during a reply
+
+You remember that the integration tests use a different price list. Type “Only check `importer.test.ts`” and choose **Steer**. Sending a correction while Pilot works is called <Term id="steering">steering</Term>. The correction waits above the message box until Pilot can take it into account. Save any files for your next message. <Source file="packages/web/src/lib/Composer.svelte" />
+
+Pilot reads your correction after the current round of tools. If the final answer is already coming in, Pilot can take up the correction in a follow-up. While the line is still queued, **Copy queued message** saves a copy to the clipboard and **Remove queued message** takes it out of the queue. <Source file="packages/web/src/lib/MessageActions.svelte" />
+
+<Callout type="gotcha" title="Stop discards queued messages">
+
+Use **Stop response** when you want to end the reply. Copy any waiting correction you want to keep first. If Pilot has [delegated work](/handbook/delegation/), check the tasks still running. Each has its own **Cancel** control.
+
+</Callout>
+
+Choose **Resume response** to let Pilot continue after a stop. You may also see this button when a reply reaches a limit or the connection to the provider fails partway through an answer. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
+
+## Answer a question or approve an action
+
+Suppose Pilot asks whether to keep the price list in memory or save a copy on disk. Choose an option or **Write my own**. Pilot can ask up to three questions together. Use **Next** and **Back** to review them, then **Send answer**. **Skip** or **Skip all** folds the form without sending anything. Select the folded question to open it again. <Source file="packages/web/src/lib/QuestionPanel.svelte" />
+
+<DeepDive title="Why your draft stays put when you answer">
+
+The form has its own draft in memory. The browser posts the answers to `/conversations/:id/answers` under the API prefix, with the question ID, the model it expects and the workspace revision. The ordinary draft and its attachments stay out of that request. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+The browser checks the receipt for `question:` followed by the question ID. A retry uses that same identifier. If the question changed in the meantime, Pilot can reject a stale answer. Check the chat before trying again. <Source file="packages/core/src/questions.ts" />
+
+</DeepDive>
+
+<Callout type="key" title="An answer and an approval do different jobs">
+
+“Keep it in memory” tells Pilot which solution you prefer. With the default [workspace approvals](/handbook/approvals-and-yolo/), Pilot still needs your permission to edit the file or run a command.
+
+</Callout>
+
+Check the workspace name and the proposed action. For an edit, expand **Review 1 replacement** (the number depends on the edit). Check the file path and each pair of **Find** and **Replace with** fields. Choose **Approve** or **Deny**. Running the tests is a separate command, so expect a separate decision. <Source file="packages/web/src/lib/EditReview.svelte" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+
+## Leave for the meeting
+
+<Figure caption="Compare closing a tab with stopping a reply. The choice matters as soon as you have a correction in the queue." wide>
+  <Compare id="leaving" title="What happens to the work"
+    columns={[
+      { id: 'close', label: 'Close the tab', layer: 'browser' },
+      { id: 'stop', label: 'Stop response', layer: 'server' }
+    ]}
+    rows={[
+      { label: 'Current reply', cells: { close: 'Pilot can finish it on the host.', stop: 'Pilot ends this run. You can resume it later.' } },
+      { label: 'Queued text', cells: { close: 'Stays on the host for Pilot to pick up.', stop: 'Pilot discards any correction still waiting.' } },
+      { label: 'Delegated work', cells: { close: 'Can continue.', stop: 'Can continue. Use **Cancel** on the task itself to stop it.' } },
+      { label: 'Saved edits', cells: { close: 'Stay in the project.', stop: 'Stay in the project. Stopping a reply does not undo an edit.' } }
+    ]}
+  />
+</Figure>
+
+Once Pilot accepts a message, you can close the tab. The host can keep working. If Pilot needs a decision while you’re away, open the chat when you get back to see what’s waiting. To see what the work cost, enter `/session`. The estimate uses reported charges or API prices and leaves out automatic chat titles. <Source file="packages/web/src/lib/SessionDetails.svelte" />
+
+The browser saves unsent text for a reload in the same tab and warns you if it can’t. Look for **Draft** beside **New chat** to return to a message you started there. Reattach local files when prompted. Signing out clears the drafts in that tab. <Source file="packages/web/src/lib/drafts.ts" />
+
+<Aside>
+
+If **Delivery is unconfirmed** appears, check the chat or recent chats before retrying. Pilot may have accepted the message even though the browser missed the receipt. <Source file="packages/web/src/lib/Composer.svelte" />
+
+</Aside>
+
+Want the same check tomorrow? With a model that supports [routines](/handbook/routines/), type your request in the idle chat and choose the calendar beside **Send**. Check the time and time zone. Only the text gets scheduled. For a recurring check, use `/routines`. <Source file="packages/web/src/App.svelte" />
+
+Look under **Routines** in the sidebar when you come back. **View in chat** takes you to the result. If Pilot is waiting for permission to run the tests, choose **Open chat** to review the command. <Source file="packages/web/src/lib/Routines.svelte" />
+
+Which parts of Pilot keep the chat, run a command and send you the results? [The cast](/handbook/the-cast/) introduces them.
+
+<Recap>
+
+- Search the sidebar for a phrase, or use the quick switcher for a title.
+- Steer a reply to add a correction. Stopping discards any correction still queued.
+- Answer a question to guide the work. Review an approval to decide whether an action should run.
+- An accepted message lives on the host. A draft belongs to the tab.
+
+</Recap>
+
+<Quiz questions={[
+  {q: 'You remember a line of a reply in an archived chat. Where do you look?', options: ['The quick switcher', 'Search chats in the Archived view', 'The command menu'], answer: 1, why: 'Sidebar search checks message text in the current view. The quick switcher looks for chat titles.'},
+  {q: 'You want to stop a reply but keep a correction that still says Queued. What should you do first?', options: ['Copy the queued message', 'Press Stop response', 'Pin the conversation'], answer: 0, why: 'Stop discards guidance that is still waiting. You can paste the copy into a later message.'},
+  {q: 'You have a draft and a file ready when Pilot asks a question. What does Send answer submit?', options: ['The draft with the file', 'The file and your selection', 'Your answers to the questions'], answer: 2, why: 'The question form sends its own answers. Your message and the file stay in the composer.'}
+]} />

@@ -1,0 +1,272 @@
+---
+terms:
+  - id: storage
+    term: Storage
+    definition: The backend where the harness keeps its records, such as a SQLite database.
+  - id: conversation
+    term: Conversation
+    definition: A transcript with its own identity and state, such as the model settings for one chat.
+  - id: entry
+    term: Entry
+    definition: One permanent record in a conversation’s transcript, such as a user message or a tool result.
+  - id: document
+    term: Document
+    definition: Named, typed JSON state that can change in a commit.
+  - id: commit
+    term: Commit
+    definition: An all-or-nothing write that can save transcript entries, document changes, and work together.
+  - id: submission
+    term: Submission
+    definition: An input or entry handed to a conversation, with an identity you can use to wait for its outcome.
+  - id: task
+    term: Task
+    definition: A unit of work whose state is saved so the harness can pick it up again.
+  - id: checkpoint
+    term: Checkpoint
+    definition: The saved information a task can use to pick up its work after waiting or restarting.
+  - id: signal
+    term: Signal
+    definition: A typed value delivered under a key to a live task, such as a person’s answer to an approval request.
+  - id: park
+    term: Park
+    definition: To end a tool invocation with a saved wait for a time, a signal, or work the call owns.
+  - id: tool
+    term: Tool
+    definition: A named function the harness can run with arguments supplied by the model or another permitted caller.
+  - id: extension
+    term: Extension
+    definition: A named bundle of additions to the harness, such as tools, prompt sections, hooks, or tasks.
+  - id: registry
+    term: Registry
+    definition: The collection of extension definitions installed in the running process.
+  - id: hook
+    term: Hook
+    definition: An extension callback that can observe or influence a particular stage of a built-in task.
+  - id: compaction
+    term: Compaction
+    definition: Summarizing older entries for the model while keeping the originals in storage.
+  - id: watch
+    term: Watch
+    definition: A subscription that starts with the current view of a conversation or document and receives changes after that.
+  - id: turn
+    term: Turn
+    definition: One model response and any tool calls it asks the harness to make.
+  - id: run
+    term: Run
+    definition: The sequence of turns that takes an input through to its final answer or another recorded outcome.
+---
+
+export const packages = {
+  id: 'pi', label: 'Pi libraries in Pilot', kind: 'folder', layer: 'pi',
+  body: 'Pilot imports libraries from the open-source Pi project into its own server process.',
+  children: [
+    { id: 'durable', label: 'Pi Durable', kind: 'folder', layer: 'pi', row: true,
+      body: 'The harness runs the conversation. Its Node SQLite adapter stores the records.',
+      children: [
+        { id: 'harness', label: 'Harness', kind: 'file', layer: 'pi', body: 'Pilot core opens one `Harness` and supplies its model registry and extensions.' },
+        { id: 'sqlite', label: 'SQLite adapter', kind: 'file', layer: 'pi', body: '`@earendil-works/pi-durable/storage/sqlite/node` opens `durable.sqlite`.' }
+      ] },
+    { id: 'ai', label: 'Pi AI', kind: 'folder', layer: 'pi', row: true,
+      body: 'A shared request and response interface for different model providers.',
+      children: [
+        { id: 'models', label: 'Model catalog', kind: 'file', layer: 'pi', body: 'Core imports `createModels` and `getSupportedThinkingLevels` from `@earendil-works/pi-ai/models`.' },
+        { id: 'faux', label: 'Faux provider', kind: 'file', layer: 'pi', body: 'Core uses `@earendil-works/pi-ai/providers/faux` to supply scripted replies. Pilot labels the faux model **Local echo** in its picker.' }
+      ] },
+    { id: 'schema', label: 'Pi Schema', kind: 'file', layer: 'pi', body: 'The host imports builders such as `obj` and `str`, and `compile` turns a schema into a validator.' },
+    { id: 'chord', label: 'Chord', kind: 'folder', layer: 'pi',
+      body: 'Pi Durable builds on Chord for document state.',
+      children: [{ id: 'context', label: 'Context', kind: 'file', layer: 'pi', body: 'Core imports from `@earendil-works/chord/context` to pass cancellation and values through a call.' }] },
+    { id: 'codemode', label: 'Pi Codemode', kind: 'file', layer: 'pi',
+      body: 'The host imports `CodemodeSandbox` when Code Mode is enabled and passes it to Pi Durable’s extension.' },
+    { id: 'mcp', label: 'Pi MCP', kind: 'file', layer: 'pi',
+      body: 'The host uses `McpClient` to discover a configured service’s tools and call them over HTTP.' }
+  ]
+};
+
+export const oneRun = {
+  lanes: [
+    { id: 'app', label: 'App', layer: 'core' },
+    { id: 'pi', label: 'Harness', layer: 'pi' },
+    { id: 'db', label: 'Storage', layer: 'store' },
+    { id: 'model', label: 'Model', layer: 'outside' },
+    { id: 'tool', label: 'App tool', layer: 'core' }
+  ],
+  steps: [
+    { from: 'app', to: 'pi', label: 'Submit input', title: 'The application hands Pi a message', body: 'It asks for a run and can wait for the submission to settle.' },
+    { from: 'pi', to: 'db', kind: 'store', label: 'Save input', title: 'The run has a starting point', body: 'In this example the app submits plain user input, recorded as a `pi.user` entry. A `pi.generation` task does the work of calling the model.' },
+    { from: 'pi', to: 'model', label: 'Generate', title: 'The first generation asks the model', body: 'The harness uses Pi AI to send the model context, including the tools the model can request.' },
+    { from: 'model', to: 'pi', kind: 'reply', label: 'Request a tool', title: 'The model asks for a tool call', body: 'The model names a tool and supplies arguments. Pi records the response as a `pi.assistant` entry.' },
+    { from: 'pi', to: 'db', kind: 'store', label: 'Save intent', title: 'The generation owns a tool task', body: 'Pi saves the intent before executing the call. The generation waits for its tool task.' },
+    { from: 'pi', to: 'tool', label: 'Execute', title: 'The harness runs the tool', body: 'In this example the application supplies the tool. Pi calls its function, which returns a result.' },
+    { from: 'pi', to: 'db', kind: 'store', label: 'Save result', title: 'The result joins the transcript', body: 'The `pi.tool-result` entry gives the next generation something to build on.' },
+    { from: 'pi', to: 'model', label: 'Generate again', title: 'The model gets the tool result', body: 'A new generation makes another model request with the updated context.' },
+    { from: 'model', to: 'pi', kind: 'reply', label: 'Answer', title: 'The model returns an answer', body: 'In this example the model answers without asking for another tool.' },
+    { from: 'pi', to: 'db', kind: 'store', label: 'Save answer', title: 'The submission settles', body: 'The final answer is a `pi.assistant` entry. The application can find the outcome through its submission.' }
+  ]
+};
+
+<Lede>
+
+“Why does every test download the price list?” You see Pilot read `importer.test.ts`, then an answer appears. To get there, something had to keep your question, run the file tool and send its result back to the model. Most of that work comes from a set of libraries called Pi.
+
+</Lede>
+
+<Learn>
+
+- Find the six Pi libraries in Pilot and know what each supplies.
+- Read a Pi Durable conversation as a transcript, its current state, and work in progress.
+- Follow an input through a model request and a tool call to a final answer.
+
+</Learn>
+
+## Pi comes into Pilot as six libraries
+
+<Figure caption="Select a package or an import to see what crosses into Pilot’s server process." wide>
+  <Explorer id="pi-packages" title="What Pilot imports from Pi" root={packages} start="durable"
+    relations={[
+      { from: 'harness', to: 'models', label: 'Use the configured model registry' },
+      { from: 'harness', to: 'sqlite', label: 'Keep conversation records' },
+      { from: 'harness', to: 'schema', label: 'Validate tool arguments' }
+    ]}
+  />
+</Figure>
+
+Pilot opens a Pi Durable <Term id="harness">harness</Term>, the machinery that runs conversations on one open store, before its HTTP server starts listening. The workspace catalog fixes all six Pi libraries at one version. <Source file="packages/server/src/host.ts" /> <Source file="pnpm-workspace.yaml" />
+
+Pilot applies two patches to the pinned packages. One changes how Pi Durable handles a dropped connection, among other things. The other changes how Pi AI handles OpenAI replies and ChatGPT sign-in. If you’re reading Pi’s own guides alongside this handbook, check the two files under `patches/` too. <Source file="pnpm-workspace.yaml" />
+
+<Aside>
+
+You may know Pi as a coding agent with a command-line interface. That program is another package in the same repository. Pilot’s decision record uses it as a reference for how coding work should behave. <Source file="pnpm-workspace.yaml" /> <Source file="docs/adr-runtime.md" />
+
+</Aside>
+
+**Pi Durable does the work of carrying on a conversation.** Give the harness <Term id="storage">storage</Term>, somewhere to keep its records, and it can take a message all the way through to an answer. It knows which work belongs to which <Term id="conversation">conversation</Term>, a transcript with its own identity and state. Pilot opens Pi Durable’s Node SQLite adapter on `durable.sqlite` and passes it to the harness. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
+
+**Pi AI talks to the model.** Provider factories supply a catalog of models and a common interface for requesting replies. The interface recognizes text arriving in pieces, or *streaming*, and requests to run a named function, called a <Term id="tool">tool</Term>, arriving with arguments. It also gives callers a common way to ask for a *thinking level*, the amount of reasoning effort a model should use, where the model supports that choice. <Source repo="pi" file="packages/ai/README.md" />
+
+<Aside>
+
+Use `getSupportedThinkingLevels(model)` to find which choices a model supports. Pi AI also supports OAuth, the account authorization flow used by Sign in with ChatGPT. [The agent and models](/handbook/agent-and-models/) explains how Pilot decides what to show in its picker. <Source repo="pi" file="packages/ai/README.md" />
+
+</Aside>
+
+Local echo is a small way to see the same interface at work. Pi AI offers an in-memory provider called `faux` that replies from a script. Pilot supplies a script that reads the last user message and echoes its text, and names the resulting model **Local echo** in the picker. The harness can make a request and receive a streaming reply entirely on the host. <Source file="packages/core/src/models.ts" />
+
+**Pi Schema checks the shape of values.** The host parses `config.toml` into values, then uses a compiled schema to check them. A schema compiles into ordinary JavaScript functions without `eval`. <Source file="packages/server/src/config.ts" /> <Source repo="pi" file="packages/schema/README.md" />
+
+**Chord supplies the machinery for Pi Durable’s saved JSON state.** Pilot also imports `@earendil-works/chord/context` directly. A Chord context carries things such as a cancellation signal along with a call. When Pilot opens a <Term id="watch">watch</Term>, or subscription to conversation changes, for an HTTP request, it can give that watch the request’s cancellation signal. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
+
+**Pi Codemode supplies a sandbox for JavaScript written by the model.** The code can act through tools the host injects into the sandbox. Pilot creates the sandbox and registers Pi Durable’s Code Mode extension when the resolved extension selection includes `codemode`, usually through `extensions.add`. Core includes it in the shared agent’s tools. [Tools and extensions](/handbook/tools-and-extensions/) follows the choices Pilot makes about which tools a model can reach. <Source repo="pi" file="packages/codemode/README.md" /> <Source file="packages/server/src/host.ts" />
+
+**Pi MCP talks to services that offer tools.** It speaks the <Term id="mcp">Model Context Protocol</Term> and handles the exchange of requests and replies. Pilot uses the library’s HTTP client to ask a service for its catalog. It turns the answer into tools the shared agent can use. [Connecting tools with MCP](/handbook/mcp-tools/) shows what the model and the service each receive. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp.ts" />
+
+<DeepDive title="What the two patches change">
+
+**Pi Durable.** Imagine seeing half the answer, losing the connection to the provider and paying to generate those words again. Pilot’s `preventsReplay()` can block that automatic retry. The patch also gives Pilot a way to stop just the run you saw on screen. `abortRun()` checks the run ID and withdraws queued guidance in the same transaction that marks the abort. A late click cannot stop the next reply. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+
+A second use of the patch is easy to miss. Before counting busy conversations, Pilot can wait for earlier commits with `tx.waitForPriorCommits()`. Otherwise an input that was already being saved could still be missing from the count. Another hook, `beforeSummarize`, lets Pilot prepare tool output for a summary. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+**Pi AI.** In the OpenAI Responses stream, Pi can finish reading after the completion event once the outstanding output items and tool calls are complete. It can also recover final answer text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.10.0-openai.patch" />
+
+</DeepDive>
+
+<DeepDive title="How Pilot uses the library interfaces">
+
+The SQLite adapter uses schema version 3. It stores indexed task kinds, submission request IDs and document kinds and keys as plain text. They must survive a round trip through the database. Pilot’s `validateRequestId()` rejects those characters when a caller supplies a request ID to `create()` or `submit()`. <Source repo="pi" file="packages/durable/CHANGELOG.md" /> <Source file="packages/core/src/index.ts" />
+
+Pi AI’s `Models` collection is where Pilot registers providers. Pi supplies the OpenAI factory and its OAuth implementation. Pilot wraps the login to discover the account’s models and filters that list against the pinned catalog. A library with a long list of supported providers can sit behind a picker with a short list of choices. <Source file="packages/core/src/models.ts" />
+
+For tool arguments, `defineTool` can infer the argument type from a Pi Schema definition. The harness coerces and validates the arguments before `execute()`. The same schema can therefore inform the TypeScript caller and check the model’s input at runtime. Pilot’s HTTP parser uses a separate compiled validator for the body it receives from the browser. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/server/src/request.ts" />
+
+Code Mode can group tools under a shared name, called a *namespace*. An extension can mark a namespace `pending` while it connects to a service. A script calling a tool there can wait up to a minute for it to arrive. Pilot’s [MCP adapter](/handbook/mcp-tools/) registers tools with `callers: ['model']`, so a script cannot call them through this route. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/server/src/mcp.ts" />
+
+Pi Durable’s README calls the API experimental and says it can change without notice between releases. Pilot pins these packages in its workspace catalog and provides a recovery suite for checking the integration. That matters even if an upgrade still type-checks. A tool invocation saved by yesterday’s process and reopened by today’s process exercises a contract beyond the shape of an import. <Source repo="pi" file="packages/durable/README.md" /> <Source file="pnpm-workspace.yaml" /> <Source file="package.json" />
+
+</DeepDive>
+
+<Callout type="try" title="Follow a reply on the host">
+
+If you have Pilot open, choose **Local echo** and send a sentence. The provider can stream the reply in pieces. The text was scripted in Pilot and delivered through Pi AI’s streaming interface. <Source file="packages/core/src/models.ts" /> <Source repo="pi" file="packages/ai/README.md" />
+
+</Callout>
+
+## A conversation has history, state, and work
+
+<Callout type="plain">
+
+A job folder can hold a log of what happened, a sheet with the current settings, and a note showing where to pick up the work. Pi Durable keeps all three with a conversation.
+
+</Callout>
+
+An <Term id="entry">entry</Term> is one fact in the transcript, such as a user message or a tool result. Once written, it stays as it was. A <Term id="document">document</Term> holds named JSON state you can change, such as the current model. One all-or-nothing write, called a <Term id="commit">commit</Term>, can add entries, change documents, and set up work together. <Source repo="pi" file="packages/durable/README.md" />
+
+| Document | What you can learn from it |
+| --- | --- |
+| `pi.agent` | Which model, instructions, and extensions the conversation runs with. |
+| `pi.live` | Which model request or tool calls are in progress and what they have produced so far. |
+| `pi.usage` | The conversation’s recorded token and cost totals. |
+
+<Aside>
+
+Pi also keeps `pi.inbox` for queued inputs and `pi.provider` for a conversation’s provider-facing identity. <Source repo="pi" file="packages/durable/README.md" />
+
+</Aside>
+
+A <Term id="submission">submission</Term> is something you hand to the conversation, such as user input. It gives you something to wait on when you want the outcome. A <Term id="task">task</Term> is work the harness can schedule and track. A saved place to pick up that work is a <Term id="checkpoint">checkpoint</Term>. A generation task talks to the model and can own the tasks that run the model’s tool calls. <Source repo="pi" file="packages/durable/README.md" />
+
+## A tool result can take the answer into another turn
+
+<Figure caption="Follow a run with one tool call. The first generation asks for the tool and the second uses its result." wide>
+  <Walkthrough id="pi-run" title="One submission, two generations" {...oneRun} />
+</Figure>
+
+A <Term id="turn">turn</Term> starts with one model response and includes any tool calls it requests. The full sequence from input to final answer is a <Term id="run">run</Term>. In the figure, the first turn obtains a fact and the second turns it into an answer. <Source repo="pi" file="packages/durable/README.md" />
+
+A tool can <Term id="park">park</Term> if it needs something that will arrive later. It can sleep until a time or wait for a <Term id="signal">signal</Term>, a typed value delivered to a task under a key. When the call wakes, it receives the reason and the checkpoint it saved when it parked. It can use those to finish the call even though the original invocation ended. <Source repo="pi" file="packages/durable/README.md" />
+
+<Aside>
+
+A watch gives a reader the current conversation view, then changes from that point. The view includes a window onto the transcript and live state. <Source repo="pi" file="packages/durable/README.md" />
+
+</Aside>
+
+An <Term id="extension">extension</Term> is a named bundle that can add tools, instructions, tasks, or callbacks. Pi calls those callbacks <Term id="hook">hooks</Term> when they let an extension observe or influence a built-in task. The process installs the definitions in its <Term id="registry">registry</Term>, and a saved conversation can name the extensions it uses. [What Pilot adds to Pi](/handbook/what-pilot-adds/) shows how a chat gets a particular set of tools. <Source repo="pi" file="packages/durable/README.md" />
+
+<Callout type="key" title="A transcript and a model’s view have different jobs">
+
+<Term id="compaction">Compaction</Term> writes a summary of older entries for the model. The original entries stay in storage, so a smaller <Term id="model-context">model context</Term> can still belong to a long conversation. <Source repo="pi" file="packages/durable/README.md" />
+
+</Callout>
+
+<DeepDive title="How a signal and a watch carry different kinds of updates">
+
+A signal targets a live task and a key. A value that arrives before the task sleeps on that key can be kept and picked up as soon as the task sleeps. The wake consumes the key, so a second wait uses another key. Pi itself uses `SubmissionSettled` to deliver a submission’s outcome to a task waiting for it. <Source repo="pi" file="packages/durable/README.md" />
+
+A watch serves readers who care about the current view of a conversation. It starts with that view and can fold changes that arrive while its reader is busy. The transcript entries in the view are immutable, while a document such as `pi.live` can change as work runs. A watch can also see deferred progress before storage gets it. Stopping the watch releases the subscription, and a later watch starts from the view then available. <Source repo="pi" file="packages/durable/README.md" />
+
+</DeepDive>
+
+Consider a test log that starts with the command and ends with the failure. When Pilot prepares a long tool result for a summary, it keeps both ends and says how much it left out. It also marks failed calls. That gives the model a chance to see the final error even if thousands of lines came before it. <Source file="packages/core/src/turn-budget.ts" />
+
+Put a failure between the first model request and the answer. Which of those records can the next process pick up, and which work will it have to try again? [Durable by default](/handbook/durable-by-default/) follows the same machinery across a restart.
+
+<Recap>
+
+- Pi Durable runs and records conversations. Pi AI talks to model providers. Pi Schema checks values, Chord supplies documents and context, Pi Codemode runs scripts, and Pi MCP connects the host to tool servers.
+- Entries record what happened. Documents hold changing state. Tasks keep track of what to do next.
+- A submission can take several turns, and a parked tool can wait for a signal with its place saved.
+
+</Recap>
+
+<Quiz id="pi-quiz" questions={[
+  { q: 'The model asks to read a file with a tool supplied by the application. Who runs the call?',
+    options: ['The model provider', 'The Pi Durable harness through a tool task', 'The conversation watch'],
+    answer: 1, why: 'The model supplies a tool name and arguments. The harness owns the task that runs the tool and records its result.' },
+  { q: 'You change the model to use for the next turn. Which kind of record holds that setting?',
+    options: ['A transcript entry', 'A submission', 'A document'],
+    answer: 2, why: 'The model selection belongs to pi.agent, a document that can change without changing old entries.' },
+  { q: 'A conversation has been compacted. What happens to the original entries?',
+    options: ['They stay in storage', 'They become tool tasks', 'They are replaced in storage by the summary'],
+    answer: 0, why: 'Pi adds the compacted summary for model context and keeps the original transcript records.' }
+]} />

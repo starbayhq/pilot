@@ -1,0 +1,28 @@
+---
+import Handbook from '../../layouts/Handbook.astro';
+import { pagePath } from '../../data/handbook';
+import { terms } from '../../lib/chapters';
+const entries = [...terms.values()].sort((a, b) => a.term.localeCompare(b.term, 'en'));
+---
+<Handbook title="Glossary" description="Short definitions of the words Pilot’s Handbook uses, each with the chapter that explains it.">
+  <main id="main" class="wrap">
+    <p class="label"><a href="/handbook/">Pilot’s Handbook</a></p>
+    <h1>Glossary</h1>
+    <dl>
+      {entries.map(entry => <div id={entry.id}>
+        <dt>{entry.term}</dt>
+        <dd>{entry.definition} <a href={pagePath(entry.chapter.slug)}>{entry.chapter.title}</a></dd>
+      </div>)}
+    </dl>
+  </main>
+</Handbook>
+<style>
+  main { padding-block-start: 1.5rem; }
+  .label { margin: 0 0 0.5rem; }
+  dl { margin-block: 2rem 0; }
+  dl div { display: grid; gap: 0 2rem; padding-block: 0.9rem; border-block-start: var(--line); }
+  dl div:target { background: var(--tint); }
+  dt { color: var(--starbay-heading); font: 560 1.125rem/1.5 var(--display); }
+  dd { max-width: var(--measure); margin: 0; }
+  @media (width >= 48rem) { dl div { grid-template-columns: 14rem 1fr; } }
+</style>

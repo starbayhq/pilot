@@ -1,0 +1,64 @@
+---
+/** Pilot from top to bottom. Every box opens the chapter about it. */
+import { pagePath, type LayerName } from '../../data/handbook';
+
+const box = (layer: LayerName, name: string, what: string, chapter: string) => ({ layer, name, what, href: pagePath(chapter) });
+const browser = box('browser', 'Your browser', 'The workspace where you type and read', 'the-svelte-workspace');
+const process = [
+  box('server', 'Server', 'Signs you in, takes your message, streams the reply', 'the-hono-server'),
+  box('core', 'Core', 'Decides who may do what, and in which order', 'the-core-runtime'),
+  box('pi', 'Pi', 'Runs the agent and records every step', 'what-pi-gives-you')
+];
+const store = box('store', 'Your disk', 'Chats, files and keys. A restart continues from here', 'the-data-model');
+const outside = [
+  box('devbox', 'Your projects', 'On this machine, over SSH or in Docker', 'three-ways-to-reach-a-project'),
+  box('outside', 'The model', 'The provider you choose', 'agent-and-models')
+];
+---
+<nav aria-label="Map of Pilot">
+  <a class="box" href={browser.href} data-layer={browser.layer}><strong>{browser.name}</strong><span>{browser.what}</span></a>
+  <p class="flow"><span>↓ your message</span><span>↑ the reply, as it is written</span></p>
+  <div class="process">
+    <p>Pilot, one process on your machine</p>
+    {process.map(item => <a class="box" href={item.href} data-layer={item.layer}><strong>{item.name}</strong><span>{item.what}</span></a>)}
+  </div>
+  <div class="outside">
+    {outside.map(item => <a class="box" href={item.href} data-layer={item.layer}><strong>{item.name}</strong><span>{item.what}</span></a>)}
+  </div>
+  <p class="flow"><span>↓ every step, before it counts</span></p>
+  <a class="box" href={store.href} data-layer={store.layer}><strong>{store.name}</strong><span>{store.what}</span></a>
+</nav>
+<style>
+  nav {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+    column-gap: 1.75rem;
+    font: 400 var(--text-label)/1.45 var(--interface);
+  }
+  p { margin: 0; color: var(--starbay-secondary); font-size: var(--text-detail); }
+  .box {
+    display: block;
+    grid-column: 1;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--layer-line);
+    border-inline-start-width: 4px;
+    border-radius: var(--corner-small);
+    background: var(--layer-fill);
+    color: var(--starbay-text);
+    text-decoration: none;
+  }
+  .box strong { display: block; color: var(--starbay-heading); font-size: 1rem; font-weight: 600; }
+  .box:hover { border-color: var(--layer); color: var(--starbay-text); }
+  .box:hover strong { text-decoration: underline 1px; text-underline-offset: 4px; }
+  .flow { grid-column: 1; display: flex; justify-content: space-between; gap: 1rem; padding: 0.45rem 0.8rem; }
+  .process { grid-column: 1; display: grid; gap: 0.4rem; padding: 0.6rem; border: var(--line); border-radius: var(--corner); }
+  .process p { padding-inline: 0.2rem; }
+  .outside { grid-column: 2; grid-row: 3; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; padding-block-start: 2.2rem; }
+  /* A short line joins each outside place to the process. */
+  .outside .box { position: relative; }
+  .outside .box::before { content: ''; position: absolute; inset: 50% 100% auto auto; width: calc(1.75rem + 4px); border-block-start: 1px dashed var(--starbay-secondary); }
+  @media (width < 30rem) {
+    nav { column-gap: 1rem; }
+    .outside .box::before { width: calc(1rem + 4px); }
+  }
+</style>

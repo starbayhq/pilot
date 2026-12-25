@@ -1,0 +1,164 @@
+---
+terms:
+  - id: harness
+    term: Agent harness
+    definition: The software that keeps track of a conversation and runs the model and tools that answer it.
+  - id: event-stream
+    term: Event stream
+    definition: An open HTTP response that carries updates from the server to the browser.
+  - id: mcp
+    term: Model Context Protocol (MCP)
+    definition: A protocol through which a client such as Pilot can discover the tools a service offers and ask the service to run one with supplied arguments.
+---
+
+export const jobs = {
+  columns: [{id: 'does', label: 'On a send'}, {id: 'see', label: 'Where to look'}],
+  rows: [
+    {label: 'Svelte', cells: {does: 'Shows the chat.', see: '`App.svelte`'}},
+    {label: 'Hono', cells: {does: 'Carries requests and updates.', see: '`app.ts` routes'}},
+    {label: 'Pilot core', cells: {does: 'Decides whether to accept the message.', see: 'Core’s `index.ts`'}},
+    {label: 'Pi Durable', cells: {does: 'Records and runs the work.', see: 'Core’s `Harness.open()`'}},
+    {label: 'SQLite', cells: {does: 'Stores the conversation and its work on disk.', see: '`durable.sqlite`'}},
+    {label: 'Pi AI', cells: {does: 'Calls the selected model.', see: '`models.ts`'}}
+  ]
+};
+
+export const pins = [
+  {text: '"@earendil-works/chord": "catalog:",\n"@earendil-works/pi-ai": "catalog:",\n"@earendil-works/pi-codemode": "catalog:",\n"@earendil-works/pi-durable":\n  '},
+  {text: '"catalog:"', id: 'catalog', label: 'Look up a version', body: '`pnpm-workspace.yaml` gives this package its exact version.'},
+  {text: ',\n"@earendil-works/pi-mcp": "catalog:",\n"@earendil-works/pi-schema":\n  "catalog:",\n"@hono/node-server": '},
+  {text: '"2.1.13"', id: 'exact', label: 'Pin it here', body: 'The server manifest gives the Node adapter an exact version.'},
+  {text: ',\n"@napi-rs/canvas": "1.2.1",\n"@simplewebauthn/server": "14.2.1",\n"@starbayhq/pilot-core": '},
+  {text: '"workspace:*"', id: 'local', label: 'Use the local package', body: 'pnpm links to the core package in this checkout.'},
+  {text: ','}
+];
+
+<Lede>
+
+Press Send and watch the answer arrive. The page shows the words as the server sends them. The server saves the work, so another process can pick it up after a restart. Give each piece one job and the whole exchange gets easier to follow.
+
+</Lede>
+
+<Learn>
+
+- Name the piece that does each job on a send
+- Find the technology behind a feature you use
+- Read the three kinds of dependency entries in the server manifest
+
+</Learn>
+
+## Follow the work, one job at a time
+
+<Figure caption="Each row gives one piece a job. Use the file names to trace a send in the source." wide>
+  <Compare id="cast-jobs" title="Who does what" {...jobs} />
+</Figure>
+
+**Start with the page.** Svelte 5 builds the interface you see. Vite turns the client into browser-ready files, and Hono serves them. When the page loads, `packages/web/src/main.ts` mounts `App.svelte`. That’s the file to start with if you want to see how the composer, sidebar, and chat fit together. [The Svelte workspace](/handbook/the-svelte-workspace/) follows the browser side. <Source file="packages/web/src/main.ts" />
+
+<Aside>
+
+*Static files* are files the server can send as they are. In Pilot they include the built JavaScript and CSS for the chat page.
+
+</Aside>
+
+**Follow the request.** Hono matches the request to a route, a handler for an address and method. `@hono/node-server` connects that handler to Node’s HTTP server. When the browser wants to follow the chat, Hono keeps an <Term id="event-stream">event stream</Term> open so the answer can arrive as it grows. [The Hono server](/handbook/the-hono-server/) follows these requests. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/host.ts" />
+
+<Aside>
+
+The browser’s stream opens again with the current view of the chat. [Live streams](/handbook/live-streams/) shows what happens after a disconnect.
+
+</Aside>
+
+If you come back halfway through a reply, the stream can show you what the conversation looks like now. Pilot starts the connection with a snapshot of the recent transcript and the live state. After that, the browser’s stream gets changes to that snapshot. If the chat has older entries, choose **Load earlier messages** to fetch them through a separate request for history. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
+
+**Look behind the route.** Pilot core decides whether it can take your message. Pi Durable, the <Term id="harness">agent harness</Term>, keeps track of the work to answer it, including model requests and tool calls. Pi AI handles the calls to the selected model. Keeping the work in the harness lets the browser come and go while the host carries on. [What Pi gives you](/handbook/what-pi-gives-you/) goes into the handoff. <Source file="packages/core/src/index.ts" />
+
+<Callout type="key" title="The model supplies an answer. The harness keeps the work.">
+
+The harness keeps the conversation and runs the tools the chat can use. On restart it can pick up saved work, subject to the run’s deadline and whether an interrupted operation can be retried. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+</Callout>
+
+**Keep the chat on disk.** SQLite keeps Pilot’s records in database files. At startup, Pilot opens `durable.sqlite` with Pi Durable’s Node SQLite adapter. Core puts the input, the task that answers it, and the deadline in one commit. <Source file="packages/core/src/index.ts" />
+
+**Give Pilot a place to work.** A <Term id="workspace-location">location</Term> is where Pilot’s project tools run. The signed-in owner chooses which locations to enable in **Settings → Workspace**. **This machine** runs tools as the Pilot service user, whose files include the chat database and any saved model login. **SSH machine** uses OpenSSH to reach the development account. In either development workspace, Docker can run apps if the account has access to it. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/development-workspace.ts" />
+
+The **Docker** location runs shell commands and ordinary file operations in containers without network access. Settings and the **Runtime** panel show the shell’s network restriction. [Where everything lives and runs](/handbook/where-everything-lives/) puts the locations on the map. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+
+Pilot can still look up public documentation in a Docker chat when web access is configured. A compatible model provider can handle search. Pilot’s host can also ask Exa for search results or Jina Reader for the contents of a page. These calls run outside the project containers. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+On a fresh install, every location starts off. An existing database does not enable locations when workspace settings are missing. The host probes enabled locations at startup. A location that fails to connect stays enabled and appears as unavailable. The owner can choose **Retry connection** in Settings when a connection error is shown. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+<DeepDive title="How the host assembles the runtime">
+
+`host.ts` opens the runtime and gives it to `createApp()`. Node’s `createServer()` receives the request listener from Hono’s Node adapter. The app serves the Vite output as files, and its conversation events route writes updates using `streamSSE()`. The runtime opens Pi Durable with the registry of tools and the providers built in `models.ts`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/index.ts" />
+
+SQLite has other jobs besides the transcript. `store-lock.ts` holds a connection to `owner.sqlite` for exclusive ownership. `passkey-store.ts` opens `passkeys/auth.sqlite` in passkey mode for registered credentials. Search keeps separate indexes for recent and archived chats in memory. It can rebuild them from the saved conversations after a restart. <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+
+For the two persistent workspace locations, `persistentTools()` runs the same Node helper. It starts it directly on the host for **This machine** and invokes it through `ssh` for **SSH machine**. <Source file="packages/server/src/development-workspace.ts" />
+
+The other Pi packages show up at narrower boundaries. The app uses Pi Schema to define shapes for incoming requests, and the optional Code Mode extension is loaded from Pi Codemode and Pi Durable when enabled. Core uses Chord’s context helpers to carry information such as the workspace location and selected project scope into a tool call. These imports give you concrete places to look before opening the package documentation. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+## Read the ingredients in the manifests
+
+<Figure caption="Select a dependency to see where pnpm gets it. This excerpt is from the server’s package.json.">
+  <Anatomy id="cast-pins" title="Three ways to name a dependency" lang="json" parts={pins} source={{file: 'packages/server/package.json'}} />
+</Figure>
+
+The root `package.json` gives `pnpm build` two jobs. Vite bundles the server into `packages/server/dist/server.mjs` and then builds the browser files in `packages/web/build/`. Run `pnpm start` to start the server bundle. It checks for the browser files before opening the workspace. <Source file="package.json" /> <Source file="packages/server/src/host.ts" />
+
+The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins all six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.3"` gives the exact version in the manifest itself. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
+
+One of those entries, `pi-mcp`, lets the host talk to a service that offers tools. The two use the <Term id="mcp">Model Context Protocol (MCP)</Term>. For example, a documentation service can tell Pilot that it accepts a topic and returns a page. [Connecting tools with MCP](/handbook/mcp-tools/) follows that lookup from a chat. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp-fixture.ts" />
+
+The pins let you match what you’re reading to what Pilot imports. When you open an example from Pi, use the version pinned here. A newer example can describe a different interface. The catalog tells you the requested version and `pnpm-lock.yaml` records the resolved dependencies. The recovery tests use the installed harness through the same runtime that the app uses. <Source file="pnpm-lock.yaml" /> <Source file="tests/recovery-worker.ts" />
+
+<Aside>
+
+`workspace:*` points to a package in the checkout. For `@starbayhq/pilot-core`, start at `packages/core/package.json`.
+
+</Aside>
+
+## Small libraries do specific jobs
+
+When a feature catches your eye, start with the file that handles it and look at its imports. For a formatted reply, Marked interprets Markdown and DOMPurify sanitizes the resulting HTML before the browser displays it. You can see both stages in the same Svelte component. <Source file="packages/web/src/lib/Markdown.svelte" />
+
+| When you… | The library and where it works |
+| --- | --- |
+| Sign in with a passkey | SimpleWebAuthn helps the browser ask for a passkey in `Access.svelte` and the server verify the response in `passkeys.ts`. |
+| Read a formatted answer | Marked turns Markdown into HTML and DOMPurify cleans it in `Markdown.svelte`. |
+| Send a PDF | PDF.js reads pages and `@napi-rs/canvas` supplies the canvas for rendering in `pdf-worker.ts`. |
+| Upload an image | Pi’s image helpers check dimensions and orientation in `images.ts`. |
+| Start with a config file | `smol-toml` parses it in `config-file.ts`. |
+| Schedule a repeating prompt | Pilot interprets the five cron fields in `routine-schedule.ts` and uses Node’s `Temporal` API for local time. |
+| Load instructions | Node’s `readFile` reads plain Markdown in `agent.ts`. |
+
+<DeepDive title="Where the smaller dependencies enter the code">
+
+The passkey server asks SimpleWebAuthn to verify the browser’s assertion, including user verification. The browser imports its companion package in the sign-in screen. In a reply, `Markdown.svelte` creates the parser and sanitizes the resulting HTML before displaying it. <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/web/src/lib/Access.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" />
+
+The PDF worker opens the document and creates a canvas sized for the page. For images, `imageInfo()` reads the header and `processImage()` prepares what the model sees. An animated image contributes a single frame. The original upload stays available in the chat. <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/images.ts" />
+
+Two kinds of text get different treatment. `readConfigFile()` parses the operator’s settings as TOML. `loadAgent()` reads instructions as plain Markdown. A routine has its own parser, `cron()`, which checks each field before it looks for a matching date. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/routine-schedule.ts" />
+
+The manifests tell you which side uses each library. Both the browser and server list SimpleWebAuthn, under distinct package names, because they have different jobs in a sign-in. PDF parsing and rendering belong to the server package. Looking at the imports beside the dependency lists tells you which part of the feature to read first. <Source file="packages/server/package.json" /> <Source file="packages/web/package.json" />
+
+</DeepDive>
+
+You know the jobs now. Where should you open the checkout if you want to see the handoff between them? [A tour of the repository](/handbook/tour-of-the-repo/) starts at the top of the tree.
+
+<Recap>
+
+- Svelte draws the chat, Hono handles requests, and core applies the rules.
+- Pi Durable runs the conversation, Pi AI calls the model, and SQLite keeps the records.
+- The manifests tell you which code comes from the checkout and which version of a library Pilot uses.
+
+</Recap>
+
+<Quiz questions={[
+  {q: 'An answer appears a little at a time. What carries those updates into the browser?', options: ['Hono’s event stream', 'The Node compile cache', 'The pnpm catalog'], answer: 0, why: 'Hono holds open a response and writes updates as the conversation changes.'},
+  {q: 'You see catalog: beside Pi Durable. Where do you find its version?', options: ['agents/', 'pnpm-workspace.yaml', 'The conversation store'], answer: 1, why: 'The workspace catalog supplies the pinned version shared across the package manifests.'},
+  {q: 'Which piece talks to the selected model?', options: ['Vite', 'SQLite', 'Pi AI'], answer: 2, why: 'Pi AI handles model calls. Pi Durable keeps track of the work in the conversation.'}
+]} />

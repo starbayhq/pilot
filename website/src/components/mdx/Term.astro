@@ -1,0 +1,8 @@
+---
+import { terms } from '../../lib/chapters';
+interface Props { id: string }
+const { id } = Astro.props;
+const term = terms.get(id);
+if (!term) throw new Error(`${Astro.url.pathname}: no chapter defines the term "${id}"`);
+---
+<a class="term" href={`/handbook/glossary/#${id}`}><slot /><span class="definition" role="tooltip">{term.definition}</span></a>

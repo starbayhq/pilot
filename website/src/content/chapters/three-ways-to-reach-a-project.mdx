@@ -1,0 +1,229 @@
+---
+terms:
+  - id: coding-root
+    term: Coding root
+    definition: The directory on the Pilot host that the read-only project tools use as their starting point and limit.
+---
+
+export const comparison = {
+  columns: [
+    { id: 'host', label: 'Host readers', layer: 'server' },
+    { id: 'docker', label: 'Docker', layer: 'sandbox' },
+    { id: 'dev', label: 'Development workspace', sub: 'This machine or SSH machine' }
+  ],
+  rows: [
+    { label: 'Where tools run', cells: { host: 'In the Pilot host process, with a local helper and `rg` for checkout search.', docker: 'In a new container that Pilot creates for each Bash call or file operation.', dev: 'Directly on the Pilot host or through SSH to the configured Linux account.' } },
+    { label: 'Where files live', cells: { host: 'In a configured checkout or notes folder on the Pilot host.', docker: 'In a named volume on the selected Docker engine, mounted at `/workspace`.', dev: 'In a project under the host’s data directory or in a project folder on the SSH machine.' } },
+    { label: 'What persists', cells: { host: 'Your existing files.', docker: 'Files saved in the volume.', dev: 'Files saved in the project, including the checkout and dependencies installed there.' } },
+    { label: 'Attach a project file to a chat', cells: { host: 'Host reader tools only open and search files.', docker: 'Use `publish_file` with a coding grant and approval or YOLO.', dev: 'Use `publish_file` with a coding grant and approval or YOLO.' } },
+    { label: 'Network for project work', cells: { host: 'Local reads and searches only.', docker: 'Bash and file calls run offline. Optional web lookups run outside the project. An enabled `git_clone` uses a separate networked container.', dev: 'Network access available to the account running Bash.' } },
+    { label: 'What can keep running', cells: { host: 'No shell tool.', docker: 'Processes inside a tool container end with it.', dev: 'A service started under Docker or a user service manager can outlive the call.' } },
+    { label: 'What bounds access', cells: { host: 'The configured root and each reader’s path and file checks.', docker: 'A restricted container and volume.', dev: 'Bash has the Pilot service user’s permissions on This machine, or the separate development account’s permissions over SSH.' } },
+    { label: 'What you set up', cells: { host: 'A directory and a host grant. `rg` for code search.', docker: 'Engine access, a Linux image, a writable volume, and tool grants. Enable Docker in Settings.', dev: 'For This machine, run Pilot as an unprivileged Linux or macOS user with `/bin/bash` available. For SSH machine, configure a separate Linux account, Bash, Node.js, SSH, and a project root or named folders. Enable the location in Settings.' } },
+    { label: 'When to choose it', cells: { host: 'Read a checkout or look up shared notes.', docker: 'Edit and test offline.', dev: 'Install packages and keep apps running.' } }
+  ]
+};
+
+export const readerSettings = [
+  { text: '[extensions]\n' },
+  { text: 'add = ["pilot.project-read", "pilot.workspace"]\ndisabled = ["pilot.coding", "pilot.bash"]', id: 'enable', label: 'Choose reader access', body: 'Add the readers and disable both project editing and Bash. Other defaults, including web access and delegation, remain available.' },
+  { text: '\n' },
+  { text: 'coding_root = "./review-copy"', id: 'code', label: 'Point at a checkout', body: '`pilot.project-read` makes this checkout available to the agent through `ls`, `find`, `grep`, and `read`.' },
+  { text: '\n' },
+  { text: 'workspace_root = "./shared-notes"', id: 'docs', label: 'Point at shared text', body: '`pilot.workspace` makes this folder available to the agent when enabled.' }
+];
+
+<Lede>
+
+You have a checkout open in your editor. You ask Pilot to explain a function, and give it the filename. With the default setup, the filename alone gives the agent no way to open it. The work you want back tells you which access to give it. A review needs a way to read. A fix needs a place to write. An app you can come back to tomorrow needs somewhere to keep running.
+
+</Lede>
+
+<Learn>
+
+- Choose where the agent can read, edit, and run commands.
+- Share a host checkout or a directory of text files with the agent.
+- Predict what stays with the chat when you switch locations.
+- Find out why a configured project tool can be missing.
+
+</Learn>
+
+## Start with the work you want done
+
+For edits and commands, Pilot needs a <Term id="workspace-location">location</Term>. Choose **Docker** to edit and run commands in temporary containers. A <Term id="development-workspace">development workspace</Term> can be on **This machine** or on an **SSH machine**. Host readers have their own configuration and can serve a review even with every location off. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/host.ts" />
+
+<Figure caption="Compare where the work happens with what you can come back to after a tool call." wide>
+  <Compare id="project-choice" title="Three ways to reach a project" {...comparison} />
+</Figure>
+
+With missing workspace settings, all locations start off. You can paste code into a chat immediately, but opening a project file needs either a configured host reader or enabled project tools and a current workspace binding. [Tools and extensions](/handbook/tools-and-extensions/) follows how the host selects those capabilities. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+<Aside>
+
+The <Term id="host">host</Term> is the machine running Pilot. It can be the Mac in front of you or the server you opened Pilot on from your browser.
+
+</Aside>
+
+<Callout type="key" title="Choose by what you need to leave behind">
+
+Choose a host reader for a round of questions, a Docker project for files you want to edit and test offline, or a development workspace when you need to keep installed dependencies and run an app under a separate service.
+
+</Callout>
+
+## Give Pilot a read-only checkout to inspect
+
+<Figure caption="Example host-reader settings. The two paths point to separate directories beside config.toml." wide>
+  <Anatomy id="reader-settings" title="Enable host readers in config.toml" lang="toml" parts={readerSettings} />
+</Figure>
+
+Suppose you want to inspect a host checkout without editing it. Set `extensions.coding_root` and add `pilot.project-read` to `extensions.add`. Put both `pilot.coding` and `pilot.bash` in `extensions.disabled`, then restart Pilot. The two readers share the name `read`, so the server rejects a configuration that enables both. A shell could still write files, which is why the example also disables Bash. The <Term id="coding-root">coding root</Term> bounds the host reader’s file access. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/coding.ts" />
+
+Ask where a function is used and Pilot can use `grep` to look for its name in file contents, then `read` to open one of the matches. `ls` lists the immediate entries in a directory. `find` gives you filenames that match a pattern such as `**/*.ts`. The host supplies those three navigation tools and runs Pi’s `read` with a restricted set of file operations. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-search.ts" />
+
+<Aside>
+
+A *glob* matches filenames, such as `*.ts`. A *regular expression* matches text patterns, such as `render[A-Z]` for `render` followed by a capital letter.
+
+</Aside>
+
+<Callout type="gotcha" title="A missing search result can be an ignored file">
+
+`find` and `grep` use ripgrep, the `rg` program on the host. Directory searches respect its ignore rules, and `grep` skips files over 2 MiB. If you know the path, name the file directly in `grep` to bypass both filters. The reader’s path checks still apply. <Source file="packages/server/src/coding-environment.ts" /> <Source file="packages/server/src/coding-search.ts" />
+
+</Callout>
+
+<DeepDive title="How the code reader checks a path and bounds a search">
+
+`createProjectReadExtension` resolves the configured root to its real path and rejects hidden roots, roots containing the home directory, and roots in Pilot storage. If your checkout contains the data directory, individual reads and searches exclude that directory. The reader resolves each requested path under the root, walks the normalized path components, and rejects symlinks, special files, regular files with multiple hard links, and dot-prefixed names except for a regular `.gitignore`. It checks the real paths as well and asks Pi’s binary reader to open with `noFollow`. These checks assume operator control of the project and its parent directories. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-environment.ts" />
+
+`ls` stops on the 200th entry it visits, counting even entries it filters out. For `find` and `grep`, the host checks the starting path and starts `project-search.ts` with a 10-second deadline. The helper invokes `rg` with its external config disabled, using file enumeration for `find` and JSON match records for `grep`. It applies the glob to the basename unless the glob contains a slash, in which case it matches relative to the search base. It filters the returned paths again for visibility, storage, and file type before emitting them. <Source file="packages/server/src/coding-search.ts" /> <Source file="packages/server/src/project-search.ts" />
+
+`find` and `grep` each return at most 200 lines. If there’s a 201st result, you see 199 entries and a notice to narrow the search. `grep` shows up to 50 matching lines per file, taking up to 300 bytes around the first match on each line. It marks binary content, invalid UTF-8 and oversized match records it had to omit. <Source file="packages/server/src/project-search.ts" />
+
+</DeepDive>
+
+## Share a folder of notes with Pilot
+
+If you want Pilot to look up release instructions, put shareable text in a dedicated folder and set `extensions.workspace_root`. Enable `pilot.workspace` and restart. The agent receives this extension automatically. You can use it alongside a write-capable project so that the project holds the code and the host folder supplies the notes. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+
+Ask for the release checklist and Pilot can call `workspace_list` for immediate directories and readable text files, `workspace_search` to look through subdirectories for exact text, or `workspace_read` for a file it knows by name. The reader takes a relative path and accepts single-link regular UTF-8 files up to 16 KiB without NUL bytes. That makes this a good place for short instructions and handover notes. <Source file="packages/core/src/workspace.ts" />
+
+<Callout type="plain" title="A reading copy">
+
+Think of the notes as a copy you set out on a reading table. The agent can turn the pages, while updates happen back at your desk. In Pilot, the directory is the copy you choose to share, and `pilot.workspace` provides only read, list, and search.
+
+</Callout>
+
+<DeepDive title="How the text workspace treats paths, links, and search">
+
+`workspaceRoot` rejects a root inside Pilot storage and a root containing storage. It also rejects hidden roots and roots that contain the home directory. For a direct read, `workspacePath` checks the relative path, resolves it with `realpath`, and verifies that the resolved target still lies inside the visible workspace. That permits a visible symlink to a permitted file inside the workspace. Listing and search skip symlink entries during enumeration. Reads open the resolved path with `O_NOFOLLOW` and check that it is a regular file with exactly one hard link. <Source file="packages/core/src/workspace.ts" />
+
+```ts title="packages/core/src/workspace.ts" source
+async function workspacePath(root: string, path: string) {
+  if (!path || path.includes('\0') || isAbsolute(path) || hidden(path))
+    throw new Error('Path outside allowed workspace');
+  const target = await realpath(resolve(root, path));
+  if (!contains(root, target) || hidden(relative(root, target)))
+    throw new Error('Path outside allowed workspace');
+  return target;
+}
+```
+
+Search uses a case-sensitive substring of up to 128 characters on a single line. It walks directories and returns paths, one-based line numbers, and excerpts of up to 240 characters. List and search examine up to 512 entries and return up to 50 items within a budget of 12,000 characters, counted as each item’s JSON length plus one. If the scan or the next result would exceed a limit, `truncated` is `true`. <Source file="packages/core/src/workspace.ts" />
+
+</DeepDive>
+
+## Give Pilot a place to write and run
+
+If the test starts with a package download or ends with an app you want to leave running, use a development workspace. On This machine, projects live under the data directory’s `projects/` folder. An approved command runs as the Pilot service user and can read that account’s files, including `durable.sqlite` and any saved model login. That access also applies when YOLO approves a command automatically. [The development workspace](/handbook/the-development-workspace/) follows a call on either machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+The operator describes an SSH destination in `[extensions.development_workspace]`, or supplies the image and <Term id="docker-volume">Docker volume</Term> in `[extensions.project_shell]`. Pilot accepts only one of those tables. Either location can be enabled alongside This machine. The default extension list includes `pilot.coding` and `pilot.bash`. The agent gets their project tools when a chat has a usable workspace. [The Docker project](/handbook/the-docker-project/) follows an offline call and the files it leaves behind. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+`pilot.coding` supplies `read`, `edit`, `write`, and `publish_file`. `pilot.bash` supplies `bash` at all three locations. It adds [background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) on **This machine** and `git_clone` in Docker when clones are enabled. The server routes each call to the run’s location. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+</Aside>
+
+On a fresh installation, the owner opens **Settings → Workspace** with every location off. A missing `workspace-settings.json` leaves all locations off even if `durable.sqlite` already exists. Select where Pilot may work. With more than one location selected, choose **Default for new chats**. When you click **Save changes**, Pilot checks each newly enabled location before writing the choices to `workspace-settings.json` on the server. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+The same panel has a separate **Start new chats in YOLO mode** checkbox. It starts off. Enabling it gives each new chat with workspace access a grant for its own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
+
+A new draft starts at the default location. Click the location in the composer to open **Workspace**. Choose a location and, where available, a **Project**. Choose **Use workspace** to update the draft. The first Send saves that choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
+
+By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. Checking a local job skips approval, as `read` does. Starting or stopping one needs approval. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+
+A [delegated child](/handbook/delegation/) shares the workspace of the run that launched it. Give children separate files to work on and review the resulting changes. <Source file="packages/core/src/index.ts" />
+
+## Switch locations in the same chat
+
+Suppose you schedule a <Term id="routine">routine</Term> to update a weekly report every Monday in a local project called `Reports`. Then you decide to carry on the conversation without project tools.
+
+<Figure caption="Both prompts reach the same chat. Only Monday’s scheduled prompt still has access to the project." wide>
+  <Compare id="after-switch" title="After switching from This machine to No workspace"
+    columns={[
+      { id: 'send', label: 'You press Send', layer: 'browser' },
+      { id: 'alarm', label: 'Monday’s routine runs', layer: 'core' }
+    ]}
+    rows={[
+      { label: 'Where the answer appears', cells: { send: 'In the original chat.', alarm: 'In the same chat, under a prompt marked **This machine · Reports**.' } },
+      { label: 'Model', cells: { send: 'The chat’s current model.', alarm: 'The chat’s current model.' } },
+      { label: 'Project files', cells: { send: 'No project is attached.', alarm: 'The same `Reports` folder. If Pilot can’t verify it, the run fails.' } },
+      { label: 'Editing the report', cells: { send: 'Pilot can’t edit it.', alarm: 'Pilot asks first, even if YOLO was on before the switch.' } }
+    ]} />
+</Figure>
+
+Open **Workspace** beside the chat title, choose **No workspace**, then confirm with **Switch workspace**. The chat keeps its history and your unsent draft. A line in the transcript names the old and new locations. You can also switch to an available location and choose a project there. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="tests/browser/workspace.spec.ts" />
+
+**Another project on the same machine.** You can’t change the project name alone in a saved chat. To keep the discussion, switch to **No workspace**, then reopen **Workspace** and select the same machine with the other project. Each confirmation counts as a switch. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/server/test/workspace-locations.test.ts" />
+
+<Callout type="key" title="Files and routines stay where you left them">
+
+Switching changes where your next request can work. Files and running background jobs stay put. Each switch clears YOLO, even if you switch back. An existing [routine](/handbook/routines/) keeps its original workspace and needs fresh approval for edits and commands. <Source file="packages/core/test/runtime.test.ts" /> <Source file="docs/server.md" />
+
+</Callout>
+
+Finish or stop the reply first. If delegated tasks are running or waiting for approval, finish or cancel those too. Restore an archived chat before switching. Once you switch, you can read a stopped reply but can no longer use **Resume response** for it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
+
+<DeepDive title="How two tabs avoid switching the same chat twice">
+
+Imagine one tab opening a project on **SSH machine** while another chooses **No workspace**. Both start with the same <Term id="workspace-revision">workspace revision</Term>. The browser sends that number in `PATCH /api/v1/conversations/:id?summary=1`, using zero before the first switch. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
+`switchWorkspace()` checks the revision and whether work is still active inside a commit. When `resolveProject()` requests a directory check, Core releases the transaction, calls `openProject()`, then repeats the checks against the original revision and backend. If the second tab committed first, the delayed switch now gets 409. Even a client that omitted the number gets this second check against the revision Core first read. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+One commit saves the new binding, increments `workspaceRevision`, clears the old grant, configures the tools and appends `pilot.workspace-change`. Repeating the current location and project makes no change. For a new chat with a request ID, `createConversation()` saves the chosen location and YOLO default in a creation receipt. A retry uses those choices even if you’ve changed the defaults in Settings. <Source file="packages/core/src/index.ts" />
+
+`createChange()` saves the routine’s workspace when you create it, including an explicit **No workspace**. A routine with no saved binding can run only while the chat has no location. Otherwise `prepareRoutineAdmission()` refuses it before its prompt enters the chat. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+<DeepDive title="Why the chat can open when the project tools are missing">
+
+`loadWorkspaceLocations` rejects a host list containing both `pilot.project-read` and `pilot.coding`, since both offer `read`. Invalid saved workspace settings also stop startup. Pilot probes enabled locations before the harness resumes work. If a startup probe fails, Pilot logs the failure and keeps the location selected. A backend error shows as **Unavailable** with the reason. After fixing the cause, use **Retry connection**. If Settings shows setup instructions, follow them and restart Pilot after any TOML changes. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+
+The server registers one set of project tools. When none of the enabled locations is open, `GET /api/v1/extensions` leaves out the project tool bundles. That list describes the server as a whole. For a particular call, Core checks the run’s location and project and `route` checks them again before passing the call to the location’s tool. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+</DeepDive>
+
+<Callout type="try" title="Check which locations are ready">
+
+In a signed-in browser, open **Settings → Workspace** to see which locations are enabled and why a connection failed. You can also open `/api/v1/extensions` on your Pilot origin, with the deployment’s URL prefix if it has one, to see which extension bundles the server advertises. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/app.ts" />
+
+</Callout>
+
+When Docker is your choice, what happens between approving a test run and seeing its exit code, and where do the files land? [The Docker project](/handbook/the-docker-project/) opens up one call.
+
+<Recap>
+
+- Project access starts with an enabled host capability. The owner enables locations in **Settings → Workspace**. You can switch an idle chat between them or choose **No workspace**.
+- A switch keeps the conversation, leaves files and routines in place and clears automatic approval.
+- Host readers serve separate jobs. Use `pilot.project-read` for a checkout and `pilot.workspace` for shared text.
+- Pilot creates disposable containers for the Docker project and keeps project files in a volume. In a development workspace it starts tools on the Pilot host or over SSH, and you can run an app as a separate service.
+
+</Recap>
+
+<Quiz id="project-choice-quiz" questions={[
+  { q: 'You want a reviewer to find callers of a function in a host checkout. Which tools fit?', options: ['The host project reader', 'The isolated Bash tool', 'The development project picker'], answer: 0, why: 'The project reader can search and open source files in the configured checkout without granting a shell.' },
+  { q: 'The tests need package downloads, and the app should still respond when you return in a new chat. Where should Pilot work?', options: ['A host notes folder', 'A Docker project with git_clone enabled', 'A development workspace with a managed service'], answer: 2, why: 'In a development workspace, Bash can download dependencies and start services managed by Docker or the account’s service manager. The Docker project’s clone feature fetches a checkout without giving Bash network access.' },
+  { q: 'You switch an idle chat from Docker to This machine. Where is the file Pilot wrote under /workspace yesterday?', options: ['In the local project folder', 'In the Docker volume', 'In a new chat attachment'], answer: 1, why: 'The switch changes where future project calls run. It leaves the file in the volume, even though the chat still shows how Pilot wrote it.' }
+]} />

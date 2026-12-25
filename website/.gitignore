@@ -1,0 +1,16 @@
+# Pilot ignores every data/ folder, because the app keeps chats there. This one is source code.
+!/src/data/
+
+.DS_Store
+node_modules/
+dist/
+.astro/
+.source/
+.source-sync-*/
+.wrangler/
+shots/
+test-results/
+tests/.results/
+playwright-report/
+*.tsbuildinfo
+.env

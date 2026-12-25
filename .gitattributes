@@ -1,0 +1,2 @@
+# The website builds and deploys on its own. Leave it out of the app's release archives.
+/website export-ignore

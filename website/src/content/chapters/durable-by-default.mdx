@@ -1,0 +1,238 @@
+---
+terms:
+  - id: receipt
+    term: Receipt
+    definition: The response that identifies an accepted submission and the request ID used to send it.
+  - id: replay
+    term: Replay
+    definition: Executing an interrupted tool invocation again under its saved task identity.
+---
+
+export const crash = {
+  lanes: [
+    { id: 'db', label: 'SQLite', layer: 'store' },
+    { id: 'old', label: 'Pi before', layer: 'pi' },
+    { id: 'new', label: 'Pi after', layer: 'pi' },
+    { id: 'model', label: 'Model', layer: 'outside' },
+    { id: 'service', label: 'Sink', layer: 'outside' },
+    { id: 'host', label: 'Server', layer: 'server' },
+    { id: 'tab', label: 'Tab', layer: 'browser' }
+  ],
+  scenarios: [
+    { id: 'model', label: 'Model reply', steps: [
+      { from: 'old', to: 'model', label: 'Request', title: 'A model request is in flight', body: 'The user input and generation task were already committed.' },
+      { from: 'model', to: 'old', kind: 'reply', label: 'Partial text', title: 'Text starts to arrive', body: 'A watch can already see some of it.' },
+      { from: 'old', to: 'db', kind: 'store', label: 'Save text', title: 'Some partial text reaches SQLite', body: 'This scenario assumes a progress flush happens before the crash.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'Crash', title: 'The process stops mid-reply', body: 'Any text still waiting for a flush can be lost.' },
+      { from: 'new', to: 'db', kind: 'store', label: 'Save aborted entry', title: 'The next process records the interrupted attempt', body: 'It has the saved partial. The cut-off request counts against the retry budget.' },
+      { from: 'new', to: 'model', label: 'Retry', title: 'Pi makes a fresh request after backoff', body: 'This is an ordinary streamed reply, and the run still has time and retries left. The provider may bill both requests.' }
+    ] },
+    { id: 'safe', label: 'Replay-safe tool', steps: [
+      { from: 'old', to: 'db', kind: 'store', label: 'Save 41', title: 'The counter in the test parks with 41', body: 'Pi records the checkpoint before the wake can happen.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'Wake', title: 'The counter starts again with its checkpoint', body: 'The recovery test holds that invocation open.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'SIGKILL', title: 'The process dies inside the counter', body: 'The result has yet to be written.' },
+      { from: 'new', to: 'new', kind: 'self', label: 'Replay', title: 'The replay-safe counter receives 41 again', body: 'This invocation completes and returns 42.' },
+      { from: 'new', to: 'db', kind: 'store', label: 'Save result', title: 'The transcript has one result', body: 'The restarted invocation still belongs to the original call.' }
+    ] },
+    { id: 'unsafe', label: 'External write', steps: [
+      { from: 'old', to: 'db', kind: 'store', label: 'Save intent', title: 'Pi records a tool task', body: 'The test delivery tool has no replay-safe declaration.' },
+      { from: 'old', to: 'service', label: 'Send delivery', title: 'The running tool sends the request', body: 'The delivery goes to a separate HTTP service.' },
+      { from: 'service', to: 'old', kind: 'reply', label: 'HTTP 201', title: 'The service accepts the write', body: 'The test waits for this acknowledgment before killing the host.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'SIGKILL', title: 'The process dies before the tool returns', body: 'The service has the delivery. Pi has the call but no result.' },
+      { from: 'new', to: 'db', kind: 'store', label: 'Record error', title: 'Pi supplies an interrupted result', body: 'The model and the transcript receive a warning that the call may have partially run.' }
+    ] },
+    { id: 'approval', label: 'Parked approval', steps: [
+      { from: 'old', to: 'db', kind: 'store', label: 'Save wait', title: 'The call parks for a decision', body: 'Pi keeps the task waiting on a workspace decision signal.' },
+      { from: 'old', to: 'old', kind: 'self', label: 'Crash', title: 'Pilot stops while the call waits', body: 'This scenario assumes the wait has already committed and the process stops before the call wakes.' },
+      { from: 'new', to: 'db', label: 'Read wait', title: 'The replacement process finds the parked task', body: 'The workspace location is still enabled and available in this example. The request remains available for a decision even if the ordinary run deadline passed while Pilot was down.' },
+      { from: 'tab', to: 'host', label: 'Send decision', title: 'You decide the saved request', body: 'After reconnecting and signing in, you can allow or deny the action.' },
+      { from: 'host', to: 'new', label: 'Record decision', title: 'The server sends the decision to core', body: 'Core checks that the task is still waiting on the request you saw, then signals it in a Pi commit.' },
+      { from: 'new', to: 'db', kind: 'store', label: 'Commit decision', title: 'The decision and deadline update commit together', body: 'Pi wakes the call with the saved decision. The action still depends on approval and the current workspace binding.' }
+    ] }
+  ]
+};
+
+<Lede>
+
+The reply stops halfway through a sentence. Maybe you closed the tab. Maybe the process on the host died while the model was sending text. The screen can go quiet either way, but only one of those events leaves the next process with work to recover.
+
+</Lede>
+
+<Learn>
+
+- Locate the point at which Pilot can remember your message across a restart.
+- Predict what happens to an in-flight model request, a running tool, and a parked approval.
+- Read the evidence from tests that kill the process at a known point.
+
+</Learn>
+
+## The receipt comes after the commit
+
+Send a message in an idle chat. Before returning HTTP 202 from `POST /api/v1/conversations/:id/messages`, Pilot goes through <Term id="admission">admission</Term>. This is the moment a <Term id="commit">commit</Term> makes the message and the work to answer it durable together. Pi records the input and the generation task. Pilot puts the run’s deadline in `pilot.chat` in the same write. If the host goes away after that commit, the next process has both the input and the records it needs to decide what to do. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/app.ts" />
+
+<Callout type="key" title="Commit first, then act">
+
+The harness commits the intent to do work before the work executes. A committed input has a task to answer it. A tool task has its intent recorded before its function runs. <Source repo="pi" file="packages/durable/README.md" />
+
+</Callout>
+
+Suppose you send the message, but the connection drops before you see the <Term id="receipt">receipt</Term>, the response naming the accepted submission. The client can retry with the same <Term id="request-id">request ID</Term>. Pilot looks up the original submission in that conversation. An identical input gets the original receipt, even after restart. Reuse the ID with different content and Pilot returns HTTP 409. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+Pilot checks the text and the entire attachment list in order. Each upload must have the same ID. Each text file must have the same name and contents. Moving a text file ahead of a PDF changes the request. <Source file="packages/core/src/attachments.ts" />
+
+</Aside>
+
+The first text-only send has two jobs. `POST /api/v1/conversations` creates the chat and submits the message, returning HTTP 201. Pilot uses one request ID for both jobs. If the host stops between them, the same ID lets it find the chat and finish submitting the message. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+
+[The core runtime](/handbook/the-core-runtime/) follows the admission queue and explains how Pilot budgets time and capacity for a run.
+
+## What stopped determines what needs to restart
+
+<Figure caption="Start with an accepted message. Read across a row to see how the same piece of work fares under three kinds of interruption." wide>
+  <Compare id="what-survives" title="Three ways a reply can disappear from view"
+    columns={[
+      { id: 'tab', label: 'Close tab', layer: 'browser' },
+      { id: 'stop', label: 'Clean stop', layer: 'server' },
+      { id: 'crash', label: 'Process crash', layer: 'server' }
+    ]}
+    rows={[
+      { label: 'Committed history', cells: { tab: 'Stays in SQLite.', stop: 'Stays in SQLite.', crash: 'Stays in SQLite.' } },
+      { label: 'Model request in flight', cells: { tab: 'Keeps running on the host.', stop: 'Can be sent again on restart.', crash: 'Counts as a failed attempt. An ordinary request can be sent again if the deadline and retry budget allow.' } },
+      { label: 'Tool parked for approval', cells: { tab: 'Keeps waiting for a decision.', stop: 'The wait can resume if the location is still enabled.', crash: 'The wait can resume if the location is still enabled.' } },
+      { label: 'Browser watch', cells: { tab: 'Ends with the tab.', stop: 'Ends when the host shuts down.', crash: 'Connection drops.' } }
+    ]}
+  />
+</Figure>
+
+**Close the tab.** Your tab has a <Term id="watch">watch</Term> on the conversation, which is how it sees new text and tool updates. Disconnecting closes that watch. Reopening the chat starts from a fresh snapshot. The <Term id="run">run</Term> belongs to the host, so it can finish while the tab is gone. The HTTP test cancels an active stream, opens another, and checks that the same chat ends with a single answer. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/server/test/app.test.ts" />
+
+**Stop the process cleanly.** Ctrl+C sends SIGINT, and a service manager can send SIGTERM. Pilot handles both by closing the HTTP server and then closing the harness. When the next process opens the store and resumes pending work, Pi can send an unfinished model request again without charging it as a crash attempt. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+
+<Aside>
+
+The chat’s **Stop response** button targets the run you’re watching. Pilot checks that the run is still current and withdraws queued corrections when it stops that run. The host stays up for your other chats. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+**Crash the process.** A replacement takes ownership of the same data directory through `owner.sqlite`. The first process held an exclusive transaction on that file. The OS releases its lock when the process dies, so the next process can open the conversation store without clearing a marker. Leave `owner.sqlite` in place. It is the open transaction that holds ownership. <Source file="packages/core/src/store-lock.ts" />
+
+## Recovery starts from the last saved state
+
+<Figure caption="Choose the point where the process stops. The next process starts from whatever was saved at that point." wide>
+  <Walkthrough id="crash-points" title="Four places to lose a process" {...crash} />
+</Figure>
+
+**During a model reply**, Pi counts the interrupted request as a failed attempt. Pi can keep saved partial text as an aborted assistant <Term id="entry">entry</Term>, which Pilot marks as failed in the transcript. For an ordinary streamed request, Pi can send a fresh request after backoff if the run’s deadline and retry budget allow. That can incur another model charge. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/view.ts" />
+
+If the host stays up and the *provider connection* drops, what the provider has already sent matters. An early temporary failure can get up to two retries. Pilot rules out a retry for rejected credentials, exhausted quota or a rejected request. Once the host has seen answer text, hosted search activity or a source citation, a live error ends that generation. The transcript can keep a partial answer or an interrupted search even when no answer text arrived. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/generation-retry.test.ts" />
+
+**OpenCode Go** needs a person at the controls. At startup, Pilot stops a recovered generation for that provider to avoid automatically repeating a request you may already have paid for. You can choose **Resume response** yourself. <Source file="packages/core/src/index.ts" />
+
+You can also resume after a stop, a time or turn limit, a reply cut short by the model’s output limit, or a provider failure that left some answer text. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+<Callout type="gotcha" title="Words on screen can be ahead of SQLite">
+
+Pilot’s Pi patch schedules the first text for display immediately and batches later text at 100-millisecond intervals. A watch can see this text and tool output before Pi writes them to disk. Pilot keeps Pi’s documented flush window of about one second. A crash can take the most recent text with it, even all the text if nothing has flushed. <Source repo="pi" file="packages/durable/README.md" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+
+</Callout>
+
+**During a tool call**, the question is whether the tool declared `replay: 'safe'`. <Term id="replay">Replay</Term> means running that interrupted invocation again. A replay-safe tool can run again with its last saved <Term id="checkpoint">checkpoint</Term>, if it has one, subject to the restart limit. When a call is interrupted without that declaration, Pi records an interrupted error result. A change already accepted by an external service can still stand. A later model turn can ask for the same action as a new call, so the interrupted result alone cannot tell you whether it is safe to try again. <Source repo="pi" file="packages/durable/README.md" /> <Source file="tests/recovery-worker.ts" />
+
+A lookup can consume a service’s quota even if the reply never reaches Pilot. That is why the Exa search and Jina Reader tools both declare `replay: 'unsafe'`. <Source file="packages/server/src/public-web.ts" />
+
+**While the call is parked for approval**, the saved wait can survive a restart. If the owner disabled the chat’s workspace <Term id="workspace-location">location</Term> and the process stopped before canceling the run, startup finishes that cancellation. For a run still waiting on you, the deadline check leaves it waiting even if the original deadline passed. When Pilot accepts your decision, it adds the elapsed wait to the deadline in the same commit. This includes time the host was down. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the saved decision back to the tool. <Source file="packages/core/src/index.ts" />
+
+<Aside>
+
+At startup, saved partial text earns no extra finishing window. The expiry check reserves that window for a reply already streaming when a live deadline arrives. <Source file="packages/core/src/index.ts" />
+
+</Aside>
+
+<DeepDive title="Where Pilot sets the retry and restart budgets">
+
+These are the settings Pilot passes to `Harness.open`.
+
+```ts title="packages/core/src/index.ts" source
+settings: {
+  steeringMode: 'all', afterFailedRun: 'withdraw',
+  // …
+  extensions: [],
+  stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
+  retry: {
+    maxRetries: 2, baseDelayMs: 250, maxAgentDelayMs: 5_000,
+    preventsReplay(event) {
+      // …
+    }
+  },
+  restartLimit, toolExecution: 'sequential', contextRetentionMs: 60_000
+}
+```
+
+Pilot patches Pi Durable so it remembers whether `preventsReplay()` matched any event in this attempt. A nonempty text delta counts even if the provider later clears the text. A search or citation on the final error counts even if the browser never saw a partial. Once set, the flag also rules out compacting on overflow to reissue the request. Empty opening frames and unfinished local tool arguments alone leave a transient error eligible for retry. A later generation after the tool finishes gets its own decision. <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="packages/core/test/generation-retry.test.ts" />
+
+Pilot passes the smaller of the run timeout and 90 seconds to the provider. It requests zero retries inside each attempt. Pi Durable can retry a generation twice, starting with a 250-millisecond delay. A provider’s `Retry-After` or `retry-after-ms` can extend that delay. A requested wait over five seconds rules out the automatic retry. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+
+A crash during a request with no retry left ends the run as `interrupted`. A deferred response is different. The next attempt polls for the existing response. The separate `restartLimit` counts consecutive interruptions without a new saved task state. Pilot sets it to three. A replay-safe tool that reaches the limit ends with `restart_limit`. <Source repo="pi" file="packages/durable/README.md" />
+
+Startup calls `harness.inspect()` to find pending work. Core handles disabled locations and interrupted routine alarms, then checks each chat. It drops stranded inputs, settles any reserved command time and checks the saved deadline. One timer per chat covers the active inputs, including queued guidance. <Source file="packages/core/src/index.ts" />
+
+For an overdue run without a pending approval, Pilot marks the timeout, withdraws expired inputs and aborts the unfinished task before `harness.resume()` lets Pi schedule work. [The data model](/handbook/the-data-model/) shows how the marker becomes `failed` with `time limit reached`. <Source file="packages/core/src/view.ts" />
+
+One runtime test reopens four chats with partial replies. Two manual replies and a scheduled reply have expired. The fourth still has time. All three overdue chats report the time limit, and the model receives one request, for the fourth chat. Another test expires a parent or its delegated child and checks that the other can finish on its own budget. <Source file="packages/core/test/runtime.test.ts" />
+
+</DeepDive>
+
+## The recovery tests put the crash at a known point
+
+Each recovery test starts Pilot core in a child process against a temporary store, using Pi AI’s local faux provider. The driver waits for the child’s ready message and, for a <Term id="mcp">MCP</Term> lookup, for the tool server to receive the call. It then sends SIGKILL, verifies the exit signal, and starts a new process against the same directory. Most cases check a saved run. One follows a process that can keep working outside Pilot. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" />
+
+<DeepDive title="What the recovery tests actually assert">
+
+| Crash point | What the test checks after reopening |
+| --- | --- |
+| Live text from a model reply | The same title, model, and submission ID, one user entry, and a completed replacement reply. The kill follows visible progress, so the test can pass without a persisted partial. <Source file="tests/recovery-worker.ts" /> |
+| A one-off routine’s reply | The routine is finished, its last run is completed and points to the recovered answer, and there is one scheduled input. Before the kill, the worker checks that a client request ID with the reserved `routine:` prefix is rejected. <Source file="tests/recovery-worker.ts" /> |
+| A woken counter call | A second process is refused before the kill. Afterward, the replay-safe counter receives its checkpoint of 41 and produces 42, with one call and one result in the transcript. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
+| A child running that counter while its parent waits | The same child retains its assignment, counter result of 42 and reply. The parent has a launch result and a wait result pointing to that child. <Source file="tests/recovery-worker.ts" /> |
+| Two children while the parent has already finished | Both original child IDs survive. Each finishes its counter with one result of 42. The parent keeps its completed response and two launch calls. <Source file="tests/recovery-worker.ts" /> |
+| A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) is running | A different chat on the same local project finds the original job running, reads its output, requests a stop and verifies the final state. This case runs on Linux and macOS with nonzero real and effective user IDs. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
+| An external delivery acknowledged before the call returns | The model and transcript get the interrupted-result warning, and the independent service observes exactly one delivery. <Source file="tests/recovery-worker.ts" /> <Source file="tests/recovery.test.ts" /> |
+| An MCP server received a lookup and has yet to reply | The [tool server](/handbook/mcp-tools/) sees one call to `lookup-page`. The recovered transcript holds one failed result explaining that the call may have partially run. <Source file="tests/recovery.test.ts" /> <Source file="tests/recovery-worker.ts" /> |
+
+Every scenario except the scheduled routine and the background job submits two copies of the same message concurrently in one process before the kill. After recovery an identical retry returns the original submission ID and changed text gets 409. A separate runtime test closes and reopens the runtime with a manual clock. It advances past the original deadline while the store is closed, then checks that the same approval is still waiting and that allowing it lets the run finish. <Source file="tests/recovery-worker.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+
+A second runtime test reopens a chat with a parked approval after its location was disabled. The chat settles as `stopped`, an attempt to allow the saved request fails with status 409, and the tool never runs. <Source file="packages/core/test/runtime.test.ts" />
+
+</DeepDive>
+
+<Callout type="try" title="Read the test at the kill point">
+
+In the Pilot checkout, open `tests/recovery.test.ts` and follow `recover('external-write')` into `tests/recovery-worker.ts`. Find what the delivery service knows before the kill and what the next Pilot process can learn from SQLite. These are the tests selected by `pnpm spike`. <Source file="package.json" /> <Source file="tests/recovery.test.ts" />
+
+</Callout>
+
+Pi documents its Node SQLite adapter as using *write-ahead logging*, or WAL, with `synchronous=NORMAL`. Pilot opens that adapter for `durable.sqlite`. Committed work survives process death under this policy. Sudden power loss or host failure can still cost the newest commits. [When things go wrong](/handbook/when-things-go-wrong/) covers restoring from a backup. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
+
+Pi can recover an interrupted task, but where do the deadline and the approval rule come from? [What Pilot adds to Pi](/handbook/what-pilot-adds/) places those decisions on the application side of the harness.
+
+<Recap>
+
+- An accepted input, its work, and its deadline commit together. An identical retry can recover the original receipt.
+- A closed tab ends a watch. A clean host stop and a process crash leave pending work for startup to inspect.
+- Model attempts, running tools, and parked approvals recover according to the state Pi and Pilot saved for each.
+
+</Recap>
+
+<Quiz id="recovery-quiz" questions={[
+  { q: 'Your Send request loses its response. What lets you retry without adding a second copy of the message?',
+    options: ['Reopen the event stream first', 'Send the identical input with the same request ID', 'Send it with a fresh request ID'],
+    answer: 1, why: 'Pilot can find a committed submission by its original request ID and return its receipt.' },
+  { q: 'The host dies just after a replay-unsafe tool’s remote service accepts a write. What does the model get on recovery?',
+    options: ['A result guaranteeing that nothing changed', 'A fresh result from repeating that invocation', 'An interrupted result warning that the call may have partially run'],
+    answer: 2, why: 'The service’s write and Pi’s tool result are separate events. Recovery reports the missing result without replaying that invocation.' },
+  { q: 'A workspace call is parked for approval when the host stops. Its location is still enabled and available at startup, after the original deadline. What happens?',
+    options: ['The call continues waiting for a decision', 'The tool runs automatically', 'The approval is turned into a denial'],
+    answer: 0, why: 'The recorded approval wait survives the restart, and Pilot treats time waiting for the user separately from running time.' }
+]} />
