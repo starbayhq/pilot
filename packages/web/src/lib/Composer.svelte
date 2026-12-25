@@ -28,6 +28,8 @@
   } = $props();
 
   let composer = $state<HTMLTextAreaElement>();
+  let editing = $state(false);
+  const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let runtimePicker: ReturnType<typeof RuntimePicker>;
   const removingSteers = new SvelteSet<string>();
   let { active, runtime, pending, question, busy, composingDisabled, controlsDisabled, report, change, error } = $derived(workspace);
@@ -116,7 +118,9 @@
     } catch (e) {
       // A lost HTTP reply can arrive after the stream has already confirmed the change.
       if (owner === active && (e instanceof ApiError || outstanding())) report(e);
-    } finally { await restoreFocus(owner, trigger); }
+    } finally {
+      if (!touch.matches || editing) await restoreFocus(owner, trigger);
+    }
   }
   // Touch browsers can retarget a click to the next run's button after the pressed one is removed.
   let pressed: HTMLButtonElement | null = null;
@@ -177,7 +181,11 @@
   }
 </script>
 
-<footer class="dock"><div class="dock-inner">
+<!-- Keep the layout stable when focus moves from the input to another control in the dock. -->
+<footer class="dock"
+  onfocusin={event => { if (event.target === composer) editing = true; }}
+  onfocusout={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) editing = false; }}>
+<div class="dock-inner">
   <div class={{ 'resume-status': current?.resumableRunId && !chatArchived }}>
     {#if selected}
       <p class={['connection-status', { 'visually-hidden': connection === 'Connected' && !responseStatus }]} role="status">
@@ -244,7 +252,8 @@
         {/await}
       {/key}
     {/if}
-    <form class="message-form" onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}
+    <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !loadingFiles && !busy }]}
+      onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}
       ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }}
       ondrop={event => {
         if (!event.dataTransfer?.types.includes('Files')) return;
@@ -263,8 +272,9 @@
         <div class="send-controls">
           {#if running}
             {#key current?.runId}
-              <button class="send stop" type="button" aria-describedby={steering?.queued.length ? 'stop-queue' : undefined} onclick={stop}>
-                <Icon name="stop" /> Stop response
+              <button class="send stop" type="button" aria-label="Stop response"
+                aria-describedby={steering?.queued.length ? 'stop-queue' : undefined} onclick={stop}>
+                <Icon name="stop" /> <span>Stop<span class="stop-detail"> response</span></span>
               </button>
             {/key}
           {/if}

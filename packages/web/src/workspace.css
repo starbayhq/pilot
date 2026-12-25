@@ -259,9 +259,11 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .controls:has(.workspace-chip.empty) .runtime-chip { padding-inline:0; gap:4px; }
 }
 @container (max-width:36rem) {
-  .controls:has(.stop) { display:grid; grid-template-columns:auto minmax(0,1fr) auto; }
-  .controls:has(.stop) .runtime-chip { justify-self:start; }
-  .controls:has(.stop) .send-controls { grid-column:1 / -1; justify-content:end; flex-wrap:wrap; }
+  .stop-detail { display:none; }
+  .controls:has(.stop,.schedule) { flex-wrap:wrap; }
+  /* Reserve room for the model and approval mode before wrapping the actions as a group. */
+  .controls:has(.stop,.schedule) .runtime-chip { flex:1 1 8rem; max-width:max-content; }
+  .send-controls:has(.stop,.schedule) { max-width:100%; justify-content:end; flex-wrap:wrap; }
 }
 .extension-actions:empty { display:none; }
 .send-controls { margin-inline-start:auto; flex:none; }
@@ -275,6 +277,32 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 }
 .stop { border:1px solid var(--danger); color:var(--danger); background:color-mix(in srgb,var(--danger) 10%,var(--pilot-background)); }
 .stop:hover:not(:disabled) { background:color-mix(in srgb,var(--danger) 18%,var(--pilot-background)); }
+@media (hover:none) and (pointer:coarse) {
+  /* Keep the real input in the reading bar so one tap can open the keyboard. */
+  .message-form.collapsed .composer-body:not(:has(.extension-actions:not(:empty))) {
+    flex-direction:row; align-items:center; padding:.375rem; gap:4px;
+    .controls { display:contents; }
+    .attach-files { order:-1; }
+    textarea {
+      flex:1; min-width:0; height:var(--composer-control); line-height:var(--composer-control); padding-block:0;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    textarea::placeholder { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+    .runtime-chip { flex:none; max-width:10.5rem; }
+    .send-controls { flex-wrap:nowrap; }
+    &:has(textarea:placeholder-shown) .primary.send, .schedule { display:none; }
+    &:has(.stop):has(textarea:not(:placeholder-shown)) .attach-files { display:none; }
+    @container (max-width:36rem) {
+      .runtime-chip { justify-content:center; min-width:var(--composer-control); padding:0; }
+      .runtime-chip > :not(.yolo,.runtime-icon) { display:none; }
+      .runtime-icon { display:flex; }
+    }
+    @container (max-width:26rem) {
+      .meter .trigger { width:var(--composer-control); justify-content:center; padding:0; }
+      .context-label { display:none; }
+    }
+  }
+}
 .connection-status { margin:0 0 .5rem; color:var(--muted); font-size:.76rem; }
 .steering-queue { max-height:15dvh; overflow:auto; }
 .steering-queue > div { display:flex; align-items:center; gap:.25rem; margin:0; }
@@ -303,7 +331,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .thread,.dock-inner,.welcome { width:calc(100% - 1.6rem); }
   .welcome-title:only-child { margin-block:auto; align-items:center; text-align:center; }
   .new-conversation .composer-body { padding:.75rem .65rem .5rem; }
-  .new-conversation .composer textarea { max-height:none; }
+  .new-conversation .composer textarea { min-height:44px; max-height:none; }
   .chat-search input { font-size:1rem; }
   .dock { padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 }

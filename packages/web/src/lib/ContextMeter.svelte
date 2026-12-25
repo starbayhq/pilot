@@ -26,7 +26,7 @@
 <div class="meter">
   <button bind:this={trigger} class="trigger" type="button" popovertarget={id} aria-haspopup="dialog"
     aria-label={'Context window, ' + label} aria-describedby={id + '-hint'}>
-    <i aria-hidden="true" style:--fill={Math.min(1, fraction ?? 0) * 100 + '%'}></i>{label}
+    <i aria-hidden="true" style:--fill={Math.min(1, fraction ?? 0) * 100 + '%'}></i><span class="context-label">{label}</span>
   </button>
   <span class="hint" role="tooltip" id={id + '-hint'}>{hint}</span>
   <div bind:this={panel} class="context-panel" id={id} popover="auto" role="dialog" aria-labelledby={id + '-title'}>

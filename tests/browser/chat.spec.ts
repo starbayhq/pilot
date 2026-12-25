@@ -1311,7 +1311,40 @@ test('opens a live delegated transcript and keeps it readable after completion a
   await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
 });
 
-test('keeps the model, approval mode and steering controls readable on narrow screens', async ({page,harness,message}) => {
+test('opens mobile chats with a single message bar and expands on tap', async ({page,harness,message,isMobile}) => {
+  test.skip(!isMobile, 'Touch layout');
+  const [first, second] = await seedChats(page.request, harness, ['Review', 'Planning']);
+  await page.setViewportSize({width:475, height:660});
+  await page.goto(harness.url + '/chats/' + first.id);
+  const composer = page.locator('[data-pilot-region="composer"]');
+  const attach = composer.getByRole('button', {name:'Attach files'});
+  async function expectReading(title: string) {
+    await expect(page.getByRole('heading', {name:title, exact:true})).toBeVisible();
+    await expect(message).not.toBeFocused();
+    const field = (await message.boundingBox())!;
+    expect(field.height).toBeGreaterThanOrEqual(44);
+    expect((await attach.boundingBox())!.y).toBeCloseTo(field.y, 0);
+    expect((await composer.boundingBox())!.height).toBeLessThan(field.height * 2);
+  }
+  await expectReading(first.title);
+  await message.tap();
+  await expect(message).toBeFocused();
+  const field = (await message.boundingBox())!;
+  expect((await attach.boundingBox())!.y).toBeGreaterThanOrEqual(field.y + field.height);
+  await message.fill('A draft\nwith two lines');
+  await page.getByRole('button', {name:'Open navigation'}).tap();
+  await page.getByRole('link', {name:second.title}).tap();
+  await expectReading(second.title);
+  await message.tap();
+  await page.goBack();
+  await expectReading(first.title);
+  await expect(message).toHaveValue('A draft\nwith two lines');
+  await message.tap();
+  await expect(message).toBeFocused();
+  expect((await message.boundingBox())!.height).toBeGreaterThan(field.height);
+});
+
+test('keeps the model, approval mode and steering controls readable on narrow screens', async ({page,harness,message,isMobile}) => {
   const [snapshot] = await seedChats(page.request, harness, ['Review a change']);
   snapshot.status = 'running';
   snapshot.model = 'provider/a-long-model-name';
@@ -1322,19 +1355,37 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
   snapshot.contextWindow = {used:1000, limit:1000, source:'reported'};
   await page.route('**/api/v1/conversations', route => route.fulfill({json:[snapshot]}));
   await openSnapshot(page, harness, snapshot);
+  const stop = page.getByRole('button', {name:'Stop response', exact:true});
+  if (isMobile) {
+    await page.setViewportSize({width:320, height:640});
+    await expect(stop).toBeInViewport({ratio:1});
+    expect((await stop.boundingBox())!.y).toBeCloseTo((await message.boundingBox())!.y, 0);
+    await message.tap();
+    await expect(message).toBeFocused();
+  }
   await message.fill('Use bullets.');
   const chip = page.locator('.runtime-chip');
   await expect(chip.locator('.yolo')).toBeVisible();
   const workspace = page.locator('.workspace-chip');
   await expect(workspace).toHaveAccessibleName('Workspace, SSH machine · pilot-scratch');
-  for (const width of [320, 412]) {
+  const steer = page.getByRole('button', {name:'Steer', exact:true});
+  const meter = page.getByRole('button', {name:'Context window, 100%'});
+  for (const width of [320, 412, 475]) {
     await page.setViewportSize({width, height:760});
     await expect(workspace).toHaveText('SSH · pilot-scratch', {useInnerText:true});
-    await expect(page.getByRole('button', {name:'Steer', exact:true})).toBeInViewport({ratio:1});
-    await expect(page.getByRole('button', {name:'Stop response', exact:true})).toBeInViewport({ratio:1});
+    for (const control of [stop, meter, steer]) await expect(control).toBeInViewport({ratio:1});
     expect(await chip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect((await chip.locator('.model').boundingBox())!.width).toBeGreaterThan(44);
     expect(await page.locator('.controls').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (width === 475) {
+      await expect(stop).toHaveText('Stop', {useInnerText:true});
+      const row = (await chip.boundingBox())!;
+      for (const control of [page.getByRole('button', {name:'Attach files'}), stop, meter, steer]) {
+        const box = (await control.boundingBox())!;
+        expect(box.y + box.height / 2).toBeCloseTo(row.y + row.height / 2, 0);
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+    }
   }
 });
 
@@ -2519,7 +2570,7 @@ test('the first Tab offers a way past chat history without opening the keyboard 
   }
 });
 
-test('quick switcher finds recent and archived chats and preserves per-chat drafts', async ({page,harness,message}) => {
+test('quick switcher finds recent and archived chats and preserves per-chat drafts', async ({page,harness,message,isMobile}) => {
   const titles = ['Deployment notes', ...Array.from({ length: 7 }, (_, i) => 'Iteration ' + (i + 1))];
   const [archived] = await seedChats(page.request, harness, titles, 'Deployment notes');
   await page.goto(harness.url);
@@ -2552,7 +2603,8 @@ test('quick switcher finds recent and archived chats and preserves per-chat draf
   await search.fill('iteration 7');
   await search.press('Enter');
   await expect(message).toHaveValue('Keep these edits.');
-  await expect(message).toBeFocused();
+  if (isMobile) await expect(page.getByRole('heading', {name:'Iteration 7'})).toBeFocused();
+  else await expect(message).toBeFocused();
 });
 
 test('quick switcher opens actions and slash commands without submitting the draft', async ({page,harness,isMobile,message}) => {

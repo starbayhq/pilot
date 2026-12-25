@@ -129,6 +129,7 @@
 
 <button bind:this={trigger} class="runtime-chip" type="button" {disabled} popovertarget={panelId}
   aria-haspopup="dialog" aria-label={runtimeLabel} title={runtimeLabel}>
+  {#if !yolo}<span class="runtime-icon"><Icon name="settings"/></span>{/if}
   <span class="model">{modelName}</span>
   {#if !agent?.locations && (destination || project)}
     <span class={{ secondary: hasWorkspace }} aria-hidden="true">·</span>
@@ -238,6 +239,7 @@
     font:500 .8rem/1.2 var(--pilot-font); color:var(--muted);
   }
   .runtime-chip svg { flex:none; }
+  .runtime-icon { display:none; }
   .runtime-chip:hover:enabled { color:var(--pilot-foreground); }
   .runtime-chip:has(+ .runtime-panel:popover-open) {
     background:var(--tint); color:var(--pilot-accent);

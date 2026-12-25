@@ -30,6 +30,7 @@
   let showLogin = $state(false);
   let panel = $state<'settings' | 'workspace-settings' | 'session' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+  const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
   let appearancePicker = $state<ReturnType<typeof AppearancePicker>>();
   const openProvider = () => { showLogin = true; };
@@ -218,8 +219,17 @@
     drawer = false;
     if (hash) return;
     await tick();
-    if (fromDrawer || row.archived) heading?.focus({ preventScroll: true });
+    if (fromDrawer || row.archived || touch.matches) heading?.focus({ preventScroll: true });
     else composer?.focus();
+  }
+  function restoreHistory() {
+    if (stage !== 'ready') return;
+    const previous = selected;
+    workspace.restore();
+    // The same textarea survives Back and Forward. Keep the keyboard closed in the next chat.
+    if (touch.matches && previous !== selected && document.activeElement instanceof HTMLTextAreaElement) {
+      document.activeElement.blur();
+    }
   }
   function newChat() {
     workspace.choose({ id: '', archived: false });
@@ -261,7 +271,7 @@
 
 <svelte:window onfocus={() => { if (!active.watch?.refreshPending()) checkWorkspace(); }}
   onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); }}
-  onpopstate={() => { if (stage === 'ready') workspace.restore(); }} onkeydown={workspaceKeys} onresize={() => {
+  onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !menuButton?.getClientRects().length) drawer = false;
 }} />
 <svelte:document bind:visibilityState={visibility} onbeforetogglecapture={event => {
