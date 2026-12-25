@@ -46,6 +46,8 @@ The [Wrangler configuration](wrangler.jsonc) names the Worker `pilot-website` an
 
 In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/), choose `starbayhq/pilot`, production branch `main` and root directory `website`. Use `pnpm build` for the build and `npx wrangler deploy` for deployment. Set the [include path](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/) to `website/*` so app-only changes can skip the build.
 
+After pushing a change under `website/` to `main`, open the build history for `pilot-website`. Find the build triggered by your push, match its commit to the one you pushed and check that its version is serving traffic. Search [Pilot’s Handbook](https://pilot.starbayhq.com/handbook/) for “routines” and open the chapter.
+
 ## Read the handbook from a terminal
 
 Start with [the agent directory](http://127.0.0.1:4321/llms.txt). It lists the Pilot revision and links to each chapter, the command reference and the glossary. Fetch only the pages you need.
