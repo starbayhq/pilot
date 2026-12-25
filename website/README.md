@@ -88,3 +88,5 @@ The site follows the Starbay design rules: the Starship Dawn and Starship Day pa
 ## License
 
 The code and text are available under the [MIT License](../LICENSE). The Starbay names and logos are not part of it. The typefaces have their own license, the SIL Open Font License 1.1, in each folder of `src/assets/fonts/`.
+
+The published scripts contain code from Astro, Svelte, Expressive Code and Pagefind. [src/pages/licenses.txt.ts](src/pages/licenses.txt.ts) publishes their notices at `/licenses.txt`. Add a package there when its code starts to reach the browser.
