@@ -261,7 +261,7 @@
   }
   @supports (bottom:anchor(top)) {
     .runtime-panel {
-      position-anchor:--pilot-runtime; inset:auto; margin:0;
+      position-anchor:--pilot-runtime; position-try-fallbacks:flip-inline; inset:auto; margin:0;
       left:anchor(left); bottom:calc(anchor(--pilot-composer top) + 8px);
       top:8px; margin-top:auto; max-height:stretch;
     }

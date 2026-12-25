@@ -1344,6 +1344,19 @@ test('opens mobile chats with a single message bar and expands on tap', async ({
   expect((await message.boundingBox())!.height).toBeGreaterThan(field.height);
 });
 
+test('keeps runtime settings on screen when a phone unfolds', async ({page,harness,isMobile}) => {
+  test.skip(!isMobile, 'Touch layout');
+  const [chat] = await seedChats(page.request, harness, ['Review']);
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await page.getByRole('button', {name:/^Runtime settings/}).tap();
+  const panel = page.getByRole('dialog', {name:'Runtime settings'});
+  await expect(panel).toBeInViewport({ratio:1});
+  await page.setViewportSize({width:934, height:616});
+  await expect(panel).toBeInViewport({ratio:1});
+  await panel.getByRole('button', {name:'Close runtime settings'}).tap();
+  await expect(panel).toBeHidden();
+});
+
 test('keeps the model, approval mode and steering controls readable on narrow screens', async ({page,harness,message,isMobile}) => {
   const [snapshot] = await seedChats(page.request, harness, ['Review a change']);
   snapshot.status = 'running';
