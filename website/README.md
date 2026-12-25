@@ -44,6 +44,8 @@ Open the [homepage](http://localhost:4321/) or [Pilot’s Handbook](http://local
 
 The [Wrangler configuration](wrangler.jsonc) names the Worker `pilot-website` and serves `dist/` at `pilot.starbayhq.com`. Keep that name and domain when connecting the Worker to this repository.
 
+Automatic builds require the [Cloudflare Workers & Pages GitHub App](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/#repository-access) to have access to `starbayhq/pilot`. In the organization’s **Installed GitHub Apps**, choose **Configure** for that app. If **Repository access** is set to **Only select repositories**, include `pilot` in the list.
+
 In [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/advanced-setups/), choose `starbayhq/pilot`, production branch `main` and root directory `website`. Use `pnpm build` for the build and `npx wrangler deploy` for deployment. Set the [include path](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/) to `website/*` so app-only changes can skip the build.
 
 After pushing a change under `website/` to `main`, open the build history for `pilot-website`. Find the build triggered by your push, match its commit to the one you pushed and check that its version is serving traffic. Search [Pilot’s Handbook](https://pilot.starbayhq.com/handbook/) for “routines” and open the chapter.
