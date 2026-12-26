@@ -91,6 +91,12 @@ it('keeps a failure until its own message was on screen, and reports each place 
   void workspace.markAllRead();
   expect(marks()).toEqual([undefined, undefined]);
   expect(requests[4].chats).toEqual([...['5.0', '6.0', '7.0'].map(messageId => ({ id: '1', messageId })), { id: '2', messageId: '8.0' }]);
+  // Hiding the page repeats all of it, in requests that the server accepts.
+  for (let place = 1; place <= 300; place++) workspace.seen('3', place + '.0');
+  void workspace.flush();
+  await sent(7);
+  expect(requests[5].chats).toHaveLength(300);
+  expect(requests[6].chats).toEqual([...requests[4].chats as unknown[], { id: '1', messageId: '5.0' }]);
 });
 
 it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {

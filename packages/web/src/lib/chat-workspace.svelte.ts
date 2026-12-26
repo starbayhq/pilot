@@ -263,8 +263,10 @@ export class ChatWorkspace {
   }
   /** The page may be about to close or lose its session. This repeats what a request on its way says, since that can still fail. */
   async flush() {
-    const marks = this.#unconfirmed.slice(-markLimit);
-    if (marks.length) await reportRead(marks).catch(() => { /* The next poll sends them again if the page stays. */ });
+    const marks = [...this.#clearing, ...this.#unconfirmed], parts: ReadMark[][] = [];
+    // The newest go first, in case the browser allows a closing page only so much.
+    while (marks.length) parts.push(marks.splice(-markLimit));
+    await Promise.all(parts.map(part => reportRead(part).catch(() => { /* The next poll sends them again if the page stays. */ })));
   }
   async markAllRead() {
     const session = this.#session;
