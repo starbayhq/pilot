@@ -1,11 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { defineExtension } from '@earendil-works/pi-durable';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
-import { openWorkspace, send } from './actions.ts';
+import { openWorkspace, send, signIn } from './actions.ts';
 
 type Host = Parameters<Parameters<typeof withBrowserHost>[1]>[0];
 const asked = (ctx: Context) => contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
@@ -250,6 +250,41 @@ test('marks everything as read at once, and lists it again if that fails', async
   });
 });
 
+test('keeps a Mark all read from before a new sign-in out of the new session', async ({ page, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openWorkspace(page, host);
+    const other = device(page, host);
+    await other.start('Report', 'Work');
+    await openList(page, isMobile);
+    await refresh(page);
+    const held: Route[] = [];
+    await page.route('**/conversations/read', route => { held.push(route); });
+    const button = list(page).getByRole('button', { name: 'Mark all read' });
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await expect.poll(() => held.length).toBe(1);
+
+    // The session ends while the request is on its way, and the owner signs in again in the same page.
+    await page.route('**/conversations/activity', route => route.fulfill({ status: 401, json: { error: 'Sign in again.' } }));
+    await refresh(page);
+    await expect(page.getByLabel('Access token')).toBeVisible();
+    await page.unroute('**/conversations/activity');
+    await signIn(page, host.token);
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Report: New reply');
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await expect.poll(() => held.length).toBe(2);
+    await held[0].fulfill({ status: 401, json: { error: 'Sign in again.' } });
+    await refresh(page);
+    await expect(button).toHaveCount(0);
+    await expect(page.getByText('Sign in again.')).toHaveCount(0);
+    // The server has the last word once it has answered.
+    await held[1].fulfill({ json: { ok: true } });
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Report: New reply');
+  });
+});
+
 test('runs a routine now from its list', async ({ page, isMobile }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Two trains are late.'); } }, async host => {
@@ -314,6 +349,53 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Other', 'Trains']);
+  });
+});
+
+test('takes a routine that could not start as read while another reply is still running', async ({ page, isMobile }) => {
+  const { machine, options } = sshMachine();
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ ...options, mockResponse: async ctx => { await release.promise; return reply(ctx); } }, async host => {
+    try {
+      await openWorkspace(page, host);
+      // The page would otherwise open the chat that is about to exist.
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+      await page.goto(host.url + 'chats/new');
+      const headers = { Origin: new URL(host.url).origin };
+      const other = device(page, host);
+      const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Trains', location: 'ssh' } })).json();
+      const routine = async (name: string, prompt: string) => expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`,
+        { headers, data: { name, prompt, schedule: soon() } })).toBeOK();
+      machine.online = false;
+      await routine('Morning', 'Check the trains.');
+      await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failed: true }]);
+      // The machine is back, and the next routine is at work when the owner looks.
+      machine.online = true;
+      await routine('Evening', 'Work, then Fail');
+      await expect.poll(async () => (await other.activity()).running.length).toBe(1);
+      const read = page.waitForResponse('**/conversations/read');
+      await page.goto(host.url + 'chats/' + id);
+      await expect(page.getByText(/^Routine “Morning” could not start/)).toBeInViewport();
+      await expect(page.getByText('Waiting for response…')).toBeVisible();
+      const { chats: [report] } = (await read).request().postDataJSON();
+      expect(report).toEqual({ id, messageId: expect.any(String), responseId: expect.any(String) });
+      // The marker that watches for the end of the message takes no space.
+      const above = await page.locator('.transcript-flow > :not(:first-child)').evaluateAll(items =>
+        items.filter(item => item.getBoundingClientRect().height).map(item => getComputedStyle(item).marginBlockStart));
+      expect(new Set(above).size).toBe(1);
+
+      // The reply itself has yet to be seen, so its failure still counts.
+      await page.goto(host.url + 'chats/new');
+      release.resolve();
+      await expect.poll(async () => (await other.activity()).running.length).toBe(0);
+      expect((await other.activity()).unread).toMatchObject([{ id, failed: true }]);
+      await openList(page, isMobile);
+      await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Trains: Failed');
+      await list(page).getByRole('link', { name: /^Trains/ }).click();
+      await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+      await openList(page, isMobile);
+      await expect.poll(() => outline(page)).toEqual(['# Today', 'Trains']);
+    } finally { release.resolve(); }
   });
 });
 

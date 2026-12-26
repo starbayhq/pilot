@@ -6,7 +6,7 @@
   import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
-  import type { ChatWorkspace } from './chat-workspace.svelte';
+  import { entryOf, type ChatWorkspace } from './chat-workspace.svelte';
   import DelegateTranscript from './DelegateTranscript.svelte';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
@@ -51,16 +51,19 @@
 
   // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
   // open panel, or below the part of the chat that the reader is at stays unread.
-  let result = $derived(chat.snapshot && chat.snapshot.status !== 'running' ? chat.snapshot.messages.at(-1)?.id : undefined);
+  // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile.
+  let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
+  let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.snapshot!.messages.findLast(message =>
+    entryOf(message.id) < Number(replying) || (message.role === 'system' && message.failed))?.id);
   let overlaysChanged = $state(0);
   function watchEnd(end: HTMLElement) {
     void overlaysChanged;
     if (!onScreen || !result) return;
-    const seen = result;
+    const seen = result, running = replying;
     // Each result gets a new observer, which first reports after layout. The margin is the space below the last message.
     const observer = new IntersectionObserver(entries => {
-      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen);
-    }, { root: end.parentElement, rootMargin: '0px 0px 15px' });
+      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen, running);
+    }, { root: end.closest('.transcript'), rootMargin: '0px 0px 15px' });
     observer.observe(end);
     return () => observer.disconnect();
   }
@@ -261,7 +264,11 @@
           <button disabled={pagingDisabled} onclick={loadOlder}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
-        <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
+        <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor
+          seamAfter={replying === undefined || !result ? undefined : entryOf(result)}>
+          {#snippet seam()}
+            <div style:margin="0" {@attach watchEnd}></div>
+          {/snippet}
           {#snippet gap()}
             <div class="history-gap">
               <button disabled={pagingDisabled} onclick={loadLater}>{history?.source === 'gap' ? 'Loading messages…' : 'Load messages in between'}</button>
@@ -276,7 +283,7 @@
           </article>
         {/if}
       </div>
-      <div {@attach watchEnd}></div>
+      {#if replying === undefined}<div {@attach watchEnd}></div>{/if}
     {/if}
   </div>
   {#if ready && !owner.follow}

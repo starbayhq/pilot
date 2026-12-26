@@ -135,10 +135,11 @@
     let timer: number;
     async function refresh() {
       polledAt = Date.now();
+      const asked = performance.now();
       try {
         const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
-        workspace.updateActivity(activity);
+        workspace.updateActivity(activity, asked);
       } catch (e) {
         if (!signal.aborted) handleUnauthorized(e);
       }

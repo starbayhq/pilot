@@ -2,7 +2,7 @@ import type { ConversationActivity, ConversationPatch, ConversationSnapshot, Con
 import { SvelteMap } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
-import { api, ApiError } from './api';
+import { api, ApiError, request } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts } from './drafts';
 import { createConversation, postAnswer, postMessage, type UploadProgress } from './message-delivery';
@@ -14,10 +14,15 @@ type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
 export type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
 const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
-type ReadMark = { id: string; messageId: string };
+/** How far a chat was on screen. `responseId`: a reply that was still running then, so that its end has yet to be seen. */
+type ReadMark = { id: string; messageId: string; responseId?: string };
 
 /** Pi numbers entries across all chats, so a later message always has a larger number. */
-const entryOf = (messageId: string) => parseInt(messageId, 10);
+export const entryOf = (messageId: string) => parseInt(messageId, 10);
+// The page can close at any moment, and the request then still goes out.
+const reportRead = (chats: ReadMark[]) => request('conversations/read', {
+  method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chats })
+});
 type Preview = { text: string; files: string[]; previousUser?: string; messageId?: string };
 
 function delegationNotice(child: Delegation) {
@@ -103,12 +108,11 @@ export class ChatWorkspace {
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
   #unread = $state.raw<ReadonlyMap<string, { messageId: string; mark: ChatMark }>>(new Map());
-  // The last entry per chat that was on screen here, and the last one that Mark all read covered. A poll that left before
-  // the server heard of either still lists the result.
-  #seen = new Map<string, number>();
-  #marked = new Map<string, number>();
-  // Chats whose last entry on screen has yet to reach the server.
+  // How far each chat was on screen here, and the chats of which the server has yet to hear.
+  #seen = new Map<string, ReadMark>();
   #unreported = new Set<string>();
+  // Results up to here need no mark in this page. A poll that left before the server knew of it still lists them.
+  #handled = new Map<string, { upTo: number; until: number }>();
   #places = new Map<string, MessageTarget>();
   hasUnread = $derived(this.#unread.size > 0);
   /** The chats that need the owner, most urgent first and then by the newest result. */
@@ -169,7 +173,8 @@ export class ChatWorkspace {
     const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
     return mark ?? this.#unread.get(id)?.mark;
   }
-  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity) {
+  /** `asked` is when the poll left, by the page's clock. */
+  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
     this.#polled = document.hidden;
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
@@ -180,46 +185,70 @@ export class ChatWorkspace {
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    const results = unread.filter(row => !this.#isRead(row));
+    const results = unread.filter(row => !this.#isHandled(row.id, row.messageId, asked));
     for (const row of results) if (!this.byId.has(row.id)) this.remember(row);
     this.#unread = new Map(results.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]));
-    this.#reportSeen();
+    void this.#reportSeen();
   }
 
-  #isRead({ id, messageId }: ReadMark) {
-    return entryOf(messageId) <= Math.max(this.#seen.get(id) ?? 0, this.#marked.get(id) ?? 0);
+  #isHandled(id: string, messageId: string, asked = Infinity) {
+    const handled = this.#handled.get(id);
+    return !!handled && entryOf(messageId) <= handled.upTo && asked < handled.until;
   }
-  #hideRead() {
-    this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => !this.#isRead({ id, messageId })));
+  /** Drop the marks of these results at once. */
+  #handle(chats: ReadMark[]) {
+    const handled = chats.map(({ messageId }) => ({ upTo: entryOf(messageId), until: Infinity }));
+    // The reader can look at the start of what Mark all read has covered.
+    chats.forEach(({ id, messageId }, i) => { if (!this.#isHandled(id, messageId, 0)) this.#handled.set(id, handled[i]); });
+    if (chats.some(({ id }) => this.#unread.has(id))) {
+      this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => !this.#isHandled(id, messageId, 0)));
+    }
+    return handled;
   }
   /**
-   * The end of a chat is on screen, so every device can drop the mark of a result up to there. The last poll need not have
-   * listed it: the reply may be newer, and the page may close before the next poll.
+   * The end of a chat, or of what came before the reply `responseId` that is still running, is on screen. Every device can
+   * drop the mark of a result up to there. The last poll need not have listed it: the result may be newer.
    */
-  seen(id: string, messageId: string) {
-    if (entryOf(messageId) <= (this.#seen.get(id) ?? 0)) return;
-    this.#seen.set(id, entryOf(messageId));
+  seen(id: string, messageId: string, responseId?: string) {
+    const known = this.#seen.get(id);
+    const further = known ? entryOf(messageId) - entryOf(known.messageId) : 1;
+    // The same place says something new once the reply that was running has ended.
+    if (further < 0 || (further === 0 && (!known!.responseId || responseId))) return;
+    this.#seen.set(id, { id, messageId, ...(responseId && { responseId }) });
     this.#unreported.add(id);
-    if (this.#unread.has(id)) this.#hideRead();
-    this.#reportSeen();
+    void this.#reportSeen();
   }
   /** Each poll tries again what could not be reported, for example after a lost connection. */
-  #reportSeen() {
-    const ids = [...this.#unreported].slice(0, 100);
-    if (!ids.length) return;
+  async #reportSeen() {
+    const chats = [...this.#unreported].slice(0, 100).map(id => this.#seen.get(id)!);
+    if (!chats.length) return;
     const session = this.#session;
-    for (const id of ids) this.#unreported.delete(id);
-    api('conversations/read', 'POST', { chats: ids.map(id => ({ id, messageId: this.#seen.get(id) + '.0' })) }).catch(() => {
-      if (session === this.#session) for (const id of ids) this.#unreported.add(id);
-    });
+    for (const { id } of chats) this.#unreported.delete(id);
+    const handled = this.#handle(chats);
+    try {
+      await reportRead(chats);
+      for (const item of handled) item.until = performance.now();
+    } catch (cause) {
+      if (session !== this.#session) return;
+      // A server that refuses the report would refuse it again.
+      if (cause instanceof ApiError && cause.status < 500) this.#forget(chats, handled);
+      else for (const { id } of chats) this.#unreported.add(id);
+    }
+  }
+  /** The next poll lists these results again, unless something newer has been handled since. */
+  #forget(chats: ReadMark[], handled: object[]) {
+    chats.forEach(({ id }, i) => { if (this.#handled.get(id) === handled[i]) this.#handled.delete(id); });
   }
   async markAllRead() {
+    const session = this.#session;
     const chats = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId }));
-    for (const { id, messageId } of chats) this.#marked.set(id, entryOf(messageId));
-    this.#hideRead();
-    try { await api('conversations/read', 'POST', { chats }); }
-    catch (cause) {
-      for (const { id } of chats) this.#marked.delete(id);
+    const handled = this.#handle(chats);
+    try {
+      await reportRead(chats);
+      for (const item of handled) item.until = performance.now();
+    } catch (cause) {
+      if (session !== this.#session) return;
+      this.#forget(chats, handled);
       this.report(cause);
     }
   }
@@ -247,8 +276,8 @@ export class ChatWorkspace {
     this.#marks.clear();
     this.#unread = new Map();
     this.#seen.clear();
-    this.#marked.clear();
     this.#unreported.clear();
+    this.#handled.clear();
     this.#places.clear();
     this.search = '';
     this.#outbox.clear();
