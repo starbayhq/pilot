@@ -79,6 +79,8 @@ export type Metadata = WorkspacePin & {
   question?: EntryId;
   /** Last browser timezone supplied with an accepted message. Absent until a message includes one. */
   timezone?: string;
+  /** The timezone of the routine that the current run carries out or works for. */
+  routineZone?: string;
   delegations?: Worker[];
   /** Only specialists retain references for the supervisor. The entries own the files. */
   published?: WebArtifactRef[];

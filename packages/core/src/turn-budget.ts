@@ -200,7 +200,8 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
     // Pi replays changed sections independently. Keep a switch or trip from repeating the agent instructions.
     sections: [
       section('pilot_timezone', async ({ read, conversationId }, ctx) => {
-        const zone = (await read.snapshot(Chat, conversationId, ctx))?.timezone;
+        const { routineZone, timezone: zone } = await read.snapshot(Chat, conversationId, ctx) ?? {};
+        if (routineZone) return `This run is part of a saved routine, and nobody may be there to answer. Do its work now instead of scheduling it again, and report what blocks you. Use ${routineZone} for relative dates unless the prompt names another timezone.`;
         if (zone) return `The user’s browser timezone is ${zone}. Use it for local dates and schedules. A timezone explicitly specified by the user takes precedence. Do not ask for a timezone when this default resolves the request.`;
       }),
       section('pilot_workspace', async ({ read, conversationId, agent }, ctx) => {

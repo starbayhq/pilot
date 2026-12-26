@@ -280,7 +280,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     await configure(tx, childId, workerSettings(pin, parent.offline));
     const child = await tx.doc(Chat, childId);
     Object.assign(child, workspacePin(pin), { title, createdAt: Date.now() });
-    if (parent.timezone) child.timezone = parent.timezone;
     if (parent.offline) child.offline = true;
     const scope = projectScope(pin);
     if (scope && pin.yoloScope === scope) child.yoloScope = scope;
@@ -291,6 +290,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async beginBudget(tx, id, parent, parentId) {
       const meta = await tx.doc(Chat, id);
       meta.timezone = parent.timezone;
+      meta.routineZone = parent.routineZone;
       if (parent.offline) meta.offline = true;
       else delete meta.offline;
       // Pi copies the parent's model at creation. A follow-up may be on a different provider.
@@ -1292,6 +1292,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Reapply current grants, including revocations. Pi records no change for equal values.
       if (pin) meta.routineWorkspace = { ...pin };
       else delete meta.routineWorkspace;
+      if (!resume) delete meta.routineZone;
       delete meta.switchedSinceRun;
       const execution = executionWorkspace(meta);
       // A custom tool can reuse a built-in name after the extension is disabled.
@@ -1322,10 +1323,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         throw new RuntimeError(409, 'The original routine workspace is unavailable.');
       }
       const previousWorkspace = pin?.workspaceRevision === meta.workspaceRevision ? undefined : pin;
-      return place({ content: item.prompt, requestId,
+      const id = await place({ content: item.prompt, requestId,
         entry: { kind: RoutineMessage.kind, data: { routineId: item.id, name: item.name, scheduledAt,
           ...(previousWorkspace?.location && { workspaceName: workspaceName(previousWorkspace.location, previousWorkspace.project) }) } }
       }, previousWorkspace);
+      meta.routineZone = item.timezone;
+      return id;
     };
   }
   async function lastAttempt(tx: Tx, id: ConversationId, meta: Metadata, live: LiveState) {

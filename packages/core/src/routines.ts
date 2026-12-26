@@ -186,7 +186,7 @@ export function routineReader(harness: Harness) {
 }
 
 /** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */
-export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'>, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
+export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
 export function createRoutines(options: {
   enabled?: boolean;
   notifier?: RoutineNotifier;
@@ -250,7 +250,7 @@ export function createRoutines(options: {
                 }
                 if (shouldRun) {
                   try {
-                    const submissionId = await admit(tx, { id: item.id, name: item.name, prompt, workspace: item.workspace }, scheduledAt);
+                    const submissionId = await admit(tx, { id: item.id, name: item.name, prompt, workspace: item.workspace, timezone: item.schedule.timezone }, scheduledAt);
                     lastRun = { scheduledAt, submissionId };
                   } catch (error) {
                     // Keep an observed change while waiting for admission, without advancing its baseline.
@@ -596,10 +596,10 @@ export function createRoutines(options: {
         if (!admit) throw new RuntimeError(503, 'Pilot is shutting down.');
         const item = find(await tx.doc(Routines, conv.id), id, revision);
         checkOffline(await tx.doc(Chat, conv.id), expected?.offline);
-        const { condition, name, workspace } = item;
+        const { condition, name, workspace, schedule: { timezone } } = item;
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();
-        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace }, now, true) };
+        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace, timezone }, now, true) };
         await notify(tx, conv.id, item, item.lastRun, now);
         return copyJson(item) as StoredRoutine;
       }, context));

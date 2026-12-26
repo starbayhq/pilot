@@ -1242,10 +1242,11 @@ it('rejects invalid browser timezones and keeps the last accepted default across
   ]);
 });
 
-it('supplies the browser timezone to a model creating a 9 AM routine', async () => {
+it('supplies the browser timezone to a model creating a 9 AM routine, and the routine’s own when it runs', async () => {
+  const prompts: string[] = [];
   const runtime = await open({ mockResponse: ctx => {
-    if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Scheduled.');
     const prompt = getCurrentSystemPrompt(ctx.messages);
+    if (prompts.push(prompt) > 1) return fauxAssistantMessage('Done.');
     const timezone = prompt.match(/browser timezone is ([^.]+)\./)?.[1];
     expect(timezone).toBe('Asia/Kolkata');
     expect(prompt).toContain('Do not ask for a timezone when this default resolves the request');
@@ -1261,6 +1262,17 @@ it('supplies the browser timezone to a model creating a 9 AM routine', async () 
   const [routine] = await runtime.routines.list(id);
   expect(routine.schedule).toEqual({ kind: 'cron', expression: '0 9 * * *', timezone: 'Asia/Kolkata' });
   expect(new Date(routine.nextRunAt!).toISOString()).toMatch(/T03:30:00.000Z$/);
+
+  await runtime.submit(id, 'I have travelled.', 'travel', { timezone: 'Europe/London' });
+  await settled(runtime, id);
+  await runtime.routines.run(id, routine.id);
+  await settled(runtime, id);
+  expect(prompts.at(-1)).toContain('Use Asia/Kolkata for relative dates');
+  expect(prompts.at(-1)).not.toContain('browser timezone is');
+  await runtime.submit(id, 'Thanks.', 'thanks');
+  await settled(runtime, id);
+  expect(prompts.at(-1)).toContain('browser timezone is Europe/London');
+  expect(prompts.at(-1)).not.toContain('saved routine');
 });
 
 it('delivers the latest rename to a paused reader of an idle conversation', async () => {
