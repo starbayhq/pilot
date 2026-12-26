@@ -105,6 +105,12 @@ test('keeps an answer editable after a routine and a failed send, and lets a pla
     await expect(await page.request.post(`${routines}/${id}/run`, { headers, data: {} })).toBeOK();
     await expect(page.getByText('Trains run.', { exact: true })).toBeVisible();
     await expect(radio).toBeChecked();
+    // Another device archives the chat and restores it.
+    for (const archived of [true, false]) {
+      await expect(await page.request.patch(routines.replace('/routines', ''), { headers, data: { archived } })).toBeOK();
+      await expect(message).toBeEnabled({ enabled: !archived });
+    }
+    await expect(radio).toBeChecked();
     await page.route('**/answers', route => route.fulfill({ status: 429, json: { error: 'Please try later.' } }));
     await panel.getByRole('button', { name: 'Send answer' }).click();
     await expect(page.getByText('Please try later.')).toBeVisible();

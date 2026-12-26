@@ -414,8 +414,8 @@ export class ChatWorkspace {
         if (this.#outbox.get(id)?.questionId) this.#outbox.delete(id);
         const message = questionId && (snapshot.pendingQuestion ?? snapshot.messages.findLast(item => item.id === questionId));
         if (message && message.questions?.length) this.#questions.set(id, new QuestionDraft(message.id, message.questions, message.text));
-        // A routine hides the form only while it runs.
-        else if (snapshot.status !== 'running') this.#questions.delete(id);
+        // A routine hides the form only while it runs, and the archive until the chat is restored.
+        else if (snapshot.status !== 'running' && !snapshot.archived) this.#questions.delete(id);
       }
       const asked = this.#questions.get(id);
       if (asked && snapshot.offline) asked.offline = true;
