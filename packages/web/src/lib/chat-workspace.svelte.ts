@@ -22,11 +22,10 @@ type Listed = [id: string, result: { replies: string[]; failures: string[] }];
 
 /** Pi numbers entries across all chats, so a later message always has a larger number. */
 export const entryOf = (messageId: string) => parseInt(messageId, 10);
-/** What these marks leave of the list. A place says that the reader has seen the replies above it, but not the failures. */
+/** What these marks leave of the list. */
 const unseen = (listed: Listed[], marks: ReadMark[]) => listed.flatMap(([id, result]): Listed[] => {
   const places = marks.filter(mark => mark.id === id).map(mark => entryOf(mark.messageId));
-  const failures = result.failures.filter(failure => !places.includes(entryOf(failure)));
-  const replies = result.replies.filter(reply => entryOf(reply) > Math.max(...places));
+  const [replies, failures] = [result.replies, result.failures].map(ends => ends.filter(end => !places.includes(entryOf(end))));
   return replies.length || failures.length ? [[id, { replies, failures }]] : [];
 });
 // As many as the server takes at a time.
@@ -193,7 +192,7 @@ export class ChatWorkspace {
   mark(id: string) {
     const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
     const unread = this.#unread.get(id);
-    return mark ?? (unread && (unread.failures.length ? 'failed' : 'new'));
+    return unread && (!mark || mark === 'running') ? unread.failures.length ? 'failed' : 'new' : mark;
   }
   /** How many replies in this chat the owner has not seen, and the first entry that is news to them. */
   unread(id: string) {
@@ -278,7 +277,7 @@ export class ChatWorkspace {
     const session = this.#session;
     // This includes what a report has yet to confirm.
     const marks = this.#listed.flatMap(([id, { replies, failures }]) =>
-      [...failures, ...replies.slice(-1)].map(messageId => ({ id, messageId })));
+      [...failures, ...replies].map(messageId => ({ id, messageId })));
     this.#clearing = [...this.#clearing, ...marks];
     try {
       for (let at = 0; at < marks.length && session === this.#session; at += markLimit) {

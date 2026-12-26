@@ -60,8 +60,9 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   answer(2);
   await all;
   expect(workspace.error).toBe('');
+  // Having seen a later place says nothing about what is above it.
   poll('5.0');
-  expect(marks()).toEqual(['new', undefined]);
+  expect(marks()).toEqual(['new', 'new']);
 });
 
 it('keeps a failure until its own message was on screen, and reports each place once', async () => {

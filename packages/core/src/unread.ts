@@ -153,7 +153,7 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
     return [{ id, ended, since: item.news!.next!.since, upTo: newest(item) }];
   });
 }
-/** Where the owner goes on reading a chat: at the first result that they have not seen. The end of the chat would count as having read all. */
+/** Where the owner goes on reading a chat: at the first result that they have not seen. */
 export async function firstUnseen(tx: Tx, id: ConversationId) {
   const item = row((await tx.doc(UnreadResults)).chats, id);
   return item && newest(item) ? oldest(item) : undefined;
@@ -247,10 +247,9 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   return entry;
 }
 
-/** Add a result that no prompt of this chat waits for, with a line in the chat that tells it. */
+/** Add a result that no prompt of this chat waits for, with a line in the chat that tells it. Its commit has called `closeResult` before. */
 export async function addResult(tx: Tx, id: ConversationId, text: string, isFailure: boolean) {
   if ((await tx.doc(Chat, id)).archived) return;
-  await closeResult(tx, id);
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, {});
   const failure = isFailure && { failed: true as const };
@@ -259,11 +258,11 @@ export async function addResult(tx: Tx, id: ConversationId, text: string, isFail
 }
 
 /**
- * Places in a chat that a device had on screen. `upTo` is the last entry there. `replying` is where a reply began that was
- * still running then, so the owner has not seen how that one ended.
+ * Entries of a chat whose end a device had on screen. `replying` is where a reply began that was still running then, so the
+ * owner has not seen how that one ended.
  */
-export type ReadMark = { id: ConversationId; places: { upTo: number; replying?: number }[] };
-/** The owner has seen these places. Later results stay, and so does a failure whose own message was not on screen. */
+export type ReadMark = { id: ConversationId; places: { entry: number; replying?: number }[] };
+/** The owner has seen these places. A result whose own end was not on screen stays, since a chat opens at its end. */
 export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
   const state = await tx.doc(UnreadResults);
   for (const { id, places } of marks) {
@@ -271,9 +270,8 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
     if (item) {
       await settle(tx, item);
       if (item.news) item.news = { ...(item.news.failed && { failed: item.news.failed }) };
-      item.ended = item.ended.filter(({ to, entry, failed }) =>
-        !places.some(({ upTo, replying = Infinity }) => to < replying && (failed ? entry === upTo : entry <= upTo)));
-      item.failed = item.failed.filter(entry => !places.some(({ upTo }) => entry === upTo));
+      item.ended = item.ended.filter(({ to, entry }) => !places.some(({ entry: seen, replying = Infinity }) => to < replying && entry === seen));
+      item.failed = item.failed.filter(entry => !places.some(place => place.entry === entry));
       if (!item.run.length && !newest(item)) state.chats = state.chats.filter(other => other.id !== id);
     }
   }

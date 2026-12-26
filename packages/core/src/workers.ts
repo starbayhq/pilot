@@ -10,7 +10,7 @@ import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { citationNote } from './search-metadata.ts';
 import { messageLimit, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
-import { addResult } from './unread.ts';
+import { addResult, closeResult } from './unread.ts';
 import { awaitingApproval } from './workspace-approval.ts';
 
 export type Worker = {
@@ -52,11 +52,13 @@ export function createWorkers(options: {
     if (published) w.artifacts = published;
     const slots = await tx.doc(Slots);
     slots.owners = slots.owners.filter(id => id !== w.owner);
-    // A signal reads its task first, which Pi refuses once this commit has written anything.
+    // Pi reads nothing more once this commit has written something, as a signal does even for a wait that has just run out.
+    await closeResult(tx, parent);
+    const { run } = await tx.doc(LiveDoc, parent);
     const waiters = await Promise.all((w.waiters ?? []).map(waiter => tx.signal(waiter, Changed, key(w), {})));
     delete w.waiters;
     // Once that reply is over, nobody collects the result unless a later one waits for it. The chat says that there is one.
-    if (status !== 'stopped' && !waiters.includes('delivered') && !(await tx.doc(LiveDoc, parent)).run?.inputs.includes(w.askedBy!)) {
+    if (status !== 'stopped' && !waiters.includes('delivered') && !run?.inputs.includes(w.askedBy!)) {
       await addResult(tx, parent, `Delegated task “${w.title}” ${status === 'failed' ? 'failed' : 'finished'}.`, status === 'failed');
     }
     return { status: 'sleeping', signals: [Changed.key('next-' + key(w))], checkpoint: { phase: 'start' } } as const;

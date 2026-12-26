@@ -226,9 +226,10 @@ it('keeps every reply and failure of a chat until it was on screen', async () =>
   const listed = async () => (await runtime.activity()).unread.map(({ messageId, replies, failures }) => ({ messageId, replies, failures }));
   expect(await listed()).toEqual([{ messageId: three, replies: [one, two, three], failures: [broken, again] }]);
   await runtime.read([{ id, messageId: one }, { id, messageId: again }]);
-  expect(await listed()).toEqual([{ messageId: three, replies: [three], failures: [broken] }]);
+  expect(await listed()).toEqual([{ messageId: three, replies: [two, three], failures: [broken] }]);
+  // The chat opens at its end, with the others out of sight.
   await runtime.read([{ id, messageId: three }]);
-  expect(await listed()).toEqual([{ messageId: broken, failures: [broken] }]);
+  expect(await listed()).toEqual([{ messageId: broken, replies: [two], failures: [broken] }]);
   await runtime.submit(id, 'Thanks', 'thanks');
   const reply = last(await settled(runtime, id)).messageId;
   expect(await listed()).toEqual([{ messageId: reply, replies: [reply] }]);

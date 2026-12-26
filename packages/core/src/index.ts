@@ -658,7 +658,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               // A live watch can outlast the shared cache. Keep its counters with its entry window.
               measured = await contextMeasurement(conv, current, earlier);
             }
-            yield await readSnapshot(metadata, current, measured, requests, transcript, earlier);
+            yield readSnapshot(metadata, current, measured, requests, transcript, earlier);
           }
           await next.promise;
           next = Promise.withResolvers<void>();
@@ -843,7 +843,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
    */
   async function read(chats: readonly { id: string; messageId: string; responseId?: string }[]) {
     const marks = [...Map.groupBy(chats, item => item.id)].map(([id, places]): ReadMark => ({ id: Number(id) as ConversationId,
-      places: places.map(({ messageId, responseId }) => ({ upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) })) }));
+      places: places.map(({ messageId, responseId }) => ({ entry: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) })) }));
     await harness.commit(tx => markRead(tx, marks), context);
   }
   async function chatGrants(tx: Tx, id: ConversationId, meta: Metadata) {

@@ -180,10 +180,8 @@
       await tick();
     }
     if (signal.aborted) return;
+    owner.jump = undefined;
     const place = anchor();
-    // The end of the chat would count as having read what the link leads to. The reader stays above it until they choose Latest message.
-    const unread = !place && end;
-    if (!unread) owner.jump = undefined;
     const target = end ? place?.previousElementSibling as HTMLElement | null | undefined : place;
     // Back and Forward return to the reading position. Only a link points out its message.
     if (top !== undefined) {
@@ -201,7 +199,7 @@
       if (restoreFocus) target.focus({ preventScroll: true });
       target.animate([{ outline: '2px solid var(--pilot-accent)' }, { outline: '2px solid transparent' }], 1900);
     } else {
-      if (!unread) scrollToLatest();
+      scrollToLatest();
       workspace.error ||= 'Could not show that message in this chat.';
       if (restoreFocus) onmissing();
     }
