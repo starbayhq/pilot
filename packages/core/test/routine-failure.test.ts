@@ -230,6 +230,8 @@ it('counts steering as reading, but not for the reply to it', async () => {
   const failure = await due(runtime, id, 'Morning');
   // The model is at its last answer, so the steer gets a run of its own.
   await runtime.submit(id, 'Use the train', 'steer', { steerId });
+  const { id: extra } = await runtime.submit(id, 'Never mind', 'extra', { steerId });
+  await runtime.removeSteer(id, extra);
   const steered = Promise.withResolvers<string>();
   const first = release;
   release = Promise.withResolvers<void>();

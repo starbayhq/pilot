@@ -1,4 +1,4 @@
-import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type Tx } from '@earendil-works/pi-durable';
+import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
 import { Chat, findEntry, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
@@ -7,12 +7,12 @@ import { messages } from './view.ts';
 type Outcome = { to: EntryId; entry: EntryId };
 /**
  * A chat with something that the owner has not seen.
- * - `run`: the newest prompt or steer, until somebody asks how it went. 0 for one that an earlier version stored without its ID.
+ * - `run`: the newest prompt and what steered it, until somebody asks how it went. Empty if an earlier version stored no ID.
  * - `reply`: the newest reply.
  * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
  * - `failed`: the newest message about a routine that could not start. It has no run.
  */
-type Result = { id: ConversationId; run?: SubmissionId | 0; reply?: Outcome; lost?: Outcome; failed?: EntryId };
+type Result = { id: ConversationId; run?: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed?: EntryId };
 
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
 // restarted before the run ended.
@@ -21,7 +21,7 @@ const UnreadResults = defineDoc<{ chats: Result[] }>({
   // Version 1 left out `entry` while a run went on, and only knew where a result ends.
   migrate: ({ chats }) => ({
     chats: (chats as { id: ConversationId; entry?: EntryId; failed?: true }[]).map(({ id, entry, failed }) =>
-      ({ id, ...(entry === undefined ? { run: 0 as const } : { [failed ? 'lost' : 'reply']: { to: entry, entry } }) }))
+      ({ id, ...(entry === undefined ? { run: [] } : { [failed ? 'lost' : 'reply']: { to: entry, entry } }) }))
   })
 });
 // Every browser polls the list. The oldest results leave it first, and replies before failures.
@@ -48,9 +48,12 @@ async function settle(tx: Tx, item: Result) {
   }
   const { runFailure } = live;
   // The receipt names the prompt and its answer, so nothing is loaded to find them. A prompt can hold images. A steer that
-  // came too late for the reply it was meant for got a run of its own, and one that a failure withdrew has no entry.
-  const input = runFailure?.inputs[0] ?? run;
-  const receipt = input ? await tx.submission(input) : undefined;
+  // came too late for the reply it was meant for got a run of its own, and one that was withdrawn has no entry.
+  let receipt: SubmissionRecord | undefined;
+  for (const input of runFailure?.inputs.slice(0, 1) ?? run.toReversed()) {
+    receipt = await tx.submission(input);
+    if (receipt?.entry) break;
+  }
   const reason = runFailure?.reason ?? receipt?.reason;
   if (reason === 'aborted' && !timeLimit) return;
   const to = receipt?.entry ?? (await findEntry(tx, item.id, entry => messages([entry]).some(message => message.role !== 'system')))?.id;
@@ -107,10 +110,10 @@ function list(chats: Result[], id: ConversationId, change: Omit<Result, 'id'>) {
   Object.assign(item, change);
   return chats;
 }
-/** Expect a result from a prompt or a steer. Its commit has called `closeResult` or `dismissResult` before. */
+/** Expect a result from a prompt or from what steers it. Its commit has called `closeResult` or `dismissResult` before. */
 export async function expectResult(tx: Tx, id: ConversationId, run: SubmissionId) {
   const state = await tx.doc(UnreadResults);
-  state.chats = list(state.chats, id, { run });
+  state.chats = list(state.chats, id, { run: [...row(state.chats, id)?.run ?? [], run] });
 }
 
 /**
