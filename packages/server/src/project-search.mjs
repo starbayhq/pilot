@@ -61,10 +61,10 @@ function globSource(glob, braces) {
 }
 
 /** Rules of the .gitignore and .ignore files in the current directory, last rule first. `directory` is its path in the project. */
-function ignoreRules(directory, entries = readdirSync('.', { withFileTypes: true })) {
+function ignoreRules(directory, entries) {
   const rules = [];
   for (const name of ['.gitignore', '.ignore']) {
-    if (!entries.some(entry => entry.name === name)) continue;
+    if (entries && !entries.some(entry => entry.name === name)) continue;
     const text = readText(name, maxFile)?.text ?? '';
     for (let line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
       // A longer pattern cannot name a path, and could be too large to compile.
@@ -274,13 +274,16 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   } else walk(base, above.filter(Boolean));
   return finish(named ? 'No matches.' : 'No matches. Hidden, ignored and large files were skipped.');
 
+  /** Every notice fits on the last line, so that the limit on the output cannot cut one off. */
   function finish(empty) {
-    if (full()) {
-      lines.length = maxLines - 1;
-      lines.push(`Results truncated after ${maxLines - 1} lines. Narrow the path or pattern.`);
-    } else if (stopped) lines.push(`Stopped after ${seconds} seconds, before the end of the search. Narrow the path.`);
-    const text = lines.join('\n') || empty;
-    return skipped ? `${text}\n${skipped} ${skipped === 1 ? 'entry' : 'entries'} could not be read.` : text;
+    const cut = lines.length > maxLines - (stopped || skipped ? 1 : 0);
+    if (cut) lines.length = maxLines - 1;
+    const notices = [
+      cut && `Results truncated after ${maxLines - 1} lines. Narrow the path or pattern.`,
+      stopped && !cut && `Stopped after ${seconds} seconds, before the end of the search. Narrow the path.`,
+      skipped && `${skipped} ${skipped === 1 ? 'entry' : 'entries'} could not be read.`
+    ].filter(Boolean).join(' ');
+    return [lines.join('\n') || empty, notices].filter(Boolean).join('\n');
   }
 }
 
