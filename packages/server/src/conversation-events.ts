@@ -1,5 +1,8 @@
+import { once } from 'node:events';
+import { constants, createDeflate } from 'node:zlib';
 import { overlap } from '@earendil-works/chord/delta';
 import type { Context, Handler } from 'hono';
+import { accepts } from 'hono/accepts';
 import { streamSSE } from 'hono/streaming';
 import type { ChatMessage, ConversationSnapshot, PilotRuntime } from '@starbayhq/pilot-core';
 import { conversationHeartbeatMs } from '@starbayhq/pilot-core/contracts';
@@ -87,13 +90,30 @@ export function conversationEvents(
     let update = await snapshots.next();
 
     c.header('X-Accel-Buffering', 'no');
+    // Node ignores a later change of level on a gzip stream, so only deflate can stop compressing after the first frame.
+    const encoding = accepts(c, {
+      header: 'Accept-Encoding', supports: ['deflate'], default: 'identity',
+      match: (codings, { default: identity }) => codings.some(({ type, q }) => type.toLowerCase() === 'deflate' && q > 0) ? 'deflate' : identity
+    });
+    const packed = encoding === 'deflate' ? createDeflate({ flush: constants.Z_SYNC_FLUSH }) : undefined;
+    c.header('Vary', 'Accept-Encoding');
+    if (packed) c.header('Content-Encoding', 'deflate');
     const response = streamSSE(c, async stream => {
+      let sent: Promise<unknown> = Promise.resolve();
+      packed?.on('data', (chunk: Uint8Array) => { sent = stream.write(chunk); });
+      // Every write flushes, so the browser can decode each frame as it arrives. Like stream.write, this never
+      // rejects: a heartbeat can still be on its way when the stream ends.
+      async function send(frame: string) {
+        if (!packed) return stream.write(frame);
+        await new Promise<void>(done => packed.write(frame, () => done()));
+        await sent;
+      }
       stream.onAbort(() => disconnect.abort());
       const abortStream = () => stream.abort();
       // Release any blocked writes immediately on logout, session expiry or host shutdown.
       signal.addEventListener('abort', abortStream, { once: true });
       const heartbeat = setTimeout(async () => {
-        await stream.write(delta ? 'event: ping\ndata: {}\n\n' : ': heartbeat\n\n');
+        await send(delta ? 'event: ping\ndata: {}\n\n' : ': heartbeat\n\n');
         if (!signal.aborted) heartbeat.refresh();
       }, conversationHeartbeatMs);
       try {
@@ -118,16 +138,27 @@ export function conversationEvents(
             data = JSON.stringify({ version: 1, snapshot });
           }
           // JSON escapes CR and LF, so the frame fits on one SSE data line.
-          if (data !== undefined) await stream.write('event: ' + event + '\ndata: ' + data + '\n\n');
+          if (data !== undefined) await send('event: ' + event + '\ndata: ' + data + '\n\n');
+          // The first frame holds what GET /conversations/:id returns compressed. Later frames are stored as they are,
+          // so the sizes of streamed updates never depend on what else the chat contains.
+          if (packed && !previous) await new Promise<void>(done => packed.params(0, constants.Z_DEFAULT_STRATEGY, done));
           previous = current;
           update = await snapshots.next();
         }
       } catch {
-        if (!signal.aborted) await stream.writeSSE({ event: 'resync', data: '{"version":1}' });
+        if (!signal.aborted) await send('event: resync\ndata: {"version":1}\n\n');
       } finally {
         clearTimeout(heartbeat);
+        if (packed && !signal.aborted) {
+          // A reader that is still there gets a complete stream, which ends in a checksum.
+          const ended = once(packed, 'end');
+          packed.end();
+          await ended;
+          await sent;
+        }
         signal.removeEventListener('abort', abortStream);
         disconnect.abort();
+        packed?.destroy();
         await snapshots.return(undefined);
       }
     });

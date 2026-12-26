@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,8 +41,8 @@ async function host(watch?: PilotRuntime['watch'], options?: Omit<Parameters<typ
   const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
   return {
     runtime,
-    request: (path: string, method = 'GET', payload?: unknown, signal?: AbortSignal) => app.request(origin + '/api/v1' + path, {
-      method, signal, headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
+    request: (path: string, method = 'GET', payload?: unknown, signal?: AbortSignal, headers?: Record<string, string>) => app.request(origin + '/api/v1' + path, {
+      method, signal, headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json', ...headers },
       body: payload === undefined ? undefined : JSON.stringify(payload)
     })
   };
@@ -113,6 +114,39 @@ it('reconstructs every distinct JSON snapshot and preserves the exact full and c
       ? encode('update', { snapshot: { ...snapshot, messages: undefined } }) : encode('snapshot', { snapshot })).join('');
     expect(await (await request(path + query)).text()).toBe(expected);
   }
+});
+
+it('compresses only the first frame of a stream', async () => {
+  const secret = 'private text '.repeat(400);
+  const steps = Array.from({ length: 6 }, (_, i) => ({
+    ...first, status: 'running' as const, messages: [{ id: '1.0', role: 'user' as const, text: secret }], partial: 'private text '.repeat(i * 10)
+  }));
+  const { request } = await host(async function* () { yield* steps; });
+  const path = '/conversations/1/events?compact=1&delta=1';
+  const plain = await (await request(path)).text();
+  const packed = await request(path, 'GET', undefined, undefined, { 'Accept-Encoding': 'gzip, deflate, br' });
+  expect(packed.headers.get('Content-Encoding')).toBe('deflate');
+  expect(packed.headers.get('Vary')).toBe('Accept-Encoding');
+  const wire = Buffer.from(await packed.arrayBuffer());
+  expect(inflateSync(wire).toString()).toBe(plain);
+  const [snapshot, ...deltas] = plain.split('\n\n').filter(Boolean);
+  expect(deltas).toHaveLength(5);
+  expect(wire.includes(snapshot)).toBe(false);
+  // A stored frame gives nothing away about the text around it.
+  for (const delta of deltas) expect(wire.includes(delta)).toBe(true);
+  for (const refusal of ['gzip, br', 'gzip, deflate;q=0', 'deflate; q=0.0, *', 'xdeflate']) {
+    const response = await request(path, 'GET', undefined, undefined, { 'Accept-Encoding': refusal });
+    expect(response.headers.has('Content-Encoding'), refusal).toBe(false);
+    expect(await response.text()).toBe(plain);
+  }
+});
+
+it('ends a compressed stream completely when the watch fails', async () => {
+  const { request } = await host(async function* () { yield first; throw new Error('Watch failed.'); });
+  const response = await request('/conversations/1/events?delta=1', 'GET', undefined, undefined, { 'Accept-Encoding': 'Deflate;q=0.5' });
+  expect(response.headers.get('Content-Encoding')).toBe('deflate');
+  const result = frames(inflateSync(Buffer.from(await response.arrayBuffer())).toString());
+  expect(result.map(value => value.type)).toEqual(['snapshot', 'resync']);
 });
 
 it('keeps a rolling tool tail when many log lines have the same prefix', async () => {
