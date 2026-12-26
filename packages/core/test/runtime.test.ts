@@ -3760,7 +3760,8 @@ it.each([true, false])('isolates a failed dispatch across a repeated hour (calen
       lastRun: { scheduledAt: recovered ? Date.parse('2027-11-07T05:30Z') : due, status: 'failed', reason: 'Calendar unavailable.' } },
     { state: 'finished', revision: 2, lastRun: { status: 'completed' } }
   ]), { timeout: 8000 });
-  expect((await runtime.get(chat.id)).messages.map(m => m.routineName ?? m.text)).toEqual(['Once', 'Local echo: Once prompt']);
+  expect((await runtime.get(chat.id)).messages.map(m => m.routineName ?? m.text))
+    .toEqual(['Routine “Daily” could not start. Calendar unavailable.', 'Once', 'Local echo: Once prompt']);
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(2));
   const failed = routineNotifier.send.mock.calls.map(([run]) => run).find(run => run.name === 'Daily');
   expect(failed).toMatchObject({ status: 'failed', detail: 'Calendar unavailable.' });
@@ -4272,7 +4273,7 @@ it('fails a routine if the original project was replaced instead of running it i
     lastRun: { status: 'failed', reason: 'The original routine workspace is unavailable.' }
   }]), { timeout: 5000 });
   expect(calls).toEqual([]);
-  expect((await runtime.get(id)).messages).toHaveLength(1);
+  expect((await runtime.get(id)).messages).toMatchObject([{ workspaceChange: true }, { failed: true }]);
 });
 
 it('labels cut-off direct replies even without visible text', async () => {

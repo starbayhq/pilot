@@ -83,7 +83,7 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
-Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed.
+Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why.
 
 Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 

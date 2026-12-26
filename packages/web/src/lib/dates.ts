@@ -1,4 +1,5 @@
 export const chatClock = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' });
+export const chatTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export const chatDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
 
 // Browsers can format dates even when they withhold the resolved locale settings.

@@ -8,7 +8,7 @@ import type {
   ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
   MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
-import { selectedModel, type Metadata, type Steer } from './chat.ts';
+import { RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { questionTool, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
@@ -113,6 +113,10 @@ export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
   const result: ChatMessage[] = [];
   for (const entry of entries) {
     if (WorkspaceChange.is(entry)) result.push({ id: entry.id + '.0', role: 'system', workspaceChange: true, text: entry.data.text });
+    if (RoutineFailure.is(entry)) {
+      const { name, error, scheduledAt } = entry.data;
+      result.push({ id: entry.id + '.0', role: 'system', failed: true, text: `Routine “${name}” could not start. ${error}`, timestamp: scheduledAt });
+    }
     const artifact = artifactMetadata(entry);
     if (artifact) result.push({ id: `${entry.id}.0`, role: 'tool', text: '', artifact });
     entry.model?.forEach((message, index) => {
@@ -219,7 +223,7 @@ export function snapshot(
   const compactionFailure = live.compactionFailure;
   const partial = live.generation?.message;
   const { searches } = readSearchMetadata(partial);
-  const last = live.run ? undefined : view.entries.findLast(entry => !CompactionEntry.is(entry));
+  const last = live.run ? undefined : view.entries.findLast(entry => !isAside(entry));
   const resumable = !view.conversation.owner && !meta.archived && resumableTask(meta, live, last);
   const lost = undelivered(meta, live);
   const question = questionsEnabled && last && !failure && !meta.archived && !meta.switchedSinceRun

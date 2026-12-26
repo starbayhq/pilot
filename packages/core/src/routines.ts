@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { BACKGROUND_CONTEXT as context, type Context } from '@earendil-works/chord/context';
 import { copyJson } from '@earendil-works/chord/json';
 import {
-  AgentDoc, LiveDoc, defineDoc, defineExtension, defineSignal, defineTask, defineTool, type Conversation, type ConversationHandle, type ConversationId, type Harness, type SubmissionId,
+  AgentDoc, LiveDoc, defineDoc, defineExtension, defineSignal, defineTask, defineTool, type Conversation, type ConversationHandle, type ConversationId, type EntryId, type Harness, type SubmissionId,
   type TaskId, type TaskInspection, type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
 import { bool, lit, num, obj, oneOf, opt, str, union, type Static } from '@earendil-works/pi-schema';
@@ -17,14 +17,15 @@ import { readAssistant } from './message-delivery.ts';
 import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
-import { Chat, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 
 type StoredRoutine = Omit<Routine, 'lastRun'> & {
   workspace?: WorkspacePin;
   serviceState?: Exclude<RoutineCheck['status'], 'unavailable'>;
-  lastRun: { scheduledAt: number; submissionId?: SubmissionId; error?: string } | null;
+  /** `entry` shows the error in the chat. */
+  lastRun: { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId } | null;
 };
 type RoutineState = { items: StoredRoutine[]; alarm?: { id: TaskId; at: number } };
 type Occurrence = { routineId: string; revision: number; dueAt: number };
@@ -135,7 +136,7 @@ async function present(tx: Tx, id: ConversationId, item: StoredRoutine, complete
       const { run, tools } = await tx.doc(LiveDoc, id);
       status = run?.inputs.includes(receipt.id) && await waitingForUser(tx, id, tools) ? 'waiting' : 'running';
     }
-    const entry = receipt?.answer ?? receipt?.entry;
+    const entry = receipt?.answer ?? receipt?.entry ?? last.entry;
     const failure = receipt?.status === 'unanswered' && receipt.reason === 'model_error' && modelFailure(receipt.detail).reason;
     lastRun = {
       scheduledAt: last.scheduledAt, status, ...(reason && { reason }), ...(entry && { messageId: entry + '.0' }),
@@ -269,8 +270,11 @@ export function createRoutines(options: {
                 item.nextRunAt = occurrence?.nextRunAt ?? null;
                 if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
               }
-              if (lastRun) item.lastRun = lastRun;
-              if (lastRun) await notify(tx, conv.id, item, lastRun, now);
+              if (lastRun) {
+                if (lastRun.error) lastRun.entry = await showFailure(tx, conv.id, item.name, lastRun.scheduledAt, lastRun.error);
+                item.lastRun = lastRun;
+                await notify(tx, conv.id, item, lastRun, now);
+              }
             }
             // Admission, its receipt, the next alarm and retiring this task are a single Pi commit.
             delete state.alarm;
@@ -291,6 +295,10 @@ export function createRoutines(options: {
     abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
   });
 
+  /** Say in the chat why a scheduled prompt did not start. Nothing else there would show it. */
+  async function showFailure(tx: Tx, id: ConversationId, name: string, scheduledAt: number, error: string) {
+    return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt } })).id;
+  }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
     if (!options.notifier) return;
     // A fresh admission sets live.run here. Reusing a settled receipt after a clock change starts no run.

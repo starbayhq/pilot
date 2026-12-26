@@ -23,6 +23,7 @@
   import SearchActivity from './SearchActivity.svelte';
   import SentMessage from './SentMessage.svelte';
   import WebArtifact from './WebArtifact.svelte';
+  import { chatTime } from './dates';
 
   let { msg, anchor, assistantName, userName }: {
     msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; assistantName: string; userName: string;
@@ -41,6 +42,10 @@
         speaker={msg.routineName ? ['Routine', msg.routineName, msg.workspaceName].filter(Boolean).join(' · ') : userName}/>
     {:else if msg.workspaceChange || msg.notice}
       <div class="workspace-change">{msg.text}</div>
+    {:else if msg.role === 'system' && msg.failed}
+      <div class="workspace-change failed">
+        <span dir="auto">{msg.text}{#if msg.timestamp !== undefined}{' '}<time datetime={new Date(msg.timestamp).toISOString()}>{chatTime.format(msg.timestamp)}</time>{/if}</span>
+      </div>
     {:else if msg.role === 'system'}
       <div class="speaker">System</div>
       <div class="plain">{msg.text}</div>

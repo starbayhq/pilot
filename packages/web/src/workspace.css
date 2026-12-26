@@ -157,6 +157,8 @@ h1,h2,p { margin:0; }
 .transcript :is(.workspace-change,.history-gap)::before, .transcript :is(.workspace-change,.history-gap)::after {
   content:''; flex:1 0 1rem; height:1px; background:var(--line);
 }
+.transcript .workspace-change.failed { color:var(--danger); }
+.transcript .workspace-change time { color:var(--muted); white-space:nowrap; }
 .history-gap { overflow-anchor:none; }
 .transcript article { font-size:1rem; line-height:1.65; overflow-wrap:anywhere; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }

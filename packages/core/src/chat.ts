@@ -1,6 +1,6 @@
 import type { Context } from '@earendil-works/chord/context';
 import {
-  CompactionEntry, defineDoc, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
+  CompactionEntry, defineDoc, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
   type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
 import type { WebArtifactRef, WorkspaceChoice } from './contracts.ts';
@@ -112,10 +112,18 @@ export async function delegateParentId(tx: Tx, id: ConversationId) {
   if (owner && (await tx.task(owner.taskId))?.kind === delegationTask) return owner.conversationId;
 }
 
+/** A scheduled prompt that could not start. The chat shows it, but the model never sees it. */
+export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number }>('pilot.routine-failure');
+/**
+ * Whether an entry can land between a reply and what the owner does with it. A background summary can finish after a
+ * reply, and a routine can fail to start while a question or a stopped reply waits.
+ */
+export function isAside(entry: EntryRecord) {
+  return CompactionEntry.is(entry) || RoutineFailure.is(entry);
+}
 export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId): Promise<EntryRecord | undefined> {
-  // A background summary can finish after a reply and append its own entry.
   const query = { conversationId, minEntryId };
   let page = await tx.scanEntries(query, 1);
-  while (page.next && CompactionEntry.is(page.items[0])) page = await tx.scanEntries(query, 1, page.next);
+  while (page.next && isAside(page.items[0])) page = await tx.scanEntries(query, 1, page.next);
   return page.items[0];
 }
