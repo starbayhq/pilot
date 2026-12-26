@@ -276,8 +276,8 @@
     <p role="status" class="error">Choose an image-capable model or remove the image to send.</p>
   {/if}
   {#if unavailableReason && workspaceChoice}
-    <p class="error" role="status">{workspaceLabel(workspaceChoice)} is {unavailableReason}.
-      {#if selected}Restore access in Settings or switch workspaces beside the chat title.{:else if locations.length}Choose an available location in Runtime.{/if}
+    <p class="error" role="status">{workspaceLabel(workspaceChoice, project)} is {unavailableReason}.
+      {#if selected}Restore the project or its access in Settings, or switch workspaces beside the chat title.{:else if locations.length}Choose an available location in Runtime.{/if}
       <button type="button" onclick={() => openPanel('workspace-settings')}>{selected ? 'Open' : 'Review'} workspace settings</button>
     </p>
   {/if}

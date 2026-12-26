@@ -1025,7 +1025,7 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await expect(preferences.getByRole('status')).toHaveText('Workspace settings saved.');
     await page.getByRole('button', { name: 'Close settings' }).click();
     await expect(page).toHaveURL(pinnedUrl);
-    await expect(page.getByText(/Restore access in Settings or switch workspaces beside the chat title/)).toBeVisible();
+    await expect(page.getByText(/Restore the project or its access in Settings, or switch workspaces beside the chat title/)).toBeVisible();
     await chip.click();
     await expect(page.getByRole('combobox', { name: 'Location', exact: true })).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: 'Project', exact: true })).toBeDisabled();
@@ -1052,7 +1052,7 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await save.click();
     await expect(preferences.getByRole('status')).toHaveText('Workspace settings saved.');
     await page.getByRole('button', { name: 'Close settings' }).click();
-    await expect(page.getByText(/Restore access in Settings or switch workspaces beside the chat title/)).toBeHidden();
+    await expect(page.getByText(/Restore the project or its access in Settings, or switch workspaces beside the chat title/)).toBeHidden();
     await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
   });
 });
@@ -1075,7 +1075,7 @@ test('an open chat sees its pinned workspace recover after a change outside the 
     await page.getByRole('button', { name: 'Close runtime settings' }).click();
     await send(page, 'Use this checkout');
     await expect(page).toHaveURL(/chats\/\d+$/);
-    const warning = page.getByText(/Restore access in Settings or switch workspaces beside the chat title/);
+    const warning = page.getByText(/Restore the project or its access in Settings, or switch workspaces beside the chat title/);
     const update = (enabled: WorkspaceLocation[]) => page.request.put(host.url + 'api/v1/settings/workspace', {
       headers: { Origin: new URL(host.url).origin },
       data: { revision: locations.settings().revision, enabled, defaultLocation: enabled[0] ?? null }

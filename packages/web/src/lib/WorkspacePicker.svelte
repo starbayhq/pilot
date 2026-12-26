@@ -103,6 +103,9 @@
           'Select an existing project or enter a new name to create one.'}</p>
       {/if}
     {/if}
+    {#if existing && !changed && access?.projects}
+      <p>This chat keeps its project. Start a new chat for another one here.</p>
+    {/if}
     {#if tasksRunning}
       <p role="status">Finish or cancel delegated tasks before switching workspaces.</p>
     {:else if existing && changed}
