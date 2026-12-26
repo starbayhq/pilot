@@ -200,8 +200,9 @@ it.each([
   // macOS filters its one log by process name alone, so the card must not promise a scope.
   ['darwin', { name: 'demo', last: '5m', lines: 30 }]
 ] as const)('reads service logs on %s only after the user approves exactly what the call covers', async (os, shown) => {
-  const asks = systemDiagnosticsExtension.tools!.filter(tool => (tool as GuardedTool).approval).map(tool => tool.name);
-  expect(asks).toEqual(['service_logs']);
+  const asks = systemDiagnosticsExtension.tools!.flatMap(tool => (tool as GuardedTool).approval ? [[tool.name, (tool as GuardedTool).approval!.scope]] : []);
+  // An approval from before the scope named the system does not count.
+  expect(asks).toEqual([['service_logs', expect.stringMatching(/^pilot\.service-logs\./)]]);
   vi.mocked(platform).mockReturnValue(os);
   vi.mocked(runDiagnosticCommand).mockResolvedValue('header\nTOKEN=secret');
   let scope: string | undefined;

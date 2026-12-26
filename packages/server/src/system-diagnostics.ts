@@ -188,7 +188,8 @@ const serviceLogs: GuardedTool = {
     // The approval card shows these arguments.
     prepareArguments: args => logRequest(args as LogRequest),
     async execute(args, _api, ctx) {
-      // A call can wait for approval through an update or a move to another system. Its card then promised something else.
+      // A call can wait for approval through an update or a move to another system. Its card can then show something else
+      // than what this version would read.
       const request: LogRequest = logRequest(args as LogRequest);
       if (!isDeepStrictEqual(request, args)) throw new Error('This request was made for another version of Pilot or another system. Ask again, so that the user can approve what it covers here.');
       const { name, scope, lines = 30 } = request;
@@ -220,7 +221,9 @@ const serviceLogs: GuardedTool = {
       }));
     }
   }),
-  approval: { scope: 'pilot.service-logs' }
+  // The first version showed the same card for both systems, although only macOS limits the time. A scope of its own for
+  // each system makes Pilot ask again instead of using such an approval.
+  approval: { scope: 'pilot.service-logs.' + platform() }
 };
 
 export const systemDiagnosticsExtension = defineExtension({
