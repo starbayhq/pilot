@@ -10,12 +10,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** `poll` answers whether the list marks the chat, whose result the server knows as `messageId`. */
+/** `poll` answers whether the list marks the first of two chats, whose result the server knows as `messageId`. */
+const marked = (workspace: InstanceType<typeof ChatWorkspace>) => workspace.mark('1') === 'new';
 function open() {
   const workspace = new ChatWorkspace(() => {}, () => false);
   return { workspace, poll: (messageId = '7.0', asked = performance.now()) => {
-    workspace.updateActivity({ waiting: [], asking: [], running: [], unread: [{ id: '1', title: 'Trains', messageId }] } as unknown as ConversationActivity, asked);
-    return workspace.hasUnread;
+    workspace.updateActivity({ waiting: [], asking: [], running: [], unread: [{ id: '1', title: 'Trains', messageId }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked);
+    return marked(workspace);
   } };
 }
 
@@ -25,12 +26,14 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   const early = performance.now();
   read.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(Response.json({ ok: true }));
   workspace.seen('1', '7.0', '5');
-  expect(workspace.hasUnread).toBe(false);
+  expect(marked(workspace)).toBe(false);
   expect(poll('9.0')).toBe(true);
   // The next poll sends the report again.
   await vi.waitUntil(() => { expect(poll()).toBe(false); return read.mock.calls.length === 2; });
   expect(read.mock.calls[1][1]).toEqual(read.mock.calls[0][1]);
   await vi.waitUntil(() => poll());
+  workspace.seen('2', '8.0');
+  expect(marked(workspace)).toBe(true);
   expect(poll('7.0', early)).toBe(false);
 });
 

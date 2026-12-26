@@ -200,9 +200,9 @@ export class ChatWorkspace {
     const handled = chats.map(({ messageId }) => ({ upTo: entryOf(messageId), until: Infinity }));
     // The reader can look at the start of what Mark all read has covered. A report that is sent again replaces its first try.
     chats.forEach(({ id }, i) => { if (handled[i].upTo >= (this.#handled.get(id)?.upTo ?? 0)) this.#handled.set(id, handled[i]); });
-    if (chats.some(({ id }) => this.#unread.has(id))) {
-      this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => !this.#isHandled(id, messageId, 0)));
-    }
+    const left = new Map(this.#unread);
+    for (const { id } of chats) if (left.has(id) && this.#isHandled(id, left.get(id)!.messageId, 0)) left.delete(id);
+    if (left.size < this.#unread.size) this.#unread = left;
     return handled;
   }
   /**
