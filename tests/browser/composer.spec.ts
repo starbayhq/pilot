@@ -93,7 +93,7 @@ test('a tap that takes focus from Message still reaches its button', async ({ pa
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }]);
   await expect(form).toHaveClass(/collapsed/);
-  expect((await approve.boundingBox())!.y).toBeGreaterThan(y + height);
+  await expect.poll(async () => (await approve.boundingBox())!.y).toBeGreaterThan(y + height);
 });
 
 test('attaches files dropped on the conversation and shows where they go', async ({ page, harness, message }) => {
