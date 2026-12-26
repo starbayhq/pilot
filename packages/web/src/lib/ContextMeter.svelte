@@ -45,7 +45,7 @@
 <style>
   .meter { position:relative; }
   .trigger { display:flex; align-items:center; gap:.4rem; height:var(--composer-control); padding:0 .5rem; background:transparent; border-color:transparent; color:var(--muted); white-space:nowrap; font:600 .75rem var(--pilot-font); anchor-name:--pilot-context; }
-  .trigger:focus-visible,.meter:has(:popover-open) .trigger { border-color:var(--control-border); color:var(--pilot-accent); }
+  .trigger:focus-visible,.meter:has(:popover-open) .trigger { border-color:var(--control-border); color:var(--accent-text); }
   .trigger i { width:1rem; height:1rem; border-radius:50%; background:conic-gradient(var(--pilot-accent) var(--fill), var(--control-border) 0); mask:radial-gradient(closest-side,transparent 57%,black 62%); }
   .hint { position:absolute; z-index:1; bottom:calc(100% + .4rem); right:0; padding:.4rem .65rem; width:max-content; max-width:min(17rem,60vw); color:var(--pilot-foreground); border:1px solid var(--control-border); background:var(--surface); font-size:.72rem; pointer-events:none; opacity:0; }
   .meter:not(:has(:popover-open)) .trigger:focus-visible + .hint { opacity:1; }

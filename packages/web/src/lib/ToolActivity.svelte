@@ -4,6 +4,7 @@
   import EditReview from './EditReview.svelte';
   import Icon from './Icon.svelte';
   import { createScrollFollower } from './scroll-follow';
+  import { describeToolStatus } from './status-text';
   import { toolOutcome, toolPurpose, toolText } from './tool-summary';
 
   let { name, status, output, args }: { name: string; status: string; output: string; args?: string } = $props();
@@ -46,7 +47,7 @@
 <details class="tool-activity" bind:open>
   <summary class={['activity-heading', { compact }]}>
     <span class="caret"><Icon name="chevron"/></span>
-    <span class="tool" title={name}>{name} <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>· {status}</span></span>
+    <span class="tool" title={name}>{name} <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>· {describeToolStatus(status)}</span></span>
     {#if purpose || preview}
       <span class="milestone">
         {#if purpose}<strong>{purpose}</strong>{/if}
@@ -67,7 +68,7 @@
     <details class="arguments">
       <summary>Arguments</summary>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The complete arguments need keyboard scrolling.) -->
-      <pre tabindex="0">{visibleArguments(args).arguments}</pre>
+      <pre class="exact" tabindex="0">{visibleArguments(args).arguments}</pre>
     </details>
   {/if}
 </details>

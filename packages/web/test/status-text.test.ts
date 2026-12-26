@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeCompaction, describeRoutineRun, describeRunError, describeStoppedResponse } from '../src/lib/status-text';
+import { describeChatStatus, describeCompaction, describeRoutineRun, describeRunError, describeStoppedResponse, describeToolStatus } from '../src/lib/status-text';
 
 describe('status text', () => {
   it('summarizes only outstanding tasks after the response stops', () => {
@@ -14,7 +14,8 @@ describe('status text', () => {
     expect(describeRunError('turn limit')).toBe('This response reached its turn limit.');
     expect(describeRunError('model error')).toBe('model error');
     expect(describeRunError('model error', 'chatgpt_reconnect')).toBe('Reconnect ChatGPT in Settings to restore access.');
-    expect(describeRunError('model error', 'request_rejected')).toBe('The provider rejected this request.');
+    expect(describeRunError('model error', 'request_rejected')).toBe('The provider rejected this request. Choose another model or change your message.');
+    expect(describeRunError('no model')).toBe('The model for this response is unavailable. Choose another model.');
   });
 
   it('asks for a decision while a routine run waits and gives the reason a run failed', () => {
@@ -24,6 +25,17 @@ describe('status text', () => {
     expect(describeRoutineRun({ status: 'completed' })).toBe('completed');
     expect(describeRoutineRun({ status: 'failed', reason: 'model_error', failureReason: 'chatgpt_reconnect' }))
       .toBe('failed · Reconnect ChatGPT in Settings to restore access.');
+  });
+
+  it('describes tool and chat states in words', () => {
+    expect(['call', 'pending', 'sleeping', 'running', 'completed', 'failed'].map(describeToolStatus))
+      .toEqual(['awaiting result', 'waiting', 'waiting', 'running', 'completed', 'failed']);
+    const message = { id: '1.0', text: 'Text' };
+    expect(describeChatStatus()).toBe('Opening chat…');
+    expect(describeChatStatus({ status: 'running', messages: [] })).toBe('Replying…');
+    expect(describeChatStatus({ status: 'idle', messages: [] })).toBe('Ready');
+    expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'user' }, { ...message, role: 'assistant' }] })).toBe('Reply finished');
+    expect(describeChatStatus({ status: 'failed', messages: [{ ...message, role: 'user' }] })).toBe('Response failed');
   });
 
   it('names the next summary attempt and switches back to progress when the wait ends', () => {

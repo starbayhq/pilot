@@ -30,7 +30,8 @@
   .artifact { min-width:0; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
   .controls { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; padding:.65rem .75rem; }
   strong { flex:1 1 12rem; min-width:0; overflow-wrap:anywhere; font-size:.9rem; }
-  button, a { font-size:.8rem; }
+  button, a { font-size:.8rem; min-height:var(--composer-control); }
+  a { display:inline-flex; align-items:center; color:var(--accent-text); }
   p { margin:0; padding:0 .75rem .65rem; font-size:.8rem; line-height:1.5; color:var(--muted); }
   iframe { display:block; width:100%; height:clamp(240px, 55dvh, 420px); border:0; border-top:1px solid var(--line); background:white; color-scheme:light; }
 </style>

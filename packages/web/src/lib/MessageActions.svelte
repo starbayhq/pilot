@@ -96,8 +96,8 @@
   .actions button { display:inline-flex; align-items:center; justify-content:center; min-height:28px; min-width:28px;
     padding:0 .25rem; border:0; background:transparent; }
   .actions button:hover, .actions button:focus-visible { color:var(--pilot-foreground); background:var(--tint); }
-  .actions .copied { color:var(--pilot-accent); }
-  .full-time .link { display:block; width:100%; margin-top:.25rem; color:var(--pilot-accent); text-decoration:underline; }
+  .actions .copied { color:var(--accent-text); }
+  .full-time .link { display:block; width:100%; margin-top:.25rem; color:var(--accent-text); text-decoration:underline; }
   .full-time { width:max-content; max-width:calc(100vw - 2rem); padding:.35rem .55rem; font-size:.74rem;
     border:1px solid var(--control-border); border-radius:var(--radius-sm); color:var(--pilot-foreground); background:var(--surface); }
   @supports (top:anchor(bottom)) {

@@ -3,7 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
   import { conversationHeartbeatMs, searchQueryLimit } from '@starbayhq/pilot-core/contracts';
-  import type { ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
+  import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
   import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
@@ -35,11 +35,10 @@
   let sidebar: HTMLElement;
   let closeButton: HTMLButtonElement;
   let settingsButton: HTMLButtonElement;
-  let { active, archived, busy, rows, waiting } = $derived(workspace);
-  let { id: selected, current, running, approvalNotice } = $derived(active);
+  let { active, archived, busy, rows } = $derived(workspace);
+  let { id: selected, current, running } = $derived(active);
   let newChatDraft = $derived(selected ? workspace.drafts.get('') : undefined);
   let hasDraft = $derived(newChatDraft && (newChatDraft.attachments.length || /\S/.test(newChatDraft.text)));
-  let selectedApproval = $derived(current ? !!approvalNotice : undefined);
   let today = $state(new Date().setHours(0, 0, 0, 0));
   onMount(() => {
     const timer = window.setInterval(() => { today = new Date().setHours(0, 0, 0, 0); }, 60_000);
@@ -115,24 +114,23 @@
   });
 
   $effect(() => {
-    if (!documentVisible || (mobile.current && !drawer)) return;
+    if (mobile.current && !drawer) return;
+    // A hidden tab still shows in its title that a chat needs the owner.
+    const interval = documentVisible ? conversationHeartbeatMs : 60_000;
     const signal = getAbortSignal();
     let timer: number;
     async function refresh() {
       try {
-        const list = await request<ConversationSummary[]>('conversations/awaiting-approval', { signal });
+        const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
-        waiting.clear();
-        for (const row of list) {
-          waiting.add(row.id);
-          if (!workspace.byId.has(row.id)) workspace.remember(row);
-        }
+        workspace.updateActivity(activity);
       } catch (e) {
         if (!signal.aborted) handleUnauthorized(e);
       }
-      if (!signal.aborted) timer = window.setTimeout(refresh, conversationHeartbeatMs);
+      if (!signal.aborted) timer = window.setTimeout(refresh, interval);
     }
-    void refresh();
+    if (documentVisible) void refresh();
+    else timer = window.setTimeout(refresh, interval);
     return () => window.clearTimeout(timer);
   });
 
@@ -232,19 +230,21 @@
       {#if !i || heading !== group(visible[i - 1])}<h2 class="list-heading">{heading}</h2>{/if}
       {const format = $derived(duplicateFormat(row))}
       {const created = $derived(format && { label: format.format(row.createdAt), full: chatTimestamp.format(row.createdAt) })}
+      {const mark = $derived(workspace.mark(row.id))}
       {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : '')}
       <div class="chat-row">
         <a href={chatPath(row.id) + hash} title={created ? row.title + '\n' + created.full : row.title} aria-current={row.id === selected ? 'page' : undefined}
           aria-disabled={busy || undefined} tabindex={busy ? -1 : undefined} onclick={event => openChatLink(event, row, hash)}>
           <span class="nav-heading">
             <span class="nav-title">{row.title}</span>
+            {#if mark === 'running'}<span class="nav-running" role="img" aria-label="Running" title="Running"></span>{/if}
             {#if created}
               <time class="nav-time" datetime={new Date(row.createdAt).toISOString()} title={created.full}
                 aria-label={created.full}>{created.label}</time>
             {/if}
           </span>
-          {#if row.id === selected && selectedApproval !== undefined ? selectedApproval : waiting.has(row.id)}
-            <span class="nav-approval">Needs approval</span>
+          {#if mark && mark !== 'running'}
+            <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'approval' ? 'Needs approval' : mark === 'question' ? 'Has a question' : 'New reply'}</span>
           {/if}
           {#if row.snippet}<span class="nav-snippet">{row.snippet}</span>{/if}
         </a>
@@ -280,6 +280,9 @@
   .sidebar-new small { margin-inline-start:auto; color:var(--muted); }
   .nav-heading { display:flex; align-items:baseline; gap:.5rem; }
   .nav-title { min-width:0; flex:1; }
+  .nav-running { flex:none; align-self:center; width:.45rem; height:.45rem; border-radius:50%; background:var(--sidebar-accent); }
+  .nav-mark { font-size:.7rem; font-weight:650; color:var(--pilot-foreground); }
+  .nav-mark.fresh { font-weight:550; color:var(--sidebar-accent); }
   .nav-time { white-space:nowrap; font-variant-numeric:tabular-nums; }
   a:has(.nav-time) { scroll-margin-block-start:2rem; }
   a:focus-visible .nav-time::after {

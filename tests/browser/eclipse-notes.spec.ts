@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openWorkspace } from './actions.ts';
+import { openWorkspace, signIn } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 async function openNote(page: Page, harness: Harness) {
@@ -95,4 +95,29 @@ test('deleting during a stale pin save protects unseen text and still allows und
   await notes.getByRole('button', { name: 'Undo delete' }).click();
   await expect(notes.getByRole('option', { name: /Unseen edit/ })).toBeVisible();
   expect(await read()).toMatchObject({ version: 3, body: 'Unseen edit', pinned: false });
+});
+
+test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness, isMobile }) => {
+  const { notes, editor, url, saved, read } = await openNote(page, harness);
+  const kept = () => page.evaluate(() => Object.entries(sessionStorage).filter(([, value]) => value.includes('Changed')).length);
+  await page.context().clearCookies();
+  await editor.fill('Changed offline');
+  await expect(notes.getByRole('alert')).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Your session ended.')).toBeVisible();
+  await signIn(page, harness.token);
+  await expect(editor).toHaveValue('Changed offline');
+  await expect(saved).toBeVisible();
+  expect(await read()).toMatchObject({ version: 2, body: 'Changed offline' });
+  expect(await kept()).toBe(0);
+  // On a phone the open note covers Settings.
+  if (isMobile) return;
+
+  await page.route(url, route => route.abort());
+  await editor.fill('Changed in private');
+  await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByLabel('Access token')).toBeVisible();
+  expect(await kept()).toBe(0);
 });

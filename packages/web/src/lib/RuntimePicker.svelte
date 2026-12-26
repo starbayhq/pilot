@@ -211,7 +211,7 @@
     {@render field('Workspace approvals', yolo ? 'yolo' : 'ask', approvalOptions, id => change({ yolo: id === 'yolo' }),
       workspaceUnavailable, location === 'local' ? panelId + '-local' : undefined)}
     {#if location === 'local'}
-      <p class="project-hint" id={panelId + '-local'}>YOLO skips approval for edits and commands. {localShellHint}</p>
+      <p class="project-hint" id={panelId + '-local'}>YOLO skips approval for edits, commands and reads of hidden files. {localShellHint}</p>
     {/if}
   {/if}
   {#if activeModel?.provider === 'openai' && chatGPT}
@@ -231,7 +231,7 @@
 {/snippet}
 
 <style>
-  .runtime-panel a { color:var(--pilot-accent); }
+  .runtime-panel a { color:var(--accent-text); }
   .plan-usage { margin-top:.8rem; padding-top:.65rem; border-top:1px solid var(--line); font-size:.72rem; color:var(--muted); }
   .runtime-chip {
     anchor-name:--pilot-runtime; display:inline-flex; align-items:center; gap:7px; min-width:0;
@@ -242,7 +242,7 @@
   .runtime-icon { display:none; }
   .runtime-chip:hover:enabled { color:var(--pilot-foreground); }
   .runtime-chip:has(+ .runtime-panel:popover-open) {
-    background:var(--tint); color:var(--pilot-accent);
+    background:var(--tint); color:var(--accent-text);
   }
   .runtime-chip:has(+ .runtime-panel:popover-open) .chevron { transform:rotate(180deg); }
   .model,.detail { max-width:24ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

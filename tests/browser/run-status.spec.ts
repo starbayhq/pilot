@@ -103,6 +103,58 @@ test('marks an interrupted answer after a follow-up and reload', async ({ page }
   });
 });
 
+test('offers another try when a request fails before any text and names an empty reply', async ({ page }) => {
+  let replies = 0;
+  await withBrowserHost({ mockResponse: () => ++replies === 1
+    ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: '429: private-provider-diagnostic' })
+    : replies === 2 ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: private-provider-diagnostic' }) : fauxAssistantMessage('')
+  }, async host => {
+    await openWorkspace(page, host);
+    await send(page, 'Check the log.');
+    await expect(page.getByRole('alert')).toHaveText('The provider rejected the credentials. Check the API key for this provider or choose another model.');
+    // The attempt that Pilot repeated leaves no row of its own.
+    await expect(page.getByText('Response incomplete.')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('The model replied without text. Pilot asked it to finish.')).toBeVisible();
+    await expect(page.getByText('The model finished without a reply.')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
+    await expect(page.locator('article.user')).toHaveCount(2);
+    await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
+  });
+});
+
+test('shows steering that a failed reply did not read and sends it with Resume', async ({ page }) => {
+  const fail = Promise.withResolvers<void>();
+  let replies = 0;
+  await withBrowserHost({ mockResponse: async () => {
+    if (++replies > 1) return fauxAssistantMessage('Done.');
+    await fail.promise;
+    return fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' });
+  } }, async host => {
+    try {
+      await openWorkspace(page, host);
+      await send(page, 'Deploy it.');
+      const message = page.getByRole('textbox', { name: 'Message', exact: true });
+      for (const text of ['Only touch staging.', 'Dismiss this.']) {
+        await message.fill(text);
+        await page.getByRole('button', { name: 'Steer', exact: true }).click();
+        await expect(page.getByText('Queued · ' + text)).toBeVisible();
+      }
+      fail.resolve();
+      const lost = page.getByText(/^Not delivered · /);
+      await expect(lost).toHaveText(['Not delivered · Only touch staging.', 'Not delivered · Dismiss this.']);
+      await expect(page.getByText('Resume response includes undelivered messages.')).toBeVisible();
+      await page.getByRole('button', { name: 'Remove undelivered message' }).last().click();
+      await expect(lost).toHaveCount(1);
+      await page.reload();
+      await page.getByRole('button', { name: 'Resume response' }).click();
+      await expect(page.getByText('Done.', { exact: true })).toBeVisible();
+      await expect(lost).toHaveCount(0);
+      await expect(page.locator('article.user').last()).toContainText('Only touch staging.');
+    } finally { fail.resolve(); }
+  });
+});
+
 test('labels calls skipped at the model output limit after a reload', async ({ page }) => {
   let runs = 0, replies = 0;
   const check = defineExtension({ name: 'test.check', tools: [defineTool({
@@ -111,22 +163,23 @@ test('labels calls skipped at the model output limit after a reload', async ({ p
   })] });
   await withBrowserHost({
     extensions: [check], agent: { instructions: '' },
-    mockResponse: () => ++replies === 1
+    // Pilot asks for a shorter call once before it leaves the reply to the user.
+    mockResponse: () => ++replies <= 2
       ? fauxAssistantMessage([fauxToolCall('check', {}), fauxToolCall('check', {})], { stopReason: 'length' })
       : fauxAssistantMessage('Continued.')
   }, async host => {
     await openWorkspace(page, host);
     await send(page, 'Check both.');
-    const notice = page.getByText('The model reached its output limit.');
-    await expect(notice).toBeVisible();
+    const resume = page.getByRole('button', { name: 'Resume response' });
+    const notice = page.getByText('The model reached its output limit.').last();
+    await expect(resume).toBeVisible();
     await page.reload();
     await expect(notice).toBeVisible();
-    const group = page.locator('.tool-group > summary');
+    const group = page.locator('.tool-group > summary').last();
     await expect(group).toContainText('2 not run');
     await group.click();
-    await expect(page.locator('.tool-activity .status')).toHaveText(['· not run', '· not run']);
+    await expect(page.locator('.tool-group').last().locator('.tool-activity .status')).toHaveText(['· not run', '· not run']);
     await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
-    const resume = page.getByRole('button', { name: 'Resume response' });
     await resume.click();
     await expect(page.getByText('Continued.')).toBeVisible();
     await expect(resume).toHaveCount(0);
@@ -176,7 +229,7 @@ for (const mode of ['blocking', 'background']) {
         }
         release.resolve();
         await expect(activity).toHaveCount(0);
-        if (blocking) await expect(page.getByRole('alert')).toHaveText('Earlier messages could not be summarized.');
+        if (blocking) await expect(page.getByRole('alert')).toHaveText('Earlier messages could not be summarized. Try again or choose another model.');
         else await expect(page.getByRole('alert')).toHaveCount(0);
         await page.setViewportSize(isMobile ? { width: 690, height: 280 } : { width: 930, height: 360 });
         await page.getByRole('button', { name: /^Context window,/ }).click();

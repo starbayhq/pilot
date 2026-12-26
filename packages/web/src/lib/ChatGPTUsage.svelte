@@ -1,5 +1,5 @@
 <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer">Manage usage and credits</a>
 
 <style>
-  a { color:var(--pilot-accent); }
+  a { color:var(--accent-text); }
 </style>

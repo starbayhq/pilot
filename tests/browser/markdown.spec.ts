@@ -99,6 +99,20 @@ test('recognizes a multiline definition completed inside a nested quote', async 
   await expect(page.locator('.markdown').getByRole('link', { name: 'Read' })).toHaveAttribute('href', '/docs');
 });
 
+test('keeps settled blocks while a reply with line break tags streams', async ({ page }) => {
+  const retained = await page.evaluate(() => {
+    const { update, full } = window.markdownFixture;
+    const root = document.querySelector('.markdown')!;
+    const reply = 'First.\n\n| A | B |\n| - | - |\n| one<br>two | three<br/>four |\n\nAfter the table.\n\nNext.\n';
+    update(reply);
+    const settled = Array.from(root.children).slice(0, 2);
+    const final = reply + '\nMore<br>text.\n\nDone.';
+    update(final);
+    return settled.every((node, index) => root.children[index] === node) && root.innerHTML === full(final);
+  });
+  expect(retained).toBe(true);
+});
+
 test('settles paragraphs starting with inline links and code spans', async ({ page }) => {
   const retained = await page.evaluate(() => {
     const { update, full } = window.markdownFixture;
@@ -389,4 +403,27 @@ test('keeps unlabeled citations visible after sanitizing links', async ({ page }
   await expect(root.getByRole('link').first()).toBeVisible();
   await expect(root.getByRole('link').first()).toHaveAttribute('href', url);
   await expect(root.getByRole('link', { name: 'Details' }).locator('strong')).toBeVisible();
+});
+
+test('shows the plain text of a reply that cannot be formatted', async ({ page }) => {
+  const text = '>'.repeat(3000) + ' deep';
+  await page.evaluate(text => {
+    window.markdownFixture.update('An **earlier** part.');
+    window.markdownFixture.update(text);
+  }, text);
+  await expect(page.locator('body > .plain')).toHaveText(text);
+  await page.evaluate(text => window.markdownFixture.update(text + ' and more'), text);
+  await expect(page.locator('body > .plain')).toHaveText(text + ' and more');
+});
+
+test('keeps LaTeX source as written, but not an escaped link or bracket', async ({ page }) => {
+  const formula = '\\(a_1 * b_2 * \\frac{x}{y}\\)';
+  const block = '\\[\\begin{pmatrix} a \\\\ b \\end{pmatrix}\\]';
+  await page.evaluate(text => window.markdownFixture.update(text), [
+    'With ' + formula + ' and *text*.', block, '\\[not a link\\](https://example.org) \\*plain\\*', '`\\(code\\)`', 'An open \\(bracket'
+  ].join('\n\n'));
+  await expect(page.locator('.markdown > p')).toHaveText([
+    'With ' + formula + ' and text.', block, '[not a link](https://example.org) *plain*', '\\(code\\)', 'An open (bracket'
+  ]);
+  await expect(page.locator('.markdown em')).toHaveText(['text']);
 });

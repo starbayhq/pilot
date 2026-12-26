@@ -3,6 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../../package.json';
   import type { ProviderStatus } from './ChatGPTLogin.svelte';
+  import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import { readDisabledExtensions, setExtensionEnabled } from './extension-preferences';
   import { extensionDetails } from './load-ui-extensions';
   import Icon from './Icon.svelte';
@@ -31,6 +32,7 @@
   const compact = new MediaQuery('(max-width: 760px)');
   let active = $derived(initialSection);
   let visitedWorkspace = $state(false);
+  let dirty = $state(false);
   let signingOut = $state(false);
   let signOutError = $state('');
   let extensionError = $state('');
@@ -81,10 +83,12 @@
 
 <svelte:window onstorage={readPreferences} />
 <dialog class="workspace-dialog settings" closedby="any" bind:this={dialog} aria-labelledby="settings-title" onclose={close}
-  oncancel={event => { if (signingOut) event.preventDefault(); }}>
+  onkeydown={event => escapeDialog(event, dirty && !signingOut)}
+  oncancel={event => { if (signingOut || !confirmDiscard(dirty)) event.preventDefault(); }}>
   <header>
     <h2 id="settings-title">Settings</h2>
-    <button class="dialog-close" aria-label="Close settings" disabled={signingOut} onclick={() => dialog.close()}><Icon name="close" /></button>
+    <button class="dialog-close" aria-label="Close settings" disabled={signingOut}
+      onclick={() => { if (confirmDiscard(dirty)) dialog.close(); }}><Icon name="close" /></button>
   </header>
   <fieldset class="layout" disabled={signingOut}>
     <div role="tablist" aria-label="Settings sections" aria-orientation={compact.current ? 'horizontal' : 'vertical'}>
@@ -142,7 +146,7 @@
             {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
           </section>
         {:else if visitedWorkspace}
-          <DeveloperWorkspace changed={workspaceChanged}/>
+          <DeveloperWorkspace changed={workspaceChanged} bind:dirty/>
         {/if}
       </div>
     {/each}

@@ -129,7 +129,8 @@
 </dialog>
 
 <style>
-  .switcher { width:min(42rem,calc(100% - 2rem)); max-height:min(39rem,80dvh); padding:0; overflow:hidden;
+  /* Results change the height. A fixed top edge keeps the search field still. */
+  .switcher { width:min(42rem,calc(100% - 2rem)); max-height:min(39rem,80dvh); margin-block:min(10dvh,8rem) auto; padding:0; overflow:hidden;
     color:var(--pilot-foreground); background:var(--surface); border:2px solid var(--control-border); border-radius:var(--radius); }
   .switcher[open] { display:flex; flex-direction:column; }
   .switcher::backdrop { background:var(--overlay); }

@@ -43,6 +43,15 @@
     });
   });
 
+  owner.place = () => {
+    if (owner.follow || !transcript) return;
+    const edge = transcript.getBoundingClientRect().top;
+    for (const message of transcript.querySelectorAll<HTMLElement>('[data-message-id]')) {
+      const { top, bottom } = message.getBoundingClientRect();
+      if (bottom > edge) return { messageId: message.dataset.messageId!, top: top - edge };
+    }
+  };
+
   export function scrollToLatest() {
     owner.jump = undefined;
     transcript.scrollTop = transcript.scrollHeight;
@@ -123,10 +132,10 @@
   $effect(() => {
     if (!owner.jump || !ready) return;
     if (owner.jump === 'approval') focusApproval();
-    else void jumpToMessage(owner.jump.messageId, getAbortSignal());
+    else void jumpToMessage(owner.jump, getAbortSignal());
   });
 
-  async function jumpToMessage(id: string, signal: AbortSignal) {
+  async function jumpToMessage({ messageId: id, top }: { messageId: string; top?: number }, signal: AbortSignal) {
     const trigger = document.activeElement;
     await tick();
     if (history) await history.done;
@@ -143,6 +152,13 @@
     if (signal.aborted) return;
     owner.jump = undefined;
     const target = anchor();
+    // Back and Forward return to the reading position. Only a link points out its message.
+    if (top !== undefined) {
+      if (!target) return scrollToLatest();
+      transcript.scrollTop += target.getBoundingClientRect().top - transcript.getBoundingClientRect().top - top;
+      owner.follow = followsTranscript(transcript);
+      return;
+    }
     const active = document.activeElement;
     const restoreFocus = active === document.body || (active === trigger && !(active instanceof HTMLTextAreaElement && active.value));
     if (target) {

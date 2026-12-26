@@ -1,5 +1,5 @@
-import type { ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
-import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import type { ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import { SvelteMap } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
 import { api, ApiError } from './api';
@@ -8,7 +8,11 @@ import { Drafts } from './drafts';
 import { createConversation, postAnswer, postMessage, type UploadProgress } from './message-delivery';
 import { workspaceSettingsKey } from './workspace-choice';
 
-type JumpTarget = 'approval' | { messageId: string };
+/** With `top`, the message returns to that offset instead of the middle of the view. */
+type MessageTarget = { messageId: string; top?: number };
+type JumpTarget = 'approval' | MessageTarget;
+/** What the chat list says about a chat, by the most urgent state. */
+export type ChatMark = 'approval' | 'question' | 'running' | 'new';
 type Preview = { text: string; files: string[]; previousUser?: string; messageId?: string };
 
 function delegationNotice(child: Delegation) {
@@ -24,6 +28,8 @@ class ActiveConversation {
   connection = $state('Connecting');
   follow = $state(true);
   jump = $state.raw<JumpTarget>();
+  /** Where the reader has stopped, unless the chat follows its latest message. */
+  place?: () => MessageTarget | undefined;
   loadingFiles = $state(false);
   busy = $state(false);
   current = $derived(this.transcript.snapshot);
@@ -36,6 +42,9 @@ class ActiveConversation {
   approvalNotice = $derived((this.#liveTools ?? []).flatMap(({ name, approval }) =>
     approval ? [`Approval needed for ${name}.`] : [])
     .concat((this.delegations ?? []).flatMap(delegationNotice)).join(' '));
+
+  mark: ChatMark | undefined = $derived(this.approvalNotice ? 'approval' : this.current?.pendingQuestionId ? 'question'
+    : this.running ? 'running' : undefined);
 
   // A receipt can precede the stream. Never insert this preview into the
   // transcript, whose messages must remain usable for paging and links.
@@ -84,7 +93,15 @@ class PendingSend {
 export class ChatWorkspace {
   rows = $state.raw<ConversationSummary[]>([]);
   byId = $derived(new Map(this.rows.map(row => [row.id, row])));
-  readonly waiting = new SvelteSet<string>();
+  // The activity poll marks chats that are not open. The open chat follows its own stream, which a hidden tab closes.
+  #marks = new SvelteMap<string, ChatMark>();
+  #polled = $state(false);
+  #running = new Set<string>();
+  #places = new Map<string, MessageTarget>();
+  waiting = $derived.by(() => {
+    const ids = new Set([this.active.id, ...this.#marks.keys()]);
+    return [...ids].filter(id => ['approval', 'question'].includes(this.mark(id)!)).length;
+  });
   search = $state('');
   searchRevision = $state(0);
   readonly drafts = new Drafts();
@@ -129,12 +146,39 @@ export class ChatWorkspace {
     }
   }
 
-  #reset(id = '') {
-    const { current, id: previous, approvalNotice } = this.active;
-    if (current) {
-      if (approvalNotice) this.waiting.add(previous);
-      else this.waiting.delete(previous);
+  mark(id: string) {
+    return id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
+  }
+  updateActivity({ waiting, asking, running }: ConversationActivity) {
+    this.#polled = document.hidden;
+    const marks = new Map<string, ChatMark>();
+    const live = new Set(running.map(row => row.id));
+    for (const [id, mark] of this.#marks) if (mark === 'new') marks.set(id, mark);
+    for (const id of this.#running) if (!live.has(id) && id !== this.active.id) marks.set(id, 'new');
+    for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
+      for (const row of rows) {
+        marks.set(row.id, mark);
+        if (!this.byId.has(row.id)) this.remember(row);
+      }
     }
+    this.#running = live;
+    for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
+    for (const [id, mark] of marks) this.#marks.set(id, mark);
+  }
+
+  #reset(id = '') {
+    const { current, id: previous, mark, running } = this.active;
+    if (current) {
+      if (mark) this.#marks.set(previous, mark);
+      else this.#marks.delete(previous);
+      // The stream can know more than the last poll. A reply that ends before the next one is still new.
+      if (running) this.#running.add(previous);
+      else this.#running.delete(previous);
+    }
+    if (this.#marks.get(id) === 'new') this.#marks.delete(id);
+    const place = this.active.place?.();
+    if (place) this.#places.set(previous, place);
+    else this.#places.delete(previous);
     this.active.close();
     this.active = new ActiveConversation(id);
     this.error = '';
@@ -145,9 +189,14 @@ export class ChatWorkspace {
     this.#reset();
     this.runtime.invalidate(true);
     this.rows = [];
-    this.waiting.clear();
+    this.#marks.clear();
+    this.#running.clear();
+    this.#places.clear();
     this.search = '';
     this.#outbox.clear();
+  }
+  /** Remove unsent text when the owner signs out. A session that ends by itself keeps it. */
+  forgetDrafts() {
     this.#questions.clear();
     this.drafts.clear();
   }
@@ -172,12 +221,14 @@ export class ChatWorkspace {
     const missing = !home && path !== chatPath('') && !row;
     const view = new URLSearchParams(location.search).get('view');
     const id = row?.id ?? '';
+    const place = this.active.id !== id ? this.#places.get(id) : undefined;
     if (initial || this.active.id !== id || missing) this.#select(id, undefined, !initial);
     else this.#onSelect(false);
     this.archived = !missing && (view === 'archived' || (view !== 'recent' && !!row?.archived));
     const hash = row && !home ? location.hash : '';
     this.#write(id, true, hash);
     this.#followHash(hash);
+    if (place && !hash) this.jumpTo(place);
     if (missing) this.error = 'Conversation not found.';
   }
   #followHash(hash: string) {
@@ -216,6 +267,7 @@ export class ChatWorkspace {
     }
     const chat = this.active;
     const apply = (snapshot: ConversationSnapshot) => {
+      this.#polled = false;
       chat.transcript.apply(snapshot, !chat.follow);
       if (chat.accepted?.messageId && chat.reached(chat.accepted.messageId)) chat.accepted = undefined;
       // An updated stream can retire a form before the answer POST returns.

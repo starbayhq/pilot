@@ -45,7 +45,7 @@
 <dialog class="workspace-dialog session" closedby="any" bind:this={dialog} aria-labelledby="session-title" onclose={close}>
   <div class="title-row">
     <h2 id="session-title">Session info</h2>
-    {#if id}<button class="refresh" disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh statistics'}</button>{/if}
+    {#if id}<button class="refresh" aria-disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh statistics'}</button>{/if}
     <button class="dialog-close" aria-label="Close session info" onclick={() => dialog.close()}><Icon name="close"/></button>
   </div>
   {#if error}<p role="alert" class="error">{error}</p>{/if}
@@ -70,7 +70,7 @@
         <h3>{info.specialists ? 'Tokens in this chat' : 'Cumulative tokens'}</h3>
         <dl class="rows">
           <dt>Input</dt><dd>{count.format(info.tokens.input)}</dd>
-          <dt>Cached</dt><dd>{count.format(info.tokens.cached)}{#if info.tokens.input} ({percent.format(info.tokens.cached / info.tokens.input)}){/if}</dd>
+          <dt>Cached</dt><dd>{count.format(info.tokens.cached)}{#if info.tokens.input}{' ('}{percent.format(info.tokens.cached / info.tokens.input)}){/if}</dd>
           <dt>Uncached</dt><dd>{count.format(info.tokens.uncached)}</dd>
           <dt>Output</dt><dd>{count.format(info.tokens.output)}</dd>
           <dt>Total tokens</dt><dd>{count.format(info.tokens.total)}</dd>

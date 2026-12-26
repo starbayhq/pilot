@@ -39,15 +39,16 @@
   let error = $state('');
   let passkeyMode = $state(false);
   let loginOptions = $state.raw<Promise<AccessMode>>();
-  function lock(options?: Promise<AccessMode>) {
+  let expired = $state(false);
+  function lock(options?: Promise<AccessMode>, sessionEnded = false) {
     loginOptions = options;
+    expired = sessionEnded;
     workspace.clear();
     stage = 'locked';
   }
   const handleUnauthorized = setUnauthorizedHandler(cause => {
     if (!(cause instanceof ApiError && cause.status === 401)) return false;
-    if (stage !== 'locked') lock();
-    error = cause.message;
+    if (stage !== 'locked') lock(undefined, stage === 'ready');
     return true;
   });
   const workspace = new ChatWorkspace(closePanels, handleUnauthorized);
@@ -138,6 +139,17 @@
     panel = null;
   }
 
+  // A focused Message opens the keyboard on touch screens. Leave it closed there.
+  function focusChat(archived: boolean, quiet = touch.matches) {
+    if (quiet || archived) heading?.focus({ preventScroll: true });
+    else composer?.focus();
+  }
+  // The sign-in form that held focus is gone.
+  async function unlocked() {
+    await bootstrap();
+    await tick();
+    if (stage === 'ready' && !active.jump) focusChat(!!selectedRow?.archived);
+  }
   async function bootstrap() {
     error = '';
     const options = api<AccessMode>('access');
@@ -156,13 +168,16 @@
     }
   }
   async function login(token: string) {
-    try { await api('session', 'POST', { token: token.trim() }); await bootstrap(); }
+    try { await api('session', 'POST', { token: token.trim() }); await unlocked(); }
     catch (e) { error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
   }
   async function logout() {
     try { await api('session', 'DELETE'); }
     catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw e; }
     lock();
+    // An open editor keeps its unsaved text as it closes.
+    await tick();
+    workspace.forgetDrafts();
   }
   onMount(() => {
     void bootstrap();
@@ -219,8 +234,7 @@
     drawer = false;
     if (hash) return;
     await tick();
-    if (fromDrawer || row.archived || touch.matches) heading?.focus({ preventScroll: true });
-    else composer?.focus();
+    focusChat(row.archived, fromDrawer || touch.matches);
   }
   function restoreHistory() {
     if (stage !== 'ready') return;
@@ -280,11 +294,11 @@
   const selection = document.getSelection();
   if (selection && event.target.contains(selection.anchorNode)) selection.removeAllRanges();
 }} />
-<svelte:head><title>{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
+<svelte:head><title>{workspace.waiting ? `(${workspace.waiting}) ` : ''}{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
 
 {#if stage === 'locked'}
   {#await loadAccess() then Access}
-    <Access initial={loginOptions} {login} unlocked={bootstrap} {error} />
+    <Access initial={loginOptions} {login} {unlocked} {error} {expired} />
   {:catch}{@render dialogLoadError()}{/await}
 {:else if stage !== 'ready'}
   <main class="waiting"><Mark /><p>{stage === 'loading' ? 'Opening workspace…' : error}</p>
@@ -301,7 +315,7 @@
       openPanel={name => { if (name === 'all-routines') drawer = false; panel = name; }}>
       <ExtensionSlot extensions={uiRegistry.sidebar} context={uiContext} />
     </Sidebar>
-    <main class={['work', { 'new-conversation': !selected && !preview }]} inert={drawer}>
+    <main class={['work', { untitled: !selected, 'new-conversation': !selected && !preview }]} inert={drawer}>
       <header data-pilot-region="header">
         <button class="menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={drawer} bind:this={menuButton} onclick={() => setDrawer(true)}><Icon name="menu" /></button>
         {#if title !== undefined}

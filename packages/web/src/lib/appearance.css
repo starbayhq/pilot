@@ -48,7 +48,9 @@
   --sidebar:color-mix(in srgb, var(--palette-fg) 3%, var(--palette-bg));
   --muted:color-mix(in srgb, var(--palette-fg) 74%, var(--palette-bg));
   --tint:var(--palette-selection, color-mix(in srgb, var(--pilot-accent) 10%, var(--palette-bg)));
-  --sidebar-accent:var(--pilot-accent);
+  /* Accent-coloured text. A theme whose accent is too faint to read sets a stronger ink here. */
+  --accent-text:var(--pilot-accent);
+  --sidebar-accent:var(--accent-text);
   --sidebar-selection:var(--tint);
   --danger:color-mix(in srgb, var(--palette-red) 80%, var(--palette-fg));
   --control-border:color-mix(in srgb, var(--pilot-foreground) 40%, var(--pilot-background));

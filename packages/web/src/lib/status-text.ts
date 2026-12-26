@@ -1,4 +1,4 @@
-import { modelFailureReasons, timeLimitError, type ChatCompaction, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
+import { modelFailureReasons, timeLimitError, type ChatCompaction, type ConversationSnapshot, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
 
 function waitLabel(retry: RetrySchedule, now: number) {
   // A client clock behind the host still shows the scheduled window, not the skew.
@@ -18,11 +18,45 @@ export function describeCompaction(task: ChatCompaction, now = Date.now()) {
   return activity + (task.attempt > 1 ? ` (attempt ${task.attempt})…` : '…');
 }
 
+// One thing to do about each failure. The ChatGPT reasons already say it.
+const nextSteps: Partial<Record<ModelFailureReason, string>> = {
+  rate_limit: 'Wait a minute or choose another model.',
+  quota: 'Check your plan with the provider or choose another model.',
+  authentication: 'Check the API key for this provider or choose another model.',
+  conversation_state: 'Choose another model or start a new chat.',
+  request_rejected: 'Choose another model or change your message.',
+  unavailable: 'Wait a few minutes or choose another model.',
+  context_limit: 'Choose a model with a larger context window or start a new chat.',
+  interrupted: 'Try again.',
+  compaction: 'Try again or choose another model.',
+  incomplete_summary: 'Try again or choose another model.',
+  unknown: 'Try again or choose another model.'
+};
+const runErrors: Record<string, string> = {
+  'turn limit': 'This response reached its turn limit.',
+  [timeLimitError]: 'This response reached its time limit.',
+  interrupted: 'Pilot stopped during this response. Try again.',
+  'restart limit': 'Pilot stopped repeatedly during this response. Check the server before you try again.',
+  'no model': 'The model for this response is unavailable. Choose another model.'
+};
 /** A failed run's error as the chat shows it. */
 export function describeRunError(error: string, reason?: ModelFailureReason) {
-  if (error === 'model error' && reason) return modelFailureReasons[reason];
-  if (error === 'turn limit') return 'This response reached its turn limit.';
-  return error === timeLimitError ? 'This response reached its time limit.' : error;
+  if (error === 'model error' && reason) return [modelFailureReasons[reason], nextSteps[reason]].filter(Boolean).join(' ');
+  return runErrors[error] ?? error;
+}
+
+// The runtime's own names for a call that is queued, parked or cut off say little to a reader.
+const toolStates = new Map([['call', 'awaiting result'], ['pending', 'waiting'], ['sleeping', 'waiting']]);
+export function describeToolStatus(status: string) {
+  return toolStates.get(status) ?? status;
+}
+
+/** What a screen reader hears when the open chat changes state. */
+export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 'messages'>) {
+  if (!chat) return 'Opening chat…';
+  if (chat.status === 'running') return 'Replying…';
+  if (chat.status === 'failed') return 'Response failed';
+  return chat.messages.at(-1)?.role === 'assistant' ? 'Reply finished' : 'Ready';
 }
 
 export function describeStoppedResponse(tasks: Delegation[] = []) {

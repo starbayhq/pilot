@@ -54,7 +54,7 @@
   }
 </script>
 
-<button type="button" class={['workspace-chip', { existing, empty: location === 'none' }]} aria-haspopup="dialog" aria-label={'Workspace, ' + current}
+<button type="button" class={['workspace-chip', { existing, empty: location === 'none', open: visible }]} aria-haspopup="dialog" aria-label={'Workspace, ' + current}
   title={current} {disabled} onclick={open}>
   {#if existing || location === 'none'}<Icon name="folder"/>{/if}
   <span>
@@ -125,8 +125,8 @@
   .short-location { display:none; }
   .workspace-chip > span { max-width:32ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .workspace-chip:hover:enabled { color:var(--pilot-foreground); }
-  .workspace-chip:has(+ dialog[open]) { background:var(--tint); color:var(--pilot-accent); }
-  .workspace-chip:has(+ dialog[open]) > svg { transform:rotate(180deg); }
+  .workspace-chip.open { background:var(--tint); color:var(--accent-text); }
+  .workspace-chip.open > svg { transform:rotate(180deg); }
   .workspace-chip :global(svg) { flex:none; }
   @container (width > 32rem) {
     .workspace-chip:not(.existing) > :global(svg:first-child) { display:none; }
@@ -158,7 +158,7 @@
   .notice { margin-top:.8rem; color:var(--pilot-foreground); }
   footer { margin-top:1rem; flex-wrap:wrap; justify-content:flex-end; }
   footer button { font-size:.8rem; min-height:max(2.25rem,var(--composer-control)); }
-  .manage { margin-right:auto; border:0; padding-inline:0; background:transparent; color:var(--pilot-accent); }
+  .manage { margin-right:auto; border:0; padding-inline:0; background:transparent; color:var(--accent-text); }
   @media (max-width:480px) {
     .manage { flex-basis:100%; text-align:left; }
   }

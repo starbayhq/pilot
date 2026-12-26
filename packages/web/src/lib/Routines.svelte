@@ -3,6 +3,7 @@
   import { requiresInteractiveSession, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
   import type { Draft } from './attachments';
   import { api, ApiError, getUnauthorizedHandler, request } from './api';
+  import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
@@ -168,13 +169,14 @@
 </script>
 
 <dialog class="workspace-dialog routines" closedby="any" bind:this={dialog} aria-labelledby="routines-title"
-  oncancel={event => { if (editor && dirty) event.preventDefault(); }}
+  onkeydown={event => escapeDialog(event, !!editor && dirty)}
+  oncancel={event => { if (!confirmDiscard(!!editor && dirty)) event.preventDefault(); }}
   onclose={event => { if (event.currentTarget.isConnected && !event.currentTarget.open) close(); }}>
   <div class="heading"><span class="heading-icon"><Icon name="calendar"/></span><div class="heading-text">
     <h2 id="routines-title" tabindex="-1" bind:this={heading}>{!editor ? (id ? 'Routines' : 'All routines') : editor.initial ? 'Edit routine' : editor.draft ? 'Schedule message' : 'New routine'}</h2>
     {#if id}<p class="chat-title" title={title}>{title}</p>{/if}
   </div>
-    <button class="dialog-close" aria-label="Close routines" onclick={() => { dialog.close(); close(); }}><Icon name="close"/></button>
+    <button class="dialog-close" aria-label="Close routines" onclick={() => { if (confirmDiscard(!!editor && dirty)) { dialog.close(); close(); } }}><Icon name="close"/></button>
   </div>
   {#if error && !failedRow}<div class="error" role="alert">{error.message}
     {#if conflict === 'routine_revision_conflict' && editor?.initial}
@@ -290,7 +292,7 @@
     scroll-padding-block:.5rem; background:var(--pilot-background); box-shadow:0 16px 60px #0003; }
   .heading { display:flex; align-items:center; gap:.75rem; padding-bottom:1rem; margin-bottom:1rem; border-bottom:1px solid var(--line); }
   .heading-icon { display:grid; place-items:center; flex:none; width:2.35rem; height:2.35rem; border-radius:var(--radius);
-    background:var(--tint); color:var(--pilot-accent); }
+    background:var(--tint); color:var(--accent-text); }
   .heading-icon :global(svg) { width:1.15rem; height:1.15rem; }
   .heading-text { flex:1; min-width:0; }
   h2,h3,p { margin:0; } h2 { font-size:1.12rem; line-height:1.3; letter-spacing:-.025em; }
@@ -299,7 +301,7 @@
   .chat-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:.12rem; }
   .schedule,.status { margin-top:.3rem; overflow-wrap:anywhere; }
   .dialog-close { color:var(--muted); }
-  .dialog-close:hover,.group-title:hover { color:var(--pilot-accent); background:var(--tint); }
+  .dialog-close:hover,.group-title:hover { color:var(--accent-text); background:var(--tint); }
   .group-title { display:flex; align-items:center; gap:.45rem; width:100%; padding:.5rem .6rem; border:0;
     background:var(--sidebar); text-align:start; font-size:.8rem; font-weight:600; }
   .group-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
@@ -313,7 +315,7 @@
   .actions,.foot { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; }
   .actions { margin-top:.6rem; font-size:.78rem; }
   .actions button,.message-link { font-size:inherit; }
-  .message-link { padding:0 .25rem; border:0; background:transparent; color:var(--pilot-accent); text-decoration:underline; text-underline-offset:.2em; }
+  .message-link { padding:0 .25rem; border:0; background:transparent; color:var(--accent-text); text-decoration:underline; text-underline-offset:.2em; }
   @media (pointer:coarse), (max-width:760px) {
     .actions button,.foot button,.message-link,.group-title,.dialog-close { min-height:44px; }
     .message-link { display:block; margin-inline-start:-.25rem; }

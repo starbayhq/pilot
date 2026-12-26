@@ -76,9 +76,9 @@ h1,h2,p { margin:0; }
 :where(#workspace-navigation) > nav { overflow-y:auto; flex:1; min-height:0; }
 .chat-row { --chat-row-background:var(--sidebar); position:relative; display:flex; align-items:center; border-radius:var(--radius); background:var(--chat-row-background); }
 .chat-row > a { min-width:0; flex:1; }
-/* Leave the timestamp clear of the menu when it appears over the row. */
+/* Leave the timestamp and the running mark clear of the menu when it appears over the row. */
 @media (hover:hover) and (pointer:fine) {
-  .chat-row:is(:hover,:focus-within,:has(:popover-open)) > a:has(.nav-time) { padding-inline-end:38px; }
+  .chat-row:is(:hover,:focus-within,:has(:popover-open)) > a:has(.nav-time,.nav-running) { padding-inline-end:38px; }
 }
 .chat-row:hover,.chat-row:focus-within { --chat-row-background:var(--sidebar-fill); }
 .chat-row:has(> a[aria-current=page]) {
@@ -93,7 +93,6 @@ h1,h2,p { margin:0; }
 :where(#workspace-navigation) > nav a:is(:hover,:focus-visible) { color:var(--pilot-foreground); }
 :where(#workspace-navigation) > nav a:focus-visible { outline-offset:-2px; }
 .nav-title { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.nav-approval { display:block; font-size:.7rem; font-weight:650; color:var(--pilot-foreground); }
 .nav-time { color:var(--muted); font-size:.72rem; font-weight:450; }
 .nav-snippet { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere;
   margin-top:.15rem; color:var(--muted); font-size:.72rem; line-height:1.35; font-weight:400; }
@@ -117,8 +116,10 @@ h1,h2,p { margin:0; }
 :where(.work) > header > button:not(.workspace-chip) {
   min-width:var(--header-control); min-height:var(--header-control); font-size:.75rem; color:var(--muted); padding:.4rem;
 }
-.new-conversation > header { border-bottom-color:transparent; justify-content:flex-end; }
-.new-conversation > header > .menu { margin-inline-end:auto; }
+.new-conversation > header { border-bottom-color:transparent; }
+/* No title fills the space until the server has created the chat. */
+.untitled > header { justify-content:flex-end; }
+.untitled > header > .menu { margin-inline-end:auto; }
 .rename { display:flex; flex:1; min-width:0; gap:.5rem; align-items:center; }
 .rename input { min-width:0; flex:1; padding:.4rem; }
 .thread-area { position:relative; container-type:inline-size; display:grid; grid-template-rows:minmax(0,1fr) auto; min-height:0; }
@@ -144,7 +145,7 @@ h1,h2,p { margin:0; }
 .welcome-title { display:flex; flex-direction:column; align-items:flex-start; gap:.5rem;
   font-size:clamp(1.7rem,3vw,2.25rem); font-weight:560; letter-spacing:-.035em; line-height:1.15; }
 .echo-hint { margin:.6rem .25rem 0; color:var(--muted); font-size:.8rem; }
-.echo-hint button { padding:.25rem; border:0; background:transparent; color:var(--pilot-accent); text-decoration:underline; text-underline-offset:.2em; }
+.echo-hint button { padding:.25rem; border:0; background:transparent; color:var(--accent-text); text-decoration:underline; text-underline-offset:.2em; }
 @media (min-width:761px) and (min-height:600px) {
   .work.new-conversation { grid-template-rows:auto minmax(0,1fr) auto minmax(0,.95fr); }
 }
@@ -159,13 +160,13 @@ h1,h2,p { margin:0; }
 .history-gap { overflow-anchor:none; }
 .transcript article { font-size:1rem; line-height:1.65; overflow-wrap:anywhere; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }
-.speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; color:var(--pilot-accent); font-size:.78rem; font-weight:650; }
+.speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; color:var(--accent-text); font-size:.78rem; font-weight:650; }
 .plain { white-space:pre-wrap; }
 .waiting-response { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:.78rem; }
 .sources { margin-top:.85rem; font-size:.78rem; }
 .sources strong { color:var(--muted); }
 .sources ul { margin:.15rem 0 0; padding-inline-start:1.35rem; }
-.sources a { color:var(--pilot-accent); }
+.sources a { color:var(--accent-text); }
 .markdown :first-child { margin-top:0; }
 .markdown :last-child { margin-bottom:0; }
 .markdown p+p { margin-top:1em; }
@@ -179,7 +180,7 @@ h1,h2,p { margin:0; }
 .markdown :is(h3,h4,h5,h6) { color:var(--syntax-gold); font-size:1em; }
 .markdown ul { padding-inline-start:1.35em; }
 .markdown li::marker { color:var(--syntax-green); }
-.markdown a { color:var(--pilot-accent); }
+.markdown a { color:var(--accent-text); }
 .markdown :not(pre) > code {
   padding:.08em .35em; font-size:.92em; border:1px solid var(--line); border-radius:var(--radius-sm);
   color:var(--syntax-green); background:color-mix(in srgb, currentColor 6%, var(--pilot-background)); box-decoration-break:clone;
@@ -226,6 +227,13 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .dock,.dock-inner,.composer,.message-form,.composer-body { display:flex; flex-direction:column; }
 .dock { max-height:calc(100dvh - var(--header-height)); padding:12px 0 18px; }
 .dock-inner,.composer,.message-form,.composer-body { min-height:0; }
+.work:has(.drop-hint) { position:relative; }
+/* A preview frame would take the drop for itself. */
+.work:has(.drop-hint) iframe { pointer-events:none; }
+.drop-hint {
+  position:absolute; inset:var(--header-height) 0 0; z-index:1; display:grid; place-items:center; pointer-events:none; font-weight:600;
+  outline:2px dashed var(--pilot-accent); outline-offset:-10px; background:color-mix(in srgb,var(--pilot-background) 82%,transparent);
+}
 .dock-inner > :not(.composer),.message-form > :not(.composer-body),.composer-body > :not(textarea) { flex:none; }
 .composer {
   position:relative; border-radius:var(--radius); anchor-name:--pilot-composer; container-type:inline-size;
@@ -234,8 +242,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 }
 @media (pointer:coarse), (max-width:760px) {
   .work { --composer-control:44px; --header-control:44px; }
-  .sidebar-new,.sidebar-routines,.drawer-close,.chat-search input,.sidebar-foot button,:where(#workspace-navigation) > nav a { min-height:44px; }
-  .drawer-close,.sidebar-switcher,.sidebar-foot button { min-width:44px; }
+  .sidebar-new,.sidebar-routines,.drawer-close,.chat-search input,.sidebar-foot button,:where(#workspace-navigation) > nav a,.workspace-dialog .dialog-close { min-height:44px; }
+  .drawer-close,.sidebar-switcher,.sidebar-foot button,.workspace-dialog .dialog-close { min-width:44px; }
   .thread { --activity-height:44px; }
 }
 /* Leave space to read the last reply while choosing an answer on a short screen. */

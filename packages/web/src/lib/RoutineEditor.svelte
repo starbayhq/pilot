@@ -241,12 +241,12 @@
   .preview { display:flex; align-items:start; gap:.5rem; font-size:.78rem; }
   .preview [role=status] { display:flex; flex:1; align-items:start; flex-wrap:wrap; column-gap:.5rem; row-gap:.25rem; }
   .preview [role=status] > span { display:flex; align-items:center; gap:.5rem; }
-  .preview :global(svg) { color:var(--pilot-accent); width:.95rem; }
+  .preview :global(svg) { color:var(--accent-text); width:.95rem; }
   .preview span,p.preview { margin:0; color:var(--muted); }
   .preview time { display:block; font-weight:550; }
   .preview time span { display:block; font-weight:400; }
   .preview time + time { margin-top:.4rem; }
-  .preview button { color:var(--pilot-accent); background:transparent; border:0; padding:.35rem; margin:-.35rem; }
+  .preview button { color:var(--accent-text); background:transparent; border:0; padding:.35rem; margin:-.35rem; }
   @media(max-width:28rem) {
     .preview:has(button) { display:grid; grid-template-columns:1fr auto; }
     .preview [role=status] { grid-area:1 / 1 / 2 / -1; display:grid; }

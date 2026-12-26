@@ -8,6 +8,13 @@
       return this.link({ ...token, type: 'link' });
     }
   } });
+  // Markdown would drop the backslashes around \( \) and \[ \] and format the math inside. Keep the LaTeX source.
+  // \[text\](url) is an escaped link. The limit bounds the search in a reply full of openings.
+  const math = /^(?:\\\([\s\S]{1,2000}?\\\)|\\\[[\s\S]{1,2000}?\\\](?![([]))/;
+  parser.use({ extensions: [{ name: 'math', level: 'inline', tokenizer(source) {
+    const raw = source[0] === '\\' && math.exec(source)?.[0];
+    if (raw) return { type: 'text', raw, text: raw };
+  } }] });
   // Cache the allowlist on a private instance. Passing it to sanitize also selects
   // the DocumentFragment overload, even though setConfig fixes the policy at runtime.
   const purifier = createDOMPurify();
@@ -145,6 +152,8 @@
       table.before(scroll);
       scroll.append(table);
     }
+    // Right-to-left text sets its own direction, block by block.
+    for (const block of content.children) block.setAttribute('dir', 'auto');
     // Highlighting and Copy code both read textContent, which skips line breaks.
     for (const br of content.querySelectorAll('pre br')) br.replaceWith('\n');
     // Read Marked's fence language, then discard every content-supplied class before mounting.
@@ -238,7 +247,8 @@
     if (Object.keys(tokens.links).length) return true;
     if (!source.includes('<')) return false;
     let html = false;
-    parser.walkTokens(tokens, token => { if (token.type === 'html') html = true; });
+    // Models write <br> in table cells. A void element cannot affect a later block, as an open tag can.
+    parser.walkTokens(tokens, token => { if (token.type === 'html' && !/^<(?:br|hr|wbr)\s*\/?>\s*$/i.test(token.raw)) html = true; });
     return html;
   }
 
@@ -289,8 +299,21 @@
   let openBars: Element[] = [];
   let requiresFullRender = false;
   let openBlock: 'table' | 'loose' | 'tight' | 'code' | undefined;
+  let plain = $state(false);
 
   $effect(() => {
+    if (!plain) {
+      try { return render(); }
+      catch (error) {
+        // Deep nesting can exhaust the stack. A reply must never take the chat down with it.
+        console.error('Could not format a message', error);
+        plain = true;
+      }
+    }
+    root.textContent = text;
+  });
+
+  function render() {
     // SSE snapshots replace message objects even when only the live reply changed.
     if (text === renderedText) return;
     const previous = renderedText;
@@ -369,10 +392,10 @@
     if (focused instanceof HTMLButtonElement && root.contains(focused) && document.activeElement !== focused) {
       focused.focus({ preventScroll: true });
     }
-  });
+  }
 </script>
 
-<div class="markdown" bind:this={root}></div>
+<div class={plain ? 'plain' : 'markdown'} dir={plain ? 'auto' : undefined} bind:this={root}></div>
 
 <style>
   .markdown :global(.code-bar) {
@@ -404,7 +427,7 @@
   @media (pointer:coarse), (max-width:760px) {
     .markdown :global(.code-bar button) { min-width:44px; min-height:44px; }
   }
-  .markdown :global(.code-bar button[aria-pressed="true"]) { background: var(--tint); color: var(--pilot-accent); }
+  .markdown :global(.code-bar button[aria-pressed="true"]) { background: var(--tint); color:var(--accent-text); }
   .markdown :global(.code-bar + pre) { margin-top: 0; border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
   .markdown :global(.code-bar:has([aria-pressed="true"]) + pre) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .markdown :global(.code-comment) {

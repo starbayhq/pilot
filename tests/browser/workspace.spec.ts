@@ -11,6 +11,13 @@ import type { ConversationSnapshot, WorkspaceLocation, WorkspaceSettings } from 
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { manualClock } from '../manual-clock.ts';
 
+// The card takes a decision after a moment. While a click waits for that, Playwright scrolls the button to other places
+// on the screen, and Pilot takes this for a reader who scrolls up.
+async function decide(button: Locator) {
+  await expect(button).toBeEnabled();
+  await button.click();
+}
+
 function workspaceTools() {
   let executions = 0;
   const extension = defineExtension({ name: 'test.workspace', tools: [defineTool({
@@ -58,7 +65,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await openWorkspace(page, host);
       await send(page, 'Run both checks.');
       await expect(approval.locator('pre')).toContainText('"command": "node --version"');
-      await approve.click();
+      await decide(approve);
       await expect(group).not.toHaveAttribute('open');
       await expect(toggle).toContainText('1 running');
       await toggle.click();
@@ -70,7 +77,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     } finally { release.resolve(); }
 
     await expect(approval.locator('pre')).toContainText(JSON.stringify(command));
-    await approve.click();
+    await decide(approve);
     await expect(page.getByText('Checks finished.', { exact: true })).toBeVisible();
     await page.reload();
     await expect(toggle).toContainText('1 failed');
@@ -135,11 +142,11 @@ test('approves an isolated command and saves the per-chat YOLO setting', async (
     expect(executions()).toBe(0);
     // A decision that fails to send stays with its card and can be sent again.
     await page.route('**/workspace-approvals/*', route => route.fulfill({ status: 503, json: { error: 'Decision not saved.' } }), { times: 1 });
-    await approve.click();
+    await decide(approve);
     await expect(approval.getByRole('alert')).toHaveText('Decision not saved.');
     await expect(page.locator('main footer').getByRole('alert')).toHaveCount(0);
     expect(executions()).toBe(0);
-    await approve.click();
+    await decide(approve);
     await expect(page.getByText('Command finished.', { exact: true })).toBeVisible();
     expect(executions()).toBe(1);
     await expect(notice).toHaveCount(0);
@@ -177,6 +184,50 @@ test('approves an isolated command and saves the per-chat YOLO setting', async (
   });
 });
 
+test('decides only the request that was on screen and moves focus on to the next one', async ({ page, isMobile }) => {
+  const { extension, agent, workspaceApproval, executions } = workspaceTools();
+  await withBrowserHost({
+    extensions: [extension], agent, workspaceApproval,
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Commands finished.')
+      : fauxAssistantMessage(['first', 'second', 'third'].map(command => fauxToolCall('bash', { command })), { stopReason: 'toolUse' })
+  }, async host => {
+    await openWorkspace(page, host);
+    // Short pages keep the next card at the same place, under the pointer.
+    await send(page, 'Run three commands.');
+    const approval = page.getByRole('region', { name: 'Workspace approval' });
+    const approve = approval.getByRole('button', { name: 'Approve', exact: true });
+    await expect(approval).toContainText('"command": "first"');
+    await expect(approve).toBeEnabled();
+    const { x, y, width, height } = (await approve.boundingBox())!;
+    for (let press = 0; press < 12; press++) {
+      if (isMobile) await page.touchscreen.tap(x + width / 2, y + height / 2);
+      else await page.mouse.click(x + width / 2, y + height / 2);
+      await page.waitForTimeout(150);
+    }
+    await expect(approval).toContainText('"command": "second"');
+    expect(executions()).toBe(1);
+
+    // A held key repeats its press. The button keeps focus, so none of them reaches Message.
+    await approve.focus();
+    await expect(approve).toBeEnabled();
+    for (let press = 0; press < 12; press++) {
+      await page.keyboard.down('Enter');
+      await page.waitForTimeout(80);
+    }
+    await page.keyboard.up('Enter');
+    await expect(approval).toContainText('"command": "third"');
+    expect(executions()).toBe(2);
+    await expect(approval).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(approval.locator('pre')).toBeFocused();
+    await decide(approve);
+    await expect(page.getByText('Commands finished.', { exact: true })).toBeVisible();
+    expect(executions()).toBe(3);
+    await expect(page.locator('.tool-group > summary')).toBeFocused();
+  });
+});
+
 test('flags hidden characters and content below the fold in an approval', async ({ page }) => {
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   const command = 'npm test \u202e\u2066; rm -rf ./src \u2069\u2066# cleanup\u2069\u202c' + '\u00a0'.repeat(1500) + '; rm -rf ./docs';
@@ -199,9 +250,79 @@ test('flags hidden characters and content below the fold in an approval', async 
     await expect(more).toBeVisible();
     await args.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await expect(more).toHaveCount(0);
-    await approval.getByRole('button', { name: 'Deny', exact: true }).click();
+    await decide(approval.getByRole('button', { name: 'Deny', exact: true }));
     await expect(page.getByText('Command denied.', { exact: true })).toBeVisible();
     expect(executions()).toBe(0);
+  });
+});
+
+test('shows right-to-left letters in an approval in the order that runs, and leaves a prompt readable', async ({ page }) => {
+  await withBrowserHost({}, async host => {
+    await openWorkspace(page, host);
+    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Order' } });
+    await expect(created).toBeOK();
+    const snapshot: ConversationSnapshot = await created.json();
+    const command = 'cat א > ב && 1 || 2\necho ا > ب # x';
+    const edits = [{ oldText: 'if (א > ב) run();', newText: 'if (ב > א) run();' }];
+    const routine = { name: 'Report', prompt: 'שלח דוח ל־ops@example.org', schedule: { kind: 'cron' as const, timezone: 'UTC', expression: '0 7 * * *' } };
+    snapshot.status = 'running';
+    snapshot.liveTools = [
+      { name: 'bash', status: 'sleeping', output: '', approval: { taskId: '7', park: 1, arguments: JSON.stringify({ command }, null, 2) } },
+      { name: 'edit', status: 'sleeping', output: '', approval: { taskId: '8', park: 1, arguments: JSON.stringify({ path: 'א > ב.js', edits }, null, 2) } },
+      { name: 'create_routine', status: 'sleeping', output: '', approval: { taskId: '9', park: 1, arguments: '{}', external: true, routine } }
+    ];
+    await streamSnapshot(page, snapshot);
+    await page.goto(host.url + 'chats/' + snapshot.id);
+    // The characters of an element as a reader meets them: line by line, from left to right.
+    const seen = (target: Locator) => target.evaluate(element => {
+      const found: [number, number, string][] = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+        for (let i = 0; i < node.data.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const box = range.getBoundingClientRect();
+          if (box.width) found.push([Math.round((box.top + box.bottom) / 12), box.left, node.data[i]]);
+        }
+      }
+      return found.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , character]) => character).join('').replace(/\s/g, '');
+    });
+    const plain = (text: string) => text.replace(/\s/g, '');
+    const cards = page.getByRole('region', { name: 'Workspace approval' });
+    await expect(cards).toHaveCount(3);
+    const [bash, edit, prompt] = await cards.all();
+    expect(await seen(bash.locator('pre').first())).toBe(plain(JSON.stringify({ command }, null, 2)));
+    await bash.getByText('Read multiline arguments').click();
+    expect(await seen(bash.locator('pre').last())).toBe(plain(command));
+    expect(await seen(edit.locator('pre'))).toBe(plain(JSON.stringify({ path: 'א > ב.js', edits }, null, 2)));
+    await edit.getByText('Review 1 replacement').click();
+    await expect(edit.locator('code')).toHaveCount(3);
+    expect(await Promise.all((await edit.locator('code').all()).map(seen))).toEqual(['"א>ב.js"', plain(edits[0].oldText), plain(edits[0].newText)]);
+    // A sentence stays readable. The card says that its order can differ.
+    expect(await seen(prompt.locator('pre'))).toBe(plain('ops@example.org' + [...'שלח דוח ל־'].reverse().join('')));
+    await expect(prompt.getByText(/^This prompt has right-to-left text\./)).toBeVisible();
+    await expect(page.getByText(/^This prompt has right-to-left text\./)).toHaveCount(1);
+  });
+});
+
+test('says on the approval card that service logs can contain secrets', async ({ page }) => {
+  await withBrowserHost({}, async host => {
+    await openWorkspace(page, host);
+    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Logs' } });
+    await expect(created).toBeOK();
+    const snapshot: ConversationSnapshot = await created.json();
+    snapshot.status = 'running';
+    snapshot.liveTools = ['service_logs', 'mcp__mail__send'].map((name, index) => (
+      { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true } }));
+    await streamSnapshot(page, snapshot);
+    await page.goto(host.url + 'chats/' + snapshot.id);
+    const cards = page.getByRole('region', { name: 'Workspace approval' });
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toContainText('Approve service_logs?');
+    await expect(cards.first()).toContainText('This reads logs on the computer that runs Pilot. They can contain secrets, '
+      + 'and the model provider receives what it returns. YOLO does not cover it.');
+    await expect(cards.last()).toContainText('This tool works outside the project and may change data there. YOLO does not cover it.');
   });
 });
 
@@ -233,7 +354,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     const approve = approval.getByRole('button', { name: 'Approve', exact: true });
     await expect(approval).toContainText('This request was made under a previous workspace configuration. Deny ends it. '
       + 'Approve asks again under the current workspace, if project access is still enabled.');
-    await approve.click();
+    await decide(approve);
     await expect(approve).toBeDisabled();
     // Each decision names the park of the request on the card.
     await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }]);
@@ -242,7 +363,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     delete snapshot.liveTools[0].approval!.stale;
     await expect(approval).not.toContainText('previous workspace configuration');
     await expect(approve).toBeEnabled();
-    await approval.getByRole('button', { name: 'Deny', exact: true }).click();
+    await decide(approval.getByRole('button', { name: 'Deny', exact: true }));
     await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }, { allow: false, park: 2 }]);
     const failed = page.waitForResponse(response => response.url().endsWith('/workspace-approvals/7') && response.status() === 409);
     first.resolve();
@@ -299,7 +420,7 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     await expect(transcript).toHaveCount(0);
     await expect(approval).toHaveCount(1);
     expect(executions()).toBe(0);
-    await approval.getByRole('button', { name: 'Approve', exact: true }).click();
+    await decide(approval.getByRole('button', { name: 'Approve', exact: true }));
     await expect(page.getByText('Developer checked it.', { exact: true })).toBeVisible();
     expect(executions()).toBe(1);
     await expect(toggle).toContainText('· completed');
@@ -381,7 +502,7 @@ test('a delayed Cancel from one tab cannot stop the follow-up requested in anoth
     try {
       await first.click();
       await expect(first).toBeDisabled();
-      await other.getByRole('button', { name: 'Deny', exact: true }).click();
+      await decide(other.getByRole('button', { name: 'Deny', exact: true }));
       await expect(other.getByRole('button', { name: /^First check transcript/ })).toContainText('completed');
       await send(other, 'Continue.');
       await expect(second).toBeEnabled();
@@ -438,7 +559,7 @@ test('shows one card for a delegated task request whether or not its transcript 
     await toggle.click();
     await expect(page.getByRole('region', { name: 'Check the directory. transcript' }).getByRole('region', { name: 'Workspace approval' })).toBeVisible();
     await expect(cards).toHaveCount(1);
-    await cards.getByRole('button', { name: 'Approve', exact: true }).click();
+    await decide(cards.getByRole('button', { name: 'Approve', exact: true }));
     // The decision goes to the specialist's conversation and names the park on the parent's delegate slot.
     await expect.poll(() => decisions).toEqual(['98765/workspace-approvals/27 {"allow":true,"park":3}']);
     child.liveTools = [{ name: 'bash', status: 'running', output: '' }];
@@ -640,7 +761,7 @@ test('starts new chats in YOLO mode by default and remembers a draft approval ov
 
     await openSettings();
     await expect(preference).not.toBeChecked();
-    await expect(preference).toHaveAccessibleDescription(/including chats and the saved model login/);
+    await expect(preference).toHaveAccessibleDescription(/including chats, the saved model login, API keys and tokens/);
     await preference.check();
     await saveSettings();
     await expect(runtime).toHaveAccessibleName(/YOLO/);
@@ -664,13 +785,13 @@ test('starts new chats in YOLO mode by default and remembers a draft approval ov
     await send(page, 'Ask before running.');
     await expect(approval).toContainText('"command": "pwd"');
     await expect(approval).toContainText('Local commands run as the Pilot service user');
-    await expect(approval).toContainText('including chats and the saved model login');
+    await expect(approval).toContainText('including chats, the saved model login, API keys and tokens');
     const viewport = page.viewportSize()!;
     await page.setViewportSize({ width: 320, height: viewport.height });
     await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeInViewport({ ratio: 1 });
     expect((await runtime.boundingBox())!.width).toBeGreaterThanOrEqual(44);
     await page.setViewportSize(viewport);
-    await allow.click();
+    await decide(allow);
     await expect(page.getByText('Command finished.', { exact: true })).toBeVisible();
 
     await openSettings();
@@ -699,7 +820,7 @@ test('uses the execution location for approval warnings in identically named pro
     await send(page, 'Check here.');
     await expect(card).toContainText('This machine · pilot-scratch');
     await expect(card).toContainText('Pilot service user');
-    await card.getByRole('button', { name: 'Deny' }).click();
+    await decide(card.getByRole('button', { name: 'Deny' }));
     await page.getByRole('button', { name: /^Workspace, / }).click();
     const dialog = page.getByRole('dialog', { name: 'Workspace', exact: true });
     await expect(dialog.getByRole('radio', { name: 'No workspace' })).toHaveAccessibleDescription(/host tools remain available/);
@@ -772,7 +893,7 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await expect(local).not.toBeChecked();
     await expect(preferences).toContainText('pilot@chat');
     await expect(preferences).toContainText('/remote/projects');
-    await expect(preferences).toContainText('including chats and the saved model login');
+    await expect(preferences).toContainText('including chats, the saved model login, API keys and tokens');
     await local.check();
     await ssh.check();
     await page.getByRole('tab', { name: 'Extensions' }).click();
@@ -899,6 +1020,64 @@ test('a competing settings save restores the winning selection and lets the owne
     await save.click();
     await expect(panel.getByRole('status')).toHaveText('Workspace settings saved.');
     await expect(panel.getByRole('alert')).toHaveCount(0);
+  });
+});
+
+test('asks before Settings or Routines closes over unsaved changes and keeps focus inside after saving', async ({ page }) => {
+  await withBrowserHost(locationFixture(), async host => {
+    const questions: string[] = [];
+    let discard = false;
+    page.on('dialog', question => { questions.push(question.message()); return discard ? question.accept() : question.dismiss(); });
+    await openWorkspace(page, host);
+    const dialog = page.locator('dialog.workspace-dialog[open]');
+    async function closes(close: string, change: () => Promise<void>) {
+      const field = dialog.locator('input').first();
+      const ways = [() => page.keyboard.press('Escape'), () => page.keyboard.press('Escape'), () => page.mouse.click(8, 8),
+        () => dialog.getByRole('button', { name: close }).click()];
+      for (const way of ways) {
+        questions.length = 0;
+        await way();
+        expect(questions).toEqual(['Discard changes?']);
+        await expect(field).toBeVisible();
+      }
+      discard = true;
+      await ways[0]();
+      await expect(dialog).toBeHidden();
+      discard = false;
+      await change();
+    }
+
+    const local = dialog.getByLabel('This machine', { exact: true });
+    const openSettings = async () => {
+      await send(page, '/settings');
+      await dialog.getByRole('tab', { name: 'Workspace', exact: true }).click();
+    };
+    await openSettings();
+    await local.check();
+    await closes('Close settings', openSettings);
+    await expect(local).not.toBeChecked();
+    await local.check();
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Workspace settings saved.');
+    await expect(dialog.getByRole('heading', { name: 'Project workspace' })).toBeFocused();
+    questions.length = 0;
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    await send(page, 'Hello');
+    await expect(page).toHaveURL(/chats\/\d+/);
+    const openEditor = async () => {
+      await send(page, '/routines');
+      await dialog.getByRole('button', { name: 'New routine' }).click();
+    };
+    await openEditor();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(questions).toEqual([]);
+    await openEditor();
+    await dialog.getByLabel('Name', { exact: true }).fill('Weekly report');
+    await closes('Close routines', openEditor);
+    await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('');
   });
 });
 

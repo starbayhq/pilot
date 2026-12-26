@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { openWorkspace, send } from './actions.ts';
+import { openWorkspace, send, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
@@ -119,6 +119,48 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(root).toHaveAttribute('data-palette', 'eclipse-kanagawa');
   await expect(root).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(message).toHaveCSS('font-family', /^system-ui/);
+});
+
+test('accent text stays readable in every bundled theme', async ({ page, harness }) => {
+  await openWorkspace(page, harness);
+  await send(page, 'Hello');
+  await expect(page).toHaveURL(/chats\/\d+/);
+  const chat = await page.request.get(harness.url + '/api/v1/conversations/' + new URL(page.url()).pathname.split('/').at(-1));
+  await streamSnapshot(page, { ...await chat.json(), messages: [
+    { id: '1.0', role: 'user', text: 'See the plan.', attachments: [{ id: 'plan', name: 'plan.pdf', mimeType: 'application/pdf' }] },
+    { id: '2.0', role: 'assistant', text: 'Read [the notes](https://example.com).' }
+  ] });
+  await page.reload();
+  await expect(page.locator('.markdown a')).toBeVisible();
+  await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+  const appearance = page.getByRole('dialog', { name: 'Appearance' });
+  const contrast = (selector: string) => page.locator(selector).first().evaluate(element => {
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const layers: string[] = [];
+    for (let parent: Element | null = element; parent; parent = parent.parentElement) layers.unshift(getComputedStyle(parent).backgroundColor);
+    const luminance = (colors: string[]) => {
+      for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); }
+      const [red, green, blue] = [...context.getImageData(0, 0, 1, 1).data].map(value => {
+        value /= 255;
+        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * red + .7152 * green + .0722 * blue;
+    };
+    const [low, high] = [luminance(layers), luminance([...layers, getComputedStyle(element).color])].sort((a, b) => a - b);
+    return (high + .05) / (low + .05);
+  });
+  for (const mode of ['Light', 'Dark']) {
+    await appearance.getByRole('radio', { name: mode, exact: true }).check();
+    const themes = appearance.getByRole('group', { name: new RegExp('^' + mode + ' theme') }).getByRole('radio');
+    await expect.poll(() => themes.count()).toBeGreaterThan(1);
+    for (const theme of await themes.all()) {
+      await theme.check();
+      const palette = await page.locator('html').getAttribute('data-palette');
+      for (const text of ['.markdown a', '.sent-files a', '.choice:has(:checked)']) {
+        expect.soft(await contrast(text), palette + ' ' + text).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
 });
 
 test('UI and chat fonts change independently while code stays in JetBrains Mono', async ({ page, harness, message }) => {

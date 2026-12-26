@@ -157,3 +157,124 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
     expect(calls).toBe(2);
   });
 });
+
+test('counts the open chat in the title when it starts to wait in a hidden tab', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A phone polls only while its chat list is open.');
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async () => {
+    await release.promise;
+    return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [format] }), { stopReason: 'toolUse' });
+  } }, async host => {
+    try {
+      const now = Date.now();
+      await page.clock.install({ time: now - 60_000 });
+      await page.clock.pauseAt(now);
+      await openWorkspace(page, host);
+      await send(page, 'Export it');
+      await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible();
+      const visibility = (state: DocumentVisibilityState) => page.evaluate(value => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, state);
+      const asking = async () => (await (await page.request.get(host.url + 'api/v1/conversations/activity')).json()).asking.length;
+      await visibility('hidden');
+      release.resolve();
+      await expect.poll(asking).toBe(1);
+      await expect(page).toHaveTitle(/^Export it/);
+      await page.clock.fastForward(60_000);
+      await expect(page).toHaveTitle(/^\(1\) Export it/);
+      await visibility('visible');
+      await expect(page.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
+      await expect(page).toHaveTitle(/^\(1\) Export it/);
+    } finally { release.resolve(); }
+  });
+});
+
+test('marks chats that run, have a new reply or ask something, and counts those that need the owner', async ({ page, isMobile }) => {
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async ctx => {
+    const text = contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
+    if (text.endsWith('Ask')) return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [format] }), { stopReason: 'toolUse' });
+    if (text.endsWith('Work')) await release.promise;
+    return fauxAssistantMessage('All done.');
+  } }, async host => {
+    const plain = 'Starbay Pilot · Your AI agent. Always on board.';
+    await openWorkspace(page, host);
+    await expect(page).toHaveTitle(plain);
+    const navigation = page.getByRole('navigation', { name: 'Conversations' });
+    const openList = async () => { if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click(); };
+    // Returning to the page asks for the activity at once.
+    const refresh = async () => {
+      for (const state of ['hidden', 'visible']) await page.evaluate(value => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, state);
+    };
+    await openList();
+    await expect(navigation.getByText('No conversations yet.')).toBeVisible();
+
+    // Another device starts both chats.
+    const headers = { Origin: new URL(host.url).origin };
+    const start = async (title: string, text: string) => {
+      const created = await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title } });
+      await expect(created).toBeOK();
+      const path = 'api/v1/conversations/' + (await created.json()).id + '/messages';
+      await expect(await page.request.post(host.url + path, { headers, data: { text, requestId: crypto.randomUUID(), allowQuestions: true } })).toBeOK();
+    };
+    await start('Report', 'Work');
+    await start('Plan', 'Ask');
+    const report = navigation.getByRole('link', { name: /^Report/ });
+    const plan = navigation.getByRole('link', { name: /^Plan/ });
+    try {
+      await expect(async () => {
+        await refresh();
+        await expect(plan).toHaveAccessibleName('Plan Has a question', { timeout: 500 });
+      }).toPass();
+      await expect(report).toHaveAccessibleName('Report Running');
+      await expect(page).toHaveTitle('(1) ' + plain);
+    } finally { release.resolve(); }
+    await expect(async () => {
+      await refresh();
+      await expect(report).toHaveAccessibleName('Report New reply', { timeout: 500 });
+    }).toPass();
+
+    await report.click();
+    await expect(page.getByText('All done.', { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('(1) Report · Pilot');
+    await openList();
+    await expect(report).toHaveAccessibleName('Report');
+    await plan.click();
+    await expect(page).toHaveTitle('(1) Plan · Pilot');
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await send(page, 'Decide yourself');
+    await expect(page.getByText('All done.', { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('Plan · Pilot');
+    await openList();
+    await expect(plan).toHaveAccessibleName('Plan');
+  });
+});
+
+test('marks a reply that ends after the owner leaves its chat, even if no poll saw it run', async ({ page, isMobile }) => {
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('All done.'); } }, async host => {
+    try {
+      // Every poll falls outside the reply.
+      await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [] } }));
+      await openWorkspace(page, host);
+      await send(page, 'Write the report');
+      await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible();
+      const menu = page.getByRole('button', { name: 'Open navigation' });
+      if (isMobile) await menu.click();
+      await page.getByRole('button', { name: 'New chat', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Stop response' })).toHaveCount(0);
+      release.resolve();
+      for (const state of ['hidden', 'visible']) await page.evaluate(value => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, state);
+      if (isMobile) await menu.click();
+      await expect(page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: /New reply$/ })).toBeVisible();
+    } finally { release.resolve(); }
+  });
+});

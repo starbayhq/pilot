@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ToolCall, Transcript } from './transcript.svelte';
+  import { describeToolStatus } from './status-text';
   import Icon from './Icon.svelte';
   import ToolActivity from './ToolActivity.svelte';
 
@@ -7,9 +8,10 @@
   let names = $derived([...new Set(calls.map(call => call.name))]);
   let rows = $derived(calls.map(call => {
     const activity = transcript.activity(call);
-    return { call, status: activity?.status ?? 'call', output: activity?.output ?? '' };
+    const waiting = activity && 'approval' in activity && activity.approval;
+    return { call, status: waiting ? 'waiting for approval' : activity?.status ?? 'call', output: activity?.output ?? '' };
   }));
-  let statuses = $derived(Map.groupBy(rows.filter(row => row.status !== 'completed' && row.status !== 'done'), row => row.status));
+  let statuses = $derived(Map.groupBy(rows.filter(row => row.status !== 'completed' && row.status !== 'done'), row => describeToolStatus(row.status)));
   let visited = $state(false);
 </script>
 
@@ -29,7 +31,7 @@
       <span class="names">· {names.slice(0, 3).join(', ')}{names.length > 3 ? '…' : ''}</span>
       <span class="statuses">
         {#each statuses as [status, entries] (status)}
-          <span class={{ failed: status === 'failed' }}>{entries.length} {status === 'call' ? 'awaiting result' : status}</span>
+          <span class={{ failed: status === 'failed' }}>{entries.length} {status}</span>
         {:else}
           <span class="success" role="img" aria-label="Completed" title="Completed"><Icon name="check"/></span>
         {/each}

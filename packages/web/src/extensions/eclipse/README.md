@@ -25,7 +25,7 @@ Use **Ctrl+K** or **⌘K** and type a palette name to switch quickly.
 
 ## Keep Markdown notes
 
-Open **Notes** next to **Appearance**, or type `/new-note`. The first nonempty line becomes the title. Notes autosave. You can pin a note, preview Markdown, or insert it into the current draft. Click a task in Preview to check it off, or press **Ctrl+Enter** or **⌘Enter** on its line in the editor.
+Open **Notes** next to **Appearance**, or type `/new-note`. The first nonempty line becomes the title. Notes autosave. If your session ends before a note is saved, its text returns when you sign in again in the same tab. You can pin a note, preview Markdown, or insert it into the current draft. Click a task in Preview to check it off, or press **Ctrl+Enter** or **⌘Enter** on its line in the editor.
 
 Code blocks wrap by default in **Preview**. Use **Wrap code lines** to switch to horizontal scrolling. The browser remembers this choice. Your note keeps its original line breaks.
 

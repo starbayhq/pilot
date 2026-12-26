@@ -7,7 +7,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (One keyboard scroll target for the entire request.) -->
 <section aria-label="Requested replacements" tabindex="0"
   {@attach node => { if (pending) node.parentElement?.scrollIntoView({ block: 'nearest' }); }}>
-  <h3>{#if !pending}<span>Requested replacements</span>{/if}<code>{edit.path}</code></h3>
+  <h3>{#if !pending}<span>Requested replacements</span>{/if}<code class="exact">{edit.path}</code></h3>
   {#each edit.edits as {oldText, newText}, i}
     {const pair = $derived(replacement(oldText, newText))}
     {#if edit.edits.length > 1 || pair.escaped}
@@ -15,7 +15,7 @@
     {/if}
     {#snippet field(label: string, change: string, empty: boolean)}
       <dt>{label}</dt>
-      <dd>{#if empty}<i>Empty string</i>{:else}<code>{pair.prefix}<mark>{change}</mark>{pair.suffix}</code>{/if}</dd>
+      <dd>{#if empty}<i>Empty string</i>{:else}<code class="exact">{pair.prefix}<mark>{change}</mark>{pair.suffix}</code>{/if}</dd>
     {/snippet}
     <dl>
       {@render field('Find', pair.find, !oldText && !pair.escaped)}

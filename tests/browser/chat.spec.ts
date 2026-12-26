@@ -252,7 +252,7 @@ test('sign in, stream, refresh, manage conversation and sign out',async ({page,h
   const chat = (await (await page.request.get(harness.url + '/api/v1/conversations')).json())[0];
   await expect(page).toHaveURL(harness.url + '/chats/' + chat.id);
   await page.reload();
-  await expect(page.locator('main footer').getByRole('status')).toHaveText(/Connected · idle/, {timeout:15_000});
+  await expect(page.locator('main footer').getByRole('status')).toHaveText('Reply finished', {timeout:15_000});
   await expect(page.locator('article.user')).toHaveCount(1);
   await expect(page.locator('.markdown')).toContainText('Local echo:');
   await expect(page.getByRole('button',{name:'Copy code'})).toHaveCount(1);
@@ -413,7 +413,7 @@ test('recovers a missing send update without reposting or duplicating repeated m
   page.on('request', req => { if (req.url().endsWith('/events?delta=1')) streams++; });
   const posts = conversationPosts(page);
   await page.goto(harness.url + '/chats/' + chat.id);
-  await expect(page.locator('main footer .connection-status')).toHaveText('Connected · idle');
+  await expect(page.locator('main footer .connection-status')).toHaveText('Ready');
   const text = 'Same words';
   await sendMessage(page, text);
   const users = page.locator('article.user');
@@ -469,7 +469,7 @@ test('shows reconnecting by the composer and keeps the title on its own line', a
   await expect(page.locator('main header').getByRole('status')).toHaveCount(0);
   await expect(page.getByText('Live update',{exact:true})).toBeVisible({timeout:10000});
   await expect(page.getByText('Saved message',{exact:true})).toBeVisible();
-  await expect(status).toHaveText(/Connected · idle/);
+  await expect(status).toHaveText('Ready');
   await expect(status).toHaveCSS('position', 'absolute');
   await expect(status).toHaveCSS('clip-path', 'inset(50%)');
 });
@@ -851,7 +851,7 @@ test('sends a text diff to the model and keeps its contents collapsed in chat af
   await composer.fill(prompt);
   await page.getByRole('button', {name:'Send', exact:true}).click();
   await expect(page.locator('.markdown')).toContainText('+return 42;');
-  await expect(page.locator('main footer').getByRole('status')).toHaveText(/Connected · idle/);
+  await expect(page.locator('main footer').getByRole('status')).toHaveText('Reply finished');
   await expect(composer).toHaveValue('');
   await expect(page.getByRole('list', {name:'Attached files'})).toBeHidden();
 
@@ -1250,7 +1250,7 @@ test('reads a live delegated transcript from one stream and checks the session w
   expired = true;
   await toggle.click();
   await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Session expired.');
+  await expect(page.getByRole('alert')).toHaveText('Your session ended. Any unsent text is kept in this tab.');
   expect(requests.filter(url => url === path)).toHaveLength(1);
 });
 
@@ -1583,7 +1583,7 @@ test('opens long call arguments and successful results at the start and failed r
   await openSnapshot(page, harness, snapshot);
 
   await page.locator('.tool-group > summary').click();
-  for (const status of ['call', 'result']) {
+  for (const status of ['awaiting result', 'result']) {
     const activity = page.locator('.tool-activity').filter({hasText:`read · ${status}`});
     await activity.evaluate(details => new Promise<void>(resolve => {
       details.addEventListener('toggle', () => requestAnimationFrame(() => resolve()), {once:true});
@@ -1797,7 +1797,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect(activity).toHaveCount(1);
   await activity.locator(':scope > summary').click();
   await expect(activity.locator('li')).toHaveCount(2);
-  await expect(page.getByText('read_file · call', {exact:true})).toBeVisible();
+  await expect(page.getByText('read_file · awaiting result', {exact:true})).toBeVisible();
   await expect(activity.locator('.preview').filter({hasText:'pi-durable documentation'})).toBeVisible();
   await expect(activity.getByText('example.org/pi', {exact:true})).toBeVisible();
   await activity.getByText('example.org/pi', {exact:true}).click();
@@ -1812,6 +1812,15 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect.poll(copied).toBe('Here are the docs.');
   await page.getByRole('button', {name:'Copy source links'}).click();
   await expect.poll(copied).toBe('https://example.org/docs\nhttps://example.org/docs#usage');
+});
+
+test('keeps steering of an earlier reply apart from what Resume sends', async ({ page, harness }) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Report']);
+  Object.assign(snapshot, { status: 'failed', error: 'interrupted', resumableRunId: '9', undelivered: [{ id: '3', text: 'Medium', earlier: true }] });
+  await openSnapshot(page, harness, snapshot);
+  await expect(page.getByText('Not delivered earlier · Medium')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
+  await expect(page.getByText(/includes undelivered messages/)).toHaveCount(0);
 });
 
 test('offers source links and a permalink when a saved reply has only citations', async ({page,harness}) => {
@@ -2641,8 +2650,10 @@ test('quick switcher opens actions and slash commands without submitting the dra
   await page.keyboard.type('unsent');
   await expect(message).toHaveValue('An unsent question.');
   await openSwitcher();
+  const { y } = (await search.boundingBox())!;
   await search.fill('no-matching-result-9382');
   await expect(dialog.getByRole('option')).toHaveCount(0);
+  expect((await search.boundingBox())!.y).toBe(y);
   await search.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -2836,10 +2847,16 @@ test('/session opens session info without adding a conversation or message', asy
 
   await sendMessage(page, 'Count this turn.');
   await expect(page.locator('.markdown')).toHaveText('Local echo: Count this turn.');
-  await expect(page.locator('main footer').getByRole('status')).toHaveText(/Connected · idle/);
+  await expect(page.locator('main footer').getByRole('status')).toHaveText('Reply finished');
   await sendMessage(page, '/session');
   const messages = dialog.locator('section').filter({has:page.getByRole('heading', {name:'Messages'})});
   await expect(messages.locator('dd')).toHaveText(['3', '1', '1', '0', '0', '1']);
+  await expect(dialog.locator('dt:text-is("Cached") + dd')).toHaveText(/^\d+ \(\d+%\)$/);
+  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  if (isMobile) {
+    const close = (await dialog.getByRole('button', {name:'Close session info'}).boundingBox())!;
+    expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(44);
+  }
   const id = new URL(page.url()).pathname.split('/').at(-1)!;
   await expect(dialog.locator('.identity')).toContainText(id);
   await expect(dialog.getByText(/exclude automatic chat titles/)).toBeVisible();
@@ -2897,7 +2914,78 @@ test('only a current session info request can lock the workspace', async ({page,
   await message.fill('/session');
   await message.press('Enter');
   await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Session expired.');
+  await expect(page.getByRole('alert')).toHaveText('Your session ended. Any unsent text is kept in this tab.');
+});
+
+test('a session that ends by itself keeps drafts for the same tab and Sign out clears them', async ({page,harness,message,isMobile}) => {
+  const token = page.getByLabel('Access token');
+  const ended = page.getByText('Your session ended.');
+  await page.goto(harness.url);
+  await expect(token).toBeFocused();
+  await expect(ended).toHaveCount(0);
+  await signIn(page, harness.token);
+  if (!isMobile) await expect(message).toBeFocused();
+  await sendMessage(page, 'First');
+  await expect(page.locator('.markdown')).toHaveText('Local echo: First');
+  await message.fill('Not sent yet');
+  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+    name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Private notes')
+  });
+  await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
+
+  // The next request of any kind finds that the session has gone.
+  await page.context().clearCookies();
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('option', {name:/Show session info/}).click();
+  await expect(ended).toBeVisible();
+  await expect(token).toBeFocused();
+  await signIn(page, 'wrong-token');
+  await expect(page.getByText('Invalid access token.')).toBeVisible();
+  await signIn(page, harness.token);
+  await expect(message).toHaveValue('Not sent yet');
+  await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
+  await expect(page.locator('.sent-files, .attachments').getByText('Reattach to send')).toHaveCount(0);
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('option', {name:/Open settings/}).click();
+  await page.getByRole('button', {name:'Sign out', exact:true}).click();
+  await expect(token).toBeFocused();
+  await expect(ended).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('pilot.draft')))).toEqual([]);
+  await signIn(page, harness.token);
+  await expect(message).toHaveValue('');
+});
+
+test('Back returns to the reading position and a chat opened from the list starts at its end', async ({page,harness,isMobile}) => {
+  const [long] = await seedChats(page.request, harness, ['Long read', 'Other']);
+  long.messages = Array.from({length:12}, (_, i) => ({ id:(i + 1) + '.0', role:i % 2 ? 'assistant' as const : 'user' as const,
+    text:'Part ' + (i + 1) + '\n\n' + 'Several words to fill the line. '.repeat(60) }));
+  await streamSnapshot(page, long);
+  const open = async (title: string) => {
+    if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
+    await page.getByRole('link', {name:title}).click();
+    await expect(page.getByRole('heading', {name:title, exact:true})).toBeVisible();
+  };
+  await page.goto(harness.url + '/chats/' + long.id);
+  const transcript = page.locator('.transcript');
+  const part = page.locator('article[data-message-id="6.0"]');
+  const distance = () => transcript.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop);
+  await expect(part.locator('.markdown')).toBeVisible();
+  await expect.poll(distance).toBeLessThan(2);
+  await transcript.evaluate(element => {
+    const target = element.querySelector('article[data-message-id="6.0"]')!;
+    element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top + 90;
+  });
+  await expect(page.getByRole('button', {name:'Latest message'})).toBeVisible();
+  const before = (await part.boundingBox())!.y;
+  await open('Other');
+  await page.goBack();
+  await expect(part).toBeAttached();
+  await expect.poll(async () => Math.abs((await part.boundingBox())!.y - before)).toBeLessThan(3);
+  await open('Other');
+  await open('Long read');
+  await expect.poll(distance).toBeLessThan(2);
 });
 
 test('offers ChatGPT credit settings only for a connected plan that reached its limit', async ({page,harness}) => {
@@ -3729,6 +3817,30 @@ test('keeps the full approval and pairs all requested replacements, including de
   await page.keyboard.press('Tab');
   await expect(review).toBeFocused();
   await expect(card.getByRole('button', {name:'Deny'})).toBeEnabled();
+});
+
+test('shows the schedule and whole prompt of a requested routine, and marks actions outside the project', async ({page,harness}) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Outside actions']);
+  const prompt = 'Read the news.\n\n<b>Then</b> write a summary.';
+  snapshot.status = 'running';
+  snapshot.location = 'none';
+  snapshot.liveTools = [
+    {name:'update_routine', status:'sleeping', output:'', approval:{taskId:'70', park:1, external:true, arguments:'{"revision": 3}',
+      routine:{name:'Morning news', prompt, workspaceName:'No workspace', schedule:{kind:'cron', expression:'0 7 * * 1-5', timezone:'Asia/Kolkata'}}}},
+    {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:'{"to": "a@example.com"}'}}
+  ];
+  await openSnapshot(page, harness, snapshot);
+  const cards = page.getByRole('region', {name:'Workspace approval'});
+  await expect(cards.nth(0)).toContainText('Save this changed routine?');
+  await expect(cards.nth(0)).toContainText('Morning news');
+  await expect(cards.nth(0)).toContainText('Weekdays at 07:00 · Asia/Kolkata');
+  await expect(cards.nth(0)).toContainText('Workspace · No workspace.');
+  await expect(cards.nth(0).locator('pre')).toHaveText(prompt);
+  await expect(cards.nth(0)).not.toContainText('hidden or direction-changing characters');
+  await expect(cards.nth(1)).toContainText('Approve mcp__mail__send?');
+  await expect(cards.nth(1)).toContainText('YOLO does not cover it.');
+  await expect(cards.nth(1)).toContainText('The tool has changed since this request.');
+  await expect(cards.nth(1).locator('pre')).toHaveText('{"to": "a@example.com"}');
 });
 
 test('shows requested replacements on demand alongside the actual result of successful and failed edits', async ({page,harness}) => {

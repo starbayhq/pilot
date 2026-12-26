@@ -29,7 +29,7 @@ const html = `<!doctype html>
   fetch('./network-probe').then(() => show('network', 'Request succeeded')).catch(() => show('network', 'Network request blocked'));
 </script>`;
 
-test('publishes, previews and downloads an isolated web artifact', async ({ page, request }) => {
+test('publishes, previews and downloads an isolated web artifact', async ({ page, request, isMobile }) => {
   await withBrowserHost({
     extensions: [webArtifactsExtension], agent: { model: 'faux/faux-1', instructions: '' },
     mockResponse: ctx => ctx.messages.some(message => message.role === 'toolResult')
@@ -76,8 +76,16 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     expect((await page.request.get(previewUrl)).status()).toBe(403);
     expect((await request.get(previewUrl)).status()).toBe(401);
 
+    const link = card.getByRole('link', { name: 'Download HTML' });
+    await expect(link).toHaveCSS('color', await card.evaluate(element => {
+      element.style.color = 'var(--accent-text)';
+      const { color } = getComputedStyle(element);
+      element.style.color = '';
+      return color;
+    }));
+    if (isMobile) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const download = page.waitForEvent('download');
-    await card.getByRole('link', { name: 'Download HTML' }).click();
+    await link.click();
     const file = await download;
     expect(file.suggestedFilename()).toBe('Interactive-counter.html');
     expect(await readFile(await file.path(), 'utf8')).toBe(html);

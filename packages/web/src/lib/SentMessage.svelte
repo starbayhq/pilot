@@ -11,7 +11,7 @@
 
 <div class="bubble">
   <div class="speaker">{speaker}{#if delivery}<span role="status">· {delivery}</span>{/if}</div>
-  {#if text}<div class="plain">{text}</div>{/if}
+  {#if text}<div class="plain" dir="auto">{text}</div>{/if}
   {#each pendingFiles ?? [] as name}<div class="pending-file">{name}</div>{/each}
   {#if attachments?.length}
     <ul class="sent-files" aria-label="Message attachments">
@@ -46,7 +46,7 @@
   .pending-file { font-size:.82rem; color:var(--muted); }
   .sent-files { display:flex; flex-wrap:wrap; gap:.65rem; margin:.35rem 0 0; padding:0; list-style:none; }
   .sent-files li, .sent-files a { display:flex; flex-direction:column; align-items:flex-start; max-width:100%; }
-  .sent-files a { gap:.3rem; font-size:.82rem; overflow-wrap:anywhere; }
+  .sent-files a { gap:.3rem; color:var(--accent-text); font-size:.82rem; overflow-wrap:anywhere; }
   .sent-files img { max-width:min(180px,100%); max-height:120px; border-radius:var(--radius-sm); }
   .sent-files small { color:var(--muted); font-size:.72rem; }
   .speaker { color:var(--muted); }

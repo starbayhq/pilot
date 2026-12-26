@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { tick, type Snippet } from 'svelte';
+  import { getAbortSignal, tick, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import { formatMessageText, type QuestionReply } from '@starbayhq/pilot-core/contracts';
+  import { formatMessageText, resumeLabel, type QuestionReply } from '@starbayhq/pilot-core/contracts';
   import { lengthWarning } from './drafts';
   import type { ChatWorkspace } from './chat-workspace.svelte';
   import { api, ApiError } from './api';
   import { onMissingUpdate } from './watch-conversation';
   import { addAttachment, readAttachment } from './attachments';
   import { slashCommands, slashPrefix, type Action } from './commands';
-  import { describeRunError, describeStoppedResponse } from './status-text';
+  import { describeChatStatus, describeRunError, describeStoppedResponse } from './status-text';
   import { workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import ComposerInput from './ComposerInput.svelte';
@@ -29,6 +29,19 @@
 
   let composer = $state<HTMLTextAreaElement>();
   let editing = $state(false);
+  // Collapsing moves the transcript. Finish the press that took focus first, or its click misses the button under it.
+  let pressing = false;
+  let collapse: (() => void) | undefined;
+  function leave({ currentTarget: dock, relatedTarget }: FocusEvent & { currentTarget: HTMLElement }) {
+    if (relatedTarget instanceof Node && dock.contains(relatedTarget)) return;
+    collapse = () => setTimeout(() => { if (!dock.contains(document.activeElement)) editing = false; });
+    if (!pressing) release();
+  }
+  function release() {
+    pressing = false;
+    collapse?.();
+    collapse = undefined;
+  }
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let runtimePicker: ReturnType<typeof RuntimePicker>;
   const removingSteers = new SvelteSet<string>();
@@ -38,6 +51,8 @@
     locations, project, yolo, unavailableReason, invalidProject, draftModelChanged } = $derived(runtime);
   let usingChatGPTPlan = $derived(provider.connected && activeModel?.provider === 'openai');
   let steering = $derived(current?.steering);
+  let undelivered = $derived(current?.undelivered);
+  let lastReply = $derived(current?.messages.findLast(m => m.role === 'assistant'));
   let answerDisabled = $derived(controlsDisabled || !activeModel || loadingFiles || !!(draft.attempt && !draft.attempt.rejected));
   let commands = $derived(slashCommands(actions, executeCommand));
   let schedule = $derived(actions.find(item => item.command === '/schedule' && item.available));
@@ -51,7 +66,7 @@
   let messageLength = $derived(prompt.length + fileLength + (prompt && fileLength ? 2 : 0));
   let tooLong = $derived(lengthWarning(messageLength));
   let responseStatus = $derived(current?.status === 'stopped' ? describeStoppedResponse(delegations) :
-    current?.status === 'idle' && current.resumableRunId && !current.messages.findLast(m => m.role === 'assistant')?.outputLimited
+    current?.status === 'idle' && current.resumableRunId && lastReply?.text && !lastReply.outputLimited
       ? describeRunError('turn limit') :
     current?.status === 'failed' && !current.error ? 'Response failed' : '');
   // A run that reached its time limit failed with an error. A run the user stopped has none.
@@ -69,8 +84,28 @@
     runtimePicker?.open(field);
   }
 
+  let dropping = $state(false);
+  // Take files dropped anywhere in the chat. The browser would open them in place of Pilot.
+  function acceptFiles(dock: HTMLElement) {
+    const chat = dock.parentElement!, signal = getAbortSignal();
+    const on = (type: 'dragover' | 'dragleave' | 'drop', handle: (event: DragEvent) => void) =>
+      chat.addEventListener(type, event => { if (event.dataTransfer?.types.includes('Files')) handle(event); }, { signal });
+    on('dragover', event => {
+      event.preventDefault();
+      dropping = !filesDisabled;
+      if (filesDisabled) event.dataTransfer!.dropEffect = 'none';
+    });
+    on('dragleave', event => { if (!(event.relatedTarget instanceof Node && chat.contains(event.relatedTarget))) dropping = false; });
+    on('drop', event => {
+      event.preventDefault();
+      dropping = false;
+      void attachFiles(Array.from(event.dataTransfer!.files));
+    });
+  }
+
+  let filesDisabled = $derived(loadingFiles || busy || chatArchived);
   async function attachFiles(files: File[]) {
-    if (!files.length || loadingFiles || busy || chatArchived) return;
+    if (!files.length || filesDisabled) return;
     const owner = active;
     owner.loadingFiles = true;
     workspace.error = '';
@@ -122,7 +157,7 @@
       if (!touch.matches || editing) await restoreFocus(owner, trigger);
     }
   }
-  // Touch browsers can retarget a click to the next run's button after the pressed one is removed.
+  // Touch browsers can retarget a click to the next reply's button after the pressed one is removed.
   let pressed: HTMLButtonElement | null = null;
   function actionButton(event: MouseEvent) {
     return (event.target as Element).closest('button');
@@ -150,9 +185,9 @@
   }
   export function stop() {
     if (!running) return;
-    const run = current?.runId;
+    const { runId: run, responseId } = current ?? {};
     return runControl(() => api('conversations/' + selected + '/stop' + (run ? '?runId=' + encodeURIComponent(run) : ''), 'POST', {}),
-      () => running && current?.runId === run);
+      () => running && current?.responseId === responseId);
   }
   async function resume() {
     const runId = current?.resumableRunId;
@@ -176,20 +211,34 @@
   async function removeSteer(submission: string) {
     removingSteers.add(submission);
     await runControl(() => api(`conversations/${selected}/steering/${submission}`, 'DELETE'),
-      () => !!steering?.queued.some(item => item.id === submission));
+      () => !![...steering?.queued ?? [], ...undelivered ?? []].some(item => item.id === submission));
     removingSteers.delete(submission);
   }
 </script>
 
+{#snippet steer(id: string, text: string, label: 'Queued' | 'Not delivered' | 'Not delivered earlier')}
+  {const textId = $derived('steer-' + id)}
+  {const queued = $derived(label === 'Queued')}
+  {const removeLabel = $derived(queued ? 'Remove queued message' : 'Remove undelivered message')}
+  <div class="connection-status">
+    <span id={textId} title={text} dir="auto">{label} · {text}</span>
+    <MessageActions {text} queuedId={queued ? textId : undefined}/>
+    <button type="button" aria-label={removeLabel} title={removeLabel} aria-describedby={textId}
+      disabled={removingSteers.has(id)} onclick={() => removeSteer(id)}><Icon name="close" /></button>
+  </div>
+{/snippet}
+
+<svelte:window onpointerdowncapture={() => pressing = true} onpointerupcapture={release} onpointercancelcapture={release}/>
 <!-- Keep the layout stable when focus moves from the input to another control in the dock. -->
-<footer class="dock"
+<footer class="dock" {@attach acceptFiles}
   onfocusin={event => { if (event.target === composer) editing = true; }}
-  onfocusout={event => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) editing = false; }}>
+  onfocusout={leave}>
+{#if dropping}<p class="drop-hint">Drop files to attach them</p>{/if}
 <div class="dock-inner">
   <div class={{ 'resume-status': current?.resumableRunId && !chatArchived }}>
     {#if selected}
       <p class={['connection-status', { 'visually-hidden': connection === 'Connected' && !responseStatus }]} role="status">
-        {connection === 'Connected' ? responseStatus || (connection + ' · ' + (current?.status ?? 'opening'))
+        {connection === 'Connected' ? responseStatus || describeChatStatus(current)
           : connection === 'Disconnected' ? connection : connection + '…'}
       </p>
     {/if}
@@ -200,7 +249,7 @@
       </p>
     {/if}
     {#if current?.resumableRunId && !chatArchived}
-      <button type="button" disabled={controlsDisabled || !activeModel} onclick={resume}>Resume response</button>
+      <button type="button" disabled={controlsDisabled || !activeModel} onclick={resume}>{resumeLabel(current.unanswered)}</button>
     {/if}
   </div>
   {#if !busy && draft.attempt && !draft.attempt.rejected && (!error || !selected)}
@@ -228,17 +277,17 @@
   {#if invalidProject}<p role="status" class="error">Choose a valid project name in runtime settings.</p>{/if}
   {#if steering?.queued.length}
     <div class="steering-queue" role="status">
-      {#each steering.queued as { id, text } (id)}
-        {const queuedId = $derived('queued-' + id)}
-        <div class="connection-status">
-          <span id={queuedId} title={text}>Queued · {text}</span>
-          <MessageActions {text} {queuedId}/>
-          <button type="button" aria-label="Remove queued message" title="Remove queued message" aria-describedby={queuedId}
-            disabled={removingSteers.has(id)} onclick={() => removeSteer(id)}><Icon name="close" /></button>
-        </div>
-      {/each}
+      {#each steering.queued as { id, text } (id)}{@render steer(id, text, 'Queued')}{/each}
     </div>
     <p class="connection-status" id="stop-queue">Stopping discards queued messages.</p>
+  {/if}
+  {#if undelivered?.length}
+    <div class="steering-queue" role="status">
+      {#each undelivered as { id, text, earlier } (id)}{@render steer(id, text, earlier ? 'Not delivered earlier' : 'Not delivered')}{/each}
+    </div>
+    {#if current?.resumableRunId && !chatArchived && undelivered.some(item => !item.earlier)}
+      <p class="connection-status">{resumeLabel(current.unanswered)} includes undelivered messages{undelivered.some(item => item.earlier) ? ', but not earlier ones' : ''}.</p>
+    {/if}
   {/if}
   {#if steering && attachments.length}<p role="status" class="connection-status">Files can be sent once this response finishes.</p>{/if}
   <div data-pilot-region="composer" class="composer">
@@ -253,13 +302,7 @@
       {/key}
     {/if}
     <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !loadingFiles && !busy }]}
-      onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}
-      ondragover={event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); }}
-      ondrop={event => {
-        if (!event.dataTransfer?.types.includes('Files')) return;
-        event.preventDefault();
-        void attachFiles(Array.from(event.dataTransfer.files));
-      }}>
+      onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}>
       <ComposerInput bind:element={composer} invalid={!!tooLong} draft={pending?.preview ? { text: '', attachments: [] } : draft}
         update={next => runtime.updateDraft(next)} {loadingFiles} uploading={pending?.uploading} steering={!!steering}
         supportsImages={!!activeModel?.supportsImages} onfiles={attachFiles} {commands} {send} {busy} archived={chatArchived}>
@@ -271,10 +314,10 @@
         <div class="extension-actions">{@render children()}</div>
         <div class="send-controls">
           {#if running}
-            {#key current?.runId}
+            {#key current?.responseId}
               <button class="send stop" type="button" aria-label="Stop response"
                 aria-describedby={steering?.queued.length ? 'stop-queue' : undefined} onclick={stop}>
-                <Icon name="stop" /> <span>Stop<span class="stop-detail"> response</span></span>
+                <Icon name="stop" /> <span>Stop<span class="stop-detail">{' response'}</span></span>
               </button>
             {/key}
           {/if}
@@ -285,7 +328,7 @@
             <button class="send schedule" type="button" title={schedule.label} aria-label={schedule.label}
               aria-haspopup="dialog" onclick={schedule.run}><Icon name="calendar"/></button>
           {/if}
-          {#key current?.runId}
+          {#key current?.responseId}
             {#if steering}
               <button class="primary send steer" title="Queue for the next step" disabled={!canSend}>Steer</button>
             {:else}<button class="primary send" aria-label="Send" title="Send" disabled={!canSend}><Icon name="send" /></button>{/if}

@@ -39,7 +39,7 @@
     {#if msg.role === 'user'}
       <SentMessage {messageId} text={msg.text} timestamp={msg.timestamp} attachments={msg.attachments}
         speaker={msg.routineName ? ['Routine', msg.routineName, msg.workspaceName].filter(Boolean).join(' · ') : userName}/>
-    {:else if msg.workspaceChange}
+    {:else if msg.workspaceChange || msg.notice}
       <div class="workspace-change">{msg.text}</div>
     {:else if msg.role === 'system'}
       <div class="speaker">System</div>
@@ -55,7 +55,7 @@
       {#if msg.text && Markdown && !msg.questions}
         <Markdown text={msg.text} streaming={msg.id === undefined}/>
       {:else if msg.text}
-        <div class="plain">{msg.text}</div>
+        <div class="plain" dir="auto">{msg.text}</div>
       {/if}
       {const sources = $derived(msg.sources?.filter(source => isCitationUrl(source.url)))}
       {#if sources?.length}
@@ -70,6 +70,8 @@
         <small role="status">The model reached its output limit.</small>
       {:else if msg.failed}
         <small role="status">Response incomplete.</small>
+      {:else if msg.id !== undefined && !msg.text.trim() && !msg.calls?.length && !sources?.length}
+        <small role="status">The model finished without a reply.</small>
       {/if}
       {#if msg.id !== undefined && (msg.text || sources?.length)}
         <MessageActions {messageId} text={msg.text} timestamp={msg.timestamp} {sources} assistant/>

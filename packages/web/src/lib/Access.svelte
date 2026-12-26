@@ -7,11 +7,11 @@
   import { api } from './api';
   import { passkeyError, type AccessMode } from './passkey';
 
-  let { initial, login, unlocked, error }: {
+  let { initial, login, unlocked, error, expired }: {
     initial?: Promise<AccessMode>;
     login: (token: string) => Promise<void>;
     unlocked: () => Promise<void>;
-    error: string;
+    error: string; expired: boolean;
   } = $props();
   const load = () => api<AccessMode>('access');
   let options = $derived(initial?.catch(load) ?? load());
@@ -47,6 +47,7 @@
   <div class="mast"><Mark size={48} /><div><strong>Starbay Pilot</strong><small>Your AI agent. Always on board.</small></div></div>
   <div class="unlock">
     <h1>Open your workspace</h1>
+    {#if expired}<p role="alert">Your session ended. Any unsent text is kept in this tab.</p>{/if}
     {#await options}
       <p role="status">Loading sign-in options…</p>
     {:then access}
@@ -54,7 +55,7 @@
         <form onsubmit={unlock}>
           <p>Enter the access token from your Pilot server.</p>
           <label for="token">Access token</label>
-          <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false" />
+          <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false" {@attach input => input.focus()} />
           {#if error}<p class="error" role="alert">{error}</p>{/if}
           <button class="primary" disabled={busy || !token.trim()}>{busy ? 'Opening…' : 'Open workspace'} <span aria-hidden="true">→</span></button>
           <div class="token-help">Find <code>access-token</code> in your server’s data directory.</div>

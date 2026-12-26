@@ -27,6 +27,12 @@ function hasContent(message: ChatMessage) {
   return message.outputLimited || !message.calls?.length || message.text.trim() || message.searches?.length || message.sources?.length;
 }
 
+// A failed attempt or an empty reply says nothing once the next attempt or Pilot's request to finish follows it.
+function superseded(message: ChatMessage, next?: ChatMessage | null) {
+  return message.role === 'assistant' && !message.outputLimited && !message.text.trim() && !message.calls?.length && !message.searches?.length
+    && !message.sources?.length && !!next && (next.role === 'assistant' || next.notice);
+}
+
 export class Transcript {
   snapshot = $state.raw<ConversationSnapshot>();
   #recent = $state.raw<ChatMessage[]>([]);
@@ -52,12 +58,13 @@ export class Transcript {
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
     const rows: Row[] = [];
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
-    for (const message of messages) {
+    for (const [i, message] of messages.entries()) {
       if (!message) {
         round.clear(); // Never associate calls and results across a gap.
         rows.push({ role: 'gap', id: 'gap' });
         continue;
       }
+      if (superseded(message, messages[i + 1])) continue;
       if (message.role !== 'tool') {
         round.clear();
         for (const call of message.calls ?? []) {

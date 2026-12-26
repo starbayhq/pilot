@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { sameWorkspaceSelection, workspaceLocationLabels, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
 
-  let { changed }: { changed: () => Promise<void> } = $props();
+  let { changed, dirty = $bindable(false) }: { changed: () => Promise<void>; dirty?: boolean } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
 
   let saved = $state.raw<WorkspaceSettings>();
@@ -12,9 +12,10 @@
   let defaultLocation = $derived(saved?.defaultLocation ?? null);
   let defaultYolo = $derived(saved?.defaultYolo ?? false);
   let busy = $state(false);
+  let heading: HTMLHeadingElement;
   let feedback = $state<{ role: 'status' | 'alert'; text: string }>();
   let changedYolo = $derived(defaultYolo !== (saved?.defaultYolo ?? false));
-  let dirty = $derived(saved && (changedYolo || !sameWorkspaceSelection(saved, { enabled, defaultLocation })));
+  $effect(() => { dirty = !!saved && (changedYolo || !sameWorkspaceSelection(saved, { enabled, defaultLocation })); });
   let retry = $derived(saved?.locations.some(item => enabled.includes(item.id) && item.error));
   let sshSetup = $derived(saved?.locations.find(item =>
     item.id === 'ssh' && item.setup && !item.host && !item.error && !saved?.enabled.includes(item.id)));
@@ -35,6 +36,7 @@
   }
   async function sync(method: 'GET' | 'PUT' = 'GET') {
     if (busy) return;
+    const trigger = document.activeElement;
     busy = true;
     feedback = undefined;
     const changes = method === 'PUT' && saved
@@ -57,7 +59,14 @@
         }
       }
       report(problem);
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      await tick();
+      // Saving disables the button that held focus.
+      if (changes && [document.body, trigger].includes(document.activeElement)) {
+        (trigger?.matches(':enabled') ? trigger as HTMLElement : heading).focus();
+      }
+    }
   }
   onMount(() => { void sync(); });
 </script>
@@ -66,7 +75,7 @@
   if (event.key === workspaceSettingsKey && !dirty) void sync();
 }} />
 <section aria-labelledby="developer-workspace-title" aria-busy={busy}>
-  <h3 id="developer-workspace-title">Project workspace</h3>
+  <h3 id="developer-workspace-title" tabindex="-1" bind:this={heading}>Project workspace</h3>
   {#if saved}
     <fieldset disabled={busy}>
       <legend>Run project tools on</legend>
@@ -80,7 +89,7 @@
           {#if item.host || item.account}<p>{[item.account, item.host].filter(Boolean).join('@')}</p>{/if}
           {#if item.directory}<p>Projects · <code>{item.directory}</code></p>{/if}
           {#if item.id === 'local'}
-            <p>Commands run as {item.account || 'the Pilot service user'} and can read this account’s files, including chats and the saved model login.</p>
+            <p>Commands run as {item.account || 'the Pilot service user'} and can read this account’s files, including chats, the saved model login, API keys and tokens.</p>
           {:else if item.id === 'docker'}
             <p>{dockerShellHint}</p>
           {/if}
@@ -107,7 +116,7 @@
           onchange={() => feedback = undefined}>
         Start new chats in YOLO mode
       </label>
-      <p id="default-yolo-description" class="metadata">Automatically approve file edits and shell commands in new chats with workspace access.</p>
+      <p id="default-yolo-description" class="metadata">Automatically approve file edits, shell commands and reads of hidden files in new chats with workspace access.</p>
       <button type="button" disabled={!dirty && !retry} onclick={() => sync('PUT')}>{busy ? 'Checking…' : !dirty && retry ? 'Retry connection' : 'Save changes'}</button>
     </fieldset>
   {:else if busy}<p role="status">Loading workspace settings…</p>
@@ -125,7 +134,7 @@
   .metadata { margin:0 0 .7rem 1.55rem; }
   p, details { color:var(--muted); font-size:.78rem; margin:.2rem 0 0; overflow-wrap:anywhere; }
   details { margin:.7rem 0; }
-  summary { cursor:pointer; color:var(--pilot-accent); }
+  summary { cursor:pointer; color:var(--accent-text); }
   .error { color:var(--danger); }
   .default { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin:.85rem 0 .6rem; }
   button, select { font-size:.8rem; }

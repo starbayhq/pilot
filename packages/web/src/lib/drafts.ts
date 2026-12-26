@@ -2,7 +2,8 @@ import { messageLimit } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Draft, DraftAttachment } from './attachments';
 
-const prefix = 'pilot.draft:v2:' + import.meta.env.BASE_URL + ':';
+/** Every saved draft of this workspace, including an extension's, starts with this key. Signing out removes them all. */
+export const draftPrefix = 'pilot.draft:v2:' + import.meta.env.BASE_URL + ':';
 
 // Keep the full edit intact. The cap applies to the final message (including text files).
 export function lengthWarning(length: number) {
@@ -26,7 +27,7 @@ function savedFile(file: DraftAttachment): DraftAttachment {
 }
 
 function forgetSavedDraft(id: string) {
-  try { sessionStorage.removeItem(prefix + id); } catch { /* Storage may be disabled. */ }
+  try { sessionStorage.removeItem(draftPrefix + id); } catch { /* Storage may be disabled. */ }
 }
 
 export class Drafts extends SvelteMap<string, Draft> {
@@ -40,7 +41,7 @@ export class Drafts extends SvelteMap<string, Draft> {
     }
     super.set(id, draft);
     try {
-      sessionStorage.setItem(prefix + id, JSON.stringify({ ...draft, attachments: draft.attachments.map(savedFile) }));
+      sessionStorage.setItem(draftPrefix + id, JSON.stringify({ ...draft, attachments: draft.attachments.map(savedFile) }));
       this.unsaved.delete(id);
     } catch {
       // A reload must never restore an earlier version as the current draft.
@@ -59,12 +60,12 @@ export class Drafts extends SvelteMap<string, Draft> {
   restore() {
     try {
       for (const key of Object.keys(sessionStorage)) {
-        if (!key.startsWith(prefix) || this.has(key.slice(prefix.length))) continue;
+        if (!key.startsWith(draftPrefix) || this.has(key.slice(draftPrefix.length))) continue;
         try {
           const draft: Draft = JSON.parse(sessionStorage.getItem(key)!);
           if (typeof draft?.text === 'string' && Array.isArray(draft.attachments) &&
             draft.attachments.every(file => typeof file?.name === 'string')) {
-            super.set(key.slice(prefix.length), { ...draft, attachments: draft.attachments.map(savedFile) });
+            super.set(key.slice(draftPrefix.length), { ...draft, attachments: draft.attachments.map(savedFile) });
           }
         } catch { /* A damaged draft does not prevent restoring the others. */ }
       }
@@ -75,7 +76,7 @@ export class Drafts extends SvelteMap<string, Draft> {
     super.clear();
     this.unsaved.clear();
     try {
-      for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith(draftPrefix)) sessionStorage.removeItem(key);
     } catch { /* Storage may be disabled. */ }
   }
 }

@@ -35,7 +35,7 @@
         {const meter = $derived(usage[key])}
         {const date = $derived(new Date(meter.resetsAt))}
         <tr><th scope="row">{title}</th>
-          <td class={{ limited:meter.limited }}>{meter.percent}%{#if meter.limited}<span class="visually-hidden"> used, limit reached</span>{/if}</td>
+          <td class={{ limited:meter.limited }}>{meter.percent}%{#if meter.limited}<span class="visually-hidden">{' used, limit reached'}</span>{/if}</td>
           <td><time datetime={date.toISOString()}>{date.toLocaleString(undefined, { month:'short', day:'numeric', hour:'numeric', minute:'2-digit' })}</time></td>
         </tr>
       {/each}

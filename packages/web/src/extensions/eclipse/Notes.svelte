@@ -3,7 +3,7 @@
   import { chatDate } from '../../lib/dates';
   import Icon from '../../lib/Icon.svelte';
   import Selection from './Selection.svelte';
-  import { request, read, remember } from './notes/api.js';
+  import { keepUnsaved, readUnsaved, request, read, remember } from './notes/api.js';
 
   const minWidth = 280, maxWidth = 720, defaultWidth = 380;
   let { context } = $props();
@@ -110,7 +110,9 @@
       show();
       error = null;
       if (view === 'resume' && draft) return;
-      const wanted = view === 'resume' ? read('last') : id;
+      const unsaved = view === 'resume' ? readUnsaved() : undefined;
+      if (unsaved) record = unsaved.stored;
+      const wanted = view === 'resume' && !unsaved ? read('last') : id;
       if (view === 'new' || wanted || record) {
         stopSearch();
         try {
@@ -121,6 +123,11 @@
           ]);
           Editor = module.default;
           draft = new module.Draft(note);
+          if (unsaved) {
+            Object.assign(draft, unsaved.edits);
+            keepUnsaved();
+            changed();
+          }
           preview = !!note && read('preview') === '1';
           remember('last', note?.id ?? '');
           return;
@@ -306,7 +313,11 @@
     if (read('open') === '1') void enter('resume', { focus:false });
     return () => {
       disposed = true;
-      if (draft?.dirty) void draft.flush(true);
+      if (draft?.dirty) {
+        // A session that ended refuses this save. Keep the text in this tab until the owner signs in again.
+        if (draft.body.trim()) keepUnsaved(draft);
+        void draft.flush(true).then(saved => { if (saved) keepUnsaved(); });
+      }
       clearTimeout(saveTimer); stopSearch();
       events.abort();
       document.documentElement.style.removeProperty('--eclipse-notes-width');

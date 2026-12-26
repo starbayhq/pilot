@@ -1,4 +1,5 @@
 import { apiPath } from '../../../lib/api';
+import { draftPrefix } from '../../../lib/drafts';
 
 const endpoint = apiPath('extensions/eclipse/notes');
 export const logbook = apiPath('extensions/mcp.logbook/');
@@ -37,4 +38,17 @@ export function read(key, fallback = '') {
 }
 export function remember(key, value) {
   try { localStorage.setItem(prefix + key, value); } catch { /* Preferences are optional. */ }
+}
+
+// Signing out clears every key under draftPrefix, so a note goes the same way as an unsent message.
+const unsavedKey = draftPrefix + 'eclipse-note';
+export function keepUnsaved(draft) {
+  try {
+    if (!draft) return sessionStorage.removeItem(unsavedKey);
+    const { id, source, version, storedBody, storedPin, body, pinned } = draft;
+    sessionStorage.setItem(unsavedKey, JSON.stringify({ stored: { id, source, version, body: storedBody, pinned: storedPin }, edits: { body, pinned } }));
+  } catch { /* Storage is optional. */ }
+}
+export function readUnsaved() {
+  try { return JSON.parse(sessionStorage.getItem(unsavedKey)) ?? undefined; } catch { /* Storage is optional. */ }
 }

@@ -2,7 +2,7 @@ import { defaultDevelopmentProject, developmentProjectName, workspaceName, type 
 
 export const workspaceSettingsKey = 'pilot.workspace:' + import.meta.env.BASE_URL;
 export const dockerShellHint = 'Shell commands run without network access.';
-export const localShellHint = 'Local commands run as the Pilot service user and can read its files, including chats and the saved model login.';
+export const localShellHint = 'Local commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens.';
 
 export const workspaceLabel = workspaceName;
 

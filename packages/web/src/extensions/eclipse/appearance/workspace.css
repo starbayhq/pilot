@@ -37,7 +37,7 @@ html:root[data-eclipse-accent] {
     oklch(from var(--palette-red) max(l, .75) c h)
   );
   --tint:var(--eclipse-hover);
-  --sidebar-accent:var(--eclipse-accent-ink);
+  --accent-text:var(--eclipse-accent-ink);
   --sidebar-selection:var(--eclipse-selected);
   --syntax-green:light-dark(
     oklch(from var(--palette-green) min(l, .43) c h),
