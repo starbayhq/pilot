@@ -20,7 +20,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
     async (tx, { messageId, answer }, receipt) => {
       if ('notice' in answer) return { messageId, text: answer.notice };
       const result = await readAnswer(tx, receipt);
-      const text = 'text' in result ? result.text || 'The response finished without text. Open the conversation in Pilot for details.'
+      const text = 'text' in result ? result.text
         : 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + '). Open the conversation in Pilot for details.';
       return { messageId, text };
     });

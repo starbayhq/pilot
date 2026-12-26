@@ -32,7 +32,7 @@ export function createWorkers(options: {
   authorize(tx: Tx, parent: ConversationId): Promise<void>;
   prepare(tx: Tx, parentId: ConversationId, parent: Metadata, child: ConversationId, title: string): Promise<void>;
   beginBudget(tx: Tx, child: ConversationId, parent: Metadata, parentId: ConversationId): Promise<void>;
-  finishWait(parent: ConversationId): Promise<void>;
+  finishWait(parent: ConversationId): Promise<unknown>;
 }) {
   const key = (w: Worker) => String(w.generation);
   function record(parent: Metadata | undefined, owner: TaskId) {

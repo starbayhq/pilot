@@ -10,14 +10,14 @@ import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
 import { measureContext } from './context-window.ts';
 import {
-  AgentDoc, CompactionEntry, Harness, InboxDoc, LiveDoc, configure, createRegistry, defineDoc, defineDocFamily,
+  AgentDoc, Harness, InboxDoc, LiveDoc, configure, createRegistry, defineDoc, defineDocFamily,
   type InboxItem, type InputSubmissionDraft, type AgentChange, type AgentState, type Conversation, type ConversationHandle, type ConversationView, type ConversationId,
   type Cursor, type DocumentWatch, type EntryId, type EntryRecord, type Extension, type LiveState, type SubmissionId, type SubmissionRecord, type TaskId, type TaskInspection, type ToolSlot, type Tx,
-  type ToolExecutionApi, type WatchCall
+  type ToolExecutionApi, type ToolRegistration, type WatchCall
 } from '@earendil-works/pi-durable';
 import { checkSearchFallback, createHostedSearchExtension } from './hosted-search.ts';
 import { readSearchMetadata } from './search-metadata.ts';
-import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs } from './turn-budget.ts';
+import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs, resumeInput } from './turn-budget.ts';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
@@ -27,10 +27,10 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
-import { Chat, checkWorkspaceRevision, delegateParentId, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, checkWorkspaceRevision, delegateParentId, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
-  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, messages, resumableTask, snapshot, summary,
-  topLevelPages, transcriptPageSize, type SpecialistRequests
+  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, isUnanswered, messages, resumableTask, snapshot, summary,
+  topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
 import { createSessionInfoReader } from './session-info.ts';
@@ -111,6 +111,8 @@ export interface RuntimeOptions extends ModelRegistryOptions {
   workerTimeoutMs?: number;
   maxTurns?: number;
   runTimeoutMs?: number;
+  /** How long a stopped run or a shutdown waits for a tool that ignores its abort signal. */
+  toolStopMs?: number;
   /** The clock of run deadlines, in epoch milliseconds, and the timer that checks them. Tests pass a manual one. */
   clock?: { now(): number; setTimer(callback: () => unknown, delayMs: number): () => void };
 }
@@ -128,6 +130,22 @@ const workspaceToolTime = createContextKey<ToolTime>('pilot.workspace-tool-time'
 export function withWorkspaceToolTime<T>(ctx: Context, limitMs: number, operation: () => Promise<T>) {
   const run = ctx.value(workspaceToolTime);
   return run ? run(limitMs, operation) : operation();
+}
+
+// Pi waits for a running tool before it ends a stopped run or closes, so one stuck tool would hold up both.
+function endsWhenStopped(tool: ToolRegistration, limitMs: number): ToolRegistration {
+  return {
+    ...tool,
+    async execute(args, api, ctx) {
+      if (!ctx.abortSignal) return tool.execute(args, api, ctx);
+      const late = Promise.withResolvers<never>();
+      let timer: NodeJS.Timeout | undefined;
+      using _listener = addAbortListener(ctx.abortSignal, () => {
+        timer = setTimeout(() => late.reject(new Error('The tool did not stop in time.')), limitMs);
+      });
+      try { return await Promise.race([tool.execute(args, api, ctx), late.promise]); } finally { clearTimeout(timer); }
+    }
+  };
 }
 
 function finishToolTime(meta: Metadata, now: number) {
@@ -171,7 +189,8 @@ export async function createRuntime(options: RuntimeOptions,
 async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof modelRegistry>, release: () => void) {
   const {
     delegationEnabled = true, routinesEnabled = true, questionsEnabled = true,
-    maxTurns = 20, maxConcurrentRuns = 2, workerMaxTurns = 100, workerTimeoutMs = 1_200_000, runTimeoutMs = 1_200_000, clock = systemClock
+    maxTurns = 20, maxConcurrentRuns = 2, workerMaxTurns = 100, workerTimeoutMs = 1_200_000, runTimeoutMs = 1_200_000,
+    toolStopMs = 10_000, clock = systemClock
   } = options;
   const extensions = [...options.extensions ?? []];
   const publicWeb = extensions.find(extension => extension.name === 'pilot.public-web');
@@ -212,7 +231,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       ...(meta.yoloScope && backend && meta.yoloScope === projectScope(meta, backend) && { yolo: true as const })
     };
   }
-  for (const [key, value] of Object.entries({ maxTurns, maxConcurrentRuns, runTimeoutMs, workerMaxTurns, workerTimeoutMs })) {
+  for (const [key, value] of Object.entries({ maxTurns, maxConcurrentRuns, runTimeoutMs, workerMaxTurns, workerTimeoutMs, toolStopMs })) {
     if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) throw new Error(`Invalid runtime limit: ${key}`);
   }
 
@@ -283,7 +302,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);
     registry.install({
       ...extension,
-      tools: extension.tools?.map(({ approval, ...tool }: GuardedTool) => ({
+      // The limit after Stop also covers the checks before a call and before its approval request.
+      tools: extension.tools?.map(({ approval, ...tool }: GuardedTool) => endsWhenStopped({
         ...tool,
         ...((approval || (scope !== undefined && tool.name !== 'read')) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
         async execute(args, api, ctx) {
@@ -353,7 +373,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           return tool.execute(args, api, withContextValue<ToolTime>(workspaceToolTime,
             (limitMs, operation) => runOnToolTime(api, ctx, limitMs, operation), toolContext));
         }
-      }))
+      }, toolStopMs))
     });
   }
   function getModel(id: string) {
@@ -446,7 +466,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         .map(model => ['opencode-go/' + model.id, { backgroundTokens: 0 }])) },
       extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
       retry: {
-        maxRetries: 2, baseDelayMs: 250, maxAgentDelayMs: 5_000,
+        // 0.5 to 32 seconds, about a minute in all, so a short provider outage does not end a long run.
+        maxRetries: 7, baseDelayMs: 500, maxAgentDelayMs: 60_000,
         preventsReplay(event) {
           if (event.type === 'done') return false;
           if (event.type === 'error') {
@@ -642,7 +663,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (project) { meta.project = project.id; meta.projectScope = project.scope; }
     else if (location === 'docker' && backend) meta.projectScope = backend.scope;
   }
-  async function createConversation(input: ConversationInput, requestId?: string) {
+  async function createConversation(input: ConversationInput, requestId?: string, standalone = false) {
     validateRequestId(requestId);
     let location = input.location;
     let checked: WorkspaceBinding | undefined;
@@ -664,6 +685,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const eligible = workspaceAvailable();
       if (retry) location = receipt.location;
       else if (preferences) location ??= eligible ? preferences.defaultLocation ?? 'none' : 'none';
+      if (standalone) location = 'none';
       const backend = eligible ? at(location) : undefined;
       if (location && location !== 'none' && (!locations || !eligible)) throw new RuntimeError(400, 'This chat cannot use the selected workspace.');
       if (locations && location !== 'none' && !backend) {
@@ -819,6 +841,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const selection = modelSettings(modelId, patch.thinkingLevel, agent.thinkingLevel);
           if (modelChanged && requiresInteractiveSession(selection.model?.provider)) await routines.requirePaused(tx, conv.id);
           await configure(tx, conv.id, selection);
+          const failedSummary = (await tx.doc(LiveDoc, conv.id)).compactionFailure;
+          if (failedSummary) meta.retrySummary = failedSummary.taskId;
         }
         if (patch.yolo !== undefined) {
           if (patch.yolo) {
@@ -932,6 +956,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   // Read the current budget on every wake, including any time reserved for an active workspace operation.
+  // An expired run stops outside the admission line: its tools can take a while to return, and other chats wait in line.
   async function checkRunDeadline(conversationId: ConversationId, recovering = false) {
     const budget = budgets.get(conversationId);
     if (!budget || closed) return;
@@ -989,7 +1014,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // abortTask leaves the inbox intact. Withdraw expired inputs before resuming Pi.
       for (const id of state.queued) await harness.abortSubmission(id, context);
       if (state.task !== undefined) await harness.abortTask(state.task, context);
-    } else await (await harness.conversation(conversationId, context))?.abort(context);
+    } else {
+      const conv = await harness.conversation(conversationId, context);
+      return { stopped: conv?.abort(context).catch(() => { /* Store errors end the harness. */ }) };
+    }
   }
   function armDeadline(conversationId: ConversationId, at: number) {
     const budget = budgets.get(conversationId);
@@ -998,8 +1026,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const cancel = clock.setTimer(() => exclusive(async () => {
       if (budget.timer?.cancel !== cancel || !budget.inputs.size) return;
       delete budget.timer;
-      await checkRunDeadline(conversationId);
-    }).catch(() => { /* Store errors end the harness. */ }), Math.max(1, at - clock.now()));
+      return checkRunDeadline(conversationId);
+    }).then(expired => expired?.stopped).catch(() => { /* Store errors end the harness. */ }), Math.max(1, at - clock.now()));
     budget.timer = { at, cancel };
   }
   function track(input: SubmissionRecord, source?: Context) {
@@ -1122,6 +1150,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
       if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs);
+      // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
+      // and Resume sends only what its own run has missed.
+      const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
+      if (lost.length) meta.steers = lost.map(({ id, text }) => ({ id, text, lost: true }));
+      else delete meta.steers;
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       if (continued) {
         continued.continuationId = id;
@@ -1171,20 +1204,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }, previousWorkspace);
     };
   }
-  async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
-    // A background summary can finish after a reply and append its own entry.
-    const query = { conversationId, minEntryId };
-    let page = await tx.scanEntries(query, 1);
-    while (page.next && CompactionEntry.is(page.items[0])) page = await tx.scanEntries(query, 1, page.next);
-    return page.items[0];
-  }
   async function lastAttempt(tx: Tx, id: ConversationId, meta: Metadata, live: LiveState) {
-    const failure = live.runFailure;
-    let last: EntryRecord | undefined;
-    if ((!failure && !meta.closeoutRun) || failure?.reason === 'aborted' || failure?.reason === 'model_error') {
-      last = await latestEntry(tx, id, failure?.first);
-    }
-    return resumableTask(meta, live, last);
+    return resumableTask(meta, live, await latestEntry(tx, id, live.runFailure?.first));
   }
   async function submit(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions = {}) {
     if (requestId.startsWith('question:')) throw new RuntimeError(400, 'Reserved question request ID.');
@@ -1237,6 +1258,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           }
           const model = submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
+          // Pi drops the text of an input that it withdraws when the run fails.
+          meta.steers = [...meta.steers ?? [], { id, text }];
           const inputs = meta.interactive.questionInputs;
           if (questionsEnabled && options.allowQuestions === true) {
             if (!inputs) {
@@ -1323,8 +1346,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');
         }
-        const content = followUpInput(attempt.partial);
-        const receipt = await place({ requestId, content, entry: { kind: ResumeMessage.kind } }, meta.routineWorkspace);
+        const { items } = await tx.scanEntries({ conversationId: conv.id, minEntryId: live.runFailure?.first }, transcriptPageSize);
+        const steers = undelivered(meta, live).filter(steer => !steer.lost).map(steer => steer.text);
+        const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }) };
+        const receipt = await place({ requestId, content: resumeInput(attempt.partial, steers), entry: { kind: ResumeMessage.kind, data } }, meta.routineWorkspace);
+        if (steers.length && meta.interactive) meta.interactive.inputs = [...meta.interactive.inputs.slice(-3), receipt];
         return { id: receipt, fresh: true };
       }, context);
       if (result.fresh) await checkRunDeadline(conv.id);
@@ -1338,6 +1364,20 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     closed = Promise.all([line, searches, changingLocations]).then(() => harness.close(context))
       .finally(unsubscribeLocations).finally(() => index?.close()).finally(() => providers.close()).finally(release);
     return closed;
+  }
+  /** Stop the response that a step belongs to, even if a tool round or an automatic request has started its next step.
+   * Returns the step that was stopped, or undefined when the response is over. */
+  async function abortResponse(id: ConversationId, step: TaskId) {
+    // All chats share Pi's IDs, so a step of another chat can fall between two of this one.
+    if ((await harness.getTask(step, context))?.conversationId !== id) return;
+    for (;;) {
+      const run = (await harness.snapshot(LiveDoc, id, context))?.run;
+      // Pi numbers entries and tasks in one sequence and places a run's first entry before its first step.
+      if (!run || (step !== run.taskId && !(run.first !== undefined && step > run.first && step < run.taskId))) return;
+      // Pi checks the step and withdraws the inbox in the abort commit, before a write can start another run.
+      const result = await harness.abortRun(id, run.taskId, context);
+      if (result !== 'stale') return result === 'marked' ? run.taskId : undefined;
+    }
   }
   async function interruptLocations(disabled: readonly WorkspaceLocation[], tasks?: readonly TaskInspection[]) {
     if (!disabled.length) return;
@@ -1363,7 +1403,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return result;
     }, context);
     // Mark these specific runs durably before a subsequent enable can restore access.
-    for (const [id, task] of runs) await harness.abortRun(id, task, context);
+    for (const [id, task] of runs) await abortResponse(id, task);
   }
   let changingLocations = Promise.resolve();
   function setWorkspaceSettings(input: WorkspacePreferences) {
@@ -1446,7 +1486,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         throw new RuntimeError(400, 'Invalid text message.');
       }
       // Keep one handle per bot and owner, even when its first messages arrive together.
-      dmChat ??= createConversation({ title: 'Telegram' }, destination).catch(error => { dmChat = undefined; throw error; });
+      // Without the default workspace, start a standalone chat. The owner still gets a reply, and can pick a workspace later.
+      const start = (standalone?: boolean) => createConversation({ title: 'Telegram' }, destination, standalone);
+      dmChat ??= start().catch(() => start(true)).catch(error => { dmChat = undefined; throw error; });
       const conv = await dmChat;
       await exclusive(async () => {
         if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
@@ -1538,19 +1580,23 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async removeSteer(id: string, submissionId: string) {
       const conv = await writable(id);
       const inbox = await harness.snapshot(InboxDoc, conv.id, context);
-      const steer = inbox?.items.find(item => item.mode === 'steer' && String(item.id) === submissionId);
+      const queued = inbox?.items.find(item => item.mode === 'steer' && String(item.id) === submissionId);
       // Pi checks again at withdrawal in case the model has already picked it up.
-      if (!steer || await harness.abortSubmission(steer.id, context, conv.id) !== 'aborted') {
-        throw new RuntimeError(409, 'This message is no longer queued.');
-      }
+      const withdrawn = queued && await harness.abortSubmission(queued.id, context, conv.id) === 'aborted';
+      await conv.commit(async tx => {
+        const meta = await tx.doc(Chat, conv.id);
+        if (!withdrawn && !undelivered(meta, await tx.doc(LiveDoc, conv.id)).some(steer => String(steer.id) === submissionId)) {
+          throw new RuntimeError(409, 'This message is no longer queued.');
+        }
+        keepSteers(meta, steer => String(steer.id) !== submissionId);
+      }, context);
     },
     async stop(id: string, runId?: string) {
       const conv = await writable(id);
       if (runId === undefined) return conv.abort(context);
       validateRunId(runId);
-      // Check ownership and withdraw the inbox in the abort commit, before a Pi write can start another run.
-      const task = Number(runId) as TaskId;
-      if (await harness.abortRun(conv.id, task, context) === 'marked') await harness.waitForTask(task, context);
+      const stopped = await abortResponse(conv.id, Number(runId) as TaskId);
+      if (stopped) await harness.waitForTask(stopped, context);
     }
   };
 }

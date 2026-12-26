@@ -264,6 +264,28 @@ it('uses web approvals and busy replies for DMs and restores an archived chat on
   expect(chat.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['check']);
 });
 
+it.each(['is offline', 'cannot open its project'])('answers the first DM when the default workspace %s, in one chat across a restart', async problem => {
+  const { options, local } = switchingFixture();
+  const { locations } = options.workspaceApproval;
+  const offline = problem === 'is offline';
+  vi.spyOn(local, 'openProject').mockRejectedValue(new Error('Connection lost.'));
+  const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
+  const start = (down: boolean) => open({ ...options, dataDir: roots[0], mockResponse: undefined,
+    directMessenger: { destination: 'telegram:dm:123:321', send },
+    workspaceApproval: { ...options.workspaceApproval, locations: { ...locations,
+      settings: () => ({ ...locations.settings(), defaultLocation: 'local' as const }),
+      binding: id => down && offline ? undefined : locations.binding(id) } } });
+  let runtime = await start(true);
+  await runtime.receiveDirectMessage(1, 'Hello');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][0]).toEqual({ messageId: 1, text: 'Local echo: Hello' });
+  await runtime.close();
+  runtime = await start(false);
+  await runtime.receiveDirectMessage(2, 'Again');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none' }]);
+});
+
 it('opens a fresh conversation after the Telegram owner changes and never sends the former owner’s pending answer there', async () => {
   const { extension, agent, workspaceApproval } = workspaceTool();
   const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript };
@@ -300,6 +322,27 @@ it('rejects NUL and lone surrogates in request IDs and keeps valid Unicode recei
   expect(await runtime.submit(id, 'Valid input', 'message-🪁')).toEqual(receipt);
   expect(await runtime.list()).toHaveLength(1);
   expect(state.messages.filter(message => message.role === 'user').map(message => message.text)).toEqual(['Valid input']);
+});
+
+it('tries a request again that failed before any text, with the message and its file once', async () => {
+  const requests: string[] = [];
+  const mockResponse: RuntimeOptions['mockResponse'] = ({ messages }) => {
+    requests.push(JSON.stringify(messages.filter(m => m.role !== 'system')));
+    return requests.length === 1 ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: Unauthorized' }) : fauxAssistantMessage('Checked.');
+  };
+  let runtime = await open({ mockResponse });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check this file.', 'one', { attachments: [{ name: 'notes.txt', text: 'Rotate the logs' }] });
+  const failed = await settled(runtime, id);
+  expect(failed).toMatchObject({ status: 'failed', failureReason: 'authentication', resumableRunId: expect.any(String), unanswered: true });
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse });
+  await runtime.resume(id, failed.resumableRunId!);
+  const done = await settled(runtime, id);
+  expect(requests).toHaveLength(2);
+  for (const text of ['Check this file.', 'Rotate the logs', 'Continue the previous request']) expect(requests[1].split(text)).toHaveLength(2);
+  expect(done.messages.map(m => m.text)).toEqual(['Check this file.', '', 'Try again', 'Checked.']);
+  expect(done.resumableRunId).toBeUndefined();
 });
 
 it('keeps the failure category of a scheduled model request after a later message succeeds', async () => {
@@ -425,13 +468,14 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
       return fauxAssistantMessage('Summary.');
     }
     requests.push(messages);
-    if (requests.length === 1) return withSearchMetadata(fauxAssistantMessage([
+    // Pilot asks once for a shorter call by itself.
+    if (requests.length <= 2) return withSearchMetadata(fauxAssistantMessage([
       { type: 'text', text: 'Partial answer.', textSignature: 'signed' },
       { type: 'thinking', thinking: 'Unfinished thought' },
       fauxToolCall('bash', { command: 'unexecuted' }, idOption),
       fauxToolCall('read', { path: 'incomplete' })
     ], { stopReason: 'length' }), { sources: [source] });
-    if (requests.length === 2) return fauxAssistantMessage(fauxToolCall('read', { path: 'fresh' }, idOption), { stopReason: 'toolUse' });
+    if (requests.length === 3) return fauxAssistantMessage(fauxToolCall('read', { path: 'fresh' }, idOption), { stopReason: 'toolUse' });
     return fauxAssistantMessage('Done.');
   };
   const options = { agent, extensions: [extension], mockResponse };
@@ -441,7 +485,7 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
   const limited = await settled(runtime, id);
   expect(limited.messages.at(-1)).toMatchObject({ outputLimited: true, text: 'Partial answer.', sources: [source] });
   expect(limited.messages.at(-1)?.calls).toHaveLength(2);
-  expect(requests).toHaveLength(1);
+  expect(requests).toHaveLength(2);
   expect(calls).toEqual([]);
   const run = limited.resumableRunId!;
   expect(run).toBeDefined();
@@ -451,14 +495,13 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
   const finished = await settled(runtime, id);
   expect(finished.resumableRunId).toBeUndefined();
   expect(await runtime.resume(id, run, 'other/model')).toEqual(one);
-  expect(requests).toHaveLength(3);
-  const replay = requests[1].filter(message => message.role === 'assistant' || message.role === 'toolResult');
-  expect(replay).toHaveLength(1);
-  expect(replay[0].content).toEqual([
+  expect(requests).toHaveLength(4);
+  const replay = requests[2].filter(message => message.role === 'assistant' || message.role === 'toolResult');
+  expect(replay.map(message => message.content)).toEqual(Array(2).fill([
     { type: 'text', text: expect.stringMatching(/Partial answer\.[\s\S]*None ran\. Recheck/) },
     { type: 'text', text: expect.stringContaining(source.url) }
-  ]);
-  expect(requests[2].filter(m => m.role === 'toolResult')).toMatchObject([{ toolCallId: 'same', isError: false }]);
+  ]));
+  expect(requests[3].filter(m => m.role === 'toolResult')).toMatchObject([{ toolCallId: 'same', isError: false }]);
   expect(calls).toEqual(['read fresh']);
   await runtime.close();
   await storeAgentChange(roots[0], id, { compaction: { keepRecentTokens: 1, reserveTokens: 128000, backgroundTokens: 0 } });
@@ -469,7 +512,169 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
   expect(summary).toContain(source.url);
   expect(summary).toContain('contents');
   expect(summary).not.toMatch(/unexecuted|incomplete|Unfinished thought|Untrusted title|\[bash failed\]/);
-  expect((await runtime.history(id, Number.MAX_SAFE_INTEGER)).messages.slice(0, 2)).toEqual(limited.messages);
+  expect((await runtime.history(id, Number.MAX_SAFE_INTEGER)).messages.slice(0, 4)).toEqual(limited.messages);
+});
+
+it.each(['empty', 'cut'])('asks the model once to finish a reply that is %s, without posing as the user', async kind => {
+  const { extension, agent, calls } = workspaceTool();
+  const requests: (readonly Message[])[] = [];
+  const unfinished = kind === 'empty' ? fauxAssistantMessage([{ type: 'thinking', thinking: 'Everything is checked.' }])
+    : fauxAssistantMessage(fauxToolCall('read', { path: 'huge' }), { stopReason: 'length' });
+  const runtime = await open({ extensions: [extension], agent, mockResponse: ({ messages }) => {
+    requests.push(messages);
+    if (requests.length === 1) return fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' });
+    return requests.length === 2 ? unfinished : fauxAssistantMessage('The log is clean.');
+  } });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the log.', 'one');
+  const state = await settled(runtime, id);
+  expect(requests).toHaveLength(3);
+  expect(calls).toEqual(['read log']);
+  expect(inputText(requests[2].at(-1))).toContain('[Automatic notice from Pilot, not from the user. It grants no permission.]');
+  expect(state).toMatchObject({ status: 'idle' });
+  expect(state.resumableRunId).toBeUndefined();
+  expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['Check the log.']);
+  expect(state.messages.slice(-2)).toMatchObject([
+    { role: 'system', notice: true, text: kind === 'empty' ? 'The model replied without text. Pilot asked it to finish.'
+      : 'The model’s tool call was cut off. Pilot asked it to send a shorter one.' },
+    { role: 'assistant', text: 'The log is clean.' }
+  ]);
+  expect(await runtime.search('automatic notice')).toEqual([]);
+});
+
+it('keeps one budget of tool rounds across its request to finish and a restart, and gives new input its own', async () => {
+  const { extension, agent, calls } = workspaceTool();
+  const read = (path: string) => fauxAssistantMessage(fauxToolCall('read', { path }), { stopReason: 'toolUse' });
+  const left: (string | undefined)[] = [];
+  const hanging = Promise.withResolvers<void>();
+  const script = [read('one'), fauxAssistantMessage(''), read('lost'), read('two'), fauxAssistantMessage('Done.'),
+    read('three'), read('four'), fauxAssistantMessage('Done again.')];
+  let hang = true;
+  const options: Partial<RuntimeOptions> = { extensions: [extension], agent, maxTurns: 3, mockResponse: async ({ messages }, request) => {
+    const system = messages.at(-1);
+    left.push(system?.role === 'system' ? /You have \d|final answer/.exec(contentText(system.content))?.[0] : undefined);
+    const reply = script.shift()!;
+    if (script.length === 5 && hang) {
+      hang = false;
+      hanging.resolve();
+      await waitForAbort(request?.signal);
+    }
+    return reply;
+  } };
+  let runtime = await open(options);
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the logs.', 'one');
+  // The server stops while the model answers the automatic request. The same reply is then generated again.
+  await hanging.promise;
+  await runtime.close();
+  runtime = await open({ ...options, dataDir: roots[0] });
+  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Done.');
+  expect(calls).toEqual(['read one', 'read two']);
+  expect(left).toEqual(['You have 2', 'You have 1', 'You have 1', 'You have 1', 'final answer']);
+  await runtime.submit(id, 'Check two more.', 'two');
+  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Done again.');
+  expect(left.slice(5)).toEqual(['You have 2', 'You have 1', 'final answer']);
+});
+
+it('reserves one final answer when tool requests follow its request to finish', async () => {
+  const { extension, agent, calls } = workspaceTool();
+  const read = (path: string) => fauxAssistantMessage(fauxToolCall('read', { path }), { stopReason: 'toolUse' });
+  const requests: string[] = [];
+  const script = [read('one'), read('two'), fauxAssistantMessage(''), read('three')];
+  const runtime = await open({ extensions: [extension], agent, maxTurns: 4, mockResponse: ({ messages }) => {
+    const system = messages.at(-1);
+    requests.push(system?.role === 'system' ? contentText(system.content) : '');
+    // This model ignores the request for a final answer.
+    return script.shift() ?? read('more');
+  } });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the logs.', 'one');
+  expect(await settled(runtime, id)).toMatchObject({ status: 'failed', error: 'turn limit' });
+  expect(calls).toEqual(['read one', 'read two', 'read three']);
+  expect(requests.map(text => text.includes('final answer now'))).toEqual([false, false, false, false, true]);
+});
+
+it('counts a round once when Pilot crashes before its request to finish is saved', async () => {
+  const { extension, agent, calls } = workspaceTool();
+  const read = (path: string) => fauxAssistantMessage(fauxToolCall('read', { path }), { stopReason: 'toolUse' });
+  const saving = Promise.withResolvers<void>(), copied = Promise.withResolvers<void>();
+  const openHarness = Harness.open.bind(Harness);
+  using _opening = vi.spyOn(Harness, 'open').mockImplementationOnce((storage, ...rest) => {
+    const commit = storage.commit.bind(storage);
+    storage.commit = async (...args) => {
+      if (JSON.stringify(args[0]).includes('[Automatic notice from Pilot')) {
+        saving.resolve();
+        await copied.promise;
+      }
+      return commit(...args);
+    };
+    return openHarness(storage, ...rest);
+  });
+  const before = [read('one'), fauxAssistantMessage('')];
+  const crashed = await open({ extensions: [extension], agent, maxTurns: 4, mockResponse: () => before.shift() ?? fauxAssistantMessage('Closing.') });
+  const { id } = await crashed.create();
+  await crashed.submit(id, 'Check the logs.', 'one');
+  await saving.promise;
+  const dataDir = await mkdtemp(join(roots[0], 'crash-'));
+  using db = new DatabaseSync(join(roots[0], 'durable.sqlite'), { readOnly: true });
+  await backup(db, join(dataDir, 'durable.sqlite')).finally(() => copied.resolve());
+  await crashed.close();
+  // The model answers the same step again, now with a tool request.
+  const left: (string | undefined)[] = [];
+  const after = [read('two'), read('three'), fauxAssistantMessage('Done.')];
+  const runtime = await open({ dataDir, extensions: [extension], agent, maxTurns: 4, mockResponse: ({ messages }) => {
+    const system = messages.at(-1);
+    left.push(system?.role === 'system' ? /You have \d|final answer/.exec(contentText(system.content))?.[0] : undefined);
+    return after.shift()!;
+  } });
+  const state = await settled(runtime, id);
+  expect(state.messages.at(-1)?.text).toBe('Done.');
+  expect(state.messages.filter(message => message.notice)).toEqual([]);
+  expect(calls).toEqual(['read one', 'read two', 'read three']);
+  expect(left).toEqual(['You have 2', 'You have 1', 'final answer']);
+});
+
+it('offers Resume and reports a failure when the model stays silent', async () => {
+  const routineNotifier = recordingNotifier();
+  const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
+  const mockResponse = vi.fn(() => fauxAssistantMessage(''));
+  const runtime = await open({ routineNotifier, directMessenger: { destination: 'test', send }, mockResponse });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the log.', 'one');
+  const silent = await settled(runtime, id);
+  expect(mockResponse).toHaveBeenCalledTimes(2);
+  expect(silent).toMatchObject({ status: 'idle', resumableRunId: expect.any(String) });
+  mockResponse.mockReturnValueOnce(fauxAssistantMessage('The log is clean.'));
+  await runtime.resume(id, silent.resumableRunId!);
+  expect((await settled(runtime, id)).resumableRunId).toBeUndefined();
+  const reason = 'The response finished without text.';
+  await runtime.routines.create(id, { name: 'Report', prompt: 'Check the log.', schedule: onceIn(100) });
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalled());
+  expect(routineNotifier.send.mock.calls[0][0]).toMatchObject({ status: 'failed', detail: reason });
+  expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed', reason } }]);
+  await runtime.receiveDirectMessage(1, 'Check the log.');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ messageId: 1, text: reason }, expect.anything()));
+});
+
+it('leaves an empty reply alone on the reserved final turn and when the user has queued a message', async () => {
+  const { extension, agent } = workspaceTool();
+  const replying = Promise.withResolvers<void>(), steered = Promise.withResolvers<void>();
+  const mockResponse = vi.fn<NonNullable<RuntimeOptions['mockResponse']>>()
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' }))
+    .mockReturnValueOnce(fauxAssistantMessage(''))
+    .mockImplementationOnce(async () => { replying.resolve(); await steered.promise; return fauxAssistantMessage(''); })
+    .mockReturnValue(fauxAssistantMessage('Done.'));
+  const runtime = await open({ extensions: [extension], agent, maxTurns: 2, mockResponse });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the log.', 'one');
+  expect((await settled(runtime, id)).resumableRunId).toBeDefined();
+  expect(mockResponse).toHaveBeenCalledTimes(2);
+  const { id: steerId } = await runtime.submit(id, 'Try again.', 'two');
+  await replying.promise;
+  await runtime.submit(id, 'Skip the log.', 'three', { steerId }).finally(() => steered.resolve());
+  const state = await settled(runtime, id);
+  expect(state.messages.filter(m => m.notice)).toEqual([]);
+  expect(state.messages.slice(-2).map(m => m.text)).toEqual(['Skip the log.', 'Done.']);
 });
 
 it('keeps failures and continuation offsets in the summary without shortening live tool results', async () => {
@@ -576,6 +781,56 @@ it.each(['blocking', 'background', 'overflow'])('shows %s compaction, its backof
     expect(recovered.lastCompactionFailure).toBeUndefined();
     expect(recovered.failureReason).toBeUndefined();
   } finally { release.resolve(); }
+});
+
+it.each(['blocking', 'background'])('replaces a %s summary that hit its output limit with an excerpt until the model changes', async mode => {
+  let runtime = await open();
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Deploy only to staging.', 'seed');
+  await settled(runtime, id);
+  await runtime.close();
+  const blockAt = (reserveTokens: number) => storeAgentChange(roots[0], id, {
+    compaction: { keepRecentTokens: 1, reserveTokens, backgroundTokens: mode === 'background' ? 128000 : 0 } });
+  await blockAt(mode === 'blocking' ? 128000 : 16384);
+  let summaries = 0;
+  const requests: string[] = [];
+  const reopen = () => open({ dataDir: roots[0], mockResponse: ({ messages }) => {
+    if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) {
+      summaries++;
+      return fauxAssistantMessage('Half a summ', { stopReason: 'length' });
+    }
+    requests.push(messages.map(message => contentText(message.content)).join('\n'));
+    return fauxAssistantMessage('Done.');
+  } });
+  runtime = await reopen();
+  await runtime.submit(id, 'Continue.', 'first');
+  const first = await until(runtime, id, 'failed summary', s => s.lastCompactionFailure && s.status !== 'running' ? s : undefined);
+  expect(first.lastCompactionFailure).toMatchObject({ reason: 'incomplete_summary' });
+  expect(first.status).toBe(mode === 'blocking' ? 'failed' : 'idle');
+  await runtime.submit(id, 'Try again.', 'second');
+  expect((await settled(runtime, id)).status).toBe('idle');
+  if (mode === 'background') {
+    // Nothing waits for this summary yet, so Pilot neither repeats it nor replaces it.
+    expect(requests.at(-1)).not.toContain('No model summarized them');
+    await runtime.close();
+    await blockAt(128000);
+    runtime = await reopen();
+    await runtime.submit(id, 'Try again.', 'third');
+    await settled(runtime, id);
+  }
+  expect(summaries).toBe(1);
+  expect(requests.at(-1)).toMatch(/No model summarized them[\s\S]*User: Deploy only to staging\./);
+  expect((await runtime.get(id)).lastCompactionFailure).toBeUndefined();
+
+  // The next summary fails too. Another thinking level makes it worth asking the model again.
+  const again = async (requestId: string) => { await runtime.submit(id, 'More.', requestId); await settled(runtime, id); };
+  await again('fourth');
+  expect(summaries).toBe(2);
+  await runtime.configure(id, { thinkingLevel: null });
+  await again('fifth');
+  expect(summaries).toBe(3);
+  await again('sixth');
+  expect(summaries).toBe(3);
 });
 
 it('keeps a stopped answer and its sources in context when the user types a follow-up', async () => {
@@ -1250,6 +1505,73 @@ it.each(['a later send', 'a Pi write'])('withdraws a queued routine on targeted 
   expect(users.map(message => message.text)).toEqual(['Start', ...retained, 'Fresh']);
 });
 
+it.each(['tool round', 'request to finish'])('stops a response whose %s has started another step since the user saw it', async kind => {
+  const { extension, agent } = workspaceTool();
+  const release = Promise.withResolvers<void>(), advanced = Promise.withResolvers<void>();
+  let requests = 0;
+  using opening = vi.spyOn(Harness, 'open');
+  const runtime = await open({ extensions: [extension], agent, mockResponse: async (_ctx, request) => {
+    if (++requests === 1) {
+      await release.promise;
+      return kind === 'tool round' ? fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' }) : fauxAssistantMessage('');
+    }
+    advanced.resolve();
+    await waitForAbort(request?.signal);
+    return fauxAssistantMessage('Too late.');
+  } });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Check the log.', 'one');
+  const seen = await runtime.get(id);
+  expect(seen).toMatchObject({ status: 'running' });
+  release.resolve();
+  await advanced.promise;
+  const current = await runtime.get(id);
+  expect(current.runId).not.toBe(seen.runId);
+  expect(current.responseId).toBe(seen.responseId);
+  // The step can end again between finding it and stopping it.
+  using abortRun = vi.spyOn(await opening.mock.results[0].value as Harness, 'abortRun').mockResolvedValueOnce('stale');
+  await runtime.stop(id, seen.runId);
+  expect(abortRun).toHaveBeenCalledTimes(2);
+  expect(await runtime.get(id)).toMatchObject({ status: 'stopped' });
+  // The next response has steps of its own.
+  await runtime.submit(id, 'Try again.', 'two');
+  const next = await runtime.get(id);
+  expect(next.responseId).not.toBe(seen.responseId);
+  for (const { runId } of [seen, current]) await runtime.stop(id, runId);
+  expect(await runtime.get(id)).toMatchObject({ status: 'running', runId: next.runId });
+  await runtime.stop(id, next.runId);
+  expect(await runtime.get(id)).toMatchObject({ status: 'stopped' });
+});
+
+it('leaves a reply alone when Stop names a step of another chat that started between two of its own', async () => {
+  const { extension, agent } = workspaceTool();
+  const release = Promise.withResolvers<void>(), advanced = Promise.withResolvers<void>();
+  const runtime = await open({ extensions: [extension], agent, mockResponse: async ({ messages }, request) => {
+    if (inputText(messages.findLast(message => message.role === 'user')) === 'First chat') {
+      if (messages.at(-1)?.role !== 'toolResult') {
+        await release.promise;
+        return fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' });
+      }
+      advanced.resolve();
+    }
+    await waitForAbort(request?.signal);
+    return fauxAssistantMessage('Too late.');
+  } });
+  const [first, second] = [await runtime.create(), await runtime.create()];
+  await runtime.submit(first.id, 'First chat', 'one');
+  await runtime.submit(second.id, 'Second chat', 'two');
+  release.resolve();
+  await advanced.promise;
+  const [{ runId, responseId }, other] = [await runtime.get(first.id), await runtime.get(second.id)];
+  expect(Number(other.runId)).toBeGreaterThan(Number(responseId));
+  expect(Number(other.runId)).toBeLessThan(Number(runId));
+  await runtime.stop(first.id, other.runId);
+  for (const { id } of [first, second]) {
+    expect(await runtime.get(id)).toMatchObject({ status: 'running' });
+    await runtime.stop(id);
+  }
+});
+
 it('withdraws inputs with the abort mark and leaves a successor and its queue alone', async () => {
   const { runtime, id, harness, chat } = await retainInputs('followUp', ['Keep']);
   const runId = (await runtime.get(id)).runId!;
@@ -1345,6 +1667,36 @@ it('delivers queued steers once, in order, after the current tool round and acro
   await expect(steer('too late', 'c')).rejects.toMatchObject({ status: 409, code: 'submission_conflict' });
 });
 
+it('ends a run whose tool never returns at its deadline, on Stop and at shutdown, without holding up other chats', async () => {
+  const clock = manualClock();
+  let calls = 0;
+  const stuck = defineExtension({ name: 'test.stuck', tools: [defineTool({
+    name: 'stuck', description: 'Ignore the abort signal.', parameters: obj({}), replay: 'unsafe',
+    execute: () => { calls++; return new Promise<never>(() => {}); }
+  })] });
+  const runtime = await open({ clock, extensions: [stuck], toolStopMs: 1000, runTimeoutMs: 60_000, mockResponse: ctx =>
+    inputText(lastMessage(ctx)) === 'hang' ? fauxAssistantMessage(fauxToolCall('stuck', {}), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  const other = await runtime.create();
+  async function hang(requestId: string) {
+    const before = calls;
+    await runtime.submit(id, 'hang', requestId);
+    await vi.waitFor(() => expect(calls).toBe(before + 1));
+  }
+  await hang('deadline');
+  const expired = clock.advance(60_000);
+  await runtime.submit(other.id, 'Hello', 'other');
+  expect((await runtime.get(id)).status).toBe('running');
+  await expired;
+  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  expect((await settled(runtime, other.id)).messages.at(-1)?.text).toBe('Done.');
+  await hang('stop');
+  await runtime.stop(id, (await runtime.get(id)).runId!);
+  expect((await runtime.get(id)).status).toBe('stopped');
+  await hang('close');
+  await runtime.close();
+});
+
 it('counts a steered chat once and withdraws its queue on a targeted Stop', async () => {
   const runtime = await open({ maxConcurrentRuns: 2 });
   const { id } = await runtime.create();
@@ -1359,6 +1711,103 @@ it('counts a steered chat once and withdraws its queue on a targeted Stop', asyn
   const final = await settled(runtime, id);
   expect(final.messages.some(m => m.text === 'stop me')).toBe(false);
   expect(final.messages.at(-1)?.text).toBe('Local echo: new topic');
+});
+
+it.each(['model error', 'turn limit', 'time limit reached'])('shows steering that a run did not read before its %s, and sends it on Resume', async error => {
+  const clock = manualClock();
+  const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  const { extension, agent } = workspaceTool();
+  const requests: (readonly Message[])[] = [];
+  const options: Partial<RuntimeOptions> = { clock, extensions: [extension], agent, maxTurns: error === 'turn limit' ? 1 : 20 };
+  let runtime = await open({ ...options, mockResponse: async ({ messages }) => {
+    if (requests.push(messages) > 1) return fauxAssistantMessage('Done.');
+    started.resolve();
+    if (error === 'time limit reached') return fauxAssistantMessage(fauxToolCall('bash', { command: 'slow' }), { stopReason: 'toolUse' });
+    await release.promise;
+    return error === 'turn limit' ? fauxAssistantMessage(fauxToolCall('read', { path: 'log' }), { stopReason: 'toolUse' })
+      : fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' });
+  } });
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Deploy it.', 'one');
+  await started.promise;
+  if (error === 'time limit reached') await running(runtime, id);
+  const text = 'Only touch staging.';
+  const steer = await runtime.submit(id, text, 'two', { steerId });
+  const extra = await runtime.submit(id, 'Dismiss this.', 'three', { steerId });
+  if (error === 'time limit reached') await clock.advance(1_200_000);
+  release.resolve();
+  const failed = await settled(runtime, id);
+  expect(failed).toMatchObject({ status: 'failed', error });
+  expect(failed.undelivered).toEqual([{ id: steer.id, text }, { id: extra.id, text: 'Dismiss this.' }]);
+  await runtime.removeSteer(id, extra.id);
+  await expect(runtime.removeSteer(id, extra.id)).rejects.toMatchObject({ status: 409 });
+  await runtime.close();
+
+  runtime = await open({ ...options, dataDir: roots[0], mockResponse: ({ messages }) => { requests.push(messages); return fauxAssistantMessage('Done.'); } });
+  expect((await runtime.get(id)).undelivered).toEqual([{ id: steer.id, text }]);
+  await runtime.resume(id, failed.resumableRunId!);
+  const done = await settled(runtime, id);
+  expect(done.undelivered).toBeUndefined();
+  expect(done.messages.at(-2)?.text).toContain(text);
+  expect(JSON.stringify(requests.at(-1)).split(text)).toHaveLength(2);
+});
+
+it('keeps undelivered steering through a routine run and drops it on the next message or after Stop', async () => {
+  let reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+  const runtime = await open({ mockResponse: (_ctx, options) => Promise.race([reply.promise,
+    waitForAbort(options?.signal).then(() => fauxAssistantMessage(''))]) });
+  const { id } = await runtime.create();
+  async function steer(request: string) {
+    reply = Promise.withResolvers();
+    const { id: steerId } = await runtime.submit(id, 'Start.', request);
+    await runtime.submit(id, 'Skip the docs.', request + '-steer', { steerId });
+  }
+  await steer('failed');
+  reply.resolve(fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' }));
+  const { undelivered } = await settled(runtime, id);
+  expect(undelivered).toMatchObject([{ text: 'Skip the docs.' }]);
+  reply = Promise.withResolvers();
+  reply.resolve(fauxAssistantMessage('Scheduled report.'));
+  await runtime.routines.create(id, { name: 'Report', prompt: 'Report.', schedule: onceIn(100) });
+  const reported = await until(runtime, id, 'routine reply', state =>
+    state.status === 'idle' && state.messages.at(-1)?.text === 'Scheduled report.' ? state : undefined);
+  expect(reported.undelivered).toEqual([{ ...undelivered![0], earlier: true }]);
+
+  await steer('stopped');
+  expect((await runtime.get(id)).undelivered).toBeUndefined();
+  await runtime.stop(id);
+  const stopped = await runtime.get(id);
+  expect(stopped).toMatchObject({ status: 'stopped', unanswered: true });
+  expect(stopped.undelivered).toBeUndefined();
+  reply.resolve(fauxAssistantMessage('Done.'));
+  await runtime.resume(id, stopped.resumableRunId!);
+  expect((await settled(runtime, id)).messages.at(-2)?.text).toBe('Try again');
+});
+
+it('never sends steering of an earlier run when a later one is resumed', async () => {
+  const requests: (readonly Message[])[] = [];
+  let reply = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+  const fail = () => reply.resolve(fauxAssistantMessage('Partial', { stopReason: 'error', errorMessage: 'terminated' }));
+  const runtime = await open({ mockResponse: ({ messages }) => { requests.push(messages); return reply.promise; } });
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Choose a size.', 'one');
+  const steer = await runtime.submit(id, 'Medium', 'two', { steerId });
+  fail();
+  expect((await settled(runtime, id)).undelivered).toEqual([{ id: steer.id, text: 'Medium' }]);
+  await runtime.routines.create(id, { name: 'Trains', prompt: 'Fetch the timetable.', schedule: onceIn(100) });
+  const scheduled = await until(runtime, id, 'failed routine', state =>
+    state.status === 'failed' && requests.length === 2 ? state : undefined);
+  const undelivered = [{ id: steer.id, text: 'Medium', earlier: true }];
+  expect(scheduled.undelivered).toEqual(undelivered);
+  reply = Promise.withResolvers();
+  await runtime.resume(id, scheduled.resumableRunId!);
+  expect((await runtime.get(id)).undelivered).toEqual(undelivered);
+  reply.resolve(fauxAssistantMessage('The 9:05 is on time.'));
+  const done = await settled(runtime, id);
+  expect(JSON.stringify(requests)).not.toContain('Medium');
+  expect(done.undelivered).toEqual(undelivered);
+  await runtime.removeSteer(id, steer.id);
+  expect((await runtime.get(id)).undelivered).toBeUndefined();
 });
 
 it('withdraws queued steering when Stop interrupts an afterRun hook after the answer was saved', async () => {
@@ -3455,7 +3904,7 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
           handle = result.match(/Task (\d+)/)![1];
           return call('wait_delegate', { id: handle, seconds: 1 });
         }
-        return fauxAssistantMessage(result);
+        return fauxAssistantMessage(result || 'Done.');
       }
       if (text === 'launch') return call('delegate', { task: 'compile' });
       if (text === 'another') return call('delegate', { task: 'separate' });
@@ -3754,7 +4203,7 @@ it('labels cut-off direct replies even without visible text', async () => {
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const mockResponse = vi.fn().mockReturnValueOnce(fauxAssistantMessage('Earlier answer'))
     .mockReturnValueOnce(fauxAssistantMessage('Partial text', { stopReason: 'length' }))
-    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('skipped', { secret: 'private value' }), { stopReason: 'length' }));
+    .mockReturnValue(fauxAssistantMessage(fauxToolCall('skipped', { secret: 'private value' }), { stopReason: 'length' }));
   const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse });
   for (const id of [1, 2, 3]) {
     await runtime.receiveDirectMessage(id, 'Question ' + id);
@@ -3765,16 +4214,16 @@ it('labels cut-off direct replies even without visible text', async () => {
     { messageId: 2, text: 'Response cut short at the model’s output limit.\nPartial text' },
     { messageId: 3, text: 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.' }
   ]);
-  expect(mockResponse).toHaveBeenCalledTimes(3);
+  expect(mockResponse).toHaveBeenCalledTimes(4);
 });
 
 it('links a cut-off scheduled reply to its own answer after a tool round and a later success', async () => {
   const { extension, agent, calls } = workspaceTool();
   const routineNotifier = recordingNotifier();
+  const cut = fauxAssistantMessage([{ type: 'text', text: 'Partial text' }, fauxToolCall('read', { path: 'second' })], { stopReason: 'length' });
   const runtime = await open({ extensions: [extension], agent, routineNotifier, mockResponse: vi.fn()
     .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('read', { path: 'first' }), { stopReason: 'toolUse' }))
-    .mockReturnValueOnce(fauxAssistantMessage([{ type: 'text', text: 'Partial text' },
-      fauxToolCall('read', { path: 'second' })], { stopReason: 'length' }))
+    .mockReturnValueOnce(cut).mockReturnValueOnce(cut)
     .mockReturnValue(fauxAssistantMessage('Later answer')) });
   const { id } = await runtime.create();
   await runtime.routines.create(id, { name: 'Report', prompt: 'Check both.', schedule: onceIn(200) });

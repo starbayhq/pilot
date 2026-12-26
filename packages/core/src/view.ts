@@ -2,15 +2,15 @@ import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { AgentState, ConversationId, ConversationView, Cursor, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
 import { CompactionEntry, defineEntry } from '@earendil-works/pi-durable';
-import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
+import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
   ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
   MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
-import { selectedModel, type Metadata } from './chat.ts';
+import { selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { questionTool, timeLimitError } from './contracts.ts';
+import { questionTool, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -22,8 +22,20 @@ export type AttachmentData = { text: string; attachments: MessageAttachment[] };
 export const AttachmentMessage = defineEntry<AttachmentData>('pilot.attachment-message');
 export const RoutineMessage = defineEntry<{ routineId: string; name: string; scheduledAt: number; workspaceName?: string }>('pilot.routine-message');
 export const WorkspaceChange = defineEntry<{ text: string }>('pilot.workspace-change');
-export const ResumeMessage = defineEntry('pilot.resume');
-export const resumeLabel = 'Resume response';
+type ResumeData = { unanswered?: boolean; steers?: string[] };
+// Entries written before this data existed have none.
+export const ResumeMessage = defineEntry<ResumeData>('pilot.resume');
+export function resumeText({ unanswered, steers = [] }: ResumeData = {}) {
+  return [resumeLabel(unanswered), ...steers].join('\n\n');
+}
+
+/** A text block that opens a message from Pilot to the model. `notice` is what the transcript shows instead. */
+export type Notice = TextContent & { notice?: string };
+export function noticeText(message: Message) {
+  const first: Notice | undefined = message.role === 'user' && Array.isArray(message.content) && message.content[0]?.type === 'text'
+    ? message.content[0] : undefined;
+  return first?.notice;
+}
 
 // A queued input already has its entry kind and data, but no transcript ID yet.
 export function isAttachmentInput(entry?: InputEntry): entry is InputEntry & { data: AttachmentData } {
@@ -69,7 +81,9 @@ function chatMessage(entry: EntryRecord, message: Message, index: number): ChatM
   }
   const base = { id, text: contentText(message.content), timestamp: message.timestamp };
   if (message.role === 'user' && RoutineMessage.is(entry)) return { ...base, role: 'user', routineName: entry.data.name, ...(entry.data.workspaceName && { workspaceName: entry.data.workspaceName }) };
-  if (message.role === 'user' && ResumeMessage.is(entry)) return { ...base, role: 'user', text: resumeLabel };
+  if (message.role === 'user' && ResumeMessage.is(entry)) return { ...base, role: 'user', text: resumeText(entry.data) };
+  const notice = noticeText(message);
+  if (notice) return { ...base, role: 'system', notice: true, text: notice };
   if (message.role === 'toolResult') {
     const questions = message.toolName === questionTool && questionsFrom(entry);
     if (questions) return { id, role: 'assistant', timestamp: message.timestamp, questions, text: questions.map(q => q.question).join('\n') };
@@ -152,27 +166,37 @@ export function summary(id: ConversationId, meta: Metadata, agent: AgentState, w
     { model: selectedModel(agent), createdAt }, pinnedAt === undefined ? null : { pinnedAt });
 }
 
+/** A reply with nothing to read and no tool call, as some models send after their last tool result. */
+export function isEmptyReply({ content }: AssistantMessage) {
+  return !contentText(content).trim() && !content.some(block => block.type === 'toolCall');
+}
+
 export function resumableTask(meta: Metadata, live: LiveState, last?: EntryRecord): { taskId: TaskId; partial?: AssistantMessage } | undefined {
   if (live.run || meta.switchedSinceRun) return;
-  const failure = live.runFailure;
-  if (!failure) {
+  const message = last?.model?.[0];
+  const reply = message?.role === 'assistant' ? message : undefined;
+  if (!live.runFailure) {
     if (meta.closeoutRun) return { taskId: meta.closeoutRun };
     // Pi keeps a length-limited answer in model context, so no excerpt is needed.
-    const message = last?.model?.[0];
-    if (last?.byTaskId && message?.role === 'assistant' && message.stopReason === 'length') return { taskId: last.byTaskId };
+    if (last?.byTaskId && reply && (reply.stopReason === 'length' || isEmptyReply(reply))) return { taskId: last.byTaskId };
     return;
   }
-  const { taskId, reason } = failure;
-  if (reason === 'turn_limit') return { taskId };
+  const { taskId } = live.runFailure;
   // Never offer a prior attempt's text for a later failure without output.
-  const message = last?.byTaskId === taskId ? last.model?.[0] : undefined;
-  if (reason === 'aborted') {
-    return { taskId, partial: message?.role === 'assistant' && message.stopReason === 'aborted' ? message : undefined };
-  }
-  if (reason === 'model_error' && message?.role === 'assistant' && message.stopReason === 'error'
-      && message.content.some(block => block.type === 'text' && block.text.trim())) {
-    return { taskId, partial: message };
-  }
+  const cut = last?.byTaskId === taskId && (reply?.stopReason === 'aborted' || reply?.stopReason === 'error');
+  return { taskId, ...(cut && { partial: reply }) };
+}
+
+/** Whether a failed run left nothing to resume from: no text and no tool result. */
+export function isUnanswered({ runFailure }: LiveState, entries: readonly EntryRecord[]) {
+  return !!runFailure && !entries.some(entry => entry.id >= (runFailure.first ?? 0) && entry.model?.some(message =>
+    message.role === 'toolResult' || (message.role === 'assistant' && !!contentText(message.content).trim())));
+}
+
+/** Steering that was accepted but never placed, because its run failed first. Stop discards it, as the composer says. */
+export function undelivered(meta: Metadata, { run, runFailure }: LiveState): Steer[] {
+  const failed = !run && runFailure && (runFailure.reason !== 'aborted' || meta.timeLimit) ? runFailure : undefined;
+  return meta.steers?.filter(steer => steer.lost || (failed && !failed.inputs.includes(steer.id))) ?? [];
 }
 
 function retrySchedule(retry: { from: number; at: number; error: string }): RetrySchedule {
@@ -197,6 +221,7 @@ export function snapshot(
   const { searches } = readSearchMetadata(partial);
   const last = live.run ? undefined : view.entries.findLast(entry => !CompactionEntry.is(entry));
   const resumable = !view.conversation.owner && !meta.archived && resumableTask(meta, live, last);
+  const lost = undelivered(meta, live);
   const question = questionsEnabled && last && !failure && !meta.archived && !meta.switchedSinceRun
     && !meta.closeoutRun && meta.interactive && !view.conversation.owner && last.model?.[0]?.role === 'toolResult'
     && last.model[0].toolName === questionTool && transcript.findLast(m => m.id === last.id + '.0');
@@ -204,7 +229,7 @@ export function snapshot(
     ...summary(view.conversation.id, meta, view.docs['pi.agent'] as AgentState, workspace),
     messages: transcript, before: view.before, contextWindow,
     status: live.run ? 'running' : error ? 'failed' : reason === 'aborted' ? 'stopped' : 'idle',
-    ...(live.run && { runId: String(live.run.taskId) }),
+    ...(live.run && { runId: String(live.run.taskId), responseId: String(live.run.first ?? live.run.taskId) }),
     ...(question && question.questions && { pendingQuestionId: question.id }),
     ...(input && { steering: { inputId: String(input), queued: (inbox?.items ?? []).flatMap(item =>
       item.mode === 'steer' && typeof item.content === 'string' ? [{ id: String(item.id), text: item.content }] : []) } }),
@@ -214,7 +239,8 @@ export function snapshot(
     })) }),
     ...(compactionFailure && { lastCompactionFailure: { taskId: String(compactionFailure.taskId),
       trigger: compactionFailure.trigger, reason: modelFailure(compactionFailure.error).reason } }),
-    ...(resumable && { resumableRunId: String(resumable.taskId) }),
+    ...(resumable && { resumableRunId: String(resumable.taskId), ...(isUnanswered(live, view.entries) && { unanswered: true as const }) }),
+    ...(lost.length && { undelivered: lost.map(({ id, text, lost }) => ({ id: String(id), text, ...(lost && { earlier: true as const }) })) }),
     ...(meta.delegations?.length && { delegations: meta.delegations.map(task => {
       const approvals = task.stopping ? undefined : requests?.get(task.child);
       return {

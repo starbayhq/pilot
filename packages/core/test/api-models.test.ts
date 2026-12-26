@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiProviders } from '../src/api-models.ts';
 import { createModels } from '@earendil-works/pi-ai/models';
 import pilot from '../../../package.json' with { type: 'json' };
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, skipRetryWaits } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
 const claude = 'anthropic/claude-sonnet-4-6';
@@ -73,7 +73,7 @@ it.each([
   [go, 429, { type: 'GoUsageLimitError', message: 'Go usage limit reached.' }, 'quota', 1],
   [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] }, 'authentication', 1],
   [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, check your billing details.' }, 'quota', 1],
-  [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Resource has been exhausted.' }, 'rate_limit', 3],
+  [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Resource has been exhausted.' }, 'rate_limit', 8],
   [claude, 400, { type: 'invalid_request_error', message: 'Set max_tokens above 500.' }, 'request_rejected', 1],
   [claude, 400, { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' }, 'quota', 1],
   [routed, 402, { code: 402, message: 'This request requires more credits. You requested up to 500 tokens.' }, 'quota', 1],
@@ -85,6 +85,7 @@ it.each([
     error: { ...error, message: error.message + ' SECRET_MARKER' }
   }, { status }));
   using log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  using _retries = skipRetryWaits();
   const runtime = await open({ apiModels: [model] });
   const { id } = await runtime.create({ model });
   await runtime.submit(id, 'Review this code', 'one', { expectedModel: model });

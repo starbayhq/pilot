@@ -1,5 +1,6 @@
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { AssistantEntry, LiveDoc, SubmissionSettled, defineTask, type ConversationId, type EntryId, type SubmissionId, type SubmissionRecord, type TaskId, type Tx } from '@earendil-works/pi-durable';
+import { isEmptyReply } from './view.ts';
 
 export interface DeliveryTarget<Message> {
   destination: string;
@@ -12,7 +13,8 @@ export async function readAssistant(tx: Tx, answer: EntryId) {
   const entry = await tx.entry(AssistantEntry, answer);
   const assistant = entry?.model?.find(message => message.role === 'assistant');
   const cutoff = assistant?.stopReason === 'length' ? 'Response cut short at the model’s output limit.'
-    + (assistant.content.some(block => block.type === 'toolCall') ? ' Pilot skipped the tool calls in this message.' : '') : undefined;
+    + (assistant.content.some(block => block.type === 'toolCall') ? ' Pilot skipped the tool calls in this message.' : '')
+    : assistant && isEmptyReply(assistant) ? 'The response finished without text.' : undefined;
   return { assistant, task: entry?.byTaskId, cutoff };
 }
 

@@ -6,7 +6,7 @@ import { CompactionEntry, ResetEntry, type Conversation, type ConversationId, ty
 import { formatMessageText } from './contracts.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { Chat } from './chat.ts';
-import { AttachmentMessage, ResumeMessage, messageId, resumeLabel, chatPageSize, readPages, topLevelPages } from './view.ts';
+import { AttachmentMessage, ResumeMessage, messageId, noticeText, resumeText, chatPageSize, readPages, topLevelPages } from './view.ts';
 
 const resultLimit = 50;
 const rankBatch = 1024;
@@ -90,7 +90,7 @@ function createScope(harness: Harness, archived: boolean) {
     if (!entry.model || CompactionEntry.is(entry) || ResetEntry.is(entry)) return;
     // Attachments and resumes expose one user message. Never index extracted PDFs or the resume prompt.
     const userText = AttachmentMessage.is(entry) ? formatMessageText(entry.data.text, entry.data.attachments)
-      : ResumeMessage.is(entry) ? resumeLabel : QuestionAnswer.is(entry) ? entry.data.text : undefined;
+      : ResumeMessage.is(entry) ? resumeText(entry.data) : QuestionAnswer.is(entry) ? entry.data.text : undefined;
     const questions = questionsFrom(entry);
     if (questions) {
       rows.push(Number(insert.run(questions.map(q => q.question).join('\n').replaceAll(hitMarker, ' '), messageId(entry, 0)).lastInsertRowid));
@@ -98,6 +98,7 @@ function createScope(harness: Harness, archived: boolean) {
     }
     for (let index = 0; index < entry.model.length; index++) {
       const message = entry.model[index];
+      if (noticeText(message)) continue;
       if (message.role !== 'user' && (message.role !== 'assistant' || userText !== undefined)) continue;
       const body = userText ?? contentText(message.content);
       if (body.trim()) rows.push(Number(insert.run(body.replaceAll(hitMarker, ' '), messageId(entry, index)).lastInsertRowid));

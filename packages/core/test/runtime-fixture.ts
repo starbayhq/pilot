@@ -1,8 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 import { createRuntime, type PilotRuntime, type RuntimeOptions } from '../src/index.ts';
+import * as schedule from '../src/routine-schedule.ts';
 
 export function runtimeFixture(defaults: Partial<RuntimeOptions>) {
   const roots: string[] = [];
@@ -23,4 +24,18 @@ export function runtimeFixture(defaults: Partial<RuntimeOptions>) {
 
 export function onceIn(ms: number) {
   return { kind: 'once' as const, timezone: 'UTC', localTime: new Date(Date.now() + ms).toISOString().slice(0, -1) };
+}
+
+/** Ends every wait between provider attempts at once, by moving the wall clock past it. Call before opening a runtime. */
+export function skipRetryWaits() {
+  const { wallClockTimer } = schedule;
+  const { now } = Date;
+  let skipped = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + skipped);
+  const timer = vi.spyOn(schedule, 'wallClockTimer').mockImplementation((callback, delayMs, options) => {
+    if (options.background) return wallClockTimer(callback, delayMs, options);
+    const due = Date.now() + delayMs;
+    return wallClockTimer(() => { skipped += Math.max(0, due - Date.now()); callback(); }, 0, options);
+  });
+  return { [Symbol.dispose]() { clock.mockRestore(); timer.mockRestore(); } };
 }

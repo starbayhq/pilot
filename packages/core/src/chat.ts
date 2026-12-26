@@ -1,5 +1,8 @@
 import type { Context } from '@earendil-works/chord/context';
-import { defineDoc, type AgentState, type ConversationId, type SubmissionId, type TaskId, type ToolExecutionApi, type ToolRegistration, type Tx } from '@earendil-works/pi-durable';
+import {
+  CompactionEntry, defineDoc, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
+  type ToolExecutionApi, type ToolRegistration, type Tx
+} from '@earendil-works/pi-durable';
 import type { WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import type { Worker } from './workers.ts';
@@ -39,8 +42,10 @@ export function revealControls(agent: AgentState, tools: readonly ToolRegistrati
   }
 }
 
+export type Steer = { id: SubmissionId; text: string; lost?: true };
+
 export type InteractiveRun = {
-  /** Up to four placed user inputs, excluding synthetic Resume messages. */
+  /** Up to four placed user inputs, excluding Resume messages that carry no text from the user. */
   inputs: SubmissionId[];
   /** First input of a continuation, whether Resume or a reply to a question. */
   continuationId?: SubmissionId;
@@ -79,12 +84,22 @@ export type Metadata = WorkspacePin & {
   replyGraceMs?: number;
   /** The run whose last provider request was reserved for a text response. */
   closeoutRun?: TaskId;
+  /** A failed summary that is worth repeating, because the model or its thinking level has changed since. */
+  retrySummary?: TaskId;
+  /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since. */
+  steers?: Steer[];
 };
 export const Chat = defineDoc<Metadata>({
   kind: 'pilot.chat', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
   initial: () => ({ title: 'New conversation', archived: false, createdAt: 0, deadline: 0 }),
   checkpointWhen: () => true
 });
+
+export function keepSteers(meta: Metadata, keep: (steer: Steer) => boolean) {
+  const steers = meta.steers?.filter(keep);
+  if (steers?.length) meta.steers = steers;
+  else delete meta.steers;
+}
 
 // Pi forks can inherit our tools and hooks without belonging to Pilot. tx.doc would create a chat.
 export async function requireToolChat(api: ToolExecutionApi, ctx: Context) {
@@ -95,4 +110,12 @@ export const delegationTask = 'pilot.delegated-task';
 export async function delegateParentId(tx: Tx, id: ConversationId) {
   const owner = (await tx.conversation(id))?.owner;
   if (owner && (await tx.task(owner.taskId))?.kind === delegationTask) return owner.conversationId;
+}
+
+export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId): Promise<EntryRecord | undefined> {
+  // A background summary can finish after a reply and append its own entry.
+  const query = { conversationId, minEntryId };
+  let page = await tx.scanEntries(query, 1);
+  while (page.next && CompactionEntry.is(page.items[0])) page = await tx.scanEntries(query, 1, page.next);
+  return page.items[0];
 }

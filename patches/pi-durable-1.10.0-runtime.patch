@@ -132,6 +132,38 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      await runtime.commit(async (tx) => {
          // Read before the first table write; only a failure uses it.
          const failure = retry ? undefined : await prepareFailure(tx, runtime);
+@@ -765,9 +781,7 @@
+     if (continues !== undefined) {
+         const user = { role: "user", content: continues, timestamp: runtime.now() };
+         await tx.appendEntry(UserEntry, conversationId, { model: [user] });
+-        // The continuation starts the run's turn count over: bounding `onYield` loops is the extension's job.
+-        if (live.run?.taskId === runtime.taskId)
+-            live.run.turns = 0;
++        // The run keeps its turn count, so `AgentState.maxTurns` bounds the continuation too.
+         handOver(live, runtime.taskId, await createGeneration(tx, conversationId));
+         delete live.generation;
+         return result;
+@@ -913,7 +927,7 @@
+ /**
+  * Whether an answer's `onYield` continuation is taken (spec §8.3), decided from the inbox before the final boundary
+  * places anything: only when it holds no user item, of which the boundary would select one, and no reset, which would
+- * otherwise run first. A continuation starts the turn count over.
++ * otherwise run first. A continuation keeps the turn count.
+  */
+ function takesContinuation(continuation, boundary) {
+     const items = boundary.inbox.items;
+diff --git a/dist/harness/live.d.ts b/dist/harness/live.d.ts
+--- a/dist/harness/live.d.ts
++++ b/dist/harness/live.d.ts
+@@ -116,7 +116,7 @@
+     taskId: TaskId;
+     /** The run's placed inputs, settled when it ends; `[]` once it answered and runs only its `afterRun` tasks. */
+     inputs: SubmissionId[];
+-    /** Tool rounds so far, which `AgentState.maxTurns` bounds; an `onYield` continuation starts the count over. */
++    /** Tool rounds so far, which `AgentState.maxTurns` bounds, also across an `onYield` continuation. */
+     turns: number;
+     /**
+      * The run's first entry: the first one the boundary that started it placed, a continue's the failed run's it
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts

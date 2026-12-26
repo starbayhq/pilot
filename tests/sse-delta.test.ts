@@ -204,7 +204,7 @@ it('restores generation backoff on reconnect after reopening SQLite and deletes 
     await app.runtime.submit(id, 'First request', 'one');
     const pending = await stream.until(s => !!s.retry);
     expect(pending.type).toBe('delta');
-    expect(pending.view.retry).toEqual({ from: now, at: now + 250, attempt: 1, reason: 'rate_limit' });
+    expect(pending.view.retry).toEqual({ from: now, at: now + 500, attempt: 1, reason: 'rate_limit' });
     await stream.close();
     await app.runtime.close();
     app = await host(undefined, options);
@@ -212,7 +212,7 @@ it('restores generation backoff on reconnect after reopening SQLite and deletes 
     stream = await connect();
     expect(await stream.until(() => true)).toEqual({ type: 'snapshot', view: pending.view });
 
-    vi.setSystemTime(now + 250);
+    vi.setSystemTime(now + 500);
     expect((await stream.until(s => !s.retry && s.status === 'running')).type).toBe('delta');
     release.resolve();
     expect((await stream.until(s => s.status === 'failed')).view).toMatchObject({ error: 'model error', failureReason: 'unknown' });

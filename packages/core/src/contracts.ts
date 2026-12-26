@@ -244,6 +244,8 @@ export interface ChatMessage extends HostedSearchMetadata {
   role: 'user' | 'assistant' | 'tool' | 'system';
   text: string;
   workspaceChange?: true;
+  /** Pilot asked the model to finish a reply that ended early. */
+  notice?: true;
   routineName?: string;
   workspaceName?: string;
   attachments?: MessageAttachment[];
@@ -258,6 +260,10 @@ export interface ChatMessage extends HostedSearchMetadata {
   /** The model hit its output limit. Pi skipped every tool call in this message. */
   outputLimited?: true;
   failed?: boolean;
+}
+/** The label of Resume, in the composer and in the transcript. `unanswered`: the request got no text and no tool result yet. */
+export function resumeLabel(unanswered?: boolean) {
+  return unanswered ? 'Try again' : 'Resume response';
 }
 /** Only these categories can describe provider or summarizer diagnostics in chat. */
 export const modelFailureReasons = {
@@ -285,7 +291,10 @@ export interface ConversationSnapshot extends ConversationSummary {
   contextWindow: { used: number; limit: number | null; source: 'reported' | 'estimated' };
   messages: ChatMessage[];
   status: 'idle' | 'running' | 'failed' | 'stopped';
+  /** The current step of a reply. Each tool round starts another step. */
   runId?: string;
+  /** The same for every step of one reply. */
+  responseId?: string;
   pendingQuestionId?: string;
   /** The first input stays stable across the run's tool rounds. */
   steering?: { inputId: string; queued: { id: string; text: string }[] };
@@ -296,6 +305,11 @@ export interface ConversationSnapshot extends ConversationSummary {
   lastCompactionFailure?: { taskId: string; trigger: CompactionTrigger; reason: ModelFailureReason };
   /** The interrupted run a top-level chat can resume. Used to deduplicate retries and reject stale requests. */
   resumableRunId?: string;
+  /** The resumable run failed before it had any text or tool result. */
+  unanswered?: true;
+  /** Accepted steering that no request included, because its run failed first. Resume sends it, except `earlier` messages:
+   * another run has started since. */
+  undelivered?: { id: string; text: string; earlier?: true }[];
   delegations?: (Delegation & { assignmentId: string })[];
   partial: string;
   liveSearches?: WebSearchActivity[];

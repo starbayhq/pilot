@@ -207,7 +207,7 @@ catalogs:
 
 patchedDependencies:
   '@earendil-works/pi-ai@1.10.0': 704e44886e9f664d324b38424c848c1a31611ee424f96df938aaf3ecb30c926f
-  '@earendil-works/pi-durable@1.10.0': 20cc7d76ce0d0a54fd4b7f8983127cad83bfa36cc900c3228ed220a7b38e4712
+  '@earendil-works/pi-durable@1.10.0': 1ee9247a1b816547453da89ecd371abd93fa95bbbc3b9e1340a273e85e5ea405
 
 importers:
 
@@ -218,7 +218,7 @@ importers:
         version: 1.10.0(patch_hash=704e44886e9f664d324b38424c848c1a31611ee424f96df938aaf3ecb30c926f)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-durable':
         specifier: 'catalog:'
-        version: 1.10.0(patch_hash=20cc7d76ce0d0a54fd4b7f8983127cad83bfa36cc900c3228ed220a7b38e4712)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
+        version: 1.10.0(patch_hash=1ee9247a1b816547453da89ecd371abd93fa95bbbc3b9e1340a273e85e5ea405)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-schema':
         specifier: 'catalog:'
         version: 1.10.0
@@ -248,7 +248,7 @@ importers:
         version: 1.10.0(patch_hash=704e44886e9f664d324b38424c848c1a31611ee424f96df938aaf3ecb30c926f)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-durable':
         specifier: 'catalog:'
-        version: 1.10.0(patch_hash=20cc7d76ce0d0a54fd4b7f8983127cad83bfa36cc900c3228ed220a7b38e4712)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
+        version: 1.10.0(patch_hash=1ee9247a1b816547453da89ecd371abd93fa95bbbc3b9e1340a273e85e5ea405)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-schema':
         specifier: 'catalog:'
         version: 1.10.0
@@ -269,7 +269,7 @@ importers:
         version: 1.10.0
       '@earendil-works/pi-durable':
         specifier: 'catalog:'
-        version: 1.10.0(patch_hash=20cc7d76ce0d0a54fd4b7f8983127cad83bfa36cc900c3228ed220a7b38e4712)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
+        version: 1.10.0(patch_hash=1ee9247a1b816547453da89ecd371abd93fa95bbbc3b9e1340a273e85e5ea405)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-mcp':
         specifier: 'catalog:'
         version: 1.10.0
@@ -1850,7 +1850,7 @@ snapshots:
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.10.0(patch_hash=20cc7d76ce0d0a54fd4b7f8983127cad83bfa36cc900c3228ed220a7b38e4712)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)':
+  '@earendil-works/pi-durable@1.10.0(patch_hash=1ee9247a1b816547453da89ecd371abd93fa95bbbc3b9e1340a273e85e5ea405)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)':
     dependencies:
       '@earendil-works/chord': 1.10.0(ws@8.23.0)
       '@earendil-works/pi-ai': 1.10.0(patch_hash=704e44886e9f664d324b38424c848c1a31611ee424f96df938aaf3ecb30c926f)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)

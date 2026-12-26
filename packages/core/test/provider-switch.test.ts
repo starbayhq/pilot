@@ -1,6 +1,8 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
+import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
@@ -168,4 +170,40 @@ it.each(['chat', 'completed delegate'])('waits for a background summary in the %
     expect(state.compactions).toBeUndefined();
   });
   expect(a.state.callCount).toBe(before);
+});
+
+it('summarizes a long chat for a model with a smaller context window', async () => {
+  const model = { id: 'shared', maxTokens: 32_000 };
+  const a = fauxProvider({ provider: 'alpha', models: [{ ...model, contextWindow: 1_000_000 }] });
+  const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: 64_000 }] });
+  vi.spyOn(api, 'apiProviders').mockResolvedValue([a.provider, b.provider]);
+  const summaries: string[] = [];
+  const reply: FauxResponseFactory = ({ messages }, options, _state, { contextWindow }) => {
+    const tokens = messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
+    if (tokens + (options?.maxTokens ?? 0) > contextWindow) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '400 prompt is too long' });
+    if (!getCurrentSystemPrompt(messages).includes('context summarization assistant')) return done();
+    summaries.push(contentText(messages.at(-1)!.content));
+    return done('Saved summary.');
+  };
+  a.setResponses(Array(12).fill(reply));
+  b.setResponses(Array(4).fill(reply));
+  const runtime = await open();
+  const { id } = await runtime.create();
+  const send = async (text: string) => {
+    await runtime.submit(id, text, text.slice(0, 20));
+    return vi.waitFor(async () => {
+      const state = await runtime.get(id);
+      expect([state.status, state.compactions]).toEqual(['idle', undefined]);
+      return state;
+    });
+  };
+  for (let n = 1; n <= 12; n++) await send(`File ${n}: ` + 'word '.repeat(6500));
+  expect(summaries).toEqual([]);
+  await runtime.configure(id, { model: second, expectedModel: first });
+  expect((await send('Continue')).messages.at(-1)?.text).toBe('Done');
+  expect(summaries).toHaveLength(1);
+  // The original request and the newest files keep their full text. The files between them are shortened.
+  const lengths = summaries[0].split(/File \d+: /).slice(1).map(text => text.length);
+  expect(lengths.map(length => length > 30_000)).toEqual([true, ...Array(5).fill(false), true, true, true]);
+  expect(summaries[0].match(/characters omitted/g)).toHaveLength(5);
 });

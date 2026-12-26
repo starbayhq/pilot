@@ -10,6 +10,8 @@ import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import { createRuntime, type PilotRuntime, type RuntimeOptions } from '../src/index.ts';
 import * as schedule from '../src/routine-schedule.ts';
+import { manualClock } from '../../../tests/manual-clock.ts';
+import { skipRetryWaits } from './runtime-fixture.ts';
 
 const nativeFetch = globalThis.fetch;
 const item = { type: 'message', id: 'msg_1', role: 'assistant', content: [] };
@@ -31,11 +33,16 @@ function answer(res: ServerResponse, deepseek = false, content = 'Second attempt
       { type: 'response.completed', response: { status: 'completed', output: [done] } }));
 }
 
+function fail(res: ServerResponse, status: number, headers: Record<string, string> = {}) {
+  res.writeHead(status, { ...headers, 'content-type': 'application/json' });
+  res.end(JSON.stringify({ error: { message: 'Unavailable' } }));
+}
+
 let runtime: PilotRuntime | undefined;
 let dataDir: string;
 let server: ReturnType<typeof createServer>;
 let reply: (res: ServerResponse, attempt: number) => void;
-let requests: { method?: string; path?: string; body: Record<string, unknown> }[];
+let requests: { at: number; method?: string; path?: string; body: Record<string, unknown> }[];
 
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'pilot-generation-'));
@@ -43,7 +50,7 @@ beforeEach(async () => {
   server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    requests.push({ method: req.method, path: req.url, body: JSON.parse(body) });
+    requests.push({ at: Date.now(), method: req.method, path: req.url, body: JSON.parse(body) });
     res.setHeader('content-type', 'text/event-stream');
     reply(res, requests.length);
   });
@@ -67,12 +74,9 @@ afterEach(async () => {
 });
 
 it.each([
-  ['retry-after', '42'], ['retry-after', new Date(Date.now() + 3600_000).toUTCString()], ['retry-after-ms', '6000']
-])('stops at the durable retry budget for %s %s', async (header, value) => {
-  reply = res => {
-    res.writeHead(429, { [header]: value, 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: { message: 'Too many requests' } }));
-  };
+  ['retry-after', '61'], ['retry-after', new Date(Date.now() + 3600_000).toUTCString()], ['retry-after-ms', '61000']
+])('fails at once when the provider asks for a longer wait than Pilot allows, with %s %s', async (header, value) => {
+  reply = res => fail(res, 429, { [header]: value });
   runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', hostedSearchEnabled: true });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Try once', 'one');
@@ -80,12 +84,51 @@ it.each([
   expect(requests).toHaveLength(1);
 });
 
-it('keeps a retry delay across restart and isolates it from other chats', async () => {
+it('survives a provider outage of a minute after a tool round, running the tool once', async () => {
+  using _retries = skipRetryWaits();
+  const execute = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'Local result' }] }));
+  const tool = defineTool({ name: 'test_tool', description: 'Return a result', parameters: obj({}), execute });
+  const call = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: tool.name, arguments: '{}' };
   reply = (res, n) => {
-    if (n > 2) return answer(res);
-    res.writeHead(503, { 'Retry-After': n === 1 ? '3' : 'invalid', 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: { message: 'Unavailable' } }));
+    if (n === 1) return res.end(frames({ type: 'response.output_item.done', output_index: 0, item: call },
+      { type: 'response.completed', response: { status: 'completed', output: [call] } }));
+    if (Date.now() < requests[1].at + 60_000) return fail(res, 503);
+    answer(res);
   };
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', extensions: [defineExtension({ name: 'test.tools', tools: [tool] })] });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Use the local tool', 'one-input');
+  await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('idle'), { timeout: 4000 });
+  expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Second attempt');
+  expect(execute).toHaveBeenCalledOnce();
+  expect(requests).toHaveLength(9);
+});
+
+it('waits as long as Retry-After asks', async () => {
+  using _retries = skipRetryWaits();
+  reply = (res, n) => n === 1 ? fail(res, 429, { 'retry-after': '42' }) : answer(res);
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Later', 'one');
+  await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('idle'));
+  expect(requests).toHaveLength(2);
+  expect(requests[1].at - requests[0].at).toBeGreaterThanOrEqual(42_000);
+});
+
+it('ends the wait for a provider at the run deadline', async () => {
+  const clock = manualClock();
+  reply = res => fail(res, 503, { 'retry-after': '30' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', clock, runTimeoutMs: 60_000 });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Later', 'one');
+  await vi.waitFor(async () => expect((await runtime!.get(id)).retry).toBeDefined());
+  await clock.advance(60_000);
+  expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  expect(requests).toHaveLength(1);
+});
+
+it('keeps a retry delay across restart and isolates it from other chats', async () => {
+  reply = (res, n) => n > 2 ? answer(res) : fail(res, 503, { 'Retry-After': n === 1 ? '3' : 'invalid' });
   const options = { dataDir, openaiModel: 'gpt-5-mini' };
   runtime = await createRuntime(options);
   const a = await runtime.create();
@@ -257,7 +300,7 @@ it.each(['before output', 'after text', 'after OpenAI search', 'after DeepSeek s
     });
     if (early) expect(requests[1].body.input).toEqual(requests[0].body.input);
     if (hosted) expect(requests[0].body.tools).toContainEqual({ type: deepseek ? 'deepseek_web_search' : 'web_search' });
-    if (early || hosted) expect(settled.resumableRunId).toBeUndefined();
+    expect([!!settled.resumableRunId, !!settled.unanswered]).toEqual([!early, hosted]);
     expect(settled).toMatchObject(early ? { status: 'idle' } : { status: 'failed', error: 'model error' });
     expect(settled.messages.at(-1)).toMatchObject(early ? { text: 'Second attempt', failed: false }
       : { failed: true, calls: [], text: hosted ? '' : 'First words',
@@ -305,16 +348,17 @@ it('publishes the first text early, throttles later text and resumes after Stop'
   expect(JSON.stringify(input.filter(m => m.role === 'user'))).not.toContain('First words again');
 });
 
-it('uses the two durable retries when the stream repeatedly ends after empty framing', async () => {
+it('ends its retries when the stream repeatedly ends after empty framing', async () => {
+  using _retries = skipRetryWaits();
   reply = res => res.end(frames({ type: 'response.created', response: { id: 'resp_1' } }, added));
   runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('failed'), { timeout: 4000 });
-  expect(requests).toHaveLength(3);
-  expect((await runtime.get(id)).resumableRunId).toBeUndefined();
+  expect(requests).toHaveLength(8);
+  expect(await runtime.get(id)).toMatchObject({ resumableRunId: expect.any(String), unanswered: true });
   expect((await runtime.get(id)).messages.filter(m => m.role === 'assistant').map(m => [m.text, m.failed]))
-    .toEqual([['', true], ['', true], ['', true]]);
+    .toEqual(Array(8).fill(['', true]));
 });
 
 it('honors a search reported only in the failed response', async () => {

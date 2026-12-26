@@ -4,14 +4,16 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
   AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ToolTask, UserEntry, defineExtension, hook, section,
-  type ConversationId, type Harness, type LiveRun, type SubmissionId, type Tx
+  type ConversationId, type Cursor, type Harness, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
-import { Chat, type InteractiveRun } from './chat.ts';
+import { Chat, keepSteers, type InteractiveRun } from './chat.ts';
 import { modelFilename } from './attachments.ts';
-import { AttachmentMessage, type AttachmentData } from './view.ts';
+import { AttachmentMessage, ResumeMessage, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
+import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
+import { modelFailure } from './model-failure.ts';
 import { withRequestTime } from './request-time.ts';
 import { addSummaryCitations, citationNote, withCitations } from './search-metadata.ts';
 
@@ -26,7 +28,7 @@ export function questionInput({ api, provider, id }: Model<Api>, context: string
 }
 
 const resumePrompt = 'Continue the previous request from the saved results and the end of any interrupted reply. Do not repeat completed actions. Check the workspace before retrying an interrupted action.';
-export function followUpInput(partial?: AssistantMessage, prompt: UserMessage['content'] = resumePrompt) {
+export function followUpInput(partial: AssistantMessage | undefined, prompt: UserMessage['content']) {
   if (!partial) return prompt;
   const tail = contentText(partial.content).slice(-messageLimit / 2).toWellFormed();
   const excerpt = tail + citationNote(partial, tail);
@@ -34,6 +36,11 @@ export function followUpInput(partial?: AssistantMessage, prompt: UserMessage['c
   const { api, provider, model, timestamp } = partial;
   const draft: Draft = { type: 'text', text: '[Interrupted reply]\n' + excerpt, interrupted: { api, provider, model, timestamp } };
   return typeof prompt === 'string' ? [draft, { type: 'text' as const, text: prompt }] : [draft, ...prompt];
+}
+
+/** The request to continue a run that ended early, with steering that no request included. */
+export function resumeInput(partial: AssistantMessage | undefined, steers: readonly string[]) {
+  return followUpInput(partial, [resumePrompt, ...steers.length ? ['The user also sent this during the interrupted reply:', ...steers] : []].join('\n\n'));
 }
 
 function assistantContext(source: Source, text: string): AssistantMessage {
@@ -85,13 +92,16 @@ function modelMessages(messages: readonly Message[], project: (message: Message)
 function summaryToolResult(message: Message): Message {
   if (message.role !== 'toolResult') return message;
   const limit = 2000;
-  const side = (limit - 50) / 2; // Leave room for the omission notice.
   const output = contentText(message.content);
   if (!message.isError && output.length <= limit) return message;
   const text = message.isError ? `[${message.toolName} failed]\n${output}` : output;
-  const excerpt = text.length <= limit ? text
-    : `${text.slice(0, side)}\n[... ${text.length - 2 * side} characters omitted ...]\n${text.slice(-side)}`.toWellFormed();
-  return { ...message, content: [{ type: 'text', text: excerpt }] };
+  return { ...message, content: [{ type: 'text', text: excerpt(text, limit) }] };
+}
+
+function summarySource(messages: readonly Message[]) {
+  const source = modelMessages(messages, summaryToolResult);
+  addSummaryCitations(source);
+  return source;
 }
 
 const instructionHeader = 'Earlier user messages in this run, oldest first. Follow later corrections. Do not repeat completed actions.';
@@ -149,7 +159,8 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
     if (message?.role !== 'user') break;
     const reply = QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1];
     const text = reply && reply.type === 'text' ? reply.text
-      : AttachmentMessage.is(entry) ? entry.data.text : UserEntry.is(entry) ? message.content : undefined;
+      : AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n')
+      : UserEntry.is(entry) ? message.content : undefined;
     if (typeof text !== 'string') break;
     const line = '\n\n' + new Date(message.timestamp).toISOString() + '\n' + text;
     remaining -= Buffer.byteLength(line);
@@ -166,6 +177,18 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
     context = line + context;
   }
   if (context || exchanges.length) return { text: instructionHeader + context, exchanges };
+}
+
+// A reply cut off with visible text stays as it is, because a routine or a parent task reads only the last message.
+function unfinishedNotice(reply: AssistantMessage): Notice | undefined {
+  const cut = reply.stopReason === 'length' && reply.content.some(block => block.type === 'toolCall');
+  if (!cut && !isEmptyReply(reply)) return;
+  const [problem, notice] = cut
+    ? ['Your last reply reached the output limit inside a tool call, so the call did not run. Make the call again with less content, in several steps if needed.',
+      'The model’s tool call was cut off. Pilot asked it to send a shorter one.']
+    : ['Your last reply had no text. Finish the request and report the result, or say what stops you.',
+      'The model replied without text. Pilot asked it to finish.'];
+  return { type: 'text', notice, text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n' + problem };
 }
 
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true) {
@@ -199,10 +222,22 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       })
     ],
     hooks: [hook(CompactionTask, {
-      beforeSummarize({ messages }) {
-        const summary = modelMessages(messages, summaryToolResult);
-        addSummaryCitations(summary);
-        return { messages: summary };
+      // A model that could not finish or read the last summary request would fail the same way again, and block the chat.
+      async beforeCompact({ messages }, api, ctx) {
+        const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
+        const failed = live?.compactionFailure;
+        if (!failed || !['incomplete_summary', 'context_limit'].includes(modelFailure(failed.error).reason)) return;
+        if ((await api.snapshot(Chat, api.conversationId, ctx))?.retrySummary === failed.taskId) return;
+        // Nothing waits for a background summary yet.
+        const waiting = live.compactions?.some(task => task.taskId === api.taskId && task.blocking);
+        return waiting ? { kind: 'summary', summary: historyExcerpt(summarySource(messages)) } : { kind: 'decline' };
+      },
+      async beforeSummarize({ messages }, api, ctx) {
+        const source = summarySource(messages);
+        const { model } = (await api.snapshot(AgentDoc, api.conversationId, ctx)) ?? {};
+        const window = model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
+        // The chat may have grown in a larger window than this model has. Leave room for the instructions and the summary.
+        return { messages: window ? shortenHistory(source, Math.max(window / 2, window - 16_384) * 3.5) : source };
       }
     }), hook(GenerationTask, {
       // Pi can continue after a hook fails. Restore roles before the budget lookup.
@@ -222,7 +257,8 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const available = maxTurns && run?.taskId === api.taskId ? Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run?.turns === 0) delete chat.closeoutRun;
           if (run && available !== undefined && available <= 0) chat.closeoutRun = run.taskId;
-          // An onYield continuation resets turns but keeps the same inputs. Check the compaction head instead.
+          keepSteers(chat, steer => !run?.inputs.includes(steer.id));
+          // A continuation keeps the same inputs. Check the compaction head instead of the turns.
           const earlier = chat.interactive && run?.taskId === api.taskId
             ? await earlierInstructions(tx, id, run, chat.interactive) : undefined;
           const limit = earlier && model ? api.models.getModel(model.provider, model.modelId)?.contextWindow : undefined;
@@ -276,6 +312,21 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       },
       afterResponse(message, { conversationId, taskId }) {
         if (message.stopReason === 'error') logModelFailure(conversationId, taskId, message.errorMessage);
+      },
+      // Nobody may be there to ask again. Pi drops this request when the user has queued a message of their own.
+      async onYield(reply, api, ctx) {
+        const notice = unfinishedNotice(reply);
+        const chat = notice && await api.snapshot(Chat, api.conversationId, ctx);
+        if (!chat || chat.closeoutRun === api.taskId) return;
+        const first = (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.first;
+        if (first === undefined) return;
+        // The saved request itself shows that this run has had one, so a crash cannot leave a record without the request.
+        for (let cursor: Cursor | undefined; ;) {
+          const page = await api.entries({ minEntryId: first }, transcriptPageSize, cursor, ctx);
+          if (page.items.some(entry => entry.model?.some(noticeText))) return;
+          if (!page.next) return { kind: 'continue', continue: [notice] };
+          cursor = page.next;
+        }
       }
     }), hook(ToolTask, {
       async beforeTool(_call, api, ctx) {
