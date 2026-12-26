@@ -16,8 +16,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const sent = (count: number) => vi.waitUntil(() => requests.length === count);
-const confirm = () => requests.at(-1)!.resolve(Response.json({ ok: true }));
-const refuse = (request = requests.at(-1)!) => request.resolve(Response.json({ error: 'Sign in again.' }, { status: 401 }));
+const answer = (index: number, status = 200) => requests[index].resolve(Response.json(status === 200 ? { ok: true } : { error: 'Not now.' }, { status }));
 
 /** `poll` lists results in two chats, the first of them at `messageId`. It returns whether the page takes them over. */
 function open() {
@@ -46,7 +45,7 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   expect(marks()).toEqual([undefined, undefined]);
   // A poll from before the server knew is out of date.
   const early = performance.now();
-  confirm();
+  answer(1);
   await vi.waitUntil(() => !poll('7.0', early));
   expect(marks()).toEqual([undefined, undefined]);
   // A prompt from before that position can fail later.
@@ -54,10 +53,15 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   expect(marks()).toEqual(['new', 'new']);
   const all = workspace.markAllRead();
   expect(marks()).toEqual([undefined, undefined]);
-  confirm();
+  // The owner hears about their own request only.
+  workspace.seen('2', '9.0');
+  await sent(4);
+  answer(3, 503);
+  answer(2);
   await all;
+  expect(workspace.error).toBe('');
   poll('5.0');
-  expect(marks()).toEqual(['new', 'new']);
+  expect(marks()).toEqual(['new', undefined]);
 });
 
 it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {
@@ -76,7 +80,7 @@ it('reports a result again that the server refused to take as read', async () =>
   const { workspace } = open();
   workspace.seen('1', '7.0');
   await sent(1);
-  refuse();
+  answer(0, 401);
   await vi.waitUntil(() => { workspace.seen('1', '7.0'); return requests.length === 2; });
 });
 
@@ -88,7 +92,7 @@ it('keeps Mark all read from before a new sign-in out of the new session', async
   poll();
   expect(marks()).toEqual(['new', 'new']);
   void workspace.markAllRead();
-  refuse(requests[0]);
+  answer(0, 401);
   await old;
   expect(workspace.error).toBe('');
   expect(marks()).toEqual([undefined, undefined]);

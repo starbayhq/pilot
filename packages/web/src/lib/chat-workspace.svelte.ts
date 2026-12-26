@@ -21,9 +21,9 @@ type ReadMark = { id: string; messageId: string; responseId?: string };
 export const entryOf = (messageId: string) => parseInt(messageId, 10);
 const covered = (marks: ReadMark[], id: string, messageId: string) =>
   marks.some(mark => mark.id === id && entryOf(messageId) <= entryOf(mark.messageId));
-// The page can close at any moment, and the request then still goes out.
+// The page can close at any moment, and the request then still goes out. One that hangs must not hold up the next.
 const reportRead = (chats: ReadMark[]) => request('conversations/read', {
-  method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chats })
+  method: 'POST', keepalive: true, signal: AbortSignal.timeout(30_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chats })
 });
 type Preview = { text: string; files: string[]; previousUser?: string; messageId?: string };
 
@@ -110,13 +110,15 @@ export class ChatWorkspace {
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
   #listed = $state.raw<[id: string, result: { messageId: string; mark: ChatMark }][]>([]);
-  // What the owner has read here and the server has yet to confirm. Those results need no mark meanwhile.
-  #unconfirmed = $state.raw<ReadMark[]>([]);
-  #unread = $derived(new Map(this.#listed.filter(([id, { messageId }]) => !covered(this.#unconfirmed, id, messageId))));
-  // How far each chat was on screen here.
+  // How far each chat was on screen here, and which of that the server has yet to confirm.
   #seen = new Map<string, ReadMark>();
+  #unconfirmed = $state.raw<ReadMark[]>([]);
   #reportTimer?: number;
-  #reporting?: Promise<unknown>;
+  #reporting = false;
+  // Requests of Mark all read that are on their way.
+  #clearing = $state.raw<ReadMark[]>([]);
+  // A result that waits for either needs no mark meanwhile.
+  #unread = $derived(new Map(this.#listed.filter(([id, { messageId }]) => !covered(this.#unconfirmed, id, messageId) && !covered(this.#clearing, id, messageId))));
   // When the server last confirmed a change to the list. A poll that left before can still show the old one.
   #confirmedAt = 0;
   #places = new Map<string, MessageTarget>();
@@ -210,7 +212,7 @@ export class ChatWorkspace {
     const mark = { id, messageId, ...(responseId && { responseId }) };
     this.#seen.set(id, mark);
     // It says all that an earlier place in this chat does, even if a request with that one is on its way.
-    this.#unconfirmed = [...this.#unconfirmed.filter(old => !covered([mark], old.id, old.messageId)), mark];
+    this.#unconfirmed = [...this.#unconfirmed.filter(old => old.id !== id), mark];
     // Several messages can come into view at once. One request reports the last of them.
     this.#reportTimer ??= window.setTimeout(() => {
       this.#reportTimer = undefined;
@@ -218,41 +220,44 @@ export class ChatWorkspace {
     });
   }
   /**
-   * Tell the server what the owner has read, one request at a time. Each poll tries again what did not get there, for
-   * example after a lost connection. Resolves to the error that ended it, if any.
+   * Tell the server how far the owner has seen each chat, one request at a time. Each poll tries again what did not get
+   * there, for example after a lost connection.
    */
-  #report() {
-    if (this.#unconfirmed.length) this.#reporting ??= this.#sendRead();
-    return this.#reporting;
-  }
-  async #sendRead() {
+  async #report() {
+    if (this.#reporting) return;
     const session = this.#session;
-    let error: unknown;
+    this.#reporting = true;
     while (this.#unconfirmed.length) {
       const marks = this.#unconfirmed.slice(0, 100);
-      error = undefined;
-      try { await reportRead(marks); } catch (cause) { error = cause; }
-      if (session !== this.#session) return;
-      if (!error) {
-        this.#listed = this.#listed.filter(([id, { messageId }]) => !covered(marks, id, messageId));
-        this.#confirmedAt = performance.now();
-      } else if (error instanceof ApiError && error.status < 500) {
+      try {
+        await reportRead(marks);
+        if (session !== this.#session) return;
+        this.#confirm(marks);
+      } catch (cause) {
+        if (session !== this.#session) return;
+        if (!(cause instanceof ApiError) || cause.status >= 500) break;
         // The server would refuse them again. Seeing these results once more counts again.
         for (const { id } of marks) this.#seen.delete(id);
-      } else break;
+      }
       this.#unconfirmed = this.#unconfirmed.filter(mark => !marks.includes(mark));
     }
-    this.#reporting = undefined;
-    return error;
+    this.#reporting = false;
+  }
+  #confirm(marks: ReadMark[]) {
+    this.#listed = this.#listed.filter(([id, { messageId }]) => !covered(marks, id, messageId));
+    this.#confirmedAt = performance.now();
   }
   async markAllRead() {
+    const session = this.#session;
     const marks = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId }));
-    this.#unconfirmed = [...this.#unconfirmed, ...marks];
-    const error = await this.#report();
-    if (!error) return;
-    // The owner can try again. What has been on screen stays in line.
-    this.#unconfirmed = this.#unconfirmed.filter(mark => !marks.includes(mark));
-    this.report(error);
+    this.#clearing = [...this.#clearing, ...marks];
+    try {
+      await reportRead(marks);
+      if (session === this.#session) this.#confirm(marks);
+    } catch (cause) {
+      if (session === this.#session) this.report(cause);
+    }
+    this.#clearing = this.#clearing.filter(mark => !marks.includes(mark));
   }
 
   #reset(id = '') {
@@ -277,9 +282,10 @@ export class ChatWorkspace {
     this.rows = [];
     this.#marks.clear();
     this.#listed = [];
-    this.#unconfirmed = [];
-    this.#reporting = undefined;
     this.#seen.clear();
+    this.#unconfirmed = [];
+    this.#reporting = false;
+    this.#clearing = [];
     this.#places.clear();
     this.search = '';
     this.#outbox.clear();

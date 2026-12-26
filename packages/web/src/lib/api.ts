@@ -23,7 +23,8 @@ export async function request<T>(path: string, init: RequestInit, fallback = 'Re
   try {
     response = await fetch(apiPath(path), init);
   } catch (cause) {
-    if (init.signal?.aborted) throw cause;
+    // A request that ran out of time never got an answer. The caller stopped any other.
+    if (init.signal?.aborted && init.signal.reason?.name !== 'TimeoutError') throw cause;
     throw new Error('Could not reach Pilot.', { cause });
   }
   if (!response.ok) {
