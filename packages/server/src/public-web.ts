@@ -182,10 +182,10 @@ export const publicWebExtension: HostExtension = {
     }),
     defineTool({
       name: 'read_url',
-      description: 'Send a public HTTPS URL to Jina Reader only when results and built-in tools lack content. Returns URL, untrusted Markdown and truncation flag.',
-      parameters: obj({ url: str({ minLength: 1, maxLength: maxUrlLength }) }),
+      description: 'Send a public HTTPS URL to Jina Reader only when results and built-in tools lack content. Returns URL and untrusted Markdown, with nextOffset if the page goes on. Pass that as offset for the next part.',
+      parameters: obj({ url: str({ minLength: 1, maxLength: maxUrlLength }), offset: opt(int({ minimum: 0 })) }),
       replay: 'unsafe',
-      async execute({ url }, _api, ctx) {
+      async execute({ url, offset = 0 }, _api, ctx) {
         const source = publicUrl(url);
         if (!source) throw new Error('Supply a public HTTPS URL with a DNS name and no embedded credentials.');
         const { body, contentType } = await publicWebRequest('Jina Reader', 'https://r.jina.ai/' + source, {
@@ -195,9 +195,11 @@ export const publicWebExtension: HostExtension = {
         if ((contentType && contentType !== 'text/plain' && contentType !== 'text/markdown') || !content.trim()) {
           throw new Error('Jina Reader could not extract this public page.');
         }
-        return boundedJsonToolResult(Math.min(content.length, maxPageChars), end => ({
-          url: source, content: prefixOf(content, end), truncated: end < content.length
-        }));
+        const rest = content.slice(offset);
+        return boundedJsonToolResult(Math.min(rest.length, maxPageChars), end => {
+          const part = prefixOf(rest, end);
+          return { url: source, content: part, ...(part.length < rest.length && { nextOffset: offset + part.length }) };
+        });
       }
     })
   ]

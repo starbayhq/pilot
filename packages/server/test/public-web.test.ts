@@ -176,7 +176,7 @@ it('sends a fragment-free URL to Jina Reader in a single keyless GET and bounds 
   const markdown = 'Title: Guide\n\nURL Source: https://docs.example.org/start\n\nMarkdown Content:\n# Guide\n\n';
   request.mockResolvedValue(new Response(markdown + 'p'.repeat(26_000)));
   await expect(invoke('read_url', { url: url + '#getting-started' })).resolves.toEqual({
-    url, content: markdown + 'p'.repeat(24_000 - markdown.length), truncated: true
+    url, content: markdown + 'p'.repeat(24_000 - markdown.length), nextOffset: 24_000
   });
   expect(request).toHaveBeenCalledTimes(1);
   expect(request).toHaveBeenCalledWith('https://r.jina.ai/' + url, {
@@ -189,7 +189,7 @@ it('keeps Jina metadata inside the extracted text and the requested URL separate
   const url = 'https://docs.example.org/start';
   const content = 'Title: Guide\n\nURL Source: https://other.example.org/\n\nPublished Time: 2026-06-01\n\nMarkdown Content:\n# Guide';
   request.mockResolvedValue(new Response(content, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } }));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content, truncated: false });
+  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content });
 });
 
 it.each(['text/html', 'application/json'])('rejects an unexpected %s response from Jina without quoting it', async contentType => {
@@ -287,18 +287,22 @@ it('keeps whole emoji at the Jina and Exa character limits', async () => {
   const page = 'x'.repeat(23_999), title = 'x'.repeat(255), excerpt = 'x'.repeat(1499);
   request.mockResolvedValueOnce(new Response(page + '🙂'))
     .mockResolvedValueOnce(Response.json(exaReply(exaHit(title + '🙂', url, 'Text: ' + excerpt + '🙂'))));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content: page, truncated: true });
+  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content: page, nextOffset: page.length });
   await expect(invoke('search_public_web', { query: 'guide' })).resolves.toEqual({
     results: [{ title, url, excerpt, truncated: true }]
   });
 });
 
-it('keeps exact-fit Jina JSON and flags clipping one byte over Pi’s limit', async () => {
+it('keeps exact-fit Jina JSON and goes on in a second part one byte over Pi’s limit', async () => {
   const url = 'https://docs.example.org/';
   const prefix = '中ह🙂\x01"\\'.repeat(2500);
-  const bytes = Buffer.byteLength(JSON.stringify({ url, content: prefix, truncated: false }));
+  const bytes = Buffer.byteLength(JSON.stringify({ url, content: prefix }));
   const content = prefix + 'a'.repeat(50 * 1024 - bytes);
-  request.mockResolvedValueOnce(new Response(content)).mockResolvedValueOnce(new Response(content + 'a'));
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content, truncated: false });
-  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content, truncated: true });
+  request.mockResolvedValueOnce(new Response(content)).mockImplementation(async () => new Response(content + 'a'));
+  await expect(invoke('read_url', { url })).resolves.toEqual({ url, content });
+  const start = await invoke('read_url', { url }) as { content: string; nextOffset: number };
+  expect(Buffer.byteLength(JSON.stringify(start))).toBeGreaterThan(50 * 1024 - 8);
+  const end = await invoke('read_url', { url, offset: start.nextOffset }) as { content: string };
+  expect(end).toEqual({ url, content: expect.any(String) });
+  expect(start.content + end.content).toBe(content + 'a');
 });

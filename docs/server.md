@@ -96,7 +96,7 @@ The independent `pilot.public-web` extension is also enabled by default. Its `re
 
 Neither tool asks for approval, and both can carry data out. The model chooses the URL or query, so a page or file that misleads it could have it put text from the chat into an address that someone else controls. The approvals for hidden files and service logs let you keep the secrets in them out of the chat in the first place. Visible project files have no such check. To close this path for one chat or for new chats in a project, [turn its web access off](using-pilot.md#keep-a-chat-off-the-web). To close it everywhere, put `pilot.public-web` in `extensions.disabled`.
 
-Both tools keep their JSON output within Pi’s 50 KiB limit. Pilot marks shortened pages and excerpts with `truncated: true`. If the full search results exceed the limit, Pilot keeps the highest-ranked results that fit and sets the same flag on the list.
+Both tools keep their JSON output within Pi’s 50 KiB limit. Pilot marks shortened excerpts with `truncated: true`. A page that goes on comes with `nextOffset`, and the model can fetch it again to read on from there. If the full search results exceed the limit, Pilot keeps the highest-ranked results that fit and sets the same flag on the list.
 
 Pilot selects the search backend for each model request. When the model and request settings support hosted search, Pilot withholds Exa. A hosted search error does not resend the query to Exa. For models or settings without hosted search, Pilot offers Exa.
 
