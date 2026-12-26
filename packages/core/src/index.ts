@@ -1224,9 +1224,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // This chat's summary can be older than the tool.
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
-      // Telegram, which sends no request ID, delivers the reply there. A routine whose time comes again after the clock
-      // went back gets its old receipt and starts no run.
-      if (draft.requestId && (await tx.doc(LiveDoc, conv.id)).run) await expectResult(tx, conv.id, id);
+      // Telegram, which sends no request ID, delivers the reply there.
+      if (draft.requestId) await expectResult(tx, conv.id, id);
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];
@@ -1262,14 +1261,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (closed || drain.stopping) return null;
     return async (tx, item, scheduledAt, byOwner) => {
       const { place, meta } = await admission(tx, conv);
+      const requestId = `routine:${item.id}:${scheduledAt}${byOwner ? ':now' : ''}`;
+      // The same time can come again after the clock went back. The prompt has run then, and the chat has moved on.
+      const prior = await tx.submissionByRequest(conv.id, requestId);
+      if (prior) return prior.id;
       const pin = item.workspace;
       // An unpinned standalone routine must never inherit a later workspace or its approvals.
       if (pin ? pin.location !== 'none' && !boundWorkspace(pin) : meta.location !== undefined) {
         throw new RuntimeError(409, 'The original routine workspace is unavailable.');
       }
       const previousWorkspace = pin?.workspaceRevision === meta.workspaceRevision ? undefined : pin;
-      return place({ content: item.prompt,
-        requestId: `routine:${item.id}:${scheduledAt}${byOwner ? ':now' : ''}`,
+      return place({ content: item.prompt, requestId,
         entry: { kind: RoutineMessage.kind, data: { routineId: item.id, name: item.name, scheduledAt,
           ...(previousWorkspace?.location && { workspaceName: workspaceName(previousWorkspace.location, previousWorkspace.project) }) } }
       }, previousWorkspace);

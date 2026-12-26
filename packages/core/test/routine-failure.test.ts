@@ -136,6 +136,20 @@ it('keeps a failure from the middle of a reply, also if the owner stops that rep
   }
 });
 
+it('changes nothing in the chat when the time of a routine comes again after the clock went back', async () => {
+  const { runtime } = await workspace({ mockResponse: ({ messages }) => JSON.stringify(messages).includes('Plan it')
+    ? fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }) : fauxAssistantMessage('OK') });
+  const { id } = await runtime.create({ location: 'local' });
+  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockReturnValue({ scheduledAt: Date.now(), nextRunAt: null });
+  await due(runtime, id, 'Morning');
+  await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
+  const asked = await settled(runtime, id);
+  await runtime.read([{ id, messageId: asked.pendingQuestionId! }]);
+  await due(runtime, id, 'Morning');
+  expect(await runtime.get(id)).toMatchObject({ messages: asked.messages, pendingQuestionId: asked.pendingQuestionId });
+  expect(await unread(runtime)).toEqual([]);
+});
+
 /** Let `count` one-off routines fail at once, so that they fill the end of the chat. */
 async function pileUp(runtime: PilotRuntime, machine: { online: boolean }, id: string, count = transcriptPageSize + 1) {
   machine.online = false;
