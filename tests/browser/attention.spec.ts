@@ -156,6 +156,15 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     expect(await unread()).toBe(1);
     await page.evaluate(() => { document.body.querySelector<HTMLDialogElement>(':scope > dialog')!.close(); });
     await expect.poll(unread).toBe(0);
+    // An open panel leaves the page usable, but on a phone it covers the end of the chat.
+    await page.getByRole('button', { name: /^Context window/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Context window' })).toBeVisible();
+    await other.say(id, 'Work');
+    await expect(page.getByText('All done.', { exact: true })).toHaveCount(4);
+    await refresh(page);
+    expect(await unread()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(unread).toBe(0);
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Long']);
   });
@@ -173,6 +182,7 @@ test('remembers a reply that was read before any poll listed it', async ({ page,
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Notes: New reply', '# Today', 'Report']);
 
     // The page asks for nothing while another device finishes a reply here, and the reader only looks in for a moment.
+    // They can close the page before the next poll, so the server hears of it at once.
     await page.route('**/conversations/activity', route => route.abort());
     await list(page).getByRole('link', { name: /^Notes/ }).click();
     await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
@@ -180,12 +190,28 @@ test('remembers a reply that was read before any poll listed it', async ({ page,
     await openList(page, isMobile);
     await list(page).getByRole('link', { name: /^Report/ }).click();
     await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
+    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+
+    // Without a connection it hears of it later, and a newer reply does not get in the way.
+    await page.route('**/conversations/read', route => route.abort());
+    await other.say(report, 'Fail');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await openList(page, isMobile);
     await list(page).getByRole('link', { name: /^Notes/ }).click();
     await expect(page.getByText('All done.', { exact: true })).toHaveCount(1);
+    const [failure] = (await other.activity()).unread;
+    expect(failure).toMatchObject({ id: report, failed: true });
+    await expect(await page.request.post(`${host.url}api/v1/conversations/${report}/routines`, { headers: { Origin: new URL(host.url).origin },
+      data: { name: 'Morning', prompt: 'Work', schedule: soon() } })).toBeOK();
+    await expect.poll(async () => (await other.activity()).unread.filter(row => row.messageId !== failure.messageId).length).toBe(1);
+    await page.unroute('**/conversations/read');
     await page.unroute('**/conversations/activity');
-    await refresh(page);
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Report: New reply', '# Today', 'Notes']);
+    await list(page).getByRole('link', { name: /^Report/ }).click();
     await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+    await openList(page, isMobile);
+    await list(page).getByRole('link', { name: /^Notes/ }).click();
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Notes', 'Report']);
 

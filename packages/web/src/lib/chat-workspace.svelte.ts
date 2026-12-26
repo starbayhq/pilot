@@ -39,8 +39,6 @@ class ActiveConversation {
   busy = $state(false);
   current = $derived(this.transcript.snapshot);
   running = $derived(this.current?.status === 'running');
-  /** This stream showed a run or new messages that nobody has reported as read. */
-  replied = false;
   archived = $derived(!!this.current?.archived);
   latestUser = $derived(this.current?.messages.findLast(item => item.role === 'user')?.id);
   // Text-only deltas retain both arrays, so they need no new approval announcement.
@@ -105,10 +103,12 @@ export class ChatWorkspace {
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
   #unread = $state.raw<ReadonlyMap<string, { messageId: string; mark: ChatMark }>>(new Map());
-  // The last entry reported as read per chat. A poll that left before the report still lists it.
-  #read = new Map<string, number>();
-  // The last entry per chat that was on screen here, whether or not a poll had listed a result by then.
+  // The last entry per chat that was on screen here, and the last one that Mark all read covered. A poll that left before
+  // the server heard of either still lists the result.
   #seen = new Map<string, number>();
+  #marked = new Map<string, number>();
+  // Chats whose last entry on screen has yet to reach the server.
+  #unreported = new Set<string>();
   #places = new Map<string, MessageTarget>();
   hasUnread = $derived(this.#unread.size > 0);
   /** The chats that need the owner, most urgent first and then by the newest result. */
@@ -180,37 +180,47 @@ export class ChatWorkspace {
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    const seenHere = (row: ReadMark) => entryOf(row.messageId) <= (this.#seen.get(row.id) ?? 0);
-    const late = unread.filter(seenHere).map(row => row.id);
-    if (late.length) this.#reportSeen(late);
-    const results = unread.filter(row => !seenHere(row) && entryOf(row.messageId) > (this.#read.get(row.id) ?? 0));
+    const results = unread.filter(row => !this.#isRead(row));
     for (const row of results) if (!this.byId.has(row.id)) this.remember(row);
     this.#unread = new Map(results.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]));
+    this.#reportSeen();
   }
 
-  /** The end of the open chat is on screen. Report a result that ends there as read, so every device drops its mark. */
-  seen(messageId: string) {
-    const { active } = this;
-    this.#seen.set(active.id, Math.max(entryOf(messageId), this.#seen.get(active.id) ?? 0));
-    const result = this.#unread.get(active.id);
-    if (!active.replied && !(result && active.reached(result.messageId))) return;
-    active.replied = false;
-    this.#reportSeen([active.id]);
+  #isRead({ id, messageId }: ReadMark) {
+    return entryOf(messageId) <= Math.max(this.#seen.get(id) ?? 0, this.#marked.get(id) ?? 0);
   }
-  /** The next poll that still lists a result seen here reports it again, for example after a lost connection. */
-  #reportSeen(ids: string[]) {
-    void this.#markRead(ids.map(id => ({ id, messageId: this.#seen.get(id) + '.0' }))).catch(() => {});
+  #hideRead() {
+    this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => !this.#isRead({ id, messageId })));
   }
-  markAllRead() {
-    return this.#markRead([...this.#unread].map(([id, { messageId }]) => ({ id, messageId }))).catch(this.report);
+  /**
+   * The end of a chat is on screen, so every device can drop the mark of a result up to there. The last poll need not have
+   * listed it: the reply may be newer, and the page may close before the next poll.
+   */
+  seen(id: string, messageId: string) {
+    if (entryOf(messageId) <= (this.#seen.get(id) ?? 0)) return;
+    this.#seen.set(id, entryOf(messageId));
+    this.#unreported.add(id);
+    if (this.#unread.has(id)) this.#hideRead();
+    this.#reportSeen();
   }
-  async #markRead(chats: ReadMark[]) {
-    for (const { id, messageId } of chats) this.#read.set(id, entryOf(messageId));
-    this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => entryOf(messageId) > (this.#read.get(id) ?? 0)));
+  /** Each poll tries again what could not be reported, for example after a lost connection. */
+  #reportSeen() {
+    const ids = [...this.#unreported].slice(0, 100);
+    if (!ids.length) return;
+    const session = this.#session;
+    for (const id of ids) this.#unreported.delete(id);
+    api('conversations/read', 'POST', { chats: ids.map(id => ({ id, messageId: this.#seen.get(id) + '.0' })) }).catch(() => {
+      if (session === this.#session) for (const id of ids) this.#unreported.add(id);
+    });
+  }
+  async markAllRead() {
+    const chats = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId }));
+    for (const { id, messageId } of chats) this.#marked.set(id, entryOf(messageId));
+    this.#hideRead();
     try { await api('conversations/read', 'POST', { chats }); }
     catch (cause) {
-      for (const { id, messageId } of chats) if (this.#read.get(id) === entryOf(messageId)) this.#read.delete(id);
-      throw cause;
+      for (const { id } of chats) this.#marked.delete(id);
+      this.report(cause);
     }
   }
 
@@ -236,7 +246,9 @@ export class ChatWorkspace {
     this.rows = [];
     this.#marks.clear();
     this.#unread = new Map();
-    this.#read.clear();
+    this.#seen.clear();
+    this.#marked.clear();
+    this.#unreported.clear();
     this.#places.clear();
     this.search = '';
     this.#outbox.clear();
@@ -314,7 +326,6 @@ export class ChatWorkspace {
     const chat = this.active;
     const apply = (snapshot: ConversationSnapshot) => {
       this.#polled = false;
-      if (snapshot.status === 'running' || (chat.current && chat.current.messages.at(-1)?.id !== snapshot.messages.at(-1)?.id)) chat.replied = true;
       chat.transcript.apply(snapshot, !chat.follow);
       if (chat.accepted?.messageId && chat.reached(chat.accepted.messageId)) chat.accepted = undefined;
       // An updated stream can retire a form before the answer POST returns.

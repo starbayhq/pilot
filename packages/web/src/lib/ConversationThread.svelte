@@ -49,17 +49,17 @@
     });
   });
 
-  // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or
-  // below the part of the chat that the reader is at stays unread.
+  // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
+  // open panel, or below the part of the chat that the reader is at stays unread.
   let result = $derived(chat.snapshot && chat.snapshot.status !== 'running' ? chat.snapshot.messages.at(-1)?.id : undefined);
-  let dialogsClosed = $state(0);
+  let overlaysChanged = $state(0);
   function watchEnd(end: HTMLElement) {
-    void dialogsClosed;
+    void overlaysChanged;
     if (!onScreen || !result) return;
     const seen = result;
     // Each result gets a new observer, which first reports after layout. The margin is the space below the last message.
     const observer = new IntersectionObserver(entries => {
-      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal')) workspace.seen(seen);
+      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen);
     }, { root: end.parentElement, rootMargin: '0px 0px 15px' });
     observer.observe(end);
     return () => observer.disconnect();
@@ -244,7 +244,8 @@
   {#each child.artifacts ?? [] as artifact (artifact.id)}<WebArtifact {artifact}/>{/each}
 {/snippet}
 
-<svelte:document onclosecapture={() => dialogsClosed++}/>
+<!-- Dialogs and popovers belong to many components. Their events do not bubble. -->
+<svelte:document onclosecapture={() => overlaysChanged++} ontogglecapture={() => overlaysChanged++}/>
 
 <div class="thread-area">
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
