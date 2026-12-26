@@ -5,7 +5,7 @@
     managed?: true;
     bot?: string;
     account?: string;
-    /** Why the bot receives no questions. */
+    /** Why messages do not get through. */
     problem?: string;
     attempt?: { id: string; bot: string; url: string; error?: string };
   }
@@ -27,6 +27,7 @@
   let status = $derived(runtime.telegram);
   let attempt = $derived(status?.attempt);
   let waiting = $derived(!!attempt && !attempt.error);
+  let setup = $derived(!!status && !status.connected && !waiting);
   let command = $derived(attempt && '/start ' + new URL(attempt.url).searchParams.get('start'));
 
   async function update(action: 'refresh' | 'start' | 'cancel' | 'disconnect' = 'refresh') {
@@ -87,7 +88,7 @@
       <button class="primary" disabled={busy} onclick={() => dialog.close()}>Done</button>
     </div>
   {:else if attempt && waiting}
-    <p>Open your bot and press <strong class="inline">Start</strong>. The link works once, so do not share it.</p>
+    <p>Open your bot with your own Telegram account and press <strong class="inline">Start</strong>. Whoever uses the link first can give Pilot tasks, so do not share it.</p>
     <a class="continue" href={attempt.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open @{attempt.bot} ↗</a>
     <details>
       <summary>Telegram is on another device</summary>
@@ -96,7 +97,7 @@
     </details>
     <p role="status">Waiting for you in Telegram…</p>
     <button disabled={busy} onclick={() => update('cancel')}>Use another bot</button>
-  {:else if status}
+  {:else if setup}
     <p>Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you.</p>
     <ol class="steps">
       <li>
@@ -108,6 +109,7 @@
         <strong>Paste its token</strong>
         <p id="telegram-help">BotFather answers with a token. You can paste the whole message.</p>
         <form onsubmit={event => { event.preventDefault(); void update('start'); }}>
+          {#if error || attempt?.error}<p class="error" role="alert">{error || attempt?.error}</p>{/if}
           <label for="telegram-token">Bot token</label>
           <input id="telegram-token" type="password" bind:value={token} aria-describedby="telegram-help"
             autocomplete="off" spellcheck="false" disabled={busy} required />
@@ -115,12 +117,11 @@
         </form>
       </li>
     </ol>
-    {#if attempt?.error}<p class="error" role="alert">{attempt.error}</p>{/if}
     <p class="note">Messages go through Telegram’s servers. They give the chat’s title, which can be the start of what you asked, and leave out the reply. If you ask a question there, the answer goes the same way, and Pilot has it in full.</p>
   {:else if !error}
     <p role="status">Loading…</p>
   {/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error && !setup}<p class="error" role="alert">{error}</p>{/if}
 </dialog>
 
 <style>
