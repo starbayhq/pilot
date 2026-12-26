@@ -201,7 +201,7 @@
     .settings { width:100%; }
     .settings[open] { height:min(32rem,calc(100dvh - 2.5rem)); }
     .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
-    [role="tablist"] { flex-direction:row; gap:0; padding:0 .5rem; border:0; border-bottom:1px solid var(--line); }
+    [role="tablist"] { flex-flow:row wrap; gap:0; padding:0 .5rem; border:0; border-bottom:1px solid var(--line); }
     [role="tab"] { flex:1; min-height:44px; text-align:center; padding:.5rem .2rem; border:0; border-bottom:2px solid transparent; }
     [role="tabpanel"] { padding:1rem 1.1rem calc(1rem + var(--dialog-bottom,0px)); }
   }

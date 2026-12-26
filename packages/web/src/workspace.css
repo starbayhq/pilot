@@ -307,6 +307,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     textarea::placeholder { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
     .runtime-chip { flex:none; max-width:10.5rem; }
     .send-controls { flex-wrap:nowrap; }
+    /* With large text, Stop and Steer get a row of their own before the field becomes too narrow to read. */
+    &:has(.stop) { flex-wrap:wrap; textarea { flex-basis:3.5rem; } }
     &:has(textarea:placeholder-shown) .primary.send, .schedule { display:none; }
     &:has(.stop):has(textarea:not(:placeholder-shown)) .attach-files { display:none; }
     @container (max-width:36rem) {
