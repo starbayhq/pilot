@@ -4,6 +4,7 @@ import { defineExtension } from '@earendil-works/pi-durable';
 import { expect, it, vi } from 'vitest';
 import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
+import { transcriptPageSize } from '../src/view.ts';
 import { onceIn, runtimeFixture } from './runtime-fixture.ts';
 
 const { open } = runtimeFixture({ delegationEnabled: false });
@@ -156,3 +157,44 @@ it('keeps a failure from the middle of a reply, also if the owner stops that rep
     expect(await unread(runtime)).toEqual([{ messageId: stopped ? failure.messageId : messages.at(-1)!.id, failed: true }]);
   }
 });
+
+it('keeps questions and Resume behind more failures than a page of the chat holds', async () => {
+  const mockResponse = vi.fn()
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }))
+    .mockReturnValueOnce(fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }))
+    .mockReturnValueOnce(fauxAssistantMessage('Cut', { stopReason: 'length' }));
+  const { runtime, machine } = await workspace({ mockResponse });
+  const { id } = await runtime.create({ location: 'local' });
+  const names = Array.from({ length: transcriptPageSize + 1 }, (_, i) => 'Routine ' + i);
+  async function fail() {
+    machine.online = false;
+    const schedule = onceIn(400);
+    const known = await runtime.routines.list(id);
+    await Promise.all(names.map((name, i) => known.length ? runtime.routines.edit(id, known[i].id, { name: known[i].name, prompt: 'Check.', schedule })
+      : runtime.routines.create(id, { name, prompt: 'Check.', schedule })));
+    await vi.waitUntil(async () => (await runtime.routines.list(id)).every(item => item.state === 'finished'), { timeout: 8000 });
+    machine.online = true;
+    const state = await runtime.get(id);
+    expect(state.messages.every(message => message.role === 'system')).toBe(true);
+    return state;
+  }
+  await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
+  const asked = await settled(runtime, id);
+  expect(asked).not.toHaveProperty('pendingQuestion');
+  expect(await fail()).toMatchObject({ pendingQuestionId: asked.pendingQuestionId,
+    pendingQuestion: { id: asked.pendingQuestionId, questions: [{ question: 'Which format?' }] } });
+  expect((await runtime.activity()).asking).toMatchObject([{ id }]);
+
+  await runtime.answer(id, { questionId: asked.pendingQuestionId!, answers: ['PDF'] });
+  const failed = await settled(runtime, id);
+  expect(failed).toMatchObject({ status: 'failed', resumableRunId: expect.any(String) });
+  expect(failed).not.toHaveProperty('unanswered');
+  const later = await fail();
+  expect(later).toMatchObject({ status: 'failed', resumableRunId: failed.resumableRunId });
+  expect(later).not.toHaveProperty('unanswered');
+
+  await runtime.resume(id, failed.resumableRunId!);
+  const cut = await settled(runtime, id);
+  expect(cut.messages.find(message => message.text.startsWith('Try again'))).toBeUndefined();
+  expect(await fail()).toMatchObject({ status: 'idle', resumableRunId: cut.resumableRunId });
+}, 30_000);

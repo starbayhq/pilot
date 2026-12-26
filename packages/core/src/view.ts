@@ -210,7 +210,9 @@ function retrySchedule(retry: { from: number; at: number; error: string }): Retr
 export function snapshot(
   meta: Metadata, view: ConversationView, contextWindow: ConversationSnapshot['contextWindow'], workspace: WorkspaceStatus,
   approvalRequest: (meta: Metadata, slot: ToolSlot) => WorkspaceApprovalRequest | undefined, requests?: SpecialistRequests,
-  transcript = messages(view.entries), questionsEnabled = false
+  transcript = messages(view.entries), questionsEnabled = false,
+  /** The entries before the window if it holds nothing but asides. A question or a stopped reply can still wait there. */
+  earlier: readonly EntryRecord[] = []
 ): ConversationSnapshot {
   const live: LiveState = view.docs['pi.live'] ?? {};
   const input = meta.interactive && live.run?.inputs[0];
@@ -223,18 +225,19 @@ export function snapshot(
   const compactionFailure = live.compactionFailure;
   const partial = live.generation?.message;
   const { searches } = readSearchMetadata(partial);
-  const last = live.run ? undefined : view.entries.findLast(entry => !isAside(entry));
+  const recent = earlier.length ? [...earlier, ...view.entries] : view.entries;
+  const last = live.run ? undefined : recent.findLast(entry => !isAside(entry));
   const resumable = !view.conversation.owner && !meta.archived && resumableTask(meta, live, last);
   const lost = undelivered(meta, live);
   const question = questionsEnabled && last && !failure && !meta.archived && !meta.switchedSinceRun
     && !meta.closeoutRun && meta.interactive && !view.conversation.owner && last.model?.[0]?.role === 'toolResult'
-    && last.model[0].toolName === questionTool && transcript.findLast(m => m.id === last.id + '.0');
+    && last.model[0].toolName === questionTool && messages([last]).find(message => message.questions);
   return {
     ...summary(view.conversation.id, meta, view.docs['pi.agent'] as AgentState, workspace),
     messages: transcript, before: view.before, contextWindow,
     status: live.run ? 'running' : error ? 'failed' : reason === 'aborted' ? 'stopped' : 'idle',
     ...(live.run && { runId: String(live.run.taskId), responseId: String(live.run.first ?? live.run.taskId) }),
-    ...(question && question.questions && { pendingQuestionId: question.id }),
+    ...(question && { pendingQuestionId: question.id, ...(earlier.includes(last) && { pendingQuestion: question }) }),
     ...(input && { steering: { inputId: String(input), queued: (inbox?.items ?? []).flatMap(item =>
       item.mode === 'steer' && typeof item.content === 'string' ? [{ id: String(item.id), text: item.content }] : []) } }),
     ...(generation?.retry && { retry: { attempt: generation.attempt, ...retrySchedule(generation.retry) } }),
@@ -243,7 +246,7 @@ export function snapshot(
     })) }),
     ...(compactionFailure && { lastCompactionFailure: { taskId: String(compactionFailure.taskId),
       trigger: compactionFailure.trigger, reason: modelFailure(compactionFailure.error).reason } }),
-    ...(resumable && { resumableRunId: String(resumable.taskId), ...(isUnanswered(live, view.entries) && { unanswered: true as const }) }),
+    ...(resumable && { resumableRunId: String(resumable.taskId), ...(isUnanswered(live, recent) && { unanswered: true as const }) }),
     ...(lost.length && { undelivered: lost.map(({ id, text, lost }) => ({ id: String(id), text, ...(lost && { earlier: true as const }) })) }),
     ...(meta.delegations?.length && { delegations: meta.delegations.map(task => {
       const approvals = task.stopping ? undefined : requests?.get(task.child);

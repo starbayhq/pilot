@@ -201,14 +201,22 @@ test('runs a routine now from its list', async ({ page, isMobile }) => {
   });
 });
 
-test('lists a routine that could not start, and says why in its chat', async ({ page, isMobile }) => {
+/** Options for a host whose only workspace is an SSH machine that can go offline. */
+function sshMachine() {
   const machine = { online: true };
   const tools = defineExtension({ name: 'test.workspace', tools: [] });
-  await withBrowserHost({ mockResponse: reply, extensions: [tools], workspaceApproval: { scope: 'machine', extensions: [tools.name], locations: {
+  const options: Parameters<typeof withBrowserHost>[0] = { mockResponse: reply, extensions: [tools], workspaceApproval: { scope: 'machine', extensions: [tools.name], locations: {
     settings: () => ({ revision: 1, enabled: ['ssh'], defaultLocation: 'ssh', defaultYolo: false, locations: [{ id: 'ssh' }] }),
     binding: id => id === 'ssh' && machine.online ? { scope: 'machine' } : undefined,
     save: async () => { throw new Error('Unexpected settings write.'); }
-  } } }, async host => {
+  } } };
+  return { machine, options };
+}
+const soon = (ms = 700) => ({ kind: 'once', timezone: 'UTC', localTime: new Date(Date.now() + ms).toISOString().slice(0, -1) });
+
+test('lists a routine that could not start, and says why in its chat', async ({ page, isMobile }) => {
+  const { machine, options } = sshMachine();
+  await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
     const headers = { Origin: new URL(host.url).origin };
     const create = async (title: string) => (await (await page.request.post(host.url + 'api/v1/conversations',
@@ -219,8 +227,7 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await page.goto(host.url + 'chats/' + other);
     await expect(page.getByRole('heading', { level: 1, name: 'Other' })).toBeVisible();
     await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: {
-      name: 'Morning', prompt: 'Check the trains.',
-      schedule: { kind: 'once', timezone: 'UTC', localTime: new Date(Date.now() + 500).toISOString().slice(0, -1) } } })).toBeOK();
+      name: 'Morning', prompt: 'Check the trains.', schedule: soon() } })).toBeOK();
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
     await list(page).getByRole('link', { name: /^Trains/ }).click();
@@ -230,5 +237,30 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Other', 'Trains']);
+  });
+});
+
+test('still asks a question that many failed routines have pushed out of the chat’s last page', async ({ page }) => {
+  const { machine, options } = sshMachine();
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    const headers = { Origin: new URL(host.url).origin };
+    const other = device(page, host);
+    const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Plan', location: 'ssh' } })).json();
+    await other.say(id, 'Ask');
+    machine.online = false;
+    const schedule = soon(3000);
+    await Promise.all(Array.from({ length: 26 }, async (_, i) => expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`,
+      { headers, data: { name: 'Routine ' + i, prompt: 'Check.', schedule } })).toBeOK()));
+    await page.goto(host.url + 'chats/' + id);
+    const line = page.getByText(/^Routine “Routine \d+” could not start/);
+    await expect(line.first()).toBeVisible();
+    await expect.poll(async () => { await page.reload(); await expect(line.first()).toBeVisible(); return line.count(); }).toBe(24);
+    machine.online = true;
+    await page.reload();
+    await expect(page.getByRole('form', { name: 'Questions from the assistant' })).toContainText('Which format?');
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('PDF');
+    await page.getByRole('button', { name: 'Send answer' }).click();
+    await expect(page.getByText('All done.', { exact: true })).toBeVisible();
   });
 });

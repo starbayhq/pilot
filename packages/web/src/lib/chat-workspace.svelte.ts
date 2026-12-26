@@ -312,7 +312,7 @@ export class ChatWorkspace {
       const questionId = snapshot.pendingQuestionId;
       if (questionId !== this.#questions.get(id)?.id) {
         if (this.#outbox.get(id)?.questionId) this.#outbox.delete(id);
-        const message = questionId && snapshot.messages.findLast(item => item.id === questionId);
+        const message = questionId && (snapshot.pendingQuestion ?? snapshot.messages.findLast(item => item.id === questionId));
         if (message && message.questions?.length) this.#questions.set(id, new QuestionDraft(message.id, message.questions, message.text));
         else this.#questions.delete(id);
       }

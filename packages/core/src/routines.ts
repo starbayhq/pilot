@@ -17,7 +17,7 @@ import { readAssistant } from './message-delivery.ts';
 import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
-import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkWorkspaceRevision, latestEntry, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { addFailure } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
@@ -302,8 +302,10 @@ export function createRoutines(options: {
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined,
-      async () => (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt } })).id);
+    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async () => {
+      const after = (await latestEntry(tx, id))?.id;
+      return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, ...(after !== undefined && { after }) } })).id;
+    });
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
     if (!options.notifier) return;

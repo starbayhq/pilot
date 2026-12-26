@@ -27,7 +27,7 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
-import { Chat, checkWorkspaceRevision, delegateParentId, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkWorkspaceRevision, delegateParentId, isAside, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
@@ -550,23 +550,34 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // just the counters for recent entry IDs, never the entries or their attachments.
   type Measurement = Awaited<ReturnType<typeof measureContext>>;
   const measurements = new Map<EntryId, Measurement>();
-  async function contextMeasurement(conv: Conversation, view: ConversationView) {
-    const tail = view.entries.at(-1);
+  async function contextMeasurement(conv: Conversation, { entries, before }: ConversationView, earlier: readonly EntryRecord[]) {
+    // A routine that could not start adds nothing to the context.
+    const counted = [...earlier, ...entries].filter(entry => !RoutineFailure.is(entry));
+    const tail = counted.at(-1);
     let measured = tail && measurements.get(tail.id);
     if (tail && !measured) {
-      measured = await measureContext(conv, view);
+      measured = await measureContext(conv, { entries: counted, before });
       measurements.set(tail.id, measured);
       if (measurements.size > 64) measurements.delete(measurements.keys().next().value!);
     }
     return measured;
   }
-  function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests, transcript?: ChatMessage[]) {
+  /** The page before a window that holds nothing but asides, oldest first. Every other window has what a snapshot needs. */
+  async function entriesBefore(conv: Conversation, entries: readonly EntryRecord[], known: readonly EntryRecord[] = []) {
+    const after = entries.every(isAside) && entries.findLast(entry => RoutineFailure.is(entry))?.data.after;
+    if (!after) return [];
+    if (known.at(-1)?.id === after) return known;
+    const page = await conv.commit(tx => tx.scanEntries({ conversationId: conv.id, maxEntryId: after }, transcriptPageSize), context);
+    return page.items.toReversed();
+  }
+  function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests,
+    transcript?: ChatMessage[], earlier?: readonly EntryRecord[]) {
     const ref = (view.docs['pi.agent'] as AgentState).model;
     const limit = ref && providers.recordedModel(ref.provider, ref.modelId)?.contextWindow;
     return snapshot(meta, view, {
       used: measured?.used ?? 0, limit: limit && limit > 0 ? limit : null,
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
-    }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled);
+    }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier);
   }
   const locationListeners = new Set<() => void>();
   function notifyLocations() {
@@ -595,6 +606,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         let shown = '';
         let previousEntries: readonly EntryRecord[] | undefined;
         let transcript: ChatMessage[] | undefined;
+        let earlier: readonly EntryRecord[] = [];
         let measured: Measurement | undefined;
         while (!ended && !signal.aborted) {
           const send = changedHere;
@@ -630,9 +642,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               } else transcript = messages(entries);
               previousEntries = entries;
               // A live watch can outlast the shared cache. Keep its counters with its entry window.
-              measured = await contextMeasurement(conv, current);
+              earlier = await entriesBefore(conv, entries, earlier);
+              measured = await contextMeasurement(conv, current, earlier);
             }
-            yield readSnapshot(metadata, current, measured, requests, transcript);
+            yield readSnapshot(metadata, current, measured, requests, transcript, earlier);
           }
           await next.promise;
           next = Promise.withResolvers<void>();
@@ -653,7 +666,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const children = activeDelegations(meta);
       const current = view.value;
       const requests = children.length ? await specialistRequests(children) : undefined;
-      return readSnapshot(meta, current, await contextMeasurement(conv, current), requests);
+      const earlier = await entriesBefore(conv, current.entries);
+      return readSnapshot(meta, current, await contextMeasurement(conv, current, earlier), requests, undefined, earlier);
     } finally { await view.stop(); }
   }
 
@@ -1391,7 +1405,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');
         }
-        const { items } = await tx.scanEntries({ conversationId: conv.id, minEntryId: live.runFailure?.first }, transcriptPageSize);
+        const minEntryId = live.runFailure?.first;
+        const { items } = await tx.scanEntries({ conversationId: conv.id, minEntryId, maxEntryId: (await latestEntry(tx, conv.id, minEntryId))?.id }, transcriptPageSize);
         const steers = undelivered(meta, live).filter(steer => !steer.lost).map(steer => steer.text);
         const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }) };
         const receipt = await place({ requestId, content: resumeInput(attempt.partial, steers), entry: { kind: ResumeMessage.kind, data } }, meta.routineWorkspace);

@@ -312,6 +312,8 @@ export interface ConversationSnapshot extends ConversationSummary {
   /** The same for every step of one reply. */
   responseId?: string;
   pendingQuestionId?: string;
+  /** The open question, if messages that came after it have pushed it out of `messages`. */
+  pendingQuestion?: ChatMessage;
   /** The first input stays stable across the run's tool rounds. */
   steering?: { inputId: string; queued: { id: string; text: string }[] };
   /** Present during generation backoff. attempt is the 1-based attempt that failed. from and at are Unix ms: when the wait was scheduled, and when the next try is due. */
