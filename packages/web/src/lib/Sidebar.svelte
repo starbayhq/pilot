@@ -139,7 +139,7 @@
       try {
         const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
-        workspace.updateActivity(activity, asked);
+        if (!workspace.updateActivity(activity, asked)) return void refresh();
       } catch (e) {
         if (!signal.aborted) handleUnauthorized(e);
       }

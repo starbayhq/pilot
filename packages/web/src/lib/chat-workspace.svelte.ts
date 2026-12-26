@@ -19,6 +19,8 @@ type ReadMark = { id: string; messageId: string; responseId?: string };
 
 /** Pi numbers entries across all chats, so a later message always has a larger number. */
 export const entryOf = (messageId: string) => parseInt(messageId, 10);
+const covered = (marks: ReadMark[], id: string, messageId: string) =>
+  marks.some(mark => mark.id === id && entryOf(messageId) <= entryOf(mark.messageId));
 // The page can close at any moment, and the request then still goes out.
 const reportRead = (chats: ReadMark[]) => request('conversations/read', {
   method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chats })
@@ -107,13 +109,16 @@ export class ChatWorkspace {
   #marks = new SvelteMap<string, ChatMark>();
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
-  #unread = $state.raw<ReadonlyMap<string, { messageId: string; mark: ChatMark }>>(new Map());
-  // How far each chat was on screen here, and the chats of which the server has yet to hear.
+  #listed = $state.raw<[id: string, result: { messageId: string; mark: ChatMark }][]>([]);
+  // What the owner has read here and the server has yet to confirm. Those results need no mark meanwhile.
+  #unconfirmed = $state.raw<ReadMark[]>([]);
+  #unread = $derived(new Map(this.#listed.filter(([id, { messageId }]) => !covered(this.#unconfirmed, id, messageId))));
+  // How far each chat was on screen here.
   #seen = new Map<string, ReadMark>();
-  #unreported = new Set<string>();
   #reportTimer?: number;
-  // Results up to here need no mark in this page. A poll that left before the server knew of it still lists them.
-  #handled = new Map<string, { upTo: number; until: number }>();
+  #reporting?: Promise<unknown>;
+  // When the server last confirmed a change to the list. A poll that left before can still show the old one.
+  #confirmedAt = 0;
   #places = new Map<string, MessageTarget>();
   hasUnread = $derived(this.#unread.size > 0);
   /** The chats that need the owner, most urgent first and then by the newest result. */
@@ -174,8 +179,9 @@ export class ChatWorkspace {
     const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
     return mark ?? this.#unread.get(id)?.mark;
   }
-  /** `asked` is when the poll left, by the page's clock. */
+  /** `asked` is when the poll left, by the page's clock. Returns false for one that is out of date and changes nothing. */
   updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
+    if (asked < this.#confirmedAt) return false;
     this.#polled = document.hidden;
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
@@ -186,26 +192,12 @@ export class ChatWorkspace {
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    const results = unread.filter(row => !this.#isHandled(row.id, row.messageId, asked));
-    for (const row of results) if (!this.byId.has(row.id)) this.remember(row);
-    this.#unread = new Map(results.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]));
-    void this.#reportSeen();
+    for (const row of unread) if (!this.byId.has(row.id)) this.remember(row);
+    this.#listed = unread.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]);
+    void this.#report();
+    return true;
   }
 
-  #isHandled(id: string, messageId: string, asked = Infinity) {
-    const handled = this.#handled.get(id);
-    return !!handled && entryOf(messageId) <= handled.upTo && asked < handled.until;
-  }
-  /** Drop the marks of these results at once. */
-  #handle(chats: ReadMark[]) {
-    // A result can have an older position than what was handled before, such as the prompt of a reply that failed since.
-    const handled = chats.map(({ id, messageId }) => ({ upTo: Math.max(entryOf(messageId), this.#handled.get(id)?.upTo ?? 0), until: Infinity }));
-    chats.forEach(({ id }, i) => this.#handled.set(id, handled[i]));
-    const left = new Map(this.#unread);
-    for (const { id } of chats) if (left.has(id) && this.#isHandled(id, left.get(id)!.messageId, 0)) left.delete(id);
-    if (left.size < this.#unread.size) this.#unread = left;
-    return handled;
-  }
   /**
    * The end of a chat, or of what came before the reply `responseId` that is still running, is on screen. Every device can
    * drop the mark of a result up to there. The last poll need not have listed it: the result may be newer.
@@ -215,50 +207,52 @@ export class ChatWorkspace {
     const further = known ? entryOf(messageId) - entryOf(known.messageId) : 1;
     // The same place says something new once the reply that was running has ended.
     if (further < 0 || (further === 0 && (!known!.responseId || responseId))) return;
-    this.#seen.set(id, { id, messageId, ...(responseId && { responseId }) });
-    this.#unreported.add(id);
+    const mark = { id, messageId, ...(responseId && { responseId }) };
+    this.#seen.set(id, mark);
+    // It says all that an earlier place in this chat does, even if a request with that one is on its way.
+    this.#unconfirmed = [...this.#unconfirmed.filter(old => !covered([mark], old.id, old.messageId)), mark];
     // Several messages can come into view at once. One request reports the last of them.
     this.#reportTimer ??= window.setTimeout(() => {
       this.#reportTimer = undefined;
-      void this.#reportSeen();
+      void this.#report();
     });
   }
-  /** Each poll tries again what could not be reported, for example after a lost connection. */
-  async #reportSeen() {
-    const chats = [...this.#unreported].slice(0, 100).map(id => this.#seen.get(id)!);
-    if (!chats.length) return;
-    const session = this.#session;
-    for (const { id } of chats) this.#unreported.delete(id);
-    const handled = this.#handle(chats);
-    try {
-      await reportRead(chats);
-      for (const item of handled) item.until = performance.now();
-    } catch (cause) {
-      if (session !== this.#session) return;
-      // A server that refuses the report would refuse it again.
-      if (cause instanceof ApiError && cause.status < 500) this.#forget(chats, handled);
-      else for (const { id } of chats) this.#unreported.add(id);
-    }
+  /**
+   * Tell the server what the owner has read, one request at a time. Each poll tries again what did not get there, for
+   * example after a lost connection. Resolves to the error that ended it, if any.
+   */
+  #report() {
+    if (this.#unconfirmed.length) this.#reporting ??= this.#sendRead();
+    return this.#reporting;
   }
-  /** The next poll lists these results again, and seeing them counts again, unless something newer has been handled since. */
-  #forget(chats: ReadMark[], handled: object[]) {
-    for (const [i, chat] of chats.entries()) {
-      if (this.#handled.get(chat.id) === handled[i]) this.#handled.delete(chat.id);
-      if (this.#seen.get(chat.id) === chat) this.#seen.delete(chat.id);
+  async #sendRead() {
+    const session = this.#session;
+    let error: unknown;
+    while (this.#unconfirmed.length) {
+      const marks = this.#unconfirmed.slice(0, 100);
+      error = undefined;
+      try { await reportRead(marks); } catch (cause) { error = cause; }
+      if (session !== this.#session) return;
+      if (!error) {
+        this.#listed = this.#listed.filter(([id, { messageId }]) => !covered(marks, id, messageId));
+        this.#confirmedAt = performance.now();
+      } else if (error instanceof ApiError && error.status < 500) {
+        // The server would refuse them again. Seeing these results once more counts again.
+        for (const { id } of marks) this.#seen.delete(id);
+      } else break;
+      this.#unconfirmed = this.#unconfirmed.filter(mark => !marks.includes(mark));
     }
+    this.#reporting = undefined;
+    return error;
   }
   async markAllRead() {
-    const session = this.#session;
-    const chats = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId }));
-    const handled = this.#handle(chats);
-    try {
-      await reportRead(chats);
-      for (const item of handled) item.until = performance.now();
-    } catch (cause) {
-      if (session !== this.#session) return;
-      this.#forget(chats, handled);
-      this.report(cause);
-    }
+    const marks = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId }));
+    this.#unconfirmed = [...this.#unconfirmed, ...marks];
+    const error = await this.#report();
+    if (!error) return;
+    // The owner can try again. What has been on screen stays in line.
+    this.#unconfirmed = this.#unconfirmed.filter(mark => !marks.includes(mark));
+    this.report(error);
   }
 
   #reset(id = '') {
@@ -282,10 +276,10 @@ export class ChatWorkspace {
     this.runtime.invalidate(true);
     this.rows = [];
     this.#marks.clear();
-    this.#unread = new Map();
+    this.#listed = [];
+    this.#unconfirmed = [];
+    this.#reporting = undefined;
     this.#seen.clear();
-    this.#unreported.clear();
-    this.#handled.clear();
     this.#places.clear();
     this.search = '';
     this.#outbox.clear();
@@ -432,9 +426,12 @@ export class ChatWorkspace {
         if (draft) this.drafts.set(id, { ...draft, settings: { model: patch.model, thinkingLevel: result.thinkingLevel } });
       }
       if (patch.location !== undefined) this.runtime.rememberProject(result.project, result.location);
-      // The server has dropped the results of an archived chat. A poll from before that still lists them.
-      const unread = patch.archived && this.#unread.get(id);
-      if (unread) for (const item of this.#handle([{ id, messageId: unread.messageId }])) item.until = performance.now();
+      if (patch.archived) {
+        // The server has dropped its results, and it no longer waits for an answer.
+        this.#listed = this.#listed.filter(([chat]) => chat !== id);
+        if (this.#marks.get(id) === 'question') this.#marks.delete(id);
+        this.#confirmedAt = performance.now();
+      }
       if (owner === this.active && id === owner.id && patch.archived !== undefined) {
         this.archived = result.archived;
         this.#write(id, true);

@@ -3,71 +3,93 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadSvelteModule } from './svelte-module.ts';
 
 const { ChatWorkspace } = await loadSvelteModule<typeof import('../src/lib/chat-workspace.svelte.ts')>('/src/lib/chat-workspace.svelte.ts');
-const read = vi.fn<typeof fetch>();
+let requests: (PromiseWithResolvers<Response> & { chats: unknown })[];
 beforeEach(() => {
+  requests = [];
   vi.stubGlobal('document', { hidden: false });
   vi.stubGlobal('window', globalThis);
-  vi.stubGlobal('fetch', read.mockReset());
+  vi.stubGlobal('fetch', (_url: string, { body }: { body: string }) => {
+    requests.push({ ...Promise.withResolvers<Response>(), chats: JSON.parse(body).chats });
+    return requests.at(-1)!.promise;
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-/** `poll` answers whether the list marks the first of two chats, whose result the server knows as `messageId`. */
-const marked = (workspace: InstanceType<typeof ChatWorkspace>) => workspace.mark('1') === 'new';
+const sent = (count: number) => vi.waitUntil(() => requests.length === count);
+const confirm = () => requests.at(-1)!.resolve(Response.json({ ok: true }));
+const refuse = (request = requests.at(-1)!) => request.resolve(Response.json({ error: 'Sign in again.' }, { status: 401 }));
+
+/** `poll` lists results in two chats, the first of them at `messageId`. It returns whether the page takes them over. */
 function open() {
   const workspace = new ChatWorkspace(() => {}, () => false);
-  return { workspace, poll: (messageId = '7.0', asked = performance.now()) => {
-    workspace.updateActivity({ waiting: [], asking: [], running: [], unread: [{ id: '1', title: 'Trains', messageId }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked);
-    return marked(workspace);
-  } };
+  return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = []) =>
+    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', messageId }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked) };
 }
 
 it('hides a result once it was seen, until a server that has heard of it lists it again', async () => {
-  const { workspace, poll } = open();
-  expect(poll()).toBe(true);
-  const early = performance.now();
-  read.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(Response.json({ ok: true }));
+  const { workspace, marks, poll } = open();
+  poll();
+  expect(marks()).toEqual(['new', 'new']);
   workspace.seen('1', '6.0', '5');
   workspace.seen('1', '7.0', '5');
-  await vi.waitUntil(() => !marked(workspace));
-  expect(poll('9.0')).toBe(true);
-  // The next poll sends the report again.
-  await vi.waitUntil(() => { expect(poll()).toBe(false); return read.mock.calls.length === 2; });
-  expect(read.mock.calls[1][1]).toEqual(read.mock.calls[0][1]);
-  await vi.waitUntil(() => poll());
+  await sent(1);
+  poll();
+  expect(marks()).toEqual([undefined, 'new']);
+  poll('9.0');
+  expect(marks()).toEqual(['new', 'new']);
+  // What comes into view meanwhile waits for that request. The poll after a lost connection sends both.
   workspace.seen('2', '8.0');
-  expect(marked(workspace)).toBe(true);
-  expect(poll('7.0', early)).toBe(false);
+  requests[0].reject(new TypeError('Failed to fetch'));
+  await vi.waitUntil(() => { poll(); return requests.length === 2; });
+  expect(requests.map(item => item.chats)).toEqual([[{ id: '1', messageId: '7.0', responseId: '5' }],
+    [{ id: '1', messageId: '7.0', responseId: '5' }, { id: '2', messageId: '8.0' }]]);
+  expect(marks()).toEqual([undefined, undefined]);
+  // A poll from before the server knew is out of date.
+  const early = performance.now();
+  confirm();
+  await vi.waitUntil(() => !poll('7.0', early));
+  expect(marks()).toEqual([undefined, undefined]);
+  // A prompt from before that position can fail later.
+  poll('5.0');
+  expect(marks()).toEqual(['new', 'new']);
+  const all = workspace.markAllRead();
+  expect(marks()).toEqual([undefined, undefined]);
+  confirm();
+  await all;
+  poll('5.0');
+  expect(marks()).toEqual(['new', 'new']);
+});
 
-  // A prompt from before that position can fail later. A poll that is still on its way does not bring it back either.
-  expect(poll('5.0')).toBe(true);
-  const late = performance.now();
-  read.mockImplementation(async () => Response.json({ ok: true }));
-  await workspace.markAllRead();
-  expect(poll('5.0', late)).toBe(false);
-  expect(poll('5.0')).toBe(true);
-  read.mockImplementation(async () => Response.json({ id: '1', title: 'Trains', model: 'faux/faux-1', thinkingLevel: null, archived: true, createdAt: 1 }));
-  await workspace.saveConversation('1', { archived: true });
-  expect(marked(workspace)).toBe(false);
+it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {
+  const { workspace, marks, poll } = open();
+  poll('7.0', performance.now(), [{ id: '1' }]);
+  expect(marks()).toEqual(['question', 'new']);
+  const early = performance.now();
+  const saved = workspace.saveConversation('1', { archived: true });
+  requests[0].resolve(Response.json({ id: '1', title: 'Trains', model: 'faux/faux-1', thinkingLevel: null, archived: true, createdAt: 1 }));
+  expect(await saved).toBe(true);
+  expect(poll('7.0', early)).toBe(false);
+  expect(marks()).toEqual([undefined, 'new']);
 });
 
 it('reports a result again that the server refused to take as read', async () => {
   const { workspace } = open();
-  read.mockImplementation(async () => Response.json({ error: 'Sign in again.' }, { status: 401 }));
   workspace.seen('1', '7.0');
-  await vi.waitUntil(() => { workspace.seen('1', '7.0'); return read.mock.calls.length === 2; });
+  await sent(1);
+  refuse();
+  await vi.waitUntil(() => { workspace.seen('1', '7.0'); return requests.length === 2; });
 });
 
 it('keeps Mark all read from before a new sign-in out of the new session', async () => {
-  const { workspace, poll } = open();
-  const requests: PromiseWithResolvers<Response>[] = [];
-  read.mockImplementation(() => { requests.push(Promise.withResolvers()); return requests.at(-1)!.promise; });
+  const { workspace, marks, poll } = open();
   poll();
   const old = workspace.markAllRead();
   workspace.clear();
-  expect(poll()).toBe(true);
+  poll();
+  expect(marks()).toEqual(['new', 'new']);
   void workspace.markAllRead();
-  requests[0].resolve(Response.json({ error: 'Sign in again.' }, { status: 401 }));
+  refuse(requests[0]);
   await old;
   expect(workspace.error).toBe('');
-  expect(poll()).toBe(false);
+  expect(marks()).toEqual([undefined, undefined]);
 });

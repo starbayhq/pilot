@@ -207,9 +207,7 @@ test('marks everything as read at once, and lists it again if that fails', async
     const button = list(page).getByRole('button', { name: 'Mark all read' });
     await page.route('**/conversations/read', route => route.abort());
     await button.click();
-    await expect(button).toHaveCount(0);
     await expect(page.getByText('Could not reach Pilot.')).toBeAttached();
-    await refresh(page);
     await expect(button).toBeVisible();
     await page.unroute('**/conversations/read');
     if (isMobile) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
@@ -279,7 +277,7 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
       name: 'Morning', prompt: 'Check the trains.', schedule: soon() } })).toBeOK();
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
-    // Another routine replies below it. The link to the failure leaves that reply out of sight.
+    // Below it are a reply that was cut off and a long one. The link to the failure leaves the long one out of sight.
     const { activity } = device(page, host);
     const [failure] = (await activity()).unread;
     machine.online = true;
