@@ -2,9 +2,10 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import type { Context } from '@earendil-works/pi-ai';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { Harness, configure, defineExtension, type ConversationId } from '@earendil-works/pi-durable';
+import { Harness, configure, defineExtension, type ConversationId, type EntryId, type EntryRecord, type Tx } from '@earendil-works/pi-durable';
 import { expect, it, vi } from 'vitest';
 import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import { RoutineFailure, entriesWithoutFailures } from '../src/chat.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
 import { transcriptPageSize } from '../src/view.ts';
 import { onceIn, runtimeFixture } from './runtime-fixture.ts';
@@ -272,3 +273,24 @@ it('repeats no unread failure, even after a hundred newer results', async () => 
   expect((await due(runtime, id, 'Morning')).messageId).toBe(first.messageId);
   expect(await lines(runtime, id)).toBe(1);
 }, 30_000);
+
+it('loads no message twice to get past failures', async () => {
+  // Prompts and failures take turns, and then only failures follow.
+  const store: EntryRecord[] = [];
+  for (let id = 1; id <= 60; id++) {
+    const failed = id > 40 || id % 2 === 0;
+    const after = store.findLast(entry => !RoutineFailure.is(entry))?.id ?? 0;
+    store.push({ id, kind: failed ? RoutineFailure.kind : 'test.prompt', data: failed ? { after } : null } as unknown as EntryRecord);
+  }
+  const loaded: number[] = [];
+  const tx = { scanEntries: async ({ minEntryId = 1, maxEntryId = Infinity }, limit: number) => {
+    const items = store.filter(({ id }) => id >= minEntryId && id <= maxEntryId).reverse();
+    loaded.push(...items.slice(0, limit).map(entry => entry.id));
+    return { items: items.slice(0, limit), next: items.length > limit ? {} : undefined };
+  } } as unknown as Tx;
+  const conversationId = 1 as ConversationId;
+  expect((await entriesWithoutFailures(tx, { conversationId }, 12)).map(entry => entry.id)).toEqual(Array.from({ length: 12 }, (_, i) => 17 + 2 * i));
+  expect(new Set(loaded).size).toBe(loaded.length);
+  expect((await entriesWithoutFailures(tx, { conversationId, minEntryId: 30 as EntryId, maxEntryId: 50 as EntryId }, 12)).map(entry => entry.id)).toEqual([31, 33, 35, 37, 39]);
+  expect((await entriesWithoutFailures(tx, { conversationId }, 100))).toHaveLength(20);
+});

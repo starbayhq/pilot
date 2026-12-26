@@ -139,16 +139,17 @@ export async function findEntry(tx: Tx, conversationId: ConversationId, wanted: 
 export function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
   return findEntry(tx, conversationId, entry => !isAside(entry), minEntryId);
 }
-/** The newest `count` entries in a range, oldest first, as if every routine had started. */
+/** The newest entries in a range, up to `count` and oldest first, as if every routine had started. */
 export async function entriesWithoutFailures(tx: Tx, query: { conversationId: ConversationId; minEntryId?: EntryId; maxEntryId?: EntryId }, count: number) {
   const found: EntryRecord[] = [];
   let { maxEntryId } = query;
   while (found.length < count) {
     const { items, next } = await tx.scanEntries({ ...query, maxEntryId }, count - found.length);
-    const failure = items.find(entry => RoutineFailure.is(entry));
-    found.push(...failure ? items.slice(0, items.indexOf(failure)) : items);
-    if (!failure && !next) break;
-    maxEntryId = (failure ? failure.data.after ?? failure.id - 1 : items.at(-1)!.id - 1) as EntryId;
+    found.push(...items.filter(entry => !RoutineFailure.is(entry)));
+    const last = items.at(-1);
+    if (!last || !next) break;
+    // Get past the rest of a row of failures in one step.
+    maxEntryId = (RoutineFailure.is(last) ? last.data.after ?? last.id - 1 : last.id - 1) as EntryId;
     if (maxEntryId < (query.minEntryId ?? 1)) break;
   }
   return found.reverse();
