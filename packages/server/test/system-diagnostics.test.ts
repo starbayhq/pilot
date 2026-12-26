@@ -183,16 +183,21 @@ it('keeps the newest service log text in valid JSON within Pi’s byte limit', a
   }
 });
 
-it('reads service logs only after the user approves the call', async () => {
+it.each([
+  ['linux', { name: 'demo', scope: 'system', lines: 30 }],
+  // macOS filters its one log by process name alone, so the card must not promise a scope.
+  ['darwin', { name: 'demo', last: '5m', lines: 30 }]
+] as const)('reads service logs on %s only after the user approves exactly what the call covers', async (os, shown) => {
   const asks = systemDiagnosticsExtension.tools!.filter(tool => (tool as GuardedTool).approval).map(tool => tool.name);
   expect(asks).toEqual(['service_logs']);
-  vi.mocked(platform).mockReturnValue('linux');
-  vi.mocked(runDiagnosticCommand).mockResolvedValue('TOKEN=secret');
+  vi.mocked(platform).mockReturnValue(os);
+  vi.mocked(runDiagnosticCommand).mockResolvedValue('header\nTOKEN=secret');
+  let scope: string | undefined;
   const root = await mkdtemp(join(tmpdir(), 'pilot-logs-'));
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension],
     mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
-      : fauxAssistantMessage(fauxToolCall('service_logs', { name: 'demo' }), { stopReason: 'toolUse' })
+      : fauxAssistantMessage(fauxToolCall('service_logs', { name: 'demo', ...(scope && { scope }) }), { stopReason: 'toolUse' })
   });
   try {
     const { id } = await runtime.create();
@@ -204,7 +209,7 @@ it('reads service logs only after the user approves the call', async () => {
       await runtime.submit(id, 'Check the logs.', 'logs-' + allow);
       const waiting = await until(state => state.liveTools?.some(tool => tool.approval));
       const request = waiting.liveTools!.find(tool => tool.approval)!.approval!;
-      expect(request).toMatchObject({ external: true, arguments: JSON.stringify({ name: 'demo', scope: 'system', lines: 30 }, null, 2) });
+      expect(request).toMatchObject({ external: true, arguments: JSON.stringify(shown, null, 2) });
       expect(runDiagnosticCommand).not.toHaveBeenCalled();
       await runtime.approveWorkspace(id, request.taskId, allow, request.park);
       const { messages } = await until(state => state.status !== 'running');
@@ -213,6 +218,13 @@ it('reads service logs only after the user approves the call', async () => {
         : { failed: true, text: expect.stringContaining('The user denied this action.') });
     }
     expect(runDiagnosticCommand).toHaveBeenCalledOnce();
+    if (os === 'darwin') {
+      scope = 'user';
+      await runtime.submit(id, 'Check my logs.', 'scoped');
+      const { messages } = await until(state => state.status !== 'running');
+      expect(messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: true, text: expect.stringContaining('macOS logs have no scope.') });
+      expect(runDiagnosticCommand).toHaveBeenCalledOnce();
+    }
   } finally {
     await runtime.close();
     await rm(root, { recursive: true, force: true });

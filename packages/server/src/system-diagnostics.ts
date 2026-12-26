@@ -2,7 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { arch, cpus, freemem, loadavg, platform, release, totalmem, uptime } from 'node:os';
 import { posix, win32 } from 'node:path';
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable';
-import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import { int, lit, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { GuardedTool } from '@starbayhq/pilot-core';
 import { serviceNamePattern, type RoutineCheck, type RoutineCondition } from '@starbayhq/pilot-core/contracts';
 import { runDiagnosticCommand } from './diagnostics-command.ts';
@@ -164,24 +164,29 @@ const serviceFields = {
   scope: opt(oneOf(['system', 'user']))
 };
 
-type LogRange = { scope?: 'system' | 'user'; lines?: number };
-function logRange({ scope = 'system', lines = 30 }: LogRange) {
-  return { scope, lines };
+type LogRequest = { name: string; scope?: 'system' | 'user'; last?: '5m'; lines?: number };
+/** What a request covers, in full, for the approval card. */
+function logRequest({ scope, last: _fixed, lines = 30, ...rest }: LogRequest) {
+  if (platform() !== 'darwin') return { ...rest, scope: scope ?? 'system', lines };
+  // macOS keeps one log. A scope on the card would promise a limit that the request does not have.
+  if (scope !== undefined) throw new Error('macOS logs have no scope. Leave it out to read the entries of every process with this executable name.');
+  return { ...rest, last: '5m' as const, lines };
 }
 
 // A log can hold secrets that a service wrote to it. Text that steers the model must not get them read unseen.
 const serviceLogs: GuardedTool = {
   ...defineTool({
     name: 'service_logs',
-    description: 'Recent host logs by systemd service (Linux, user scope supported) or executable name (macOS). The user approves each call.',
+    description: 'Recent host logs by systemd service (Linux, default scope system) or executable name (macOS, last five minutes, no scope). The user approves each call.',
     parameters: obj({
       ...serviceFields,
+      // Pilot sets the window that macOS reads, for the card. Linux has none.
+      last: opt(lit('5m')),
       lines: opt(int({ minimum: 1, maximum: 100 }))
     }), replay: 'safe',
-    // The approval card shows these arguments, so they name the scope and length of every request.
-    prepareArguments: args => ({ ...args as { name: string }, ...logRange(args as LogRange) }),
-    async execute({ name, ...range }, _api, ctx) {
-      const { scope, lines } = logRange(range);
+    // The approval card shows these arguments.
+    prepareArguments: args => logRequest(args as LogRequest),
+    async execute({ name, scope = 'system', lines = 30 }, _api, ctx) {
       let log: string;
       if (platform() === 'linux') {
         log = await runDiagnosticCommand('/usr/bin/journalctl', [
