@@ -1,8 +1,9 @@
-import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type Tx } from '@earendil-works/pi-durable';
+import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
 import { Chat, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
+import { messages } from './view.ts';
 
-/** How a prompt ended: its entry `to`, and the reply `entry`, or the prompt again if there is none. */
+/** How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that failed. */
 type Outcome = { to: EntryId; entry: EntryId };
 /**
  * A chat with something that the owner has not seen.
@@ -29,17 +30,17 @@ const newest = ({ reply, lost, failed }: Result) => Math.max(reply?.entry ?? 0, 
 const hasFailed = ({ lost, failed }: Result) => !!(lost || failed);
 
 /**
- * Record how each prompt went that has ended. Its receipt tells, so nothing is loaded to find out. A prompt can hold images.
- * One that the owner stopped, one that ended in the archive and steering that was withdrawn add nothing.
+ * Record how each prompt went that has ended, which its receipt tells. One that the owner stopped, one that ended in the
+ * archive and steering that was withdrawn add nothing.
  */
 async function settle(tx: Tx, item: Result) {
   if (!item.run.length) return;
   const { run } = await tx.doc(LiveDoc, item.id);
-  const going: SubmissionId[] = [], ended: { to: EntryId; answer?: EntryId; stopped: boolean }[] = [];
+  const going: SubmissionId[] = [], ended: SubmissionRecord[] = [];
   for (const id of item.run) {
     const receipt = await tx.submission(id);
     if (run && (receipt?.status === 'queued' || receipt?.status === 'placed')) going.push(id);
-    else if (receipt?.entry) ended.push({ to: receipt.entry, answer: receipt.answer, stopped: receipt.reason === 'aborted' });
+    else if (receipt) ended.push(receipt);
   }
   if (going.length === item.run.length) return;
   item.run = going;
@@ -50,16 +51,21 @@ async function settle(tx: Tx, item: Result) {
     delete item.failed;
     return;
   }
-  for (const { to, answer, stopped } of ended) {
-    if (answer === undefined) {
-      if (!stopped || timeLimit) item.lost = { to, entry: to };
-      continue;
+  const last = ended.findLast(receipt => receipt.entry);
+  // An attempt that failed can have left messages, and the chat shows a question as the result of the call that asked it.
+  // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
+  const end = async () => (await latestEntry(tx, item.id, last?.entry, entry => messages([entry]).length > 0))?.id;
+  for (const receipt of ended) {
+    const { entry: to, answer, reason } = receipt;
+    if (to && answer) {
+      // Pi counts a cut-off reply as an answer. The routine's own status does not.
+      const cut = !interactive && (await readAssistant(tx, answer)).cutoff;
+      const asked = receipt === last && !run && interactive && interactive.asked;
+      item[cut ? 'lost' : 'reply'] = { to, entry: (asked && await end()) || answer };
+    } else if (reason !== 'aborted' || timeLimit) {
+      const entry = await end() ?? to;
+      if (entry) item.lost = { to: to ?? entry, entry };
     }
-    // The chat shows a question as the result of the call that asked it.
-    const asked = !run && interactive && interactive.asked && (await latestEntry(tx, item.id))?.id;
-    // Pi counts a cut-off reply as an answer. The routine's own status does not.
-    const cut = !interactive && (await readAssistant(tx, answer)).cutoff;
-    item[cut ? 'lost' : 'reply'] = { to, entry: asked || answer };
   }
 }
 async function settleAll(tx: Tx) {

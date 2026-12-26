@@ -27,8 +27,9 @@ const last = ({ id, messages }: Awaited<ReturnType<typeof settled>>) => ({ id, m
 
 it('lists replies and failures that no browser saw, also after a restart', async () => {
   const mockResponse = async (ctx: Context) => {
-    if (prompt(ctx) === 'Fail') return fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' });
-    return fauxAssistantMessage('Done.');
+    if (prompt(ctx) !== 'Fail') return fauxAssistantMessage('Done.');
+    return ctx.messages.at(-1)!.role === 'toolResult' ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' })
+      : fauxAssistantMessage(fauxToolCall('clock', {}), { stopReason: 'toolUse' });
   };
   let runtime = await open({ mockResponse });
   await runtime.create({ title: 'Empty' });
@@ -38,11 +39,11 @@ it('lists replies and failures that no browser saw, also after a restart', async
   await runtime.close();
   runtime = await open({ dataDir: roots[0], mockResponse });
   const { unread: rows } = await runtime.activity();
-  // A run that failed is known by its prompt.
-  expect(rows).toMatchObject([{ id: broken.id, messageId: broken.messages[0].id, title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
+  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
   expect(rows[1]).not.toHaveProperty('failed');
 
-  await runtime.read([last(report)]);
+  // What the reply did before it failed does not say how it went.
+  await runtime.read([last(report), { id: broken.id, messageId: broken.messages.at(-2)!.id }]);
   expect(await unread(runtime)).toEqual(['Broken failed']);
   // A new prompt replaces the failure with its own result.
   await runtime.submit(broken.id, 'Again', 'again');
@@ -206,10 +207,11 @@ it('lists a cut-off routine reply as failed, as its routine does', async () => {
 it('keeps the newest hundred results, and rather a failure than a reply', async () => {
   const release = Promise.withResolvers<void>();
   const runtime = await open({ mockResponse: async ctx => {
-    if (prompt(ctx) !== 'Wait') return fauxAssistantMessage('Done.');
-    await release.promise;
-    return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+    if (prompt(ctx) === 'Fail') return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+    if (prompt(ctx) === 'Wait') await release.promise;
+    return fauxAssistantMessage('Done.');
   } });
+  await run(runtime, 'Broken', 'Fail');
   const slow = await runtime.create({ title: 'Slow' });
   await runtime.submit(slow.id, 'Wait', 'slow');
   for (let i = 0; i <= 100; i++) {
@@ -220,7 +222,7 @@ it('keeps the newest hundred results, and rather a failure than a reply', async 
   await settled(runtime, slow.id);
   const titles = await unread(runtime);
   expect(titles).toHaveLength(100);
-  expect([titles[0], titles.at(-2), titles.at(-1)]).toEqual(['100', '2', 'Slow failed']);
+  expect([titles[0], titles[1], titles.at(-2), titles.at(-1)]).toEqual(['Slow', '100', '3', 'Broken failed']);
   // What did not fit does not come up once the others are read.
   await runtime.read((await runtime.activity()).unread.map(({ id, messageId }) => ({ id, messageId })));
   expect(await unread(runtime)).toEqual([]);

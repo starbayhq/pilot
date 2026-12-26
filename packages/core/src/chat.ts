@@ -129,11 +129,11 @@ export const RoutineFailure = defineEntry<{ name: string; error: string; schedul
 export function isAside(entry: EntryRecord) {
   return CompactionEntry.is(entry) || RoutineFailure.is(entry);
 }
-/** The chat's newest entry that is not an aside. It loads one entry at a time, since a prompt can hold images. */
-export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
+/** The chat's newest entry that is not an aside, and that `wanted` accepts. It loads one at a time, since a prompt can hold images. */
+export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId, wanted: (entry: EntryRecord) => boolean = () => true) {
   const latest = await tx.latestEntryId(conversationId);
   let entry = latest && await tx.entry(latest);
-  while (entry && isAside(entry)) {
+  while (entry && (isAside(entry) || !wanted(entry))) {
     if (RoutineFailure.is(entry)) entry = entry.data.after ? await tx.entry(entry.data.after) : undefined;
     else entry = (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: entry.id - 1 as EntryId }, 1)).items[0];
   }
