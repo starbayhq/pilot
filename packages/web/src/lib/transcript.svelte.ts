@@ -63,7 +63,8 @@ export class Transcript {
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
     for (const [i, message] of messages.entries()) {
       const previous = messages[i - 1], last = rows.at(-1);
-      if (previous && last && (previous.role === 'system' ? previous.failed : !message || message.role === 'user' || message.role === 'system')) ends.set(last, previous.id);
+      const ended = !message || message.role === 'user' || message.role === 'system';
+      if (previous && last && (previous.failed && previous.role === 'system' || ended && (previous.role !== 'system' || previous.notice))) ends.set(last, previous.id);
       if (!message) {
         round.clear(); // Never associate calls and results across a gap.
         rows.push({ role: 'gap', id: 'gap' });
