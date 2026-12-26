@@ -3,8 +3,7 @@ import { AssistantEntry, LiveDoc, SubmissionSettled, defineTask, type Conversati
 import { isEmptyReply } from './view.ts';
 
 export interface DeliveryTarget<Message> {
-  /** Nothing while nobody is connected. */
-  readonly destination: string | undefined;
+  destination: string;
   /** Return a delay only when the service is known not to have accepted the message. */
   send(message: Message, signal: AbortSignal): Promise<void | { retryAfterMs: number }>;
 }
@@ -31,14 +30,11 @@ export async function readAnswer(tx: Tx, receipt?: SubmissionRecord): Promise<An
 const first = { phase: 'send', attempt: 0 } as const;
 const done = { status: 'terminal', outcome: { status: 'completed', result: null } } as const;
 type Phase = { phase: 'send'; attempt: number; run?: TaskId; readyAt?: number };
-/** `retry`: an earlier attempt prepared the same message, and the service did not accept it. */
-type Delivered = { id: ConversationId; receipt?: SubmissionRecord; lastRun?: TaskId; readyAt: number; retry: boolean };
 
 export function deliveryTask<Input extends { destination: string }, Message extends object>(
   name: string, target: DeliveryTarget<Message> | undefined, submissionOf: (input: Input) => SubmissionId | undefined,
   /** Return nothing if there is no longer anything to send. */
-  prepare: (tx: Tx, input: Input, delivered: Delivered) => Promise<Message | undefined>,
-  /** How long to wait before the first attempt, once the submission has settled. */
+  prepare: (tx: Tx, input: Input, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number, id: ConversationId) => Promise<Message | undefined>,
   delayMs = 0
 ) {
   const Delivery = defineTask<Input, Phase, null>({
@@ -47,6 +43,10 @@ export function deliveryTask<Input extends { destination: string }, Message exte
       send: async (task, runtime, ctx) => {
         if (target?.destination !== task.input.destination) return runtime.commit(() => done, ctx);
         const checkpoint = task.state.checkpoint;
+        if (delayMs && checkpoint.readyAt === undefined) {
+          const readyAt = runtime.now() + delayMs;
+          return runtime.sleepUntil(readyAt, { ...checkpoint, readyAt }, ctx);
+        }
         const key = 'send-' + checkpoint.attempt;
         if (task.memos?.[key]) throw Object.assign(new Error('Message delivery is unconfirmed.'), { code: 'delivery_unconfirmed' });
         let message: Message | undefined;
@@ -65,11 +65,7 @@ export function deliveryTask<Input extends { destination: string }, Message exte
               return { status: 'waiting', on: [run.taskId], policy: 'allSettled', checkpoint: { ...checkpoint, run: run.taskId } };
             }
           }
-          if (delayMs && checkpoint.readyAt === undefined) {
-            const until = readyAt + delayMs;
-            return { status: 'sleeping', until, checkpoint: { ...checkpoint, readyAt: until } };
-          }
-          message = await prepare(tx, task.input, { id: task.conversationId, receipt, lastRun: checkpoint.run, readyAt, retry: checkpoint.attempt > 0 });
+          message = await prepare(tx, task.input, receipt, checkpoint.run, readyAt, task.conversationId);
           if (!message) return done;
         }, ctx);
         if (message === undefined) return;

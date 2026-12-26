@@ -19,7 +19,7 @@ const Received = defineDocFamily<{ received?: true }, null>({
 export function createDirectMessages(sender?: DirectMessenger) {
   const Reply = deliveryTask('pilot.direct-message-reply', sender,
     ({ answer }: ReplyInput) => 'submission' in answer ? answer.submission : undefined,
-    async (tx, { messageId, answer }, { receipt }) => {
+    async (tx, { messageId, answer }, receipt) => {
       if ('notice' in answer) return { messageId, text: answer.notice };
       const result = await readAnswer(tx, receipt);
       const text = 'text' in result ? result.text

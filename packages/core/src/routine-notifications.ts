@@ -25,7 +25,7 @@ export function routineDeadline(tx: Tx, chat: ConversationId, submission: Submis
 }
 
 async function notification(
-  tx: Tx, occurrence: Occurrence, { receipt, lastRun, readyAt }: { receipt?: SubmissionRecord; lastRun?: TaskId; readyAt: number }
+  tx: Tx, occurrence: Occurrence, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number
 ): Promise<RoutineNotification> {
   const { name, timezone, scheduledAt, dispatchedAt } = occurrence;
   const base = { name, timezone, scheduledAt };
