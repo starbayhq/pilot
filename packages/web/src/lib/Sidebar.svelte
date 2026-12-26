@@ -2,7 +2,7 @@
   import { getAbortSignal, onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
-  import { conversationHeartbeatMs, searchQueryLimit } from '@starbayhq/pilot-core/contracts';
+  import { searchQueryLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
   import { chatPath, entryOf, type ChatWorkspace } from './chat-workspace.svelte';
@@ -130,7 +130,7 @@
     const listed = !mobile.current || drawer;
     // A closed drawer still points out chats that need the owner, and a hidden tab does so in its title.
     if (!listed && !documentVisible) { polledAt = 0; return; }
-    const interval = listed && documentVisible ? conversationHeartbeatMs : 60_000;
+    const interval = listed && documentVisible ? 15_000 : 60_000;
     const signal = getAbortSignal();
     let timer: number;
     async function refresh() {
