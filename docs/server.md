@@ -253,7 +253,7 @@ Pilot discovers the complete tool catalog of each selected server at startup. Di
 
 With `exposure` omitted, Pilot offers small catalogs directly. At 24 KiB or more of serialized tool names, descriptions and parameter schemas per server, Pilot names the connector in the prompt and offers `tool_search`. Matching tools become available on the next model call and stay available in that conversation branch. Set `"exposure": "direct"` on a server to offer its tools immediately. Pilot also uses direct exposure if another enabled extension already provides `tool_search` or uses the extension name `tool-search`. Tool names retain their stable `mcp__` prefix.
 
-Pilot rejects `toolExposure`, OAuth configuration, and stdio for selected servers. Each call opens a fresh client. A stateless client lists tools within the call deadline so Pi can generate routing headers from the server's `x-mcp-header` annotations. An interrupted call is never automatically replayed.
+Pilot rejects `toolExposure`, OAuth configuration, and stdio for selected servers. Each call opens a fresh client. A stateless client lists tools within the call deadline so Pi can generate routing headers from the server's `x-mcp-header` annotations. An interrupted call is never automatically replayed. If a tool that may change data ends without a clear answer, the error tells the model that the action may already have happened.
 
 If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
 

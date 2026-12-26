@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { section } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
-  createMcpToolName, isJsonRpcNotification, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpInitializeRejectedError, McpTimeoutError,
+  createMcpToolName, isJsonRpcNotification, JSON_RPC_ERROR_CODES, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpInitializeRejectedError, McpTimeoutError,
   normalizeMcpInputSchema, STATELESS_PROTOCOL_VERSION, StreamableHttpTransport, toMcpModelContent,
   type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions
 } from '@earendil-works/pi-mcp';
@@ -28,8 +28,8 @@ const objectSchema = compile(obj({}, { open: true }));
 class CatalogError extends Error {}
 class ServerError extends Error {
   readonly down: boolean;
-  constructor(message: string, down: boolean) {
-    super(message);
+  constructor(message: string, down: boolean, cause: unknown) {
+    super(message, { cause });
     this.down = down;
   }
 }
@@ -53,7 +53,10 @@ class McpHttpTransport extends StreamableHttpTransport {
 function failure(error: unknown) {
   if (error instanceof McpTimeoutError) return 'request timed out';
   if (error instanceof McpHttpError) return `HTTP ${error.status}`;
-  if (error instanceof McpError) return `protocol error ${error.code}`;
+  // Pi has no error class for this, and reports it as a protocol error if the server streams its answer.
+  if (error instanceof Error && /^MCP .+ exceeds \d+ bytes$/.test(error.message)) return 'the answer is larger than 8 MiB. Ask for less at once';
+  if (error instanceof McpError) return `protocol error ${error.code}` + (error.code === JSON_RPC_ERROR_CODES.invalidParams
+    ? '. Check the arguments. If the server has changed its tools, Pilot needs a restart to see them' : '');
   if (error instanceof CatalogError) return error.message;
   return 'connection or response failed';
 }
@@ -63,6 +66,12 @@ function serverDown(error: unknown): boolean {
   if (error instanceof McpInitializeRejectedError) return serverDown(error.rejection);
   if (error instanceof McpHttpError) return error.status >= 500 || error.status === 408 || error.status === 429;
   return !(error instanceof McpError) && !(error instanceof CatalogError);
+}
+
+/** Whether the server turned a call down before it did anything. */
+function refused(error: unknown) {
+  if (error instanceof McpHttpError) return error.status >= 400 && error.status < 500;
+  return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
 }
 
 async function withClient<T>(server: McpServer, timeout: number, abort: AbortSignal | undefined,
@@ -93,7 +102,7 @@ async function withClient<T>(server: McpServer, timeout: number, abort: AbortSig
   } catch (error) {
     if (abort?.aborted) throw new McpAbortError();
     throw new ServerError(`MCP ${mcpExtensionPrefix}${server.name}: ${deadline.aborted ? 'request timed out' : failure(error)}.`,
-      deadline.aborted || serverDown(error));
+      deadline.aborted || serverDown(error), error);
   } finally {
     await transport?.finishCancellation();
     await client.close().catch(() => {});
@@ -110,7 +119,8 @@ function requestTimeout(server: McpServer) {
   return server.timeout === undefined ? defaultTimeout : Math.ceil(server.timeout * 1000);
 }
 
-export function callMcpTool(server: McpServer, name: string, args: Record<string, unknown>, abort?: AbortSignal) {
+export function callMcpTool(server: McpServer, name: string, args: Record<string, unknown>, abort?: AbortSignal, changesData = false) {
+  let maybeDone = false;
   return withClient(server, requestTimeout(server), abort, async (client, signal) => {
     if (client.protocolVersion === STATELESS_PROTOCOL_VERSION) {
       // Pi learns x-mcp-header bindings from tools/list on this client.
@@ -119,7 +129,12 @@ export function callMcpTool(server: McpServer, name: string, args: Record<string
         throw new CatalogError('tool is unavailable in the current catalog');
       }
     }
+    maybeDone = changesData;
     return client.callTool(name, args, { signal });
+  }).catch(error => {
+    // Without an answer, a second try could make the same change twice.
+    if (maybeDone && error instanceof ServerError && !refused(error.cause)) error.message += ' The action may already have happened. Check before you try again.';
+    throw error;
   });
 }
 
@@ -171,6 +186,7 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
           throw new CatalogError('invalid or duplicate tool definition');
         }
         remoteNames.add(remoteName);
+        const readOnly = annotations?.readOnlyHint === true;
         const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
         // Hash lossy names and ambiguous separators regardless of present peers. A restart may
         // change the catalog, so assigning the plain name to the first tool seen is unsafe.
@@ -180,11 +196,11 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
         return {
           name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
           parameters: input, callers: ['model'], replay: 'unsafe',
-          ...(server.approval !== 'never' && annotations?.readOnlyHint !== true && { approval }),
+          ...(server.approval !== 'never' && !readOnly && { approval }),
           // execute() bounds the text itself: 20 KiB of it, and the 32,768 characters that a PDF can have.
           outputLimits: { maxBytes: 128 * 1024, maxLines: Infinity },
           async execute(args, api, ctx) {
-            const result = await callMcpTool(server, remoteName, args as Record<string, unknown>, ctx.abortSignal);
+            const result = await callMcpTool(server, remoteName, args as Record<string, unknown>, ctx.abortSignal, !readOnly);
             const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
             const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
             const { content: output } = await limitMcpContent(await toMcpModelContent(server.name, rest));

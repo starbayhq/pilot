@@ -368,6 +368,25 @@ it.each([
   }
 }, 15_000);
 
+it.each([
+  ['is too large', { content: [{ type: 'text', text: 'x'.repeat(8 * 1024 * 1024) }] }, {},
+    'the answer is larger than 8 MiB. Ask for less at once.'],
+  ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
+    'request timed out. The action may already have happened. Check before you try again.'],
+  ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
+    'protocol error -32602. Check the arguments. If the server has changed its tools, Pilot needs a restart to see them.']
+])('says what to do when an MCP answer %s', async (_label, fixture, settings, message) => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const server = await serveMcp(fixture);
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', ...settings } }));
+    const [extension] = await loadMcpExtensions(config.mcpServers);
+    await expect(extension.tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
+  } finally {
+    await server.close();
+  }
+});
+
 it('keeps the whole text of a PDF in an MCP result', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   // Close to the limits: 20 KiB of other text, and 32,768 characters over twelve pages.

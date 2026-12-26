@@ -44,13 +44,14 @@ interface Request {
   };
 }
 
-export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, annotations = { readOnlyHint: true } }: {
+export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, callError, annotations = { readOnlyHint: true } }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
   responseDelay?: (method: string) => number;
   description?: string;
   content?: object[];
+  callError?: number;
   annotations?: object;
 } = {}) {
   const requests: { id?: Request['id']; path?: string; method: string; authorization?: string; language?: string | string[] }[] = [];
@@ -149,6 +150,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
           return;
         }
+        if (callError) return reply({ error: { code: callError, message: 'Refused' } });
         const isError = call.name !== remoteTool || call.arguments.topic === 'missing';
         const message = isError ? 'No matching documentation page.' : 'Documentation: ' + call.arguments.topic;
         return reply({ result: { isError, content: content ?? [{ type: 'text', text: message }] } }, { sse: true });
