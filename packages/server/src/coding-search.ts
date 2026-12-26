@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { locks } from 'node:worker_threads';
 import type { Context } from '@earendil-works/chord/context';
 import { defineTool } from '@earendil-works/pi-durable';
 import { bool, obj, opt, str } from '@earendil-works/pi-schema';
@@ -16,10 +18,14 @@ const path = opt(str({ maxLength: 4096, description: 'File or directory in the p
 const outputLimits = { maxLines: 200 };
 const replay = 'safe' as const;
 
-/** `run` starts the search worker in the project and returns what it printed. */
+/**
+ * `run` starts the search worker in the project and returns what it printed. Searches take turns, because a script can ask
+ * for any number of them at once.
+ */
 export function projectSearch(run: (request: SearchRequest, ctx: Context) => Promise<{ stdout: string; stderr: string }>) {
+  const queue = randomUUID();
   async function search(request: SearchRequest, ctx: Context) {
-    const { stdout, stderr } = await run(request, ctx);
+    const { stdout, stderr } = await locks.request(queue, { signal: ctx.abortSignal }, () => run(request, ctx));
     let result;
     try { result = JSON.parse(stdout); }
     catch { throw new Error(`The project search returned no result: ${stderr.trim().slice(0, 1000) || 'no error output'}`); }

@@ -197,6 +197,10 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     return result.code;
   }, local ? localBackgroundJobTools(local.jobsDirectory, binding, invoke) : []);
   const fileLock = randomUUID();
+  // A script can ask for many files at once. SSH refuses too many new connections, which would look like an outage.
+  let turns = 0;
+  const invokeInTurn: typeof invoke = (request, signal) =>
+    locks.request(`${fileLock}#${turns++ % 4}`, { signal }, () => invoke(request, signal));
   const coding = projectCoding({
     root: ctx => binding(ctx).directory,
     async file(path, ctx, change) {
@@ -206,14 +210,14 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       // Named SSH projects can nest. Serialize access by absolute path across those roots.
       const key = configured.size ? target : scope;
       const result = await locks.request(fileLock + ':' + key, { signal: ctx.abortSignal }, () =>
-        invoke({ directory, identity, ...mode, timeout: 20,
+        invokeInTurn({ directory, identity, ...mode, timeout: 20,
           file: { path: posix.relative(directory, target), ...change } }, ctx.abortSignal));
       if (result.code) throw new Error(result.stderr.trim() || 'Development file operation failed.');
       return result;
     },
     async search({ path = '.', ...request }, ctx) {
       const { directory, identity } = binding(ctx);
-      const result = await invoke({ directory, identity, operation: 'file', worker: searchSource, timeout: searchTimeout,
+      const result = await invokeInTurn({ directory, identity, operation: 'file', worker: searchSource, timeout: searchTimeout,
         file: { ...request, path: posix.relative(directory, posix.resolve(directory, path)) } }, ctx.abortSignal);
       if (result.code) throw new Error(result.stderr.trim() || 'Project search failed.');
       return result;

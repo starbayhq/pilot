@@ -8,6 +8,7 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
+import { projectSearch } from '../src/coding-search.ts';
 
 let root: string;
 let project: string;
@@ -125,7 +126,7 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   const { results } = await run([
     fauxToolCall('find', { pattern: '*.txt' }),
     fauxToolCall('grep', { pattern: 'value [0-9]+', glob: '*.txt' }),
-    fauxToolCall('find', { path: 'docs', pattern: '{**/*.md,nested/*.txt}' }),
+    fauxToolCall('find', { path: 'docs', pattern: '{**/*.md,{nested,other}/**/*.txt}' }),
     fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' }),
     fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true })
   ]);
@@ -181,6 +182,19 @@ it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when i
   ]);
   expect(results[0].text.trim()).toBe('a\\u000ab.ts:1:fake:1:target\n1 entry could not be read.');
   expect(results[1]).toMatchObject({ failed: true, text: expect.stringContaining('This file could not be read.') });
+});
+
+it('runs the searches that a script starts together one at a time', async () => {
+  let running = 0, most = 0;
+  const [ls] = projectSearch(async ({ path }) => {
+    most = Math.max(most, ++running);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    running--;
+    return { stdout: JSON.stringify({ text: path }), stderr: '' };
+  });
+  const results = await Promise.all(['a', 'b', 'c'].map(path => ls.execute({ path }, {} as never, {} as never)));
+  expect(results.map(result => result && 'output' in result && result.output)).toEqual(['a', 'b', 'c'].map(text => [{ type: 'text', text }]));
+  expect(most).toBe(1);
 });
 
 it('keeps the overall search limit visible to the model', async () => {
