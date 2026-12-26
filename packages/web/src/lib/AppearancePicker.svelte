@@ -87,6 +87,10 @@
         {/each}
       </div>
     </fieldset>
+    <label class="assistant">Assistant name
+      <input type="text" maxlength="40" placeholder="Pilot" autocomplete="off" value={$appearance.assistantName}
+        oninput={event => applyAppearance({ assistantName: event.currentTarget.value })} />
+    </label>
   {/if}
 </div>
 
@@ -116,13 +120,13 @@
   .choices, .swatches { display:grid; gap:6px; }
   .choices { grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; }
   .swatches { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  label { position:relative; display:flex; border-radius:var(--radius-sm); color:var(--muted); cursor:pointer; user-select:none; }
-  input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-  label:has(:focus-visible) { outline:2px solid var(--pilot-accent); outline-offset:2px; }
+  fieldset label { position:relative; display:flex; border-radius:var(--radius-sm); color:var(--muted); cursor:pointer; user-select:none; }
+  fieldset input { position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+  fieldset label:has(:focus-visible) { outline:2px solid var(--pilot-accent); outline-offset:2px; }
   .choice {
     align-items:center; justify-content:center; gap:.4rem; min-height:34px; border:1px solid var(--control-border);
   }
-  label:hover { background:var(--surface); color:var(--pilot-foreground); }
+  fieldset label:hover { background:var(--surface); color:var(--pilot-foreground); }
   .choice:has(:checked) { color:var(--accent-text); border-color:var(--pilot-accent); background:var(--tint); font-weight:650; }
   .modes .choice { flex-direction:column; gap:3px; padding:6px 0; }
   .swatch { flex-direction:column; }
@@ -134,11 +138,17 @@
   .swatch:has(:checked) .sample { outline:2px solid var(--pilot-accent); outline-offset:1px; }
   .swatch:has(:checked) .swatch-name { color:var(--pilot-foreground); font-weight:650; }
   .swatch-name { line-height:1.3; padding:6px 0 1px; text-align:center; font-size:.65rem; }
+  .assistant { display:grid; gap:6px; margin-top:15px; color:var(--muted); font-size:.72rem; font-weight:700; }
+  .assistant input {
+    min-height:34px; padding:.35rem .65rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); background:var(--surface);
+    color:var(--pilot-foreground); font:500 .8125rem var(--pilot-font);
+  }
   .corner-glyph { width:9px; height:9px; border:solid currentColor; border-width:2px 0 0 2px; }
   .corner-glyph.rounded { border-top-left-radius:6px; }
   @media (max-width:760px) {
     .appearance-panel { inset:auto .5rem max(.5rem,env(safe-area-inset-bottom)); width:auto; max-height:calc(100dvh - 1.5rem); }
     .appearance-trigger,.close,.choice { min-width:40px; min-height:40px; }
     .modes .choice { min-height:46px; }
+    .assistant input { min-height:44px; font-size:16px; }
   }
 </style>

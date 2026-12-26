@@ -163,7 +163,7 @@ test('accent text stays readable in every bundled theme', async ({ page, harness
   }
 });
 
-test('UI and chat fonts change independently while code stays in JetBrains Mono', async ({ page, harness, message }) => {
+test('changes the assistant’s name and both fonts, while code stays in JetBrains Mono', async ({ page, harness, message }) => {
   await openWorkspace(page, harness);
   await send(page, 'Try *reading* `example`.');
   const reply = page.locator('.transcript .markdown');
@@ -194,7 +194,17 @@ test('UI and chat fonts change independently while code stays in JetBrains Mono'
     return Array.from(document.fonts).filter(face => face.status === 'loaded').map(face => face.family);
   });
   expect(loaded).toEqual(expect.arrayContaining(['Instrument Sans', 'Literata', 'DM Sans', 'JetBrains Mono']));
+  await appearance.getByRole('textbox', { name: 'Assistant name' }).fill('Ada Lovelace');
+  const name = page.locator('.assistant-name .name');
+  await expect(name).toHaveText('Ada Lovelace');
   await page.reload();
+  await expect(name).toHaveText('Ada Lovelace');
+  // It has a line of its own beside the logo, also where the logo alone stands for Pilot.
+  expect((await name.boundingBox())!.width).toBeGreaterThan(40);
+  // A quote goes to the model, which does not learn the name.
+  await page.locator('.transcript-flow').evaluate(node => getSelection()!.selectAllChildren(node));
+  await page.getByRole('button', { name: 'Quote', exact: true }).click();
+  await expect(message).toHaveValue(/\*\*You:\*\*[^]*\*\*Pilot:\*\*/);
   await expect(speaker).toHaveCSS('font-family', /DM Sans/);
   await expect(reply).toHaveCSS('font-family', /Literata/);
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);

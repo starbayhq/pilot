@@ -64,6 +64,8 @@ Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combin
 
 [Eclipse](../packages/web/src/extensions/eclipse/README.md) is the theme Pilot comes with. It opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-a-dark-theme-for-omarchy/). Choose **Appearance** in the workspace header to switch between 11 palettes, select **Light** for Starship Day, or use **System** to follow your device. With Eclipse turned off, Pilot follows your device by default, with Starship Dawn in dark mode and Starship Day in light mode. The selected corner style applies across the workspace.
 
+Under **Assistant name**, you can choose the name that stands above replies in this browser. The app, its alerts and its settings are still called Pilot, and the model does not learn the name.
+
 Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains Mono for code. Expand **Eclipse preferences** to choose **UI font** and **Chat font** independently or change the text size. Pilot saves these preferences in this browser. [Add a theme](customization.md#add-a-theme)
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.

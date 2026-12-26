@@ -46,6 +46,8 @@
       const fallback = name === 'mode' ? defaultMode : values[0];
       settings[name] = values.includes(input?.[name]) ? input[name] : fallback;
     }
+    const name = input?.assistantName;
+    settings.assistantName = typeof name === 'string' ? name.trim().slice(0, 40) : '';
     Object.assign(root.dataset, settings);
     setPalette();
     return settings;

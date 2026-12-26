@@ -11,7 +11,9 @@ function speaker(row) {
   if (!row.dataset.messageId) return 'Tool';
   // Workspace changes are standalone notices with their own message anchors.
   if (row.querySelector(':scope > .workspace-change')) return null;
-  return row.querySelector('.speaker')?.textContent.trim() || 'Message';
+  const name = row.querySelector('.speaker');
+  // The owner's own name for the assistant stays in this browser.
+  return name?.matches('.assistant-name') ? 'Pilot' : name?.textContent.trim() || 'Message';
 }
 
 // Internal upload links do not attach a file to a reply. Keep the filename.

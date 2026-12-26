@@ -3,6 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { Delegation } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler } from './api';
+  import { appearance } from './appearance';
   import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
@@ -270,7 +271,7 @@
           <button disabled={pagingDisabled} onclick={loadOlder}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
-        <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
+        <TranscriptView transcript={chat} assistantName={$appearance.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet seam(seen: string)}
             <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}

@@ -10,12 +10,12 @@
   import ToolGroup from './ToolGroup.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { transcript, assistantName = 'Pilot', userName = 'You', anchor = false,
+  let { transcript, assistantName, userName = 'You', anchor = false,
     waitingFor = 'response', connected, delegateActivity, gap, seam }: {
     transcript: Transcript; gap?: Snippet;
     /** Rendered below each reply that has ended and each routine that could not start, with the last message there. */
     seam?: Snippet<[string]>;
-    assistantName?: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
+    assistantName: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
     delegateActivity?: Snippet<[Delegation, boolean, string?]>;
   } = $props();
 
