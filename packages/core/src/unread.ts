@@ -1,4 +1,4 @@
-import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
+import { defineDoc, LiveDoc, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
 import { Chat, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
@@ -36,14 +36,14 @@ const hasFailed = ({ lost, failed }: Result) => !!(lost || failed);
 async function settle(tx: Tx, item: Result) {
   if (!item.run.length) return;
   const { run } = await tx.doc(LiveDoc, item.id);
-  const going: SubmissionId[] = [], ended: SubmissionRecord[] = [];
+  const receipts: SubmissionRecord[] = [];
   for (const id of item.run) {
     const receipt = await tx.submission(id);
-    if (run && (receipt?.status === 'queued' || receipt?.status === 'placed')) going.push(id);
-    else if (receipt) ended.push(receipt);
+    if (receipt) receipts.push(receipt);
   }
-  if (going.length === item.run.length) return;
-  item.run = going;
+  const ended = receipts.filter(({ status }) => !run || (status !== 'queued' && status !== 'placed'));
+  if (!ended.length) return;
+  item.run = receipts.filter(receipt => !ended.includes(receipt)).map(receipt => receipt.id);
   const { archived, timeLimit, interactive } = await tx.doc(Chat, item.id);
   if (archived) {
     delete item.reply;
@@ -51,17 +51,17 @@ async function settle(tx: Tx, item: Result) {
     delete item.failed;
     return;
   }
-  const last = ended.findLast(receipt => receipt.entry);
-  // An attempt that failed can have left messages, and the chat shows a question as the result of the call that asked it.
-  // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
-  const end = async () => (await latestEntry(tx, item.id, last?.entry, entry => messages([entry]).length > 0))?.id;
-  for (const receipt of ended) {
-    const { entry: to, answer, reason } = receipt;
+  const shown = (entry: EntryRecord) => messages([entry]).length > 0;
+  for (const { id, entry: to, answer, reason } of ended) {
+    // The last message before the next prompt. One that ran out of time in the queue has none, so it goes with the newest.
+    const next = receipts.find(receipt => receipt.id > id && receipt.entry)?.entry ?? Infinity;
+    const end = async () => (await latestEntry(tx, item.id, to, entry => entry.id < next && shown(entry)))?.id;
     if (to && answer) {
       // Pi counts a cut-off reply as an answer. The routine's own status does not.
       const cut = !interactive && (await readAssistant(tx, answer)).cutoff;
-      const asked = receipt === last && !run && interactive && interactive.asked;
-      item[cut ? 'lost' : 'reply'] = { to, entry: (asked && await end()) || answer };
+      // An answer that only asks a question is not shown itself. The result of its call is.
+      const reply = await tx.entry(answer);
+      item[cut ? 'lost' : 'reply'] = { to, entry: reply && shown(reply) ? answer : await end() ?? to };
     } else if (reason !== 'aborted' || timeLimit) {
       const entry = await end() ?? to;
       if (entry) item.lost = { to: to ?? entry, entry };

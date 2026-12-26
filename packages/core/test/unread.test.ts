@@ -144,14 +144,18 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
 });
 
 it('lists a question as asking even after it was read', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage(
-    fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }) });
+  const runtime = await open({ mockResponse: ctx => fauxAssistantMessage(
+    fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: prompt(ctx) === 'Stop' ? 'stop' : 'toolUse' }) });
   const { id } = await runtime.create({ title: 'Plan' });
   await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
   const state = await settled(runtime, id);
   expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [last(state)] });
   await runtime.read([last(state)]);
   expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [] });
+  // Some models end a reply with the call, which then never runs. The chat shows no message for it.
+  const stopped = await run(runtime, 'Stop');
+  await runtime.read([last(stopped)]);
+  expect(await unread(runtime)).toEqual([]);
 });
 
 it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, also if the chat is restored %s before anybody asks for the list', async how => {
