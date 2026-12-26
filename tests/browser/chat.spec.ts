@@ -2542,7 +2542,11 @@ test('sidebar search filters chats in the current view and survives opening the 
   await search.fill('design');
   await expect(rows).toHaveCount(0);
   await page.getByRole('button', {name:'Back to recent', exact:true}).click();
-  await search.fill('ultramarine');
+  // The quick switcher passes on what no title has.
+  await switcher.click();
+  await dialog.getByRole('combobox').fill('ultramarine');
+  await dialog.getByRole('option', {name:'Search messages for “ultramarine”'}).click();
+  await expect(search).toHaveValue('ultramarine');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('Design notes');
   await expect(rows.first()).toContainText('ultramarine');
@@ -2687,7 +2691,7 @@ test('quick switcher opens actions and slash commands without submitting the dra
   await openSwitcher();
   const { y } = (await search.boundingBox())!;
   await search.fill('no-matching-result-9382');
-  await expect(dialog.getByRole('option')).toHaveCount(0);
+  await expect(dialog.getByRole('option')).toHaveCount(1);
   expect((await search.boundingBox())!.y).toBe(y);
   await search.press('Escape');
   await expect(dialog).toBeHidden();

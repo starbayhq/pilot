@@ -16,8 +16,8 @@
   import { chatClock } from './dates';
   import Icon from './Icon.svelte';
 
-  let { items, shortcut, select, close, searchExtensions }: {
-    items: (needle: string) => SwitcherItem[]; searchExtensions: (query: string) => Promise<SwitcherItem[]>; shortcut: string; select: (item: SwitcherItem) => void; close: () => void;
+  let { items, shortcut, select, close, searchExtensions, searchMessages }: {
+    items: (needle: string) => SwitcherItem[]; searchExtensions: (query: string) => Promise<SwitcherItem[]>; searchMessages: (query: string) => void; shortcut: string; select: (item: SwitcherItem) => void; close: () => void;
   } = $props();
   const id = $props.id();
   let dialog: HTMLDialogElement;
@@ -40,7 +40,10 @@
   let needle = $derived(query.trim().toLowerCase());
   let ranked = $derived(items(needle));
   // Keyboard navigation uses the full group order, including unmounted matches.
-  let visible = $derived(extra.length ? ranked.concat(extra) : ranked);
+  let found = $derived(extra.length ? ranked.concat(extra) : ranked);
+  // Chats are listed by title. The sidebar also searches their messages.
+  let visible = $derived<SwitcherItem[]>(found.length || !needle || needle.startsWith('/') ? found : [{ id: 'search', group: 'Actions',
+    label: `Search messages for “${query.trim()}”`, run: () => searchMessages(query.trim()) }]);
   const batchSize = 48;
   let start = $state(0);
   let end = $state(batchSize);

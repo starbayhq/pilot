@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { requiresInteractiveSession, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
+  import { requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
   import { ChatWorkspace } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
@@ -254,6 +254,12 @@
       document.activeElement.blur();
     }
   }
+  function searchMessages(query: string) {
+    workspace.search = query.slice(0, searchQueryLimit);
+    // Phones have the list in the drawer.
+    if (menuButton?.checkVisibility()) return setDrawer(true);
+    document.getElementById('chat-search')?.focus();
+  }
   function newChat() {
     workspace.choose({ id: '', archived: false });
     void tick().then(() => composer?.focus());
@@ -367,7 +373,7 @@
         {logout} {openProvider} {openTelegram} close={() => panel = null}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}
-    <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)}
+    <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)} {searchMessages}
       searchExtensions={query => extensions.search(query, uiContext)} {shortcut} select={launch} close={() => panel = null}/>
   {:else if panel === 'session'}
     {#await loadSessionDetails() then SessionDetails}

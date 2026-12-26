@@ -495,7 +495,7 @@ test.describe('when the host opts out of Notes', () => {
     await message.clear();
     await message.press('Control+k');
     await page.getByRole('combobox', { name: /Search chats/ }).fill('notes');
-    await expect(page.getByText('No matches', { exact: true })).toBeVisible();
+    await expect(page.getByRole('option')).toHaveText('Search messages for “notes”');
     await page.keyboard.press('Escape');
     await send(page, 'Still works');
     await expect(page.locator('.transcript .markdown p')).toHaveText('Local echo: Still works');
