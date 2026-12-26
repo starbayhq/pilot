@@ -385,7 +385,7 @@ The bot messages you about any chat in two cases:
 - **It needs you.** The chat has waited a minute for you to approve an action or answer a question. The alert names the tool and its workspace. Each request sends one.
 - **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. Replies that you stop send none.
 
-An alert names the chat and links to it at `server.origin`. It leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If you have set a routine channel, the results of scheduled runs go there and send no alert. If Telegram cannot be reached, Pilot tries again until it gets through or you have opened the chat, so an alert can arrive late or, rarely, twice.
+An alert gives the title of the chat and links to it at `server.origin`. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If a routine channel is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through or you have opened the chat, so an alert can arrive late or, rarely, twice.
 
 ### Telegram in the configuration file
 

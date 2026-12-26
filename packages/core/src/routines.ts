@@ -18,7 +18,7 @@ import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
 import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
-import { addFailure } from './unread.ts';
+import { addFailure, postResult } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 
@@ -325,6 +325,8 @@ export function createRoutines(options: {
         destination, name: item.name, timezone: item.schedule.timezone,
         scheduledAt: lastRun.scheduledAt, dispatchedAt: now, ...occurrence
       });
+      if (submissionId) await postResult(tx, id, { run: submissionId });
+      else if (lastRun.entry) await postResult(tx, id, { failure: lastRun.entry });
     }
   }
   function arm(tx: Tx, conversationId: ConversationId, at: number, checkpoint?: AlarmCheckpoint) {

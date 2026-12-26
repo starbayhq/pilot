@@ -243,7 +243,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
 
   const registry = createRegistry();
   const alerts = createOwnerAlerts(options.ownerNotifier, {
-    clock, commit: change => harness.commit(change, context), approvals: waitingApprovals, routinesElsewhere: !!options.routineNotifier
+    clock, commit: change => harness.commit(change, context), approvals: waitingApprovals
   });
   registry.install(alerts.extension);
   const questions = createQuestions(questionsEnabled);
@@ -1598,7 +1598,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (id) await checkRunDeadline(conv.id);
       });
     },
-    /** Before the owner sets up an account for alerts. */
+    /** What the owner can see before they connect an account for alerts. */
     markAlerts: () => harness.commit(alerts.mark, context),
     /** Before the notifier has this destination. The owner gets what has happened since `from`. */
     connectAlerts: (destination: string, from: AlertMark) => harness.commit(tx => alerts.connect(tx, destination, from), context),

@@ -228,10 +228,11 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   expect(await run()).toEqual([finished]);
 });
 
-it('keeps trying until a message is through, also after a crash, and lets others pass a refused one', async () => {
+it('keeps trying until a message is through, also after a crash or with a new token, and lets others pass a refused one', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   let ownerNotifier = notifier();
-  let runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.'), ownerNotifier });
+  const settings = { mockResponse: () => fauxAssistantMessage('Done.'), routinesEnabled: true };
+  let runtime = await open({ ...settings, ownerNotifier });
   const chats: string[] = [];
   for (const title of ['First', 'Second']) {
     const { id } = await runtime.create({ title });
@@ -239,7 +240,10 @@ it('keeps trying until a message is through, also after a crash, and lets others
     await settled(runtime, id);
     chats.push(title);
   }
-  const titles = () => alerts(ownerNotifier).splice(0).map(alert => alert.title);
+  const { id: report } = await runtime.create({ title: 'Report' });
+  await runtime.routines.run(report, (await runtime.routines.create(report, daily)).id);
+  await settled(runtime, report);
+  const titles = () => alerts(ownerNotifier).map(alert => alert.title);
   await look();
   ownerNotifier.send.mockResolvedValueOnce({ retryAfterMs: 100_000 });
   await look(60_000);
@@ -254,11 +258,21 @@ it('keeps trying until a message is through, also after a crash, and lets others
   await runtime.close();
   timers.clear();
   ownerNotifier = notifier();
-  runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.'), ownerNotifier, dataDir: roots[0] });
+  ownerNotifier.send.mockRejectedValue(Object.assign(new Error('Refused.'), { code: 'telegram_401' }));
+  // A channel for routines gets only what they do from now on.
+  const routineNotifier = { destination: '@channel', send: vi.fn<RoutineNotifier['send']>() };
+  runtime = await open({ ...settings, ownerNotifier, routineNotifier, dataDir: roots[0] });
+  await look();
+  chats.push('Report');
+  expect(titles()).toEqual(chats);
+  // The owner replaces the token and connects the same account.
+  ownerNotifier.send.mockReset().mockResolvedValue(undefined);
+  await runtime.connectAlerts(ownerNotifier.destination, await runtime.markAlerts());
   await look();
   expect(titles()).toEqual(chats);
   await look(3_600_000);
   expect(titles()).toEqual(chats);
+  expect(routineNotifier.send).not.toHaveBeenCalled();
 });
 
 it('tells a new account what has come since its setup began and what waits for approval, and leaves routines to their channel', async () => {
@@ -268,11 +282,11 @@ it('tells a new account what has come since its setup began and what waits for a
   const runtime = await open({ ...options, ownerNotifier, routineNotifier, routinesEnabled: true, mockResponse: async (ctx, ...rest) => {
     const text = JSON.stringify(ctx.messages.findLast(message => message.role === 'user')!.content);
     if (text.includes('slowly')) await reply.promise;
-    return text.includes('Deploy') ? mockResponse(ctx, ...rest) : fauxAssistantMessage('Done.');
+    return /Deploy|Ask/.test(text) ? mockResponse(ctx, ...rest) : fauxAssistantMessage('Done.');
   } });
   const start = async (title: string, text: string) => {
     const { id } = await runtime.create({ title });
-    await runtime.submit(id, text, title);
+    await runtime.submit(id, text, title, { allowQuestions: text === 'Ask me' });
     return id;
   };
   await settled(runtime, await start('Before', 'Write it'));
@@ -285,11 +299,15 @@ it('tells a new account what has come since its setup began and what waits for a
   await runtime.activity();
   await runtime.connectAlerts('telegram:dm:1:2', mark);
   ownerNotifier.destination = 'telegram:dm:1:2';
-  const report = (await runtime.create({ title: 'Report' })).id;
+  const report = await start('Report', 'Ask me');
+  await settled(runtime, report);
+  await look();
+  await look(60_000);
   await runtime.routines.run(report, (await runtime.routines.create(report, daily)).id);
   await settled(runtime, report);
   await look();
   await look(60_000);
-  expect(alerts(ownerNotifier).map(({ title, tool, ended }) => [title, tool ?? ended])).toEqual([['Waiting', 'bash'], ['During', 'finished']]);
+  expect(alerts(ownerNotifier).map(({ title, tool, ended }) => [title, tool ?? ended ?? 'asks']))
+    .toEqual([['Report', 'asks'], ['Waiting', 'bash'], ['During', 'finished']]);
   await eventually(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
 });
