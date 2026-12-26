@@ -67,7 +67,8 @@
           <form onsubmit={event => { event.preventDefault(); void usePasskey(true); }}>
             <p>Enter the {recovery ? 'recovery' : 'setup'} code from your Pilot host. It expires after ten minutes.</p>
             <label for="passkey-code">{recovery ? 'Recovery code' : 'Setup code'}</label>
-            <input id="passkey-code" type="password" bind:value={code} autocomplete="off" required spellcheck="false" disabled={busy} />
+            <input id="passkey-code" type="password" bind:value={code} autocomplete="off" required spellcheck="false" disabled={busy}
+              pattern={'\\s*[\\w\\-]{43}\\s*'} title="Copy the whole code. It has 43 characters." />
             <label for="first-passkey-name">Passkey name</label>
             <input id="first-passkey-name" bind:value={name} placeholder="e.g. Personal laptop" maxlength="80" autocomplete="off" required disabled={busy} />
             <button class="primary" disabled={busy || !code.trim() || !name.trim()}>
