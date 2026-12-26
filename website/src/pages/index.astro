@@ -17,7 +17,7 @@ import notes from '../assets/screenshots/notes.png';
 
 const asks = [
   { say: 'What’s taking the most RAM?', does: 'Looks at the machine it runs on. These checks only read.' },
-  { say: 'Every morning at 7, post the top 15 Hacker News stories in this chat.', does: 'Confirms the schedule with you, then runs it on the server while your browser is closed.' },
+  { say: 'Every morning at 7, post the top 15 Hacker News stories in this chat.', does: 'Shows you the schedule and the whole prompt. Once you approve, it runs on the server while your browser is closed.' },
   { say: 'Check Caddy every five minutes and tell me when it goes down or comes back.', does: 'Watches the service, and calls the model only when something changes.' },
   { say: 'Where is this function called?', does: 'Searches the project you select. By default, Pilot asks before it runs a shell command.' },
   { say: 'Make me a tip calculator.', does: 'Builds a small web page that you open in a sandboxed preview or download.' }
@@ -45,6 +45,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Close the tab. <br />It keeps working.</h2>
         <p>Pilot runs on your machine. It saves each step in a database, so even if the server restarts, Pilot can pick up an unfinished reply.</p>
+        <p>When you come back, <strong>Needs attention</strong> lists the replies you haven’t seen and the chats that wait for you.</p>
         <p>We test this by stopping the server in the middle of a reply and again during a tool call.</p>
         <p><a href={pagePath('durable-by-default')}>How a reply survives a restart</a></p>
       </div>
@@ -61,8 +62,8 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
     <section class="wrap split phone">
       <div class="words">
         <h2>It asks. <br />You decide.</h2>
-        <p>By default, Pilot asks before it edits a project file or runs a shell command. The sidebar shows you which chat needs a decision.</p>
-        <p>If you run Pilot on a server, you can review the request from your phone. You can also turn on automatic approvals for a chat.</p>
+        <p>By default, Pilot asks before it edits a project file, runs a shell command or reads a hidden file such as <code>.env</code>. The sidebar shows you which chat needs a decision.</p>
+        <p>If you run Pilot on a server, you can review the request from your phone. You can also turn on automatic approvals for the project work in a chat.</p>
         <p><a href={pagePath('approvals-and-yolo')}>What needs your approval</a></p>
       </div>
       <div class="device">
