@@ -414,7 +414,7 @@ test('saving a selection preserves tables, code and the link to the source messa
   await expect(notes.getByRole('link')).toHaveAttribute('href', source);
 });
 
-test('saves a selection to Logbook when Pilot is connected to it', async ({ page, harness }) => {
+test('saves a selection to Logbook when Pilot is connected to it', async ({ page, harness, message }) => {
   await page.route(harness.url + '/api/v1/extensions', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
@@ -444,6 +444,9 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   expect(sent[1]).toEqual(sent[0]);
   expect(sent[0]).toMatchObject({ body: 'Local echo: Keep this', source: { url: expect.stringContaining('#message-') } });
   await expect(page.getByRole('dialog', { name: 'Notes', exact: true })).toBeHidden();
+  await message.fill('/handoff');
+  await message.press('Enter');
+  await expect(message).toHaveValue(/^Write a handoff note[^]*Save it as a new note in Logbook[^]*write it in your reply\.$/);
   const own = await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes');
   expect((await own.json()).total).toBe(0);
 });
@@ -475,8 +478,10 @@ test.describe('when the host opts out of Notes', () => {
     const features = page.getByRole('button', { name: 'Enabled features' });
     await expect(features).toHaveText(/\d+ server/);
     await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveCount(0);
-    await message.fill('/notes');
-    await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);
+    for (const command of ['/notes', '/handoff']) {
+      await message.fill(command);
+      await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);
+    }
     await message.clear();
     await message.press('Control+k');
     await page.getByRole('combobox', { name: /Search chats/ }).fill('notes');
@@ -484,6 +489,9 @@ test.describe('when the host opts out of Notes', () => {
     await page.keyboard.press('Escape');
     await send(page, 'Still works');
     await expect(page.locator('.transcript .markdown p')).toHaveText('Local echo: Still works');
+    await message.fill('/handoff');
+    await message.press('Enter');
+    await expect(message).toHaveValue(/^Write a handoff note[^]*tokens\.$/);
     expect(requests).toEqual([]);
     expect((await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes')).status()).toBe(404);
   });

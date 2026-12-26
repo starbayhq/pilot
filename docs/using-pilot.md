@@ -70,6 +70,8 @@ Eclipse shows a terminal-style summary in new chats. To hide just the summary, o
 
 Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. If Pilot is [connected](server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), all of these use Logbook instead. The quick switcher finds notes by title. Signed-in browsers share one Markdown notebook per Pilot instance. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
+To go on with a long task in a new chat, type `/handoff`. It puts a request for a short note into the message box: what you agreed, where the work is, what was checked, and the next step. Edit it, then send it. If Pilot is connected to Logbook, it asks the model to save the note there, and in a new chat you can ask Pilot to go on from it by its title. Otherwise, or if the chat cannot write to Logbook, copy the reply into the new chat or keep it in Notes. The new chat starts with its own approvals.
+
 Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) and [Eclipse](../packages/web/src/extensions/eclipse/README.md) by default. Open **Settings → Extensions** to turn either one off, then choose **Reload to apply**. Pilot remembers the choice for this workspace in this browser.
 
 ## Routines
