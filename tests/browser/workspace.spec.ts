@@ -352,8 +352,8 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     await page.goto(host.url + 'chats/' + snapshot.id);
     const approval = page.getByRole('region', { name: 'Workspace approval' });
     const approve = approval.getByRole('button', { name: 'Approve', exact: true });
-    await expect(approval).toContainText('This request was made under a previous workspace configuration. Deny ends it. '
-      + 'Approve asks again under the current workspace, if project access is still enabled.');
+    await expect(approval).toContainText('The workspace has changed since this request, or is unavailable. Deny ends it. '
+      + 'Approve runs nothing yet: Pilot asks again if it can, and otherwise the call fails.');
     await decide(approve);
     await expect(approve).toBeDisabled();
     // Each decision names the park of the request on the card.
@@ -361,7 +361,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     // The task asks again under the current workspace, on its next park.
     snapshot.liveTools[0].approval!.park = 2;
     delete snapshot.liveTools[0].approval!.stale;
-    await expect(approval).not.toContainText('previous workspace configuration');
+    await expect(approval).not.toContainText('The workspace has changed');
     await expect(approve).toBeEnabled();
     await decide(approval.getByRole('button', { name: 'Deny', exact: true }));
     await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }, { allow: false, park: 2 }]);
@@ -553,7 +553,7 @@ test('shows one card for a delegated task request whether or not its transcript 
     await expect(toggle).toContainText('· waiting for approval');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('Approve bash in this workspace?');
-    await expect(cards).toContainText('This request was made under a previous workspace configuration.');
+    await expect(cards).toContainText('The workspace has changed since this request, or is unavailable.');
     await expect(page.getByRole('status').filter({ hasText: /^Check the directory. needs approval for bash\.$/ })).toBeAttached();
     expect(streams.has(child.id)).toBe(false);
     await toggle.click();

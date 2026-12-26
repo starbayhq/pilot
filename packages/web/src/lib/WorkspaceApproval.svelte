@@ -124,7 +124,7 @@
   {/if}
   {#if approval.stale}
     <p class="note">{approval.external ? 'The tool has changed since this request. Deny ends it. Approve asks again, if the tool is still available.'
-      : 'This request was made under a previous workspace configuration. Deny ends it. Approve asks again under the current workspace, if project access is still enabled.'}</p>
+      : 'The workspace has changed since this request, or is unavailable. Deny ends it. Approve runs nothing yet: Pilot asks again if it can, and otherwise the call fails.'}</p>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (The tool arguments must be keyboard-scrollable.) -->
   <pre bind:this={box} class={{ exact: !routine }} dir={routine ? 'auto' : undefined} tabindex="0" onscroll={measure}>{text}</pre>
