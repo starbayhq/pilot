@@ -131,7 +131,8 @@ it('treats archiving as reading, unless the chat is back before its reply ends',
 it('keeps Telegram replies out, since the owner gets them there, and lists only what the owner asked here', async () => {
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const directMessenger = { destination: 'test', send };
-  const runtime = await open({ directMessenger, mockResponse: () => fauxAssistantMessage('Hello.') });
+  const mockResponse = vi.fn(() => fauxAssistantMessage('Hello.'));
+  const runtime = await open({ directMessenger, mockResponse });
   await runtime.receiveDirectMessage(1, 'Hi');
   const [{ id }] = await runtime.list();
   await settled(runtime, id);
@@ -155,6 +156,18 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
     await runtime.read([last(reply)]);
   }
   expect(send).toHaveBeenCalledTimes(3);
+  // It took Telegram until after the next reply to refuse a failed one, which stays where it was.
+  const refusal = Promise.withResolvers<void>();
+  directMessenger.destination = 'test';
+  send.mockReturnValueOnce(refusal.promise);
+  mockResponse.mockImplementationOnce(() => { throw new Error('Invalid request.'); });
+  await runtime.receiveDirectMessage(5, 'Break');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(4));
+  await runtime.receiveDirectMessage(6, 'Again');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(5));
+  refusal.reject(new Error('No answer.'));
+  const { id: broken } = (await runtime.get(id)).messages.find(message => message.text === 'Break')!;
+  await vi.waitFor(async () => expect((await runtime.activity()).unread).toEqual([expect.objectContaining({ messageId: broken, failures: [broken] })]));
 });
 
 it('lists a question as asking even after it was read', async () => {

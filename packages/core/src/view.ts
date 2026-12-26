@@ -119,7 +119,7 @@ export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
     }
     if (DelegationEnd.is(entry)) {
       const { title, failed } = entry.data;
-      result.push({ id: entry.id + '.0', role: 'system', ...(failed ? { failed } : { notice: true }), text: `Delegated task “${title}” ${failed ? 'failed' : 'finished'}.` });
+      result.push({ id: entry.id + '.0', role: 'system', ...(failed ? { failed } : { workspaceChange: true }), text: `Delegated task “${title}” ${failed ? 'failed' : 'finished'}.` });
     }
     const artifact = artifactMetadata(entry);
     if (artifact) result.push({ id: `${entry.id}.0`, role: 'tool', text: '', artifact });

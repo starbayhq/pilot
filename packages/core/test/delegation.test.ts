@@ -50,13 +50,13 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   const childTools: string[][] = [];
   const runtime = await open({ extensions: [hold.extension], mockResponse: ctx => {
     const input = text(ctx);
-    const results = ctx.messages.filter(m => m.role === 'toolResult');
     if (input === 'parallel') {
+      const results = ctx.messages.filter(m => m.role === 'toolResult');
       if (results.length < 2) return tool('delegate', { task: results.length ? 'B' : 'A' });
       return done('Parent continued while both children worked.');
     }
     childTools.push(getCurrentTools(ctx.messages).map(t => t.name));
-    return results.length ? done(input + ' answer') : tool('hold', { key: input });
+    return lastMessage(ctx)?.role === 'toolResult' ? done(input + ' answer') : tool('hold', { key: input });
   } });
   const parent = await runtime.create({ thinkingLevel: 'off' });
   expect(await runtime.search('answer')).toEqual([]);
@@ -85,15 +85,19 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[0].status).toBe('stopped'));
   expect(hold.completed.has('A')).toBe(false);
   expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('running');
+  // The owner stopped the first task. The second one ends after its reply, and the next one does not collect it.
+  await runtime.submit(parent.id, 'C', 'next');
+  await vi.waitFor(() => expect(hold.active.has('C')).toBe(true));
   hold.release('B');
   await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('completed'));
   expect(hold.completed.has('B')).toBe(true);
-  // The owner stopped the first task. The second one ended after the reply, and nothing else would tell them.
-  const { messages } = await runtime.get(parent.id);
-  expect(messages.slice(state.messages.length)).toMatchObject([{ role: 'system', notice: true, text: 'Delegated task “B” finished.' }]);
-  expect((await runtime.activity()).unread).toMatchObject([{ id: parent.id, replies: [state.messages.at(-1)!.id, messages.at(-1)!.id] }]);
+  hold.release('C');
+  const { messages } = await finished(runtime, parent.id);
+  const notice = messages.find(message => message.role === 'system');
+  expect(notice).toMatchObject({ workspaceChange: true, text: 'Delegated task “B” finished.' });
+  expect((await runtime.activity()).unread).toMatchObject([{ id: parent.id, replies: [notice!.id, messages.at(-1)!.id] }]);
   // The live search index must keep the child's answer out of top-level history.
-  expect(await runtime.search('answer')).toEqual([]);
+  expect(await runtime.search('answer')).toMatchObject([{ id: parent.id, snippet: 'C answer' }]);
   expect((await runtime.sessionInfo(parent.id)).specialists?.count).toBe(2);
 });
 

@@ -140,7 +140,7 @@ it('names the parent chat of a specialist that waits', async () => {
   await runtime.submit(id, 'Delegate it', 'one');
   await requested(runtime, id);
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Parent', tool: 'bash' }]);
+  expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Parent', entry: expect.any(Number), tool: 'bash' }]);
 });
 
 it.each([false, true])('tells the owner about a question only while it has no answer (answered: %s)', async answered => {
@@ -160,7 +160,7 @@ it.each([false, true])('tells the owner about a question only while it has no an
   }
   await look(60_000);
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual(answered ? [] : [{ conversationId: id, title: 'Export' }]);
+  expect(alerts(ownerNotifier)).toEqual(answered ? [] : [{ conversationId: id, title: 'Export', entry: expect.any(Number) }]);
 });
 
 const daily = { name: 'Check', prompt: 'Check it.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
@@ -179,14 +179,14 @@ it('tells about a question after a slow hook, and about a routine that could not
   hooked.resolve();
   await settled(runtime, id);
   await look();
-  const asked = { conversationId: id, title: 'Export' };
+  const asked = { conversationId: id, title: 'Export', entry: parseInt((await runtime.get(id)).messages.at(-1)!.id, 10) };
   expect(alerts(ownerNotifier)).toEqual([asked]);
   using _calendar = vi.spyOn(schedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
   await look(9 * 3_600_000);
   await eventually(async () => expect((await runtime.activity()).unread[0].failures).toHaveLength(1));
   await look();
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed', entry: expect.any(Number) }]);
+  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed' }]);
 });
 
 it('tells the owner once about a reply that nobody has seen for a minute, and again after a failure or a visit', async () => {
@@ -248,7 +248,10 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   ownerNotifier.destination = 'telegram:dm:1:3';
   await look();
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([{ ...finished, entry: parseInt((await runtime.get(id)).messages.at(-1)!.id, 10) }]);
+  // It leads to the older one, since the end of the chat would count as having read both.
+  const { unread: [{ replies }] } = await runtime.activity();
+  expect(replies).toHaveLength(3);
+  expect(alerts(ownerNotifier)).toEqual([{ ...finished, entry: parseInt(replies![0], 10) }]);
 });
 
 it('keeps trying until a message is through, also after a crash or with a new token, and lets others pass a refused one', async () => {

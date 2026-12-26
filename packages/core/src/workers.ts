@@ -17,6 +17,8 @@ export type Worker = {
   child: ConversationId; owner: TaskId; generation: TaskId; title: string;
   status: 'running' | 'completed' | 'failed' | 'stopped'; prompt?: string; submission?: SubmissionId;
   waiters?: TaskId[]; stopping?: true; error?: string; artifacts?: WebArtifactRef[];
+  /** The first prompt of the run that gave this assignment and can still collect its result. */
+  askedBy?: SubmissionId;
 };
 const Changed = defineSignal({ name: 'pilot.delegation-change', version: 1, schema: obj({}) });
 const Slots = defineDoc<{ owners: TaskId[] }>({
@@ -50,10 +52,10 @@ export function createWorkers(options: {
     if (published) w.artifacts = published;
     const slots = await tx.doc(Slots);
     slots.owners = slots.owners.filter(id => id !== w.owner);
-    // Once the reply is over, nobody collects the result. The chat says that there is one.
-    if (status !== 'stopped' && !(await tx.doc(LiveDoc, parent)).run && !(await tx.doc(Chat, parent)).archived) {
-      const failed = status === 'failed';
-      await addResult(tx, parent, failed, () => tx.appendEntry(DelegationEnd, parent, { data: { title: w.title, ...(failed && { failed }) } }));
+    // Once that reply is over, nobody collects the result. The chat says that there is one.
+    if (status !== 'stopped' && !(await tx.doc(LiveDoc, parent)).run?.inputs.includes(w.askedBy!)) {
+      const failure = status === 'failed' && { failed: true as const };
+      await addResult(tx, parent, async () => ({ to: 0, entry: (await tx.appendEntry(DelegationEnd, parent, { data: { title: w.title, ...failure } })).id, ...failure }));
     }
     for (const waiter of w.waiters ?? []) await tx.signal(waiter, Changed, key(w), {});
     delete w.waiters;
@@ -155,6 +157,7 @@ export function createWorkers(options: {
       if (slots.owners.length >= options.maxWorkers) throw new Error('All delegated task slots are busy. Wait for a task to finish.');
       let w: Worker;
       const title = prompt.trim().slice(0, 160);
+      const askedBy = (await tx.doc(LiveDoc, api.conversationId)).run?.inputs[0];
       if (existing) {
         const child = await tx.doc(Chat, existing.child);
         if (child.workspaceRevision !== (parent.routineWorkspace ?? parent).workspaceRevision) {
@@ -163,14 +166,14 @@ export function createWorkers(options: {
         const next = 'next-' + key(existing);
         if (await tx.signal(existing.owner, Changed, next, {}) !== 'delivered') throw new Error('This delegated task can no longer accept a follow-up.');
         child.title = existing.title = title;
-        existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running';
+        existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running'; existing.askedBy = askedBy;
         delete existing.submission; delete existing.error; delete existing.artifacts;
         w = existing;
       } else {
         const owner = await tx.createTask(Supervisor, null, { conversationId: api.conversationId, ownership: { kind: 'conversation' }, background: true });
         const { id: child } = await tx.createConversation({ ownership: { kind: 'task', taskId: owner } });
         await options.prepare(tx, api.conversationId, parent, child, title);
-        w = { owner, child, title, generation: api.taskId, status: 'running', prompt };
+        w = { owner, child, title, generation: api.taskId, status: 'running', prompt, askedBy };
         if (!parent.delegations) parent.delegations = [];
         parent.delegations.push(w);
       }

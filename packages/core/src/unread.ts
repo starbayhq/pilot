@@ -39,9 +39,12 @@ const chatLimit = 50;
 const row = (chats: Result[], id: ConversationId) => chats.find(item => item.id === id);
 /** Pi numbers entries in order, so the highest one is the newest. */
 const newest = ({ ended, failed }: Result) => Math.max(ended.at(-1)?.entry ?? 0, failed.at(-1) ?? 0) as EntryId;
+const oldest = ({ ended, failed }: Result) => Math.min(ended[0]?.entry ?? Infinity, failed[0] ?? Infinity);
 const hasFailed = ({ ended, failed }: Result) => failed.length > 0 || ended.some(outcome => outcome.failed);
 function add(item: Result, found: Outcome[]) {
-  item.ended = [...item.ended, ...found].sort((a, b) => a.entry - b.entry);
+  // Steering shares its answer with the prompt that it joined, whose own can come back from Telegram later.
+  const fresh = found.filter(({ entry, failed }) => !item.ended.some(outcome => outcome.entry === entry && outcome.failed === failed));
+  item.ended = [...item.ended, ...fresh].sort((a, b) => a.entry - b.entry);
   while (item.ended.length > chatLimit) item.ended.splice(Math.max(0, item.ended.findIndex(outcome => !outcome.failed)), 1);
 }
 
@@ -139,8 +142,8 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
     const { id, run, failed, news } = item;
     if (newest(item) > (item.noted?.entry ?? 0)) item.noted = { entry: newest(item), at: now };
     const wanted = item.ended.filter(({ entry, failed, told, posted }) => !told && !posted && (failed || entry !== questions.get(id)?.id));
-    const lost = [...wanted.flatMap(outcome => outcome.failed ? [outcome.entry] : []), ...failed.filter(entry => entry > (news?.failed ?? 0))];
-    const ended: Ended | undefined = lost.length ? 'failed' : wanted.length ? 'finished' : undefined;
+    const lost = wanted.some(outcome => outcome.failed) || failed.some(entry => entry > (news?.failed ?? 0));
+    const ended: Ended | undefined = lost ? 'failed' : wanted.length ? 'finished' : undefined;
     if (!ended || news?.said === ended || news?.said === 'failed') {
       if (news?.next) delete news.next;
       return [];
@@ -148,8 +151,13 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
     if (news?.next?.ended !== ended) item.news = { ...news, next: { ended, since: now } };
     // Steering that came late has a run of its own after the reply.
     if (ended === 'finished' && run.length) return [];
-    return [{ id, ended, since: item.news!.next!.since, first: Math.min(...lost.length ? lost : wanted.map(outcome => outcome.entry)), upTo: newest(item) }];
+    return [{ id, ended, since: item.news!.next!.since, upTo: newest(item) }];
   });
+}
+/** Where the owner goes on reading a chat: at the first result that they have not seen. The end of the chat would count as having read all. */
+export async function firstUnseen(tx: Tx, id: ConversationId) {
+  const item = row((await tx.doc(UnreadResults)).chats, id);
+  return item && newest(item) ? oldest(item) : undefined;
 }
 /** An alert covers what a chat had up to an entry. */
 function cover(item: Result, upTo: EntryId) {
@@ -240,13 +248,18 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   return entry;
 }
 
-/** Add a result that no prompt of this chat waits for. `append` writes the message that reports it. */
-export async function addResult(tx: Tx, id: ConversationId, failed: boolean, append: () => Promise<EntryRecord>) {
+/** Add a result that no prompt here waits for. `write` can append the message that reports it. */
+export async function addResult(tx: Tx, id: ConversationId, write: () => Promise<Outcome>) {
+  if ((await tx.doc(Chat, id)).archived) return;
   await closeResult(tx, id);
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, {});
-  // It has no prompt, so no device can have seen it half done.
-  add(row(state.chats, id)!, [{ to: 0, entry: (await append()).id, ...(failed && { failed }) }]);
+  add(row(state.chats, id)!, [await write()]);
+}
+/** A reply to Telegram that did not get there. The chat can have gone on since, so only the receipt tells how it went. */
+export async function addUndelivered(tx: Tx, id: ConversationId, { entry: to, answer }: SubmissionRecord) {
+  // Stop can withdraw a prompt before the chat shows it.
+  if (to) await addResult(tx, id, async () => answer ? { to, entry: answer } : { to, entry: to, failed: true });
 }
 
 /**

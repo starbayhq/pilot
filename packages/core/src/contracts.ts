@@ -275,6 +275,7 @@ export interface ChatMessage extends HostedSearchMetadata {
   id: string;
   role: 'user' | 'assistant' | 'tool' | 'system';
   text: string;
+  /** Something other than a prompt changed the chat: its workspace, or a delegated task that has finished. */
   workspaceChange?: true;
   /** Pilot asked the model to finish a reply that ended early. */
   notice?: true;
