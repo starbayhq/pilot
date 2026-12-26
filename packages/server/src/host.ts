@@ -72,12 +72,10 @@ export async function start(file?: ConfigFile) {
       extensions.push(...project.extensions);
       if (config.workspaceRoot) extensions.push(await createWorkspaceExtension(config.workspaceRoot, data));
       if (config.enabledExtensions.includes(codemodeExtensionName)) {
-        const [{ CodemodeSandbox }, { createCodemodeExtension }] = await Promise.all([
-          import('@earendil-works/pi-codemode'),
-          import('@earendil-works/pi-durable/codemode')
-        ]);
-        sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
-        extensions.push(createCodemodeExtension({ sandbox, models: false }));
+        const { openCodemode } = await import('./codemode.ts');
+        const codemode = openCodemode();
+        sandbox = codemode.sandbox;
+        extensions.push(codemode.extension);
       }
       if (mcpServers.length) {
         if (extensions.some(extension => extension.tools?.some(tool => tool.name.startsWith(mcpToolPrefix)))) {

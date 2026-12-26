@@ -1,14 +1,14 @@
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createNodePiImages } from '@earendil-works/pi-durable/images/pi-images/node';
+import { basename, join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { projectCoding } from '../src/project-coding.ts';
 import { createUploads } from '../src/uploads.ts';
-import { animations, firstPixel } from './image-fixtures.ts';
+import { animations, firstPixel, slowJpeg } from './image-fixtures.ts';
 
-vi.mock('@earendil-works/pi-durable/images/pi-images/node', { spy: true });
+vi.mock('node:worker_threads', { spy: true });
 
 let uploads: ReturnType<typeof createUploads>;
 beforeEach(async ({ onTestFinished }) => {
@@ -36,14 +36,52 @@ it('passes through a static PNG using one lazily shared processor across uploads
   });
   const read = coding.tools!.find(tool => tool.name === 'read')!;
   const { id } = await uploads.save('dot.png', 'image/png', bytes);
-  expect(createNodePiImages).not.toHaveBeenCalled();
+  expect(Worker).not.toHaveBeenCalled();
   const [upload, project] = await Promise.all([
     prepareImage(id), read.execute({ path: 'dot.png' } as never, { agent: async () => ({}) } as never, {} as never)
   ]);
   expect(upload).toEqual({ type: 'image', mimeType: 'image/png', data });
   expect(project.output).toEqual([upload]);
-  expect(createNodePiImages).toHaveBeenCalledExactlyOnceWith({ idleMs: 5_000 });
+  expect(Worker).toHaveBeenCalledOnce();
 });
+
+it('stops an image that keeps the decoder busy, then prepares the next ones', async () => {
+  const small = createCanvas(2, 2).toBuffer('image/png');
+  const good = await uploads.save('dot.png', 'image/png', small);
+  const slow = await uploads.save('slow.jpg', 'image/jpeg', slowJpeg(500));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const waiting = uploads.prepare([slow.id], true);
+    waiting.catch(() => {});
+    while (!vi.getTimerCount()) await new Promise(setImmediate);
+    const next = uploads.prepare([good.id], true);
+    vi.advanceTimersByTime(20_000);
+    await expect(waiting).rejects.toMatchObject({ status: 400, message: 'slow.jpg: This image took too long to prepare. Try a smaller or simpler image.' });
+    expect((await next)[0].mode).toBeUndefined();
+  } finally { vi.useRealTimers(); }
+  // Both preparation slots are free again.
+  await Promise.all([prepareImage(good.id), prepareImage(good.id)]);
+}, 15_000);
+
+it('releases a stopped project read of an image that keeps the decoder busy', async () => {
+  const files = new Map([['slow.jpg', slowJpeg(500)], ['dot.png', createCanvas(2, 2).toBuffer('image/png')]]);
+  const coding = projectCoding({
+    file: async path => ({ stdout: JSON.stringify({ data: files.get(basename(path))!.toString('base64'), mtimeMs: 0 }), stderr: '' })
+  });
+  const tool = coding.tools!.find(tool => tool.name === 'read')!;
+  const read = (path: string, abortSignal?: AbortSignal) =>
+    tool.execute({ path } as never, { agent: async () => ({}) } as never, { abortSignal } as never);
+  await read('dot.png'); // The thread is ready.
+  const stop = new AbortController();
+  const running = read('slow.jpg', stop.signal), queued = read('slow.jpg', stop.signal);
+  for (const result of [running, queued]) result.catch(() => {});
+  const next = read('dot.png');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  stop.abort(new Error('Stopped.'));
+  await expect(running).rejects.toThrow('Stopped.');
+  await expect(queued).rejects.toThrow('Stopped.');
+  expect((await next).output).toMatchObject([{ type: 'image', mimeType: 'image/png' }]);
+}, 15_000);
 
 it.each(animations)('keeps the original %s animation and sends a still to the model', async (ext, mimeType, base64) => {
   const name = `two-frames.${ext}`;

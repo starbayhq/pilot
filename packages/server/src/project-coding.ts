@@ -92,7 +92,11 @@ export function projectCoding({ file, root }: Workspace) {
         } satisfies BinaryReader);
       }
     } satisfies Partial<ExecutionEnv>;
-    return reader.execute(args, Object.create(api, { env: { value: env } }) as ToolExecutionApi, ctx);
+    // Stop ends the image, not only the wait for it.
+    const { execute } = createReadTool({ images: {
+      prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, ctx.abortSignal)
+    } });
+    return execute(args, Object.create(api, { env: { value: env } }) as ToolExecutionApi, ctx);
   }
   return defineExtension({
     name: projectCodingName,

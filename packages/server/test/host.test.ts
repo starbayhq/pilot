@@ -6,8 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { CodemodeSandbox } from '@earendil-works/pi-codemode';
-import { createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
@@ -16,6 +14,7 @@ import { loadConfig } from '../src/config.ts';
 import { loadExtensionModules } from '../src/extensions.ts';
 import { systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
 import { clockExtension } from '../src/clock.ts';
+import { openCodemode } from '../src/codemode.ts';
 import { publicWebExtension } from '../src/public-web.ts';
 
 const instructionsFile = fileURLToPath(new URL('../../../agents/chat.md', import.meta.url));
@@ -95,8 +94,7 @@ it('offers no tools under an empty allowlist', async () => {
 
 it('adds Code Mode to saved chats while enabled and removes it when disabled', async () => {
   const path = join(root, 'settings.toml');
-  const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
-  const codemode = createCodemodeExtension({ sandbox, models: false });
+  const { sandbox, extension: codemode } = openCodemode();
   const offered = new Map<string, string[]>();
   const start = async (enabled: boolean) => {
     const names = enabled ? [systemDiagnosticsExtension.name, codemode.name] : [systemDiagnosticsExtension.name];
@@ -146,6 +144,27 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
     runtime = await start(false);
     await submit(runtime, id, 'after opt-out');
     expect(offered.get('after opt-out')).toEqual(diagnostics);
+  } finally {
+    try { await runtime.close(); }
+    finally { await sandbox.close(); }
+  }
+});
+
+it('ends an endless Code Mode script, also when the script asks for more time', async () => {
+  const { sandbox, extension } = openCodemode(300);
+  const scripts = ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}'];
+  const runtime = await createRuntime({
+    dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [extension],
+    mockResponse: () => {
+      const code = scripts.shift();
+      return code ? fauxAssistantMessage(fauxToolCall('codemode', { code }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
+    }
+  });
+  try {
+    const { id } = await runtime.create();
+    await runtime.submit(id, 'Loop.', 'loop');
+    const results = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
+    expect(results).toMatchObject(Array(2).fill({ failed: true, text: expect.stringContaining('Script timed out') }));
   } finally {
     try { await runtime.close(); }
     finally { await sandbox.close(); }
