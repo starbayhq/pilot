@@ -2099,6 +2099,23 @@ it('gives a streaming reply one finishing window and resumes from its saved text
   expect(await runtime.resume(id, run)).toEqual(first);
 });
 
+it('runs neither of two tool calls that share an ID', async () => {
+  const { extension, agent, workspaceApproval, calls } = workspaceTool();
+  const runtime = await open({ extensions: [extension], agent, workspaceApproval, mockResponse: ctx => {
+    const last = ctx.messages.at(-1);
+    if (last?.role !== 'toolResult') {
+      return fauxAssistantMessage(['first', 'second', 'other'].map(command =>
+        fauxToolCall('bash', { command }, { id: command === 'other' ? 'other' : 'same' })), { stopReason: 'toolUse' });
+    }
+    return fauxAssistantMessage('Finished.');
+  } });
+  const { id } = await runtime.create({ yolo: true });
+  await runtime.submit(id, 'Run them.', 'same-id');
+  const { messages } = await settled(runtime, id);
+  expect(calls).toEqual(['other']);
+  expect(messages.filter(message => message.role === 'tool').map(message => message.failed)).toEqual([true, true, false]);
+});
+
 it('warns with time to publish and reserves a resumable final answer after completed tool rounds', async () => {
   const { extension, agent, workspaceApproval, calls } = workspaceTool();
   const options: Partial<RuntimeOptions> = {

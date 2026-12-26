@@ -337,11 +337,16 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         }
       }
     }), hook(ToolTask, {
-      async beforeTool(_call, api, ctx) {
+      async beforeTool(call, api, ctx) {
+        const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
+        // Pi finds a call by its ID, so a second one with the same ID would run the first again.
+        if (!call.parent && live?.tools?.some(slot => slot.callId === call.id && slot.taskId !== api.taskId)) {
+          return { block: 'The provider sent more than one call with this ID, so none of those ran. Make only those calls again.' };
+        }
         // Pi validates calls against the saved declarations, before request-only
         // filtering. Block a provider that nevertheless returns a tool call.
         const closeout = (await api.snapshot(Chat, api.conversationId, ctx))?.closeoutRun;
-        if (closeout && (await api.snapshot(LiveDoc, api.conversationId, ctx))?.run?.taskId === closeout) {
+        if (closeout && live?.run?.taskId === closeout) {
           return { block: 'The final turn is reserved for the response.' };
         }
       },
