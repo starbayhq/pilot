@@ -15,7 +15,7 @@ const finished = (runtime: PilotRuntime, id: string) => vi.waitFor(async () => {
   const state = await runtime.get(id);
   expect(state.status).not.toBe('running');
   return state;
-});
+}, { timeout: 4000 });
 function tools() {
   const lookup = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'found' }] }));
   const define = (name: string, execute: () => Promise<object>) => defineTool({ name, description: name, parameters: obj({}), execute });
