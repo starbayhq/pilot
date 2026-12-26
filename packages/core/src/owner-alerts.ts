@@ -1,12 +1,10 @@
-import type { Context } from '@earendil-works/chord/context';
 import {
-  LiveDoc, defineExtension, type ConversationId, type SubmissionId, type TaskId, type ToolExecutionApi, type Tx
+  defineDoc, defineExtension, defineTask, type ConversationId, type EntryId, type EntryRecord, type Tx
 } from '@earendil-works/pi-durable';
-import { Chat, delegateParentId, latestEntry } from './chat.ts';
-import { deliveryTask, type DeliveryTarget } from './message-delivery.ts';
+import { Chat } from './chat.ts';
+import type { DeliveryTarget } from './message-delivery.ts';
 import { openQuestions } from './questions.ts';
-import { openPrompts, takeAlert, type Ended } from './unread.ts';
-import { WorkspaceDecision } from './workspace-approval.ts';
+import { forgetNews, markNews, markResults, resultNews, type Ended, type ResultMark } from './unread.ts';
 
 /**
  * `ended` tells how a prompt went that the owner has not looked at since. Otherwise the chat waits: with `tool` for an
@@ -14,55 +12,131 @@ import { WorkspaceDecision } from './workspace-approval.ts';
  */
 export type OwnerAlert = { conversationId: string; title: string; ended?: Ended; tool?: string; workspace?: string };
 export type OwnerNotifier = DeliveryTarget<OwnerAlert>;
+/** A call that waits for a decision since `since`, in the chat that shows it. */
+export type WaitingApproval = { chat: ConversationId; key: string; since: number; tool: string; workspace?: string };
 
-type Waiting = { destination: string; task: TaskId; approval?: Pick<OwnerAlert, 'tool' | 'workspace'> & { key: string } };
-type Result = { destination: string; prompt?: SubmissionId };
 const alertDelayMs = 60_000;
+const checkMs = 15_000;
+const longestPauseMs = 3_600_000;
+
+/** Whom Pilot writes to, and the open requests and questions it has told them about. A result keeps that itself. */
+const OwnerAlerts = defineDoc<{ destination?: string; told: string[] }>({
+  kind: 'pilot.owner-alerts', scope: 'session', version: 1, initial: () => ({ told: [] }), checkpointWhen: () => true
+});
+// Earlier versions saved a task for each request. Without a definition, those that remain would stay in the store.
+const Retired = defineTask<object, { phase: 'send' }, null>({
+  name: 'pilot.waiting-alert', version: 1, initial: () => ({ phase: 'send' }),
+  phases: { send: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'completed', result: null } }), ctx) },
+  abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
+});
+
+const questionKey = ({ id }: EntryRecord) => 'question:' + id;
+/** The questions and results that are there at one time. */
+export type AlertMark = { questions: string[]; results: ResultMark };
+type Due = { key: string; chat: ConversationId; alert: OwnerAlert; result?: { ended: Ended; upTo: EntryId } };
 
 /**
- * Tell the owner about a request that still waits after a minute, at most once, and about a result that nobody has seen a
- * minute after it arrived.
+ * Write to an owner who is away what waits for them or has ended, once it is a minute old. Each check reads that from the
+ * chats themselves, so nothing gets lost while Pilot restarts, the service is down or nobody is connected. After a crash
+ * or a lost answer from the service, the same message can go out twice.
  */
-export function createOwnerAlerts(notifier: OwnerNotifier | undefined) {
-  async function stillWaits(tx: Tx, id: ConversationId, { task, approval }: Waiting) {
-    // A question ends its run. Nothing follows it in the chat until the user answers.
-    if (!approval) return !(await tx.doc(LiveDoc, id)).run && (await latestEntry(tx, id))?.byTaskId === task;
-    const call = await tx.task(task);
-    return !!call && !call.abortRequested && call.state.status === 'sleeping'
-      && !!call.state.signals?.some(item => item.signal === WorkspaceDecision.name && item.key === approval.key);
+export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, commit, approvals, routinesElsewhere }: {
+  clock: { now(): number; setTimer(callback: () => unknown, delayMs: number): () => void };
+  commit: <T>(change: (tx: Tx) => Promise<T>) => Promise<T>;
+  approvals: (tx: Tx) => Promise<WaitingApproval[]>;
+  /** A channel gets the results of routines. */
+  routinesElsewhere: boolean;
+}) {
+  const closing = new AbortController();
+  /** What the service refused or did not confirm, until its next try. */
+  const failed = new Map<string, { tries: number; until: number }>();
+  const outage = { tries: 0, until: 0 };
+  let checking: Promise<void> | undefined;
+  let cancelTimer: (() => void) | undefined;
+  const pause = (tries: number) => clock.now() + Math.min(checkMs * 2 ** tries, longestPauseMs);
+
+  async function mark(tx: Tx): Promise<AlertMark> {
+    return { questions: [...(await openQuestions(tx)).values()].map(questionKey), results: await markResults(tx) };
   }
-  const Alert = deliveryTask('pilot.waiting-alert', notifier, (_input: Waiting) => undefined,
-    async (tx, input, { id }): Promise<OwnerAlert | undefined> => {
-      const parentId = await delegateParentId(tx, id);
-      // The parent chat shows the requests of its specialists.
-      const shown = await tx.doc(Chat, parentId ?? id);
-      if (shown.archived || shown.delegations?.some(task => task.child === id && task.stopping) || !await stillWaits(tx, id, input)) return;
-      return { conversationId: String(parentId ?? id), title: shown.title,
-        ...(input.approval && { tool: input.approval.tool, workspace: input.approval.workspace }) };
-    }, alertDelayMs);
-  const Outcome = deliveryTask('pilot.result-alert', notifier, ({ prompt }: Result) => prompt,
-    async (tx, _input, { id, retry }): Promise<OwnerAlert | undefined> => {
-      // The other alert covers a reply that ends with a question.
-      if ((await openQuestions(tx)).includes(id)) return;
-      const ended = await takeAlert(tx, id, retry);
-      if (ended) return { conversationId: String(id), title: (await tx.doc(Chat, id)).title, ended };
-    }, alertDelayMs);
-  /** Expect a result: from `prompt`, or from a routine that has just failed to start. */
-  async function expect(tx: Tx, id: ConversationId, prompt?: SubmissionId) {
-    if (notifier?.destination) await Outcome.enqueue(tx, id, { destination: notifier.destination, ...(prompt && { prompt }) });
+  /** Tell this account what waits for approval, and which questions and results have come since `from`. */
+  async function connect(tx: Tx, destination: string | undefined, from?: AlertMark) {
+    const { questions, results } = from ?? await mark(tx);
+    Object.assign(await tx.doc(OwnerAlerts), { destination, told: questions });
+    await forgetNews(tx, results);
+  }
+  async function next(tx: Tx): Promise<Due | undefined> {
+    const state = await tx.doc(OwnerAlerts);
+    const now = clock.now();
+    const ready = (key: string) => (failed.get(key)?.until ?? 0) <= now;
+    const questions = await openQuestions(tx);
+    const waiting: (WaitingApproval | Omit<WaitingApproval, 'tool'>)[] = [...questions].map(([chat, entry]) =>
+      ({ chat, key: questionKey(entry), since: entry.model?.[0]?.timestamp ?? 0 }));
+    for (const call of await approvals(tx)) if (!(await tx.doc(Chat, call.chat)).archived) waiting.push(call);
+    const open = state.told.filter(key => waiting.some(item => item.key === key));
+    if (open.length < state.told.length) state.told = open;
+    const titled = async (chat: ConversationId) => ({ conversationId: String(chat), title: (await tx.doc(Chat, chat)).title });
+    for (const { chat, key, since, ...call } of waiting) {
+      if (since + alertDelayMs <= now && !open.includes(key) && ready(key)) return { key, chat, alert: { ...await titled(chat), ...call } };
+    }
+    for (const { id: chat, since, ...result } of await resultNews(tx, now, questions, routinesElsewhere)) {
+      const key = result.ended + ':' + chat;
+      if (since + alertDelayMs <= now && ready(key)) return { key, chat, alert: { ...await titled(chat), ended: result.ended }, result };
+    }
+  }
+  async function check() {
+    while (!closing.signal.aborted) {
+      const destination = notifier?.destination;
+      if (!destination || outage.until > clock.now()) return;
+      const due = await commit(next);
+      if (!due) return;
+      // The account can change while the store answers. Nothing may come between this and `send`.
+      if (closing.signal.aborted || notifier.destination !== destination) continue;
+      const { key, chat, alert, result } = due;
+      let refusal: Awaited<ReturnType<OwnerNotifier['send']>>;
+      try { refusal = await notifier.send(alert, closing.signal); }
+      catch (error) {
+        if (closing.signal.aborted) return;
+        const tries = (failed.get(key)?.tries ?? 0) + 1;
+        failed.set(key, { tries, until: pause(tries) });
+        if (tries === 1) console.warn(JSON.stringify({ event: 'owner_alert_failed', code: (error as { code?: unknown } | undefined)?.code }));
+        continue; // The others may still get through.
+      }
+      if (refusal) {
+        outage.until = Math.max(pause(++outage.tries), clock.now() + refusal.retryAfterMs);
+        return;
+      }
+      outage.tries = 0;
+      failed.delete(key);
+      if (closing.signal.aborted) return;
+      await commit(async tx => {
+        const state = await tx.doc(OwnerAlerts);
+        if (state.destination !== destination) return;
+        if (result) await markNews(tx, chat, result);
+        else state.told = [...state.told, key];
+      });
+    }
+  }
+  function run() {
+    checking = check().catch(() => { /* Store errors end the harness. */ }).finally(() => {
+      if (!closing.signal.aborted) cancelTimer = clock.setTimer(run, checkMs);
+    });
   }
   return {
-    extension: defineExtension({ name: 'pilot.waiting-alerts', tasks: [Alert.task, Outcome.task] }),
-    expect,
-    /** Cover the prompts from before the owner could be told. */
-    async expectOpen(tx: Tx) {
-      for (const { id, prompt } of await openPrompts(tx)) await expect(tx, id, prompt);
+    extension: defineExtension({ name: 'pilot.waiting-alerts', tasks: [Retired] }),
+    mark,
+    connect,
+    /** Call it before saved work goes on. An account from the configuration can be another one than last time. */
+    async start() {
+      if (!notifier) return;
+      await commit(async tx => {
+        if ((await tx.doc(OwnerAlerts)).destination !== notifier.destination) await connect(tx, notifier.destination);
+      });
+      cancelTimer = clock.setTimer(run, checkMs);
     },
-    /** The key names one request of this tool call, so a call that runs again after a crash finds the same alert. */
-    async watch(api: ToolExecutionApi, key: string, ctx: Context, approval?: Waiting['approval']) {
-      if (!notifier?.destination) return;
-      const input: Waiting = { destination: notifier.destination, task: api.taskId, ...(approval && { approval }) };
-      await api.createTask(Alert.task, input, { key: 'alert-' + key, ownership: { kind: 'conversation' }, background: true }, ctx);
+    async close() {
+      closing.abort();
+      cancelTimer?.();
+      await checking;
     }
   };
 }

@@ -311,6 +311,12 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   const [latest] = (await runtime.list()).filter(chat => !chats.some(({ id }) => id === chat.id));
   expect((await runtime.get(latest.id)).messages).toEqual([]);
+  // The account can change while the delivery of an answer is being saved, after its first look at the destination.
+  let looks = 0;
+  Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 2 ? '777' : '555') });
+  await runtime.receiveDirectMessage(8, '/help');
+  await vi.waitFor(() => expect(looks).toBe(3));
+  expect(send).toHaveBeenCalledTimes(2);
 });
 
 it('rejects NUL and lone surrogates in request IDs and keeps valid Unicode receipts usable', async () => {

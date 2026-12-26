@@ -44,8 +44,8 @@ import { routineDeadline, type RoutineNotifier } from './routine-notifications.t
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
-import { createOwnerAlerts, type OwnerNotifier } from './owner-alerts.ts';
-import { closeResult, dismissResult, expectResult, markRead, openPrompts, unreadResults, type ReadMark } from './unread.ts';
+import { createOwnerAlerts, type AlertMark, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
+import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
@@ -58,7 +58,7 @@ export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
 export { requestedFile, type GuardedTool } from './workspace-approval.ts';
-export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
+export type { AlertMark, OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -242,9 +242,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   const registry = createRegistry();
-  const alerts = createOwnerAlerts(options.ownerNotifier);
+  const alerts = createOwnerAlerts(options.ownerNotifier, {
+    clock, commit: change => harness.commit(change, context), approvals: waitingApprovals, routinesElsewhere: !!options.routineNotifier
+  });
   registry.install(alerts.extension);
-  const questions = createQuestions(questionsEnabled, (api, ctx) => alerts.watch(api, 'question', ctx));
+  const questions = createQuestions(questionsEnabled);
   registry.install(questions);
   const drain = createDrain(() => harness);
   const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled);
@@ -298,8 +300,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   registry.install(workers.extension);
   const routines = createRoutines({
     enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
-    writable, exclusive, prepare: prepareRoutineAdmission,
-    failed: async (tx, id) => { if (!options.routineNotifier) await alerts.expect(tx, id); }
+    writable, exclusive, prepare: prepareRoutineAdmission
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
   const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : [])];
@@ -378,8 +379,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const park = (approved?.parks ?? 0) + 1;
             await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
               ...(approval && { external: true }), ...(routine && { routine }) }, ctx);
-            await alerts.watch(api, String(park), ctx, { key: approvalKey(gate, park), tool: tool.name,
-              ...(!approval && location && location !== 'none' && { workspace: workspaceName(location, meta?.project) }) });
             return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
@@ -772,29 +771,43 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function chatSummary(tx: Tx, id: ConversationId, meta: Metadata) {
     return summary(id, meta, await tx.doc(AgentDoc, id), workspaceStatus(meta));
   }
+  /** The calls that wait for a decision, each with the chat that shows it. */
+  async function waitingCalls(tx: Tx) {
+    const calls: { chat: ConversationId; conversation: ConversationId; task: TaskId }[] = [];
+    let cursor: Cursor | undefined;
+    do {
+      const page = await tx.scanTasks({ status: 'sleeping' }, 100, cursor);
+      for (const { id: task, conversationId: conversation, abortRequested, state } of page.items) {
+        if (abortRequested || state.status !== 'sleeping' || !state.signals?.some(item => item.signal === WorkspaceDecision.name)) continue;
+        const parent = await delegationParent(tx, conversation);
+        if (!parent?.stopping) calls.push({ chat: parent?.id ?? conversation, conversation, task });
+      }
+      cursor = page.next;
+    } while (cursor);
+    return calls;
+  }
+  async function waitingApprovals(tx: Tx): Promise<WaitingApproval[]> {
+    const found: WaitingApproval[] = [];
+    for (const { chat, conversation, task } of await waitingCalls(tx)) {
+      const slot = (await tx.doc(LiveDoc, conversation)).tools?.find(slot => slot.taskId === task);
+      const request = slot && approvalRequest(await tx.doc(Chat, conversation), slot);
+      if (request) found.push({ chat, key: 'approval:' + task + '#' + request.park, since: approvalDetails(slot.details)?.requestedAt ?? 0,
+        tool: slot.name, ...(request.workspaceName && { workspace: request.workspaceName }) });
+    }
+    return found;
+  }
   // The chat list polls this. Read parked tasks, unsettled inputs, open questions and unread results, never every chat.
   async function activity(): Promise<ConversationActivity> {
     const { waiting, asking, running, unread } = await harness.commit(async tx => {
-      const waiting = new Set<ConversationId>(), running = new Set<ConversationId>();
-      const mark = async (chats: Set<ConversationId>, id: ConversationId) => {
-        const parent = await delegationParent(tx, id);
-        if (!parent?.stopping) chats.add(parent?.id ?? id);
-      };
-      let cursor: Cursor | undefined;
-      do {
-        const page = await tx.scanTasks({ status: 'sleeping' }, 100, cursor);
-        for (const task of page.items) {
-          if (task.abortRequested || task.state.status !== 'sleeping' ||
-            !task.state.signals?.some(item => item.signal === WorkspaceDecision.name)) continue;
-          await mark(waiting, task.conversationId);
-        }
-        cursor = page.next;
-      } while (cursor);
+      const waiting = new Set((await waitingCalls(tx)).map(call => call.chat)), running = new Set<ConversationId>();
       const unread = await unreadResults(tx);
       // Follow-ups can stay queued after Stop without a run. A hook can still work after its prompt has settled.
-      const working = new Set([...pending.values(), ...(await openPrompts(tx)).map(({ id }) => id)]);
-      for (const id of working) if ((await tx.doc(LiveDoc, id)).run) await mark(running, id);
-      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [], unread };
+      for (const id of new Set([...pending.values(), ...await chatsAtWork(tx)])) {
+        if (!(await tx.doc(LiveDoc, id)).run) continue;
+        const parent = await delegationParent(tx, id);
+        if (!parent?.stopping) running.add(parent?.id ?? id);
+      }
+      return { waiting, running, asking: questionsEnabled ? [...(await openQuestions(tx)).keys()] : [], unread };
     }, context);
     const summaries = async (ids: Iterable<ConversationId>) =>
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
@@ -1224,11 +1237,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       // Telegram, which sends no request ID, delivers the reply there.
-      if (draft.requestId) {
-        await expectResult(tx, conv.id, id);
-        // The channel for routines already gets their results.
-        if (!options.routineNotifier || !draft.requestId.startsWith('routine:')) await alerts.expect(tx, conv.id, id);
-      }
+      if (draft.requestId) await expectResult(tx, conv.id, id);
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];
@@ -1338,7 +1347,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
           // It joins the reply, or gets a run of its own if the model has just finished.
           await expectResult(tx, conv.id, id);
-          await alerts.expect(tx, conv.id, id);
           // Pi drops the text of an input that it withdraws when the run fails.
           meta.steers = [...meta.steers ?? [], { id, text }];
           const inputs = meta.interactive.questionInputs;
@@ -1445,7 +1453,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function close() {
     if (closed) return closed;
     clearBudgets();
-    closed = Promise.all([line, searches, changingLocations]).then(() => harness.close(context))
+    closed = Promise.all([line, searches, changingLocations, alerts.close()]).then(() => harness.close(context))
       .finally(unsubscribeLocations).finally(() => index?.close()).finally(() => providers.close()).finally(release);
     return closed;
   }
@@ -1526,6 +1534,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (queued.has(id)) await discardStrandedInputs(id);
         await checkRunDeadline(id, true);
       }
+      await alerts.start();
       harness.resume();
     });
   } catch (error) {
@@ -1589,8 +1598,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (id) await checkRunDeadline(conv.id);
       });
     },
-    /** Tell the owner, who can be reached from now on, how the prompts end that run already. */
-    async alertOpenPrompts() { await harness.commit(tx => alerts.expectOpen(tx), context); },
+    /** Before the owner sets up an account for alerts. */
+    markAlerts: () => harness.commit(alerts.mark, context),
+    /** Before the notifier has this destination. The owner gets what has happened since `from`. */
+    connectAlerts: (destination: string, from: AlertMark) => harness.commit(tx => alerts.connect(tx, destination, from), context),
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: Extension) {
       installExtension(extension);

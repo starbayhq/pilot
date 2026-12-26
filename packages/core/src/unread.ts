@@ -3,17 +3,24 @@ import { Chat, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
-/** How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that failed. */
-type Outcome = { to: EntryId; entry: EntryId };
+/**
+ * How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that failed. `routine`
+ * marks one that only routines have to do with, and `told` one that an alert has covered.
+ */
+type Outcome = { to: EntryId; entry: EntryId; routine?: true; told?: true };
 /**
  * A chat with something that the owner has not seen.
  * - `run`: the newest prompt and what steered it, as long as nobody has asked how they went.
  * - `reply`: the newest reply.
  * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
  * - `failed`: the messages about routines that could not start, oldest first. They have no run.
- * - `alerted`: what an alert outside Pilot has said since the owner last looked at the chat.
+ * - `news`: what alerts have said. `since` is when there was more to say, `said` lasts until the owner looks at the chat,
+ *   and `failed` is the last entry of `failed` that an alert has covered.
  */
-type Result = { id: ConversationId; run: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[]; alerted?: Ended };
+type Result = {
+  id: ConversationId; run: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[];
+  news?: { since?: number; said?: Ended; failed?: EntryId };
+};
 export type Ended = 'finished' | 'failed';
 
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
@@ -61,8 +68,13 @@ async function settle(tx: Tx, item: Result) {
   const wanted = (entry: EntryRecord) => messages([entry]).length > 0;
   let maxEntryId: EntryId | undefined, read: EntryId | undefined;
   // The newest first, since each kind keeps only that. What a prompt left ends where the next one begins.
-  for (const { id, entry: to, answer, reason } of receipts.toSorted((a, b) => (b.entry ?? Infinity) - (a.entry ?? Infinity))) {
+  for (const { id, entry: to, answer, reason, requestId } of receipts.toSorted((a, b) => (b.entry ?? Infinity) - (a.entry ?? Infinity))) {
     const range = { minEntryId: to, maxEntryId, wanted };
+    // It takes the place of an earlier one, which can be news about a prompt of the owner's.
+    const ended = (kind: 'reply' | 'lost', to: EntryId, entry: EntryId): Outcome => {
+      const former = item[kind];
+      return { to, entry, ...(requestId?.startsWith('routine:') && (!former || former.routine || former.told) && { routine: true }) };
+    };
     if (to) maxEntryId = to - 1 as EntryId;
     if (item.run.includes(id)) continue;
     if (to && answer) {
@@ -74,11 +86,11 @@ async function settle(tx: Tx, item: Result) {
       const kind = cutoff && !interactive ? 'lost' : 'reply';
       // The chat shows a question as the result of the call that asked it.
       const called = assistant?.content.some(block => block.type === 'toolCall');
-      found[kind] ??= { to, entry: called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer };
+      found[kind] ??= ended(kind, to, called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer);
     } else if (!found.lost && (reason !== 'aborted' || timeLimit)) {
       // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
       const entry = (await latestEntry(tx, item.id, range))?.id ?? to;
-      if (entry) found.lost = { to: to ?? entry, entry };
+      if (entry) found.lost = ended('lost', to ?? entry, entry);
     }
   }
   Object.assign(item, found);
@@ -100,22 +112,54 @@ export async function unreadResults(tx: Tx) {
     failures: [...new Set([...item.failed, ...(item.lost ? [item.lost.entry] : [])])].sort((a, b) => a - b) }));
 }
 
-/** The chats that still work on a prompt, each with its newest one. */
-export async function openPrompts(tx: Tx) {
-  return (await tx.doc(UnreadResults)).chats.flatMap(({ id, run }) => run.length ? [{ id, prompt: run.at(-1)! }] : []);
+/** The chats that still work on a prompt. */
+export async function chatsAtWork(tx: Tx) {
+  return (await tx.doc(UnreadResults)).chats.flatMap(({ id, run }) => run.length ? [id] : []);
 }
 /**
- * What to tell an owner who is not looking at Pilot. A chat is worth one alert until they open it, and a failure one more
- * after a reply. `again` repeats an alert that did not go out.
+ * The chats with a result to tell an owner about who is not looking at Pilot, `since` somebody first asked. A chat is worth
+ * one alert until they open it, and a failure one more after a reply. An open question has an alert of its own, and
+ * `routinesElsewhere` leaves out what only routines did.
  */
-export async function takeAlert(tx: Tx, id: ConversationId, again: boolean): Promise<Ended | undefined> {
+export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<ConversationId, EntryRecord>, routinesElsewhere: boolean) {
+  await settleAll(tx);
+  const wanted = (outcome?: Outcome) => !!outcome && !outcome.told && !(outcome.routine && routinesElsewhere);
+  return (await tx.doc(UnreadResults)).chats.flatMap(item => {
+    const { id, reply, lost, failed, news } = item;
+    const ended: Ended | undefined = wanted(lost) || (!routinesElsewhere && (failed.at(-1) ?? 0) > (news?.failed ?? 0)) ? 'failed'
+      : wanted(reply) && reply!.entry !== questions.get(id)?.id ? 'finished' : undefined;
+    if (!ended || news?.said === ended || news?.said === 'failed') {
+      if (news?.since !== undefined) delete news.since;
+      return [];
+    }
+    const since = news?.since ?? now;
+    if (news?.since === undefined) item.news = { ...news, since };
+    return [{ id, ended, since, upTo: newest(item) }];
+  });
+}
+/** An alert covers what a chat had up to an entry. */
+function cover(item: Result, upTo: EntryId) {
+  for (const outcome of [item.reply, item.lost]) if (outcome && outcome.entry <= upTo) outcome.told = true;
+  const failed = item.failed.findLast(entry => entry <= upTo);
+  return { ...(failed && { failed }) };
+}
+/** The owner has heard how a chat went. If they have looked at it since, the next result is news again. */
+export async function markNews(tx: Tx, id: ConversationId, { ended, upTo }: { ended: Ended; upTo: EntryId }) {
   const item = row((await tx.doc(UnreadResults)).chats, id);
-  if (!item) return;
-  await settle(tx, item);
-  if (!newest(item)) return;
-  const ended = hasFailed(item) ? 'failed' : 'finished';
-  if (!again && (item.alerted === ended || item.alerted === 'failed')) return;
-  return item.alerted = ended;
+  if (item) item.news = { ...cover(item, upTo), ...(item.news?.since !== undefined && { said: ended }) };
+}
+/** Where the results of each chat end at one time. */
+export type ResultMark = ReadonlyMap<ConversationId, EntryId>;
+export async function markResults(tx: Tx): Promise<ResultMark> {
+  await settleAll(tx);
+  return new Map((await tx.doc(UnreadResults)).chats.map(item => [item.id, newest(item)]));
+}
+/** Start over with an owner who has heard nothing, and needs to hear only what came after `mark`. */
+export async function forgetNews(tx: Tx, mark: ResultMark) {
+  for (const item of (await tx.doc(UnreadResults)).chats) {
+    for (const outcome of [item.reply, item.lost]) if (outcome) delete outcome.told;
+    item.news = cover(item, mark.get(item.id) ?? 0 as EntryId);
+  }
 }
 
 /**
@@ -174,7 +218,7 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
     const item = row(state.chats, id);
     if (item) {
       await settle(tx, item);
-      delete item.alerted;
+      if (item.news) item.news = { ...(item.news.failed && { failed: item.news.failed }) };
       for (const { upTo, replying = Infinity } of places) {
         const { reply, lost, failed } = item;
         if (reply && reply.entry <= upTo && reply.to < replying) delete item.reply;

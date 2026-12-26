@@ -1,5 +1,4 @@
-import type { Context } from '@earendil-works/chord/context';
-import { defineDoc, defineEntry, defineExtension, defineTool, LiveDoc, ToolResultEntry, type ConversationId, type EntryRecord, type InputEntry, type LiveRun, type ToolExecutionApi, type Tx } from '@earendil-works/pi-durable';
+import { defineDoc, defineEntry, defineExtension, defineTool, LiveDoc, ToolResultEntry, type ConversationId, type EntryRecord, type InputEntry, type LiveRun, type Tx } from '@earendil-works/pi-durable';
 import { arr, compile, obj, opt, str } from '@earendil-works/pi-schema';
 import { Chat, latestEntry, type Metadata } from './chat.ts';
 import { questionAnswerLimit, questionExtensionName, questionTool, type QuestionReply, type UserQuestion } from './contracts.ts';
@@ -79,20 +78,22 @@ export function questionReply({ questionId, answers }: QuestionReply) {
 const OpenQuestions = defineDoc<{ chats: ConversationId[] }>({
   kind: 'pilot.open-questions', scope: 'session', version: 1, initial: () => ({ chats: [] }), checkpointWhen: () => true
 });
-async function hasQuestion(tx: Tx, id: ConversationId) {
+async function openQuestion(tx: Tx, id: ConversationId) {
   const { interactive, archived, switchedSinceRun, closeoutRun } = await tx.doc(Chat, id);
-  return !!interactive && !!interactive.asked && !archived && !switchedSinceRun && !closeoutRun
-    && !(await tx.doc(LiveDoc, id)).runFailure
-    // A message that was queued behind the question has moved the chat on.
-    && !!questionsFrom(await latestEntry(tx, id));
+  if (!interactive || !interactive.asked || archived || switchedSinceRun || closeoutRun || (await tx.doc(LiveDoc, id)).runFailure) return;
+  // A message that was queued behind the question has moved the chat on.
+  const entry = await latestEntry(tx, id);
+  return questionsFrom(entry) && entry;
 }
-/** Chats that still wait for an answer. Chats that have moved on leave the stored list. */
+/** Chats that still wait for an answer, each with its question. Chats that have moved on leave the stored list. */
 export async function openQuestions(tx: Tx) {
   const open = await tx.doc(OpenQuestions);
-  const waiting: ConversationId[] = [], moved: ConversationId[] = [];
+  const waiting = new Map<ConversationId, EntryRecord>(), moved: ConversationId[] = [];
   for (const id of open.chats) {
     if ((await tx.doc(LiveDoc, id)).run) continue;
-    (await hasQuestion(tx, id) ? waiting : moved).push(id);
+    const question = await openQuestion(tx, id);
+    if (question) waiting.set(id, question);
+    else moved.push(id);
   }
   if (moved.length) open.chats = open.chats.filter(id => !moved.includes(id));
   return waiting;
@@ -100,7 +101,7 @@ export async function openQuestions(tx: Tx) {
 /** An archived chat leaves the list. Its question is open again once the owner restores the chat. */
 export async function restoreQuestion(tx: Tx, id: ConversationId) {
   const open = await tx.doc(OpenQuestions);
-  if (!open.chats.includes(id) && await hasQuestion(tx, id)) open.chats.push(id);
+  if (!open.chats.includes(id) && await openQuestion(tx, id)) open.chats.push(id);
 }
 
 export function canAsk(meta: Metadata, run?: LiveRun) {
@@ -108,7 +109,7 @@ export function canAsk(meta: Metadata, run?: LiveRun) {
     && run.taskId !== meta.closeoutRun && !meta.archived && !meta.routineWorkspace);
 }
 
-export function createQuestions(enabled: boolean, asked: (api: ToolExecutionApi, ctx: Context) => Promise<void>) {
+export function createQuestions(enabled: boolean) {
   return defineExtension({ name: questionExtensionName, tools: [defineTool({
     name: questionTool, callers: ['model'], replay: 'safe', parameters, prepareArguments: prepare,
     description: 'Ask 1–3 questions only when a missing answer changes the work. Call alone to end this turn. Give 0 or 2–4 short options each, with "" for no description. Free text is always available. Never request secrets or authorization.',
@@ -126,7 +127,6 @@ export function createQuestions(enabled: boolean, asked: (api: ToolExecutionApi,
         return true;
       }, ctx);
       if (!allowed) throw new Error('Ask alone in an interactive chat or answer with the information already available.');
-      await asked(api, ctx);
       return {
         output: [{ type: 'text', text: 'Questions shown. Choices express preferences only.' }],
         details: { questions }, control: { terminate: true }

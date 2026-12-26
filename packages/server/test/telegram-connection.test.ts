@@ -2,10 +2,13 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AlertMark } from '@starbayhq/pilot-core';
+import * as privateFile from '../src/private-file.ts';
 import { createTelegram } from '../src/telegram-connection.ts';
 
 const token = '123456789:AAEabcdefghijklmnopqrstuvwxyz-_12345';
 const session = () => new AbortController().signal;
+const mark: AlertMark = { questions: [], results: new Map() };
 const chatUrl = (id: string) => 'https://pilot.example/chats/' + id;
 let directory: string;
 let shutdown: AbortController;
@@ -13,6 +16,8 @@ let shutdown: AbortController;
 let updates: { update_id: number; message: object }[];
 let sent: { chat_id: number; text: string }[];
 let refused: number | undefined;
+/** Telegram takes a message and does not answer. */
+let silent: boolean;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'pilot-telegram-'));
@@ -20,12 +25,17 @@ beforeEach(async () => {
   updates = [];
   sent = [];
   refused = undefined;
+  silent = false;
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const [, used, method] = /\/bot([^/]+)\/(\w+)$/.exec(String(url))!;
     const input = JSON.parse(String(init!.body));
     if (used !== token) return Response.json({ ok: false }, { status: 401 });
     if (method === 'getMe') return Response.json({ ok: true, result: { username: 'my_pilot_bot' } });
-    if (method === 'sendMessage') { sent.push(input); return Response.json({ ok: true }); }
+    if (method === 'sendMessage') {
+      sent.push(input);
+      if (silent) await new Promise((_, reject) => { init!.signal!.addEventListener('abort', reject); });
+      return Response.json({ ok: true });
+    }
     if (refused) return Response.json({ ok: false }, { status: refused });
     if (input.offset) updates = updates.filter(item => item.update_id >= input.offset);
     if (!updates.length) await new Promise(resolve => setTimeout(resolve, 10));
@@ -45,13 +55,13 @@ function write(id: number, from: object, text: string) {
 async function open(user?: number) {
   const telegram = createTelegram(user, chatUrl, shutdown.signal);
   await telegram.load(directory);
-  const handlers = { receive: vi.fn(async (_id: number, _text: string) => {}), connected: vi.fn(async () => {}) };
+  const handlers = { receive: vi.fn(async (_id: number, _text: string) => {}), mark: vi.fn(async () => mark), connecting: vi.fn(async (_destination: string, _from: AlertMark) => {}) };
   telegram.listen(handlers);
   return { telegram, ...handlers };
 }
 
 it('connects the account that opens the bot with the one-time link, keeps it across restarts and forgets it on request', async () => {
-  const { telegram, receive, connected } = await open();
+  const { telegram, receive, connecting } = await open();
   const owner = session();
   expect(telegram.status(owner)).toEqual({ connected: false });
   expect(telegram.notifier.destination).toBeUndefined();
@@ -65,7 +75,8 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   write(1, { id: 456, username: 'stranger' }, '/start');
   write(2, { id: 456, username: 'stranger' }, '/start ' + code.slice(1));
   write(3, { id: 321, username: 'owner' }, '/start ' + code);
-  await vi.waitFor(() => expect(connected).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  expect(connecting.mock.calls).toEqual([['telegram:dm:123456789:321', mark]]);
   const status = { connected: true, bot: 'my_pilot_bot', account: '@owner' };
   expect(telegram.status(session())).toEqual(status);
   expect(sent).toEqual([expect.objectContaining({ chat_id: 321, text: expect.stringContaining('connected to Pilot') })]);
@@ -84,10 +95,52 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   write(6, { id: 321 }, 'And after that?');
   await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?']]));
 
+  silent = true;
+  const unanswered = expect(restarted.telegram.notifier.send({ conversationId: '7', title: 'Report' }, owner)).rejects.toThrow();
   expect(await restarted.telegram.disconnect(owner)).toEqual({ connected: false });
+  await unanswered;
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(restarted.telegram.notifier.send({ conversationId: '7', title: 'Report' }, owner)).rejects.toMatchObject({ code: 'telegram_disconnected' });
-  expect(sent).toHaveLength(1);
+  expect(sent).toHaveLength(2);
+});
+
+it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the owner %s while it is being saved', async how => {
+  const { telegram, receive } = await open();
+  const signedIn = new AbortController();
+  const link = async (owner: AbortSignal) => {
+    const { attempt } = await telegram.start(owner, token);
+    return { id: attempt!.id, message: '/start ' + new URL(attempt!.url!).searchParams.get('start') };
+  };
+  const first = await link(signedIn.signal);
+  const saving = Promise.withResolvers<void>(), written = Promise.withResolvers<void>();
+  const replace = privateFile.replacePrivateFile;
+  using _file = vi.spyOn(privateFile, 'replacePrivateFile').mockImplementationOnce(async (...args) => {
+    saving.resolve();
+    await written.promise;
+    return replace(...args);
+  });
+  write(1, { id: 456, username: 'first' }, first.message);
+  await saving.promise;
+  const owner = session();
+  if (how === 'starts again') {
+    write(2, { id: 321, username: 'second' }, (await link(owner)).message);
+    written.resolve();
+    await vi.waitFor(() => expect(telegram.status(owner)).toMatchObject({ connected: true, account: '@second' }));
+    expect(telegram.messenger.destination).toBe('telegram:dm:123456789:321');
+    expect(JSON.parse(await readFile(join(directory, 'telegram.json'), 'utf8'))).toMatchObject({ userId: 321 });
+    write(3, { id: 456 }, 'Is this still mine?');
+    write(4, { id: 321 }, 'And mine?');
+    await vi.waitFor(() => expect(receive.mock.calls).toEqual([[4, 'And mine?']]));
+  } else {
+    const cancelled = how === 'cancels' && telegram.cancel(signedIn.signal, first.id);
+    signedIn.abort();
+    written.resolve();
+    await cancelled;
+    await vi.waitFor(() => expect(readFile(join(directory, 'telegram.json'))).rejects.toMatchObject({ code: 'ENOENT' }));
+    expect(telegram.status(owner)).toEqual({ connected: false });
+  }
+  await telegram.disconnect(owner);
+  expect(sent.map(message => message.chat_id)).toEqual(how === 'starts again' ? [321] : []);
 });
 
 it('explains why a bot cannot be connected, and leaves a configured one alone', async () => {

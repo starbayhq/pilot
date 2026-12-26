@@ -3,7 +3,8 @@ import { AssistantEntry, LiveDoc, SubmissionSettled, defineTask, type Conversati
 import { isEmptyReply } from './view.ts';
 
 export interface DeliveryTarget<Message> {
-  destination: string;
+  /** Nothing while nobody is connected. */
+  readonly destination: string | undefined;
   /** Return a delay only when the service is known not to have accepted the message. */
   send(message: Message, signal: AbortSignal): Promise<void | { retryAfterMs: number }>;
 }
@@ -33,9 +34,7 @@ type Phase = { phase: 'send'; attempt: number; run?: TaskId; readyAt?: number };
 
 export function deliveryTask<Input extends { destination: string }, Message extends object>(
   name: string, target: DeliveryTarget<Message> | undefined, submissionOf: (input: Input) => SubmissionId | undefined,
-  /** Return nothing if there is no longer anything to send. */
-  prepare: (tx: Tx, input: Input, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number, id: ConversationId) => Promise<Message | undefined>,
-  delayMs = 0
+  prepare: (tx: Tx, input: Input, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number) => Promise<Message>
 ) {
   const Delivery = defineTask<Input, Phase, null>({
     name, version: 1, initial: () => first,
@@ -43,10 +42,6 @@ export function deliveryTask<Input extends { destination: string }, Message exte
       send: async (task, runtime, ctx) => {
         if (target?.destination !== task.input.destination) return runtime.commit(() => done, ctx);
         const checkpoint = task.state.checkpoint;
-        if (delayMs && checkpoint.readyAt === undefined) {
-          const readyAt = runtime.now() + delayMs;
-          return runtime.sleepUntil(readyAt, { ...checkpoint, readyAt }, ctx);
-        }
         const key = 'send-' + checkpoint.attempt;
         if (task.memos?.[key]) throw Object.assign(new Error('Message delivery is unconfirmed.'), { code: 'delivery_unconfirmed' });
         let message: Message | undefined;
@@ -65,12 +60,13 @@ export function deliveryTask<Input extends { destination: string }, Message exte
               return { status: 'waiting', on: [run.taskId], policy: 'allSettled', checkpoint: { ...checkpoint, run: run.taskId } };
             }
           }
-          message = await prepare(tx, task.input, receipt, checkpoint.run, readyAt, task.conversationId);
-          if (!message) return done;
+          message = await prepare(tx, task.input, receipt, checkpoint.run, readyAt);
         }, ctx);
         if (message === undefined) return;
         // Telegram provides no idempotency key. A crash after this marker must not repeat a possibly accepted POST.
         await runtime.memo(key, true, ctx);
+        // Another account can have connected meanwhile. Nothing may come between this and `send`.
+        if (target.destination !== task.input.destination) return runtime.commit(() => done, ctx);
         const retry = await target.send(message, runtime.signal);
         if (!retry) return runtime.commit(() => done, ctx);
         if (checkpoint.attempt >= 6) throw Object.assign(new Error('Message delivery retries exhausted.'), { code: 'delivery_retries_exhausted' });

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
-import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
+import type { AlertMark, DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 import { configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
 
@@ -15,7 +15,13 @@ const refusal = (status: number) => refusals[status] ?? 'Telegram no longer acce
 type Saved = { token: string; userId: number; bot: string; account: string };
 type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number };
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
-type Handlers = { receive: (messageId: number, text: string) => Promise<unknown>; connected: () => Promise<void> };
+type Handlers = {
+  receive: (messageId: number, text: string) => Promise<unknown>;
+  /** What the owner can see in Pilot when they begin. */
+  mark: () => Promise<AlertMark>;
+  /** Tell this account what comes after that, as soon as it is connected. */
+  connecting: (destination: string, from: AlertMark) => Promise<void>;
+};
 export type Telegram = ReturnType<typeof createTelegram>;
 
 function parseSaved(contents: string): Saved {
@@ -35,19 +41,27 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   let connection: Connection | undefined;
   let attempt: Attempt | undefined;
   let handlers: Handlers | undefined;
+  // The file and the connection change together, and one change at a time.
+  let changes: Promise<unknown> = Promise.resolve();
+  function exclusive<T>(change: () => Promise<T>) {
+    const result = changes.then(change);
+    changes = result.catch(() => {});
+    return result;
+  }
   if (managed) connection = { ...telegramOwner(configuredBot(), configuredUser, chatUrl), stop: new AbortController() };
 
-  function use({ token, userId, bot, account }: Saved) {
-    return connection = { ...telegramOwner(telegramBot(token), userId, chatUrl), bot, account, stop: new AbortController() };
+  function connectionTo({ token, userId, bot, account }: Saved): Connection {
+    return { ...telegramOwner(telegramBot(token), userId, chatUrl), bot, account, stop: new AbortController() };
   }
   function poll(target: Connection, offset?: number) {
     if (!handlers) return;
     target.polling = target.poll(handlers.receive, AbortSignal.any([shutdown, target.stop.signal]), offset)
       .then(refused => { target.refused = refused; });
   }
-  function connected() {
+  /** Send with the connection of this moment, and stop when that ends. */
+  function through<T>(signal: AbortSignal, send: (target: Connection, signal: AbortSignal) => Promise<T>) {
     if (!connection) throw deliveryError('telegram_disconnected');
-    return connection;
+    return send(connection, AbortSignal.any([signal, connection.stop.signal]));
   }
 
   function status(owner: AbortSignal) {
@@ -61,13 +75,13 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   }
   function editable() {
     if (managed) throw new HTTPException(409, { message: 'Telegram is set up in the server configuration.' });
-    if (!path || shutdown.aborted) throw new HTTPException(503, { message: 'Pilot is shutting down.' });
-    return path;
+    if (!path || !handlers || shutdown.aborted) throw new HTTPException(503, { message: 'Pilot is starting or shutting down.' });
+    return { file: path, handlers };
   }
 
   /** Check the token, then wait for the owner to open the bot with a link that only this session gets. */
   async function start(owner: AbortSignal, input: string) {
-    const file = editable();
+    const { file, handlers } = editable();
     if (connection) return status(owner);
     // People paste the whole message from BotFather.
     const token = /\d+:[\w-]{30,}/.exec(input)?.[0];
@@ -89,25 +103,34 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       end();
       throw new HTTPException(400, { message: 'Telegram does not accept this token. Copy it from BotFather again.' });
     }
+    const from = await handlers.mark();
     if (attempt !== current || signal.aborted) throw new HTTPException(409, { message: 'This setup has ended. Start again.' });
     const code = randomBytes(24).toString('base64url');
     current.bot = name;
     current.url = 'https://t.me/' + name + '?start=' + code;
     current.done = (async () => {
-      const { from, offset, refused } = await waitForStart(bot, code, signal);
+      const { from: user, offset, refused } = await waitForStart(bot, code, signal);
       if (cancel.signal.aborted || owner.aborted || shutdown.aborted) return end();
-      if (!from) {
+      if (!user) {
         current.error = refused ? refusal(refused) : 'This link has expired. Start again.';
         return;
       }
-      const saved = { token, userId: from.id, bot: name, account: (from.username ? '@' + from.username : from.first_name ?? '').slice(0, 64) };
-      await replacePrivateFile(file, JSON.stringify(saved) + '\n');
-      const target = use(saved);
+      const saved = { token, userId: user.id, bot: name, account: (user.username ? '@' + user.username : user.first_name ?? '').slice(0, 64) };
+      const target = await exclusive(async () => {
+        const over = () => attempt !== current || owner.aborted;
+        if (over()) return;
+        const target = connectionTo(saved);
+        await handlers.connecting(target.destination, from);
+        await replacePrivateFile(file, JSON.stringify(saved) + '\n');
+        // The owner can cancel or sign out until here.
+        if (over()) return rm(file, { force: true });
+        return connection = target;
+      });
       end();
+      if (!target) return;
       poll(target, offset);
       await target.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, or when a reply that you left has ended. '
         + 'You can also send a question.', target.stop.signal).catch(() => {});
-      await handlers?.connected();
     })().catch(() => { current.error ??= 'Pilot could not save the connection. Check the storage of the server and try again.'; });
     return status(owner);
   }
@@ -119,21 +142,24 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     await done;
   }
   async function disconnect(owner: AbortSignal) {
-    await rm(editable(), { force: true });
-    const former = connection;
-    connection = undefined;
-    former?.stop.abort();
-    await former?.polling;
+    const { file } = editable();
+    await exclusive(async () => {
+      await rm(file, { force: true });
+      const former = connection;
+      connection = undefined;
+      former?.stop.abort();
+      await former?.polling;
+    });
     return status(owner);
   }
 
   const messenger: DirectMessenger = {
     get destination() { return connection?.destination; },
-    send: async (message, signal) => connected().say(message.text, signal, message.messageId)
+    send: async (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId))
   };
   const notifier: OwnerNotifier = {
     get destination() { return connection?.destination; },
-    send: async (alert, signal) => connected().alert(alert, signal)
+    send: async (alert, signal) => through(signal, (target, signal) => target.alert(alert, signal))
   };
   return {
     messenger, notifier, status, start, cancel, disconnect,
@@ -144,7 +170,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       const contents = await readPrivateFile(path, 4096).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error;
       });
-      if (contents !== undefined) use(parseSaved(contents));
+      if (contents !== undefined) connection = connectionTo(parseSaved(contents));
     },
     listen(next: Handlers) {
       handlers = next;

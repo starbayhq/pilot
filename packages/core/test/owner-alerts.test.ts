@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { defineExtension, defineTool } from '@earendil-works/pi-durable';
+import { GenerationTask, defineExtension, defineTool, hook } from '@earendil-works/pi-durable';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
@@ -27,11 +27,9 @@ const mockResponse: RuntimeOptions['mockResponse'] = ctx => {
 const options = { extensions: [deploy], mockResponse, workspaceApproval: { scope: 'a', extensions: [deploy.name] } };
 const notifier = () => ({ destination: 'telegram:dm:1:2', send: vi.fn<OwnerNotifier['send']>().mockResolvedValue(undefined) });
 const alerts = (target: Pick<ReturnType<typeof notifier>, 'send'>) => target.send.mock.calls.map(([alert]) => alert);
-/** The alerts about a chat that waits for the owner. */
-const sent = (target: ReturnType<typeof notifier>) => alerts(target).filter(alert => !alert.ended);
 
 let now = 0;
-const timers = new Set<{ at: number; callback(): void }>();
+const timers = new Set<{ at: number; delayMs: number; callback(): void }>();
 beforeEach(() => {
   now = Date.parse('2027-01-01T00:00Z');
   timers.clear();
@@ -39,7 +37,7 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   vi.spyOn(schedule, 'wallClockTimer').mockImplementation((callback, delayMs, background) => {
     if (delayMs < 1000) return arm(callback, delayMs, background);
-    const timer = { at: now + delayMs, callback };
+    const timer = { at: now + delayMs, delayMs, callback };
     timers.add(timer);
     return () => timers.delete(timer);
   });
@@ -49,10 +47,11 @@ function advance(ms: number) {
   now += ms;
   for (const timer of timers) if (timer.at <= now && timers.delete(timer)) timer.callback();
 }
-// The alert is asleep once its timer is armed, a minute from the request.
-const armed = () => eventually(() => expect([...timers].some(timer => timer.at === now + 60_000)).toBe(true));
-// Long enough for a due alert to be sent, on a real clock.
-const quiet = () => new Promise(resolve => setTimeout(resolve, 150));
+/** Let time pass until the next check, which Pilot makes every 15 seconds. */
+async function look(ms = 15_000) {
+  advance(ms);
+  await eventually(() => expect([...timers].some(timer => timer.delayMs === 15_000 && timer.at === now + 15_000)).toBe(true));
+}
 
 const requested = (runtime: PilotRuntime, id: string) => eventually(async () => {
   const { liveTools, delegations } = await runtime.get(id);
@@ -68,47 +67,41 @@ it('tells the owner once about an approval that still waits after a minute, with
   const { id } = await runtime.create({ title: 'Release' });
   await runtime.submit(id, 'Deploy', 'one', { allowQuestions: true });
   const request = await requested(runtime, id);
-  await armed();
-  advance(59_000);
-  await quiet();
-  expect(sent(ownerNotifier)).toEqual([]);
-  advance(1000);
-  await eventually(() => expect(sent(ownerNotifier)).toEqual([{ conversationId: id, title: 'Release', tool: 'bash' }]));
-  advance(3_600_000);
-  await quiet();
-  expect(sent(ownerNotifier)).toHaveLength(1);
+  await look(59_000);
+  expect(alerts(ownerNotifier)).toEqual([]);
+  await look();
+  expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Release', tool: 'bash' }]);
+  await look(3_600_000);
+  expect(alerts(ownerNotifier)).toHaveLength(1);
   await runtime.approveWorkspace(id, request.taskId, true, request.park);
   await settled(runtime, id);
   // The next request in the chat is another one.
   await runtime.submit(id, 'Deploy again', 'two');
   await requested(runtime, id);
-  await armed();
-  advance(60_000);
-  await eventually(() => expect(sent(ownerNotifier)).toHaveLength(2));
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
-it.each(['approve', 'deny', 'stop'])('sends nothing after an early %s', async decision => {
+it.each(['approve', 'deny', 'stop'])('sends nothing about a request after an early %s', async decision => {
   const ownerNotifier = notifier();
   const runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Deploy', 'one');
   const request = await requested(runtime, id);
-  await armed();
   if (decision === 'stop') await runtime.stop(id);
   else await runtime.approveWorkspace(id, request.taskId, decision === 'approve', request.park);
   await settled(runtime, id);
-  advance(60_000);
-  await quiet();
-  expect(sent(ownerNotifier)).toEqual([]);
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual(decision === 'stop' ? [] : [expect.objectContaining({ ended: 'finished' })]);
 });
 
-it('keeps the remaining wait across a restart, and never repeats an alert or sends it to another owner', async () => {
+it('keeps count of the minute and of what it has said across restarts, and starts over with another account', async () => {
   let ownerNotifier = notifier();
   let runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Deploy', 'one');
   await requested(runtime, id);
-  await armed();
   async function restart(target = notifier()) {
     await runtime.close();
     timers.clear();
@@ -116,25 +109,28 @@ it('keeps the remaining wait across a restart, and never repeats an alert or sen
     runtime = await open({ ...options, ownerNotifier, dataDir: roots[0] });
     await requested(runtime, id);
   }
-  advance(40_000);
+  await look(40_000);
   await restart();
-  await quiet();
-  expect(sent(ownerNotifier)).toEqual([]);
-  advance(20_000);
-  await eventually(() => expect(sent(ownerNotifier)).toHaveLength(1));
+  expect(alerts(ownerNotifier)).toEqual([]);
+  await look(20_000);
+  expect(alerts(ownerNotifier)).toHaveLength(1);
   await restart();
-  advance(60_000);
-  await quiet();
-  expect(sent(ownerNotifier)).toEqual([]);
-
-  const other = (await runtime.create()).id;
-  await runtime.submit(other, 'Deploy', 'two');
-  await requested(runtime, other);
-  await armed();
-  await restart({ ...notifier(), destination: 'telegram:dm:1:3' });
-  advance(60_000);
-  await quiet();
-  expect(sent(ownerNotifier)).toEqual([]);
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual([]);
+  const replaced = { ...notifier(), destination: 'telegram:dm:1:3' };
+  await restart(replaced);
+  // The account goes away while Pilot reads what to tell it, and the next one comes while a message is on its way.
+  advance(15_000);
+  replaced.destination = '';
+  await look(0);
+  expect(alerts(ownerNotifier)).toEqual([]);
+  replaced.destination = 'telegram:dm:1:3';
+  replaced.send.mockImplementationOnce(async () => {
+    await runtime.connectAlerts('telegram:dm:1:4', await runtime.markAlerts());
+    replaced.destination = 'telegram:dm:1:4';
+  });
+  await look();
+  expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
 it('names the parent chat of a specialist that waits', async () => {
@@ -143,9 +139,8 @@ it('names the parent chat of a specialist that waits', async () => {
   const { id } = await runtime.create({ title: 'Parent' });
   await runtime.submit(id, 'Delegate it', 'one');
   await requested(runtime, id);
-  await armed();
-  advance(60_000);
-  await eventually(() => expect(sent(ownerNotifier)).toEqual([{ conversationId: id, title: 'Parent', tool: 'bash' }]));
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Parent', tool: 'bash' }]);
 });
 
 it.each([false, true])('tells the owner about a question only while it has no answer (answered: %s)', async answered => {
@@ -154,25 +149,45 @@ it.each([false, true])('tells the owner about a question only while it has no an
   const { id } = await runtime.create({ title: 'Export' });
   await runtime.submit(id, 'Ask me', 'one', { allowQuestions: true });
   await settled(runtime, id);
-  await armed();
+  await look();
   if (answered) {
     await runtime.answer(id, { questionId: (await runtime.get(id)).messages.at(-1)!.id, answers: ['PDF'] });
     // The chat goes on to a command and is idle again before the minute is over.
     const request = await requested(runtime, id);
     await runtime.approveWorkspace(id, request.taskId, true, request.park);
     await settled(runtime, id);
+    await runtime.read([{ id, messageId: (await runtime.get(id)).messages.at(-1)!.id }]);
   }
-  advance(60_000);
-  await quiet();
-  if (!answered) await eventually(() => expect(sent(ownerNotifier)).toHaveLength(1));
-  expect(sent(ownerNotifier)).toEqual(answered ? [] : [{ conversationId: id, title: 'Export' }]);
+  await look(60_000);
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual(answered ? [] : [{ conversationId: id, title: 'Export' }]);
 });
 
 const daily = { name: 'Check', prompt: 'Check it.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
-const ended = async (runtime: PilotRuntime, id: string) => {
+
+it('tells about a question after a slow hook, and about a routine that could not start beside it', async () => {
+  const hooked = Promise.withResolvers<void>();
+  const slow = defineExtension({ name: 'test.after', hooks: [hook(GenerationTask, { async afterRun() { await hooked.promise; } })] });
+  const ownerNotifier = notifier();
+  const runtime = await open({ ...options, extensions: [deploy, slow], ownerNotifier, routinesEnabled: true });
+  const { id } = await runtime.create({ title: 'Export' });
+  await runtime.routines.create(id, daily);
+  await runtime.submit(id, 'Ask me', 'one', { allowQuestions: true });
+  await eventually(async () => expect((await runtime.get(id)).messages.at(-1)?.questions).toBeDefined());
+  await look(90_000);
+  expect(alerts(ownerNotifier)).toEqual([]);
+  hooked.resolve();
   await settled(runtime, id);
-  await armed();
-};
+  await look();
+  const asked = { conversationId: id, title: 'Export' };
+  expect(alerts(ownerNotifier)).toEqual([asked]);
+  using _calendar = vi.spyOn(schedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
+  await look(9 * 3_600_000);
+  await eventually(async () => expect((await runtime.activity()).unread[0].failures).toHaveLength(1));
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed' }]);
+});
 
 it('tells the owner once about a reply that nobody has seen for a minute, and again after a failure or a visit', async () => {
   let answer = () => fauxAssistantMessage('Private notes.');
@@ -180,34 +195,28 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   const runtime = await open({ mockResponse: () => answer(), ownerNotifier, routinesEnabled: true });
   const { id } = await runtime.create({ title: 'Release' });
   const seen = async () => runtime.read([{ id, messageId: (await runtime.get(id)).messages.at(-1)!.id }]);
+  /** Let the reply end and be noticed. */
+  const ended = async () => { await settled(runtime, id); await look(); };
   await runtime.submit(id, 'Write it', 'one');
-  await ended(runtime, id);
+  await ended();
+  await look(45_000);
   await seen();
-  advance(60_000);
-  await quiet();
-  expect(alerts(ownerNotifier)).toEqual([]);
-
+  // The minute of a new reply starts with that reply.
   await runtime.submit(id, 'Write it again', 'two');
-  await ended(runtime, id);
-  advance(59_000);
-  await quiet();
+  await ended();
+  await look(45_000);
   expect(alerts(ownerNotifier)).toEqual([]);
-  // A refused message goes out later, although the chat counts as told by then.
-  ownerNotifier.send.mockResolvedValueOnce({ retryAfterMs: 5000 });
-  advance(1000);
-  await eventually(() => expect([...timers].some(timer => timer.at === now + 5000)).toBe(true));
-  advance(5000);
+  await look();
   const finished = { conversationId: id, title: 'Release', ended: 'finished' };
-  await eventually(() => expect(alerts(ownerNotifier)).toEqual([finished, finished]));
+  expect(alerts(ownerNotifier)).toEqual([finished]);
 
   // The owner has not opened the chat, so only a failure is news.
   const routine = await runtime.routines.create(id, daily);
   async function run() {
     ownerNotifier.send.mockClear();
     await runtime.routines.run(id, routine.id);
-    await ended(runtime, id);
-    advance(60_000);
-    await quiet();
+    await ended();
+    await look(60_000);
     return alerts(ownerNotifier);
   }
   expect(await run()).toEqual([]);
@@ -219,24 +228,68 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   expect(await run()).toEqual([finished]);
 });
 
-it('covers a prompt that runs already when the owner connects, and leaves routines to their channel', async () => {
+it('keeps trying until a message is through, also after a crash, and lets others pass a refused one', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let ownerNotifier = notifier();
+  let runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.'), ownerNotifier });
+  const chats: string[] = [];
+  for (const title of ['First', 'Second']) {
+    const { id } = await runtime.create({ title });
+    await runtime.submit(id, 'Write it', title);
+    await settled(runtime, id);
+    chats.push(title);
+  }
+  const titles = () => alerts(ownerNotifier).splice(0).map(alert => alert.title);
+  await look();
+  ownerNotifier.send.mockResolvedValueOnce({ retryAfterMs: 100_000 });
+  await look(60_000);
+  expect(titles()).toEqual(['First']);
+  await look(90_000);
+  expect(titles()).toEqual(['First']);
+  // The service answers again but refuses this message. Pilot stops before it can note the other.
+  ownerNotifier.send.mockRejectedValueOnce(Object.assign(new Error('Refused.'), { code: 'telegram_400' }))
+    .mockImplementationOnce(async () => { void runtime.close(); });
+  advance(15_000);
+  await eventually(() => expect(titles()).toEqual(['First', ...chats]));
+  await runtime.close();
+  timers.clear();
+  ownerNotifier = notifier();
+  runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.'), ownerNotifier, dataDir: roots[0] });
+  await look();
+  expect(titles()).toEqual(chats);
+  await look(3_600_000);
+  expect(titles()).toEqual(chats);
+});
+
+it('tells a new account what has come since its setup began and what waits for approval, and leaves routines to their channel', async () => {
   const reply = Promise.withResolvers<void>();
   const ownerNotifier = { ...notifier(), destination: undefined as string | undefined };
   const routineNotifier = { destination: '@channel', send: vi.fn<RoutineNotifier['send']>().mockResolvedValue(undefined) };
-  const runtime = await open({ mockResponse: async () => { await reply.promise; return fauxAssistantMessage('Done.'); },
-    ownerNotifier, routineNotifier, routinesEnabled: true });
-  const { id } = await runtime.create({ title: 'Release' });
-  await runtime.submit(id, 'Write it', 'one');
-  ownerNotifier.destination = 'telegram:dm:1:2';
-  await runtime.alertOpenPrompts();
-  const other = (await runtime.create({ title: 'Report' })).id;
-  await runtime.routines.run(other, (await runtime.routines.create(other, daily)).id);
+  const runtime = await open({ ...options, ownerNotifier, routineNotifier, routinesEnabled: true, mockResponse: async (ctx, ...rest) => {
+    const text = JSON.stringify(ctx.messages.findLast(message => message.role === 'user')!.content);
+    if (text.includes('slowly')) await reply.promise;
+    return text.includes('Deploy') ? mockResponse(ctx, ...rest) : fauxAssistantMessage('Done.');
+  } });
+  const start = async (title: string, text: string) => {
+    const { id } = await runtime.create({ title });
+    await runtime.submit(id, text, title);
+    return id;
+  };
+  await settled(runtime, await start('Before', 'Write it'));
+  await requested(runtime, await start('Waiting', 'Deploy'));
+  const during = await start('During', 'Write it slowly');
+  const mark = await runtime.markAlerts();
+  // The reply ends and shows in the chat list while the owner is still busy with the bot.
   reply.resolve();
-  await settled(runtime, other);
-  await ended(runtime, id);
-  advance(60_000);
-  await eventually(() => expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Release', ended: 'finished' }]));
-  await quiet();
-  expect(ownerNotifier.send).toHaveBeenCalledOnce();
-  expect(routineNotifier.send).toHaveBeenCalledOnce();
+  await settled(runtime, during);
+  await runtime.activity();
+  await runtime.connectAlerts('telegram:dm:1:2', mark);
+  ownerNotifier.destination = 'telegram:dm:1:2';
+  const report = (await runtime.create({ title: 'Report' })).id;
+  await runtime.routines.run(report, (await runtime.routines.create(report, daily)).id);
+  await settled(runtime, report);
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier).map(({ title, tool, ended }) => [title, tool ?? ended])).toEqual([['Waiting', 'bash'], ['During', 'finished']]);
+  await eventually(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
 });
