@@ -184,7 +184,7 @@ export function createWorkers(options: {
       }
       slots.owners.push(w.owner);
       receipt.child = w.child;
-      return { output: [{ type: 'text' as const, text: `Task ${w.child} started. Continue other work; use wait_delegate to collect its result. Tasks run independently until completed or cancelled.` }],
+      return { output: [{ type: 'text' as const, text: `Task ${w.child} started. Continue other work; use wait_delegate to collect its result.` }],
         details: { conversationId: w.child, title: w.title, status: w.status } };
     }, ctx);
   }
@@ -196,7 +196,7 @@ export function createWorkers(options: {
   }
   const extension = defineExtension({ name: 'pilot.delegate', tasks: [Supervisor], tools: [
     defineTool({ name: 'delegate', replay: 'safe', callers: ['model'],
-      description: 'Launch an independent task in parallel and return its ID immediately. Include context and expected result. The child shares your model and workspace, lacks your transcript and cannot schedule or delegate. Split edits by file.',
+      description: `Launch an independent task in parallel and return its ID immediately. Up to ${options.maxWorkers} run at a time across all chats. Include context and expected result. The child shares your model and workspace, lacks your transcript and cannot schedule or delegate. Split edits by file.`,
       parameters: obj({ task: assignment }), execute: ({ task }, api, ctx) => assign(api, ctx, task) }),
     defineTool({ name: 'continue_delegate', replay: 'safe', callers: ['model'],
       description: 'Follow up on a finished task in its chat and workspace. Include any new context.',
