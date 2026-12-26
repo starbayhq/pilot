@@ -281,7 +281,7 @@ To keep an MCP server that you run yourself, set `"offline": true` on its entry 
 
 <Callout type="gotcha" title="Some text still leaves">
 
-The model provider receives the chat, and a model that searches by itself keeps doing so. If connected, Telegram gets alerts and a routine channel gets results. Outside Docker, shell commands can use the network once you approve them, or at once in YOLO mode. <Source file="docs/using-pilot.md" />
+The model provider receives the chat, and a model that searches by itself keeps doing so. If connected, Telegram gets alerts and a routine channel gets results. Outside Docker, shell commands can use the network once you approve them, or at once in YOLO mode. A web artifact that you preview can send data over WebRTC. <Source file="docs/using-pilot.md" />
 
 </Callout>
 
@@ -289,7 +289,7 @@ The model provider receives the chat, and a model that searches by itself keeps 
 
 An extension or a single tool that sends the model’s words to another service carries `online: true`. That covers hosted search, `pilot.public-web`, `git_clone` and each MCP server without `"offline": true`. `tool_search` carries the mark too, unless you keep a server. Pilot can’t tell where a custom module sends data. The loader marks each one that supplies tools or prompt sections, unless it exports `offline: true` as the example clock does. For a chat with web access off, `grants()` leaves out whatever is marked, including hooks and prompt sections. The wrapper checks again when a call executes, because the host can replace a tool during a run. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-You can change the setting while the chat is idle and has no active delegated task. A tab that shows web access off says so with each message, answer and Resume, and when you save, resume or run a routine. If another tab has turned it on since, Pilot refuses with HTTP 409 and you can look again before anything is sent. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/chat.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/Routines.svelte" />
+You can change the setting while the chat is idle and has no active delegated task. A tab that shows web access off says so with each message, answer and Resume, and when you save, resume or run a routine. If another tab has turned it on since, Pilot refuses with HTTP 409 and you can look again before anything is sent. A draft that you wrote with web access off waits until you choose **Use web access**, and an answer to a question asks for a second Send. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/chat.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
 </DeepDive>
 
