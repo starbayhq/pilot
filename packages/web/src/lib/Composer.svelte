@@ -119,8 +119,11 @@
         addAttachment(staged, added, draft.text);
       }
       runtime.updateDraft({ ...draft, attachments: staged });
-    } catch (e) { if (owner === active) report(e); }
-    finally { owner.loadingFiles = false; }
+    } catch (e) {
+      if (owner !== active) return;
+      report(e);
+      if (files.length > 1) workspace.error += ' None of these files were attached.';
+    } finally { owner.loadingFiles = false; }
   }
 
   function executeCommand(action: Action) {
@@ -308,7 +311,11 @@
     <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !loadingFiles && !busy }]}
       onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}>
       <ComposerInput bind:element={composer} invalid={!!tooLong} draft={pending?.preview ? { text: '', attachments: [] } : draft}
-        update={next => runtime.updateDraft(next)} {loadingFiles} uploading={pending?.uploading} steering={!!steering}
+        update={next => {
+          // The error may be about the file that this removes.
+          if (next.attachments.length < attachments.length) workspace.error = '';
+          runtime.updateDraft(next);
+        }} {loadingFiles} uploading={pending?.uploading} steering={!!steering}
         supportsImages={!!activeModel?.supportsImages} onfiles={attachFiles} {commands} {send} {busy} archived={chatArchived}>
         <RuntimePicker bind:this={runtimePicker} {agent} models={catalog} {activeModel} {model} {thinkingLevel} disabled={controlsDisabled}
           onopen={() => { if (provider.enabled) void runtime.refreshCatalog().catch(report); }}
