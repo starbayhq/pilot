@@ -45,7 +45,7 @@ import { createDirectMessages, type DirectMessenger } from './direct-messages.ts
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createOwnerAlerts, type OwnerNotifier } from './owner-alerts.ts';
-import { closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
+import { closeResult, dismissResult, expectResult, markRead, openPrompts, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
@@ -790,9 +790,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         }
         cursor = page.next;
       } while (cursor);
-      // Follow-ups can stay queued after Stop without a run.
-      for (const id of new Set(pending.values())) if ((await tx.doc(LiveDoc, id)).run) await mark(running, id);
-      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [], unread: await unreadResults(tx) };
+      const unread = await unreadResults(tx);
+      // Follow-ups can stay queued after Stop without a run. A hook can still work after its prompt has settled.
+      const working = new Set([...pending.values(), ...(await openPrompts(tx)).map(({ id }) => id)]);
+      for (const id of working) if ((await tx.doc(LiveDoc, id)).run) await mark(running, id);
+      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [], unread };
     }, context);
     const summaries = async (ids: Iterable<ConversationId>) =>
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);

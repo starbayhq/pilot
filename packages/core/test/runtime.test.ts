@@ -1468,7 +1468,7 @@ it('notifies only for the scheduled answer after retained follow-ups and a resta
       expect(tasks.find(t => t.record.kind === 'pilot.routine-notification')?.record.state.status).toBe('waiting');
     });
     expect(routineNotifier.send).not.toHaveBeenCalled();
-    expect((await reopened.activity()).unread).toEqual([]);
+    expect(await reopened.activity()).toMatchObject({ running: [{ id }], unread: [] });
   } finally { release.resolve(); }
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
   expect((await reopened.activity()).unread).toMatchObject([{ id }]);
