@@ -133,3 +133,25 @@ it('keeps Mark all read from before a new sign-in out of the new session', async
   expect(workspace.error).toBe('');
   expect(marks()).toEqual([undefined, undefined]);
 });
+
+it('keeps each change to a chat when answers cross', async () => {
+  const answers: ((chats: object) => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise(resolve => { answers.push(value => resolve(Response.json(value))); }));
+  const { workspace } = open();
+  const chat = { id: '1', title: 'Trains', archived: false, model: 'faux/faux-1', thinkingLevel: null, createdAt: 1 };
+  workspace.rows = [chat];
+  // Another device has pinned the chat, and the list arrives before the answer to what the owner does here.
+  const refresh = workspace.refreshRows(new AbortController().signal), archive = workspace.saveConversation('1', { archived: true });
+  answers[0]([{ ...chat, pinnedAt: 2 }]);
+  await refresh;
+  answers[1]({ ...chat, archived: true });
+  await archive;
+  expect(workspace.rows).toMatchObject([{ archived: true, pinnedAt: 2 }]);
+  // The first of two answers arrives last.
+  const restore = workspace.saveConversation('1', { archived: false }), rename = workspace.saveConversation('1', { title: 'Boats' });
+  answers[3]({ ...chat, title: 'Boats', pinnedAt: 2 });
+  await rename;
+  answers[2]({ ...chat, pinnedAt: 2 });
+  await restore;
+  expect(workspace.rows).toMatchObject([{ title: 'Boats', archived: false, pinnedAt: 2 }]);
+});

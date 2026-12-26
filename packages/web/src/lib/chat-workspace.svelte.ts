@@ -177,6 +177,14 @@ export class ChatWorkspace {
     if (!this.#unauthorized(cause)) this.error = cause instanceof Error ? cause.message : 'Could not reach Pilot.';
   };
 
+  /** Another device can have added, renamed or archived chats. A row that changes here meanwhile is newer than the answer. */
+  async refreshRows(signal: AbortSignal) {
+    const before = this.byId;
+    for (const row of await request<ConversationSummary[]>('conversations', { signal })) {
+      if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
+    }
+  }
+
   // Keep plain summaries and replace a row only when its metadata changes.
   remember(s: ConversationSummary) {
     const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision } = s;
@@ -469,8 +477,11 @@ export class ChatWorkspace {
       // Once the stream has seen this workspace revision, it may already reflect newer approvals.
       const row = this.byId.get(id);
       if (row === before || (result.workspaceRevision ?? 0) > (row?.workspaceRevision ?? 0)) this.remember(result);
-      else if (patch.pinned !== undefined && owner === this.active && row && row.pinnedAt === before?.pinnedAt) {
-        this.remember({ ...row, pinnedAt: result.pinnedAt });
+      else if (row) {
+        // The stream, a refresh or another request has changed the chat meanwhile. Take only what is still as it was before.
+        const merged = { ...row };
+        for (const key of ['title', 'archived', 'pinnedAt'] as const) if (row[key] === before?.[key]) Object.assign(merged, { [key]: result[key] });
+        this.remember(merged);
       }
       if (patch.model) {
         const draft = this.drafts.get(id);

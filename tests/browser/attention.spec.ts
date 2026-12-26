@@ -201,7 +201,7 @@ test('marks everything as read at once, and lists it again if that fails', async
     await openDraft(page, host);
     const other = device(page, host);
     await other.start('Report', 'Work');
-    await other.start('Broken', 'Fail');
+    const broken = await other.start('Broken', 'Fail');
     await other.start('Plan', 'Ask');
     await openList(page, isMobile);
     await refresh(page);
@@ -216,8 +216,13 @@ test('marks everything as read at once, and lists it again if that fails', async
     await expect(list(page).getByRole('link', { name: /^Plan/ })).toBeFocused();
     await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Broken', 'Report']);
     await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+    // Coming back also shows what another device has renamed or added, next to a new result.
+    const chats = host.url + 'api/v1/conversations', headers = { Origin: new URL(host.url).origin };
+    await expect(await page.request.patch(chats + '/' + broken, { headers, data: { title: 'Mended' } })).toBeOK();
+    await expect(await page.request.post(chats, { headers, data: { title: 'Ideas' } })).toBeOK();
+    await other.start('Later', 'Work');
     await refresh(page);
-    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Broken', 'Report']);
+    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', 'Later: New reply', '# Today', 'Ideas', 'Mended', 'Report']);
   });
 });
 

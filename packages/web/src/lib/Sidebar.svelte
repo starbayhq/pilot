@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getAbortSignal, onMount, tick, type Snippet } from 'svelte';
+  import { getAbortSignal, onMount, tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
   import { searchQueryLimit } from '@starbayhq/pilot-core/contracts';
@@ -126,6 +126,8 @@
   });
 
   let polledAt = 0;
+  // The page has just loaded the chats.
+  let returning = false;
   $effect(() => {
     const listed = !mobile.current || drawer;
     // A closed drawer still points out chats that need the owner, and a hidden tab does so in its title.
@@ -133,6 +135,11 @@
     const interval = listed && documentVisible ? 15_000 : 60_000;
     const signal = getAbortSignal();
     let timer: number;
+    if (returning && listed && documentVisible) {
+      // The activity request reports what is wrong.
+      void untrack(() => workspace.refreshRows(signal)).catch(() => {});
+    }
+    returning = true;
     async function refresh() {
       polledAt = Date.now();
       const asked = performance.now();
