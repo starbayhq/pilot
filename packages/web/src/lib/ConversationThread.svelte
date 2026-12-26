@@ -52,7 +52,7 @@
   // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
   // open panel, or below the part of the chat that the reader is at stays unread.
   // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile. A
-  // link can also lead to such a routine from further up, with newer messages out of sight.
+  // link can also lead to such a routine or to an earlier reply, with newer messages out of sight.
   let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
   let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.findLast(message =>
     entryOf(message.id) < Number(replying) || (message.role === 'system' && !!message.failed))?.id);

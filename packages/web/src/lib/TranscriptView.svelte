@@ -13,7 +13,7 @@
   let { transcript, assistantName = 'Pilot', userName = 'You', anchor = false,
     waitingFor = 'response', connected, delegateActivity, gap, seam, seamAfter }: {
     transcript: Transcript; gap?: Snippet;
-    /** Rendered below the row that shows the message `seamAfter`, and below each other one that says what went wrong. */
+    /** Rendered below the row that shows the message `seamAfter`, below each earlier reply and below each routine that could not start. */
     seam?: Snippet<[string]>; seamAfter?: string;
     assistantName?: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
     delegateActivity?: Snippet<[Delegation, boolean, string?]>;
@@ -47,7 +47,7 @@
   });
 </script>
 
-{#each rows as row (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
+{#each rows as row, index (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
   {#if row.role === 'live'}
     {#if delegateActivity}
       {#each delegations ?? [] as child (child.conversationId)}
@@ -70,7 +70,7 @@
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
   {/if}
-  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if (row.role === 'system' || row.role === 'assistant') && row.id && (row.failed || row.outputLimited)}{@render seam?.(row.id)}{/if}
+  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if (row.role === 'system' || row.role === 'assistant') && row.id && (row.role === 'system' ? row.failed : ['user', 'system', 'gap'].includes(rows[index + 1]?.role))}{@render seam?.(row.id)}{/if}
 {/each}
 {#if snapshot}
   {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
