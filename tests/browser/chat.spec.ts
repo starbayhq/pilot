@@ -230,6 +230,8 @@ test('opens lazy workspace dialogs after a fresh load', async ({page,harness,isM
   if (isMobile && !await routines.isVisible()) await navigation.click();
   await routines.click();
   await expect(page.getByRole('dialog', { name: 'All routines' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(routines).toBeFocused();
 });
 
 test('sign in, stream, refresh, manage conversation and sign out',async ({page,harness,isMobile}) => {
@@ -2778,9 +2780,17 @@ test('runtime choices support keyboard navigation and pointer dismissal',async (
   await expect(model).toHaveValue('faux/faux-1');
   await expect(panel.getByRole('combobox', {name:'Profile', exact:true})).toHaveCount(0);
   await expect(trigger).toHaveAccessibleName('Runtime settings, Local echo, No workspace');
-  await page.keyboard.press('Escape');
+  const web = panel.getByRole('combobox', {name:'Web access'});
+  for (const keys of [['Escape'], ['Meta+k', 'Escape']]) {
+    await web.focus();
+    for (const key of keys) await page.keyboard.press(key);
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await trigger.press('Enter');
+  }
+  await web.focus();
+  await page.keyboard.press('Tab');
   await expect(panel).toBeHidden();
-  await expect(trigger).toBeFocused();
   await trigger.click();
   await page.locator('[data-pilot-region="header"]').click();
   await expect(panel).toBeHidden();

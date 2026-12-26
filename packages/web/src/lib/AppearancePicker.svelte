@@ -30,8 +30,9 @@
 <button bind:this={trigger} type="button" class="appearance-trigger" title="Appearance" aria-label="Appearance" aria-haspopup="dialog" popovertarget={id}>
   <Icon name="palette" />
 </button>
+<!-- The browser returns focus to the button only while the closing panel still holds it, so its content goes last. -->
 <div bind:this={panel} class="appearance-panel" role="dialog" aria-labelledby={id + '-title'} id={id} popover="auto"
-  onbeforetoggle={event => { visible = event.newState === 'open'; }}>
+  onbeforetoggle={event => { visible ||= event.newState === 'open'; }} ontoggle={event => { visible = event.newState === 'open'; }}>
   {#if visible}
     <div class="title-row">
       <h2 id={id + '-title'}>Appearance</h2>

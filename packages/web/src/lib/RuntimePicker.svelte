@@ -154,9 +154,13 @@
 </button>
 <div bind:this={panel} id={panelId} popover="auto" class="runtime-panel" role="dialog" aria-label="Runtime settings" aria-describedby={panelId + '-hint'}
   onbeforetoggle={event => {
+    if (event.newState !== 'open') return;
     review = undefined;
+    visible = true;
+    onopen();
+  }} ontoggle={event => {
+    // Focus returns to the button only while the closing panel still holds it.
     visible = event.newState === 'open';
-    if (visible) onopen();
   }}>
   {#if visible && target}
     <div class="review">

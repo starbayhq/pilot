@@ -207,8 +207,10 @@
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       if (event.repeat) return;
-      if (switcher) switcher.dismiss();
-      else panel = 'switcher';
+      if (switcher) return switcher.dismiss();
+      // The button of an open panel gets the focus first, so that it has it again after the switcher.
+      document.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+      panel = 'switcher';
       return;
     }
     if (switcher) return;
@@ -309,6 +311,10 @@
   if (event.newState !== 'closed' || !(event.target instanceof HTMLDialogElement)) return;
   const selection = document.getSelection();
   if (selection && event.target.contains(selection.anchorNode)) selection.removeAllRanges();
+}} onfocusin={({ target }) => {
+  // Tab can leave an open panel for a control that it covers. A form in the panel can hold unfinished edits.
+  const panel = document.querySelector<HTMLElement>(':popover-open:not(:has(form))');
+  if (panel && !panel.contains(target as Node) && (target as HTMLButtonElement).popoverTargetElement !== panel) panel.hidePopover();
 }} />
 <svelte:head><title>{workspace.attention.length ? `(${workspace.attention.length}) ` : ''}{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
 
