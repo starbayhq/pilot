@@ -58,6 +58,8 @@ function initCompileCache() {
 
 initCompileCache();
 try {
+  // Node 24 starts Pilot, but every message then fails on its timezone.
+  if (!globalThis.Temporal) throw new Error(`Pilot needs Node.js 26. This is ${process.version}.`);
   const config = import.meta.env?.SSR ? await import('./config-file.ts') : undefined;
   const file = await config?.readConfigFile();
   // Host modules import installed Pi. Their signal tokens must share the host's registry.
