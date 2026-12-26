@@ -150,7 +150,7 @@ export function createApp(options: {
   provider.delete('/profiles/:id', async c => c.json(await login.unlink(session(c), Number(c.req.param('id')))));
   provider.delete('/connection', async c => c.json(await login.unlink(session(c))));
   if (telegram) {
-    api.get('/telegram', async c => c.json(await telegram.status(session(c))));
+    api.get('/telegram', c => c.json(telegram.status(session(c))));
     api.post('/telegram/connection', async c => c.json(await telegram.start(session(c), (await body(c, botToken)).token), 202));
     api.delete('/telegram/connection', async c => c.json(await telegram.disconnect(session(c))));
     api.delete('/telegram/attempts/:id', async c => {

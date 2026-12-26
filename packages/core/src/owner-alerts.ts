@@ -4,7 +4,7 @@ import {
 import { Chat } from './chat.ts';
 import type { DeliveryTarget } from './message-delivery.ts';
 import { openQuestions } from './questions.ts';
-import { markAsked, markNews, markResults, resetNews, resultNews, type Ended, type ResultMark } from './unread.ts';
+import { markAsked, markNews, resetNews, resultNews, type Ended } from './unread.ts';
 
 /**
  * `ended` tells how a prompt went that the owner has not looked at since. Otherwise the chat waits: with `tool` for an
@@ -18,26 +18,26 @@ export type WaitingApproval = { chat: ConversationId; key: string; since: number
 const alertDelayMs = 60_000;
 const checkMs = 15_000;
 const longestPauseMs = 3_600_000;
+// How far back an account hears when it connects: what ended during the setup, or while its token did not work.
+const newAccountMs = 3_600_000;
+const sameAccountMs = 24 * 3_600_000;
 
-/** Whom Pilot writes to, and the open requests and questions it has told them about. A result keeps that itself. */
-const OwnerAlerts = defineDoc<{ destination?: string; told: string[] }>({
+/**
+ * Whom Pilot wrote to last, and the open requests and questions it has told them about. A result keeps that itself.
+ * `noting` is set once Pilot notes when results end.
+ */
+const OwnerAlerts = defineDoc<{ destination?: string; told: string[]; noting?: true }>({
   kind: 'pilot.owner-alerts', scope: 'session', version: 1, initial: () => ({ told: [] }), checkpointWhen: () => true
 });
 const questionKey = ({ id }: EntryRecord) => 'question:' + id;
-// Earlier versions saved a task for each request, which ended with its alert. The first start takes every question for told.
-const Earlier = defineTask<{ destination: string }, { phase: 'send' }, null>({
+const askedAt = ({ model }: EntryRecord) => model?.[0]?.timestamp ?? 0;
+// Earlier versions saved a task for each request. Without a definition, those that remain would stay in the store.
+const Retired = defineTask<object, { phase: 'send' }, null>({
   name: 'pilot.waiting-alert', version: 1, initial: () => ({ phase: 'send' }),
-  phases: { send: ({ input, conversationId }, runtime, ctx) => runtime.commit(async tx => {
-    const state = await tx.doc(OwnerAlerts);
-    const question = (await openQuestions(tx)).get(conversationId);
-    if (question && input.destination === state.destination) state.told = state.told.filter(key => key !== questionKey(question));
-    return { status: 'terminal', outcome: { status: 'completed', result: null } };
-  }, ctx) },
+  phases: { send: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'completed', result: null } }), ctx) },
   abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
 });
 
-/** The questions and results that are there at one time. */
-export type AlertMark = { questions: string[]; results: ResultMark };
 type Due = { key: string; chat: ConversationId; alert: OwnerAlert; question?: EntryId; result?: { ended: Ended; upTo: EntryId } };
 
 /**
@@ -58,29 +58,28 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
   let cancelTimer: (() => void) | undefined;
   const pause = (tries: number) => clock.now() + Math.min(checkMs * 2 ** tries, longestPauseMs);
 
-  async function mark(tx: Tx): Promise<AlertMark> {
-    return { questions: [...(await openQuestions(tx)).values()].map(questionKey), results: await markResults(tx) };
-  }
-  /**
-   * Tell this account what waits for approval, and which questions and results have come since `from`. The account that was
-   * there last also gets what did not reach it, such as with a token that Telegram had withdrawn.
-   */
-  async function connect(tx: Tx, destination: string | undefined, from?: AlertMark) {
+  /** Tell this account what waits for approval, and which questions and results have come lately. */
+  async function connect(tx: Tx, destination: string) {
     failed.clear();
     Object.assign(outage, { tries: 0, until: 0 });
-    const { questions, results } = from ?? await mark(tx);
     const state = await tx.doc(OwnerAlerts);
     const back = state.destination === destination;
-    if (!back) Object.assign(state, { destination, told: questions });
-    await resetNews(tx, results, back);
+    const known = clock.now() - (back ? sameAccountMs : newAccountMs);
+    const questions = await openQuestions(tx);
+    const old = [...questions.values()].filter(entry => askedAt(entry) <= known).map(questionKey);
+    Object.assign(state, { destination, told: [...new Set([...back ? state.told : [], ...old])] });
+    await resultNews(tx, clock.now(), questions);
+    await resetNews(tx, known, back);
   }
   async function next(tx: Tx): Promise<Due | undefined> {
     const state = await tx.doc(OwnerAlerts);
     const now = clock.now();
     const ready = (key: string) => (failed.get(key)?.until ?? 0) <= now;
     const questions = await openQuestions(tx);
+    // Also while nothing can be sent, because it notes when each result ended.
+    const results = await resultNews(tx, now, questions);
     const waiting: (WaitingApproval | Omit<WaitingApproval, 'tool'> & { question: EntryId })[] = [...questions].map(([chat, entry]) =>
-      ({ chat, key: questionKey(entry), since: entry.model?.[0]?.timestamp ?? 0, question: entry.id }));
+      ({ chat, key: questionKey(entry), since: askedAt(entry), question: entry.id }));
     for (const call of await approvals(tx)) if (!(await tx.doc(Chat, call.chat)).archived) waiting.push(call);
     const open = state.told.filter(key => waiting.some(item => item.key === key));
     if (open.length < state.told.length) state.told = open;
@@ -89,7 +88,7 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
       if (since + alertDelayMs > now || open.includes(key) || !ready(key)) continue;
       return 'question' in call ? { key, chat, alert: await titled(chat), question: call.question } : { key, chat, alert: { ...await titled(chat), ...call } };
     }
-    for (const { id: chat, since, ...result } of await resultNews(tx, now, questions)) {
+    for (const { id: chat, since, ...result } of results) {
       const key = result.ended + ':' + chat;
       if (since + alertDelayMs <= now && ready(key)) return { key, chat, alert: { ...await titled(chat), ended: result.ended }, result };
     }
@@ -97,10 +96,8 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
   async function check() {
     while (!closing.signal.aborted) {
       const destination = notifier?.destination;
-      if (!destination) return;
-      // It also notes new results, which count from then on.
       const due = await commit(next);
-      if (!due || outage.until > clock.now()) return;
+      if (!due || !destination || outage.until > clock.now()) return;
       // The account can change while the store answers. Nothing may come between this and `send`.
       if (closing.signal.aborted || notifier.destination !== destination) continue;
       const { key, chat, alert, question, result } = due;
@@ -135,14 +132,17 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
     });
   }
   return {
-    extension: defineExtension({ name: 'pilot.waiting-alerts', tasks: [Earlier] }),
-    mark,
+    extension: defineExtension({ name: 'pilot.waiting-alerts', tasks: [Retired] }),
     connect,
     /** Call it before saved work goes on. An account from the configuration can be another one than last time. */
     async start() {
       if (!notifier) return;
       await commit(async tx => {
-        if ((await tx.doc(OwnerAlerts)).destination !== notifier.destination) await connect(tx, notifier.destination);
+        const state = await tx.doc(OwnerAlerts);
+        // Nobody knows how old the results of an earlier version are.
+        if (!state.noting) await resetNews(tx, Infinity, true);
+        state.noting = true;
+        if (notifier.destination && state.destination !== notifier.destination) await connect(tx, notifier.destination);
       });
       cancelTimer = clock.setTimer(run, checkMs);
     },

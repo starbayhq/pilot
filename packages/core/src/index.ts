@@ -44,7 +44,7 @@ import { routineDeadline, type RoutineNotifier } from './routine-notifications.t
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
-import { createOwnerAlerts, type AlertMark, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
+import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
 import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
@@ -58,7 +58,7 @@ export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
 export { requestedFile, type GuardedTool } from './workspace-approval.ts';
-export type { AlertMark, OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
+export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -1598,10 +1598,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (id) await checkRunDeadline(conv.id);
       });
     },
-    /** What the owner can see before they connect an account for alerts. */
-    markAlerts: () => harness.commit(alerts.mark, context),
-    /** Before the notifier has this destination. The owner gets what has happened since `from`. */
-    connectAlerts: (destination: string, from: AlertMark) => harness.commit(tx => alerts.connect(tx, destination, from), context),
+    /** Call it before the notifier has this destination. */
+    connectAlerts: (destination: string) => harness.commit(tx => alerts.connect(tx, destination), context),
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: Extension) {
       installExtension(extension);

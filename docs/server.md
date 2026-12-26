@@ -366,7 +366,7 @@ Leave a task running and close the tab. Pilot tells you in Telegram when it has 
 3. Paste the token that BotFather answers with. You can paste the whole message.
 4. Choose **Open @your_bot** and press **Start** in Telegram. If you use Telegram on another device, send the bot the message that Pilot shows.
 
-The bot confirms the connection. If a reply ends while you set this up, it tells you that too. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
+The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
 
 Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, and when Telegram no longer accepts the token. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
@@ -385,7 +385,7 @@ The bot messages you about any chat in two cases:
 - **It needs you.** The chat has waited a minute for you to approve an action or answer a question. The alert names the tool and its workspace. Each request sends one.
 - **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. Replies that you stop send none.
 
-An alert gives the title of the chat and links to it at `server.origin`. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If a routine channel is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through or you have opened the chat, so an alert can arrive late or, rarely, twice.
+An alert gives the title of the chat and links to it at `server.origin`. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If a routine channel is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through, you have read the result, or you have answered the request. An alert can therefore arrive late or, rarely, twice.
 
 ### Telegram in the configuration file
 

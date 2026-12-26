@@ -129,13 +129,14 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
   return (await tx.doc(UnreadResults)).chats.flatMap(item => {
     const { id, run, reply, lost, failed, news } = item;
     const ended: Ended | undefined = wanted(lost) || (failed.at(-1) ?? 0) > (news?.failed ?? 0) ? 'failed'
-      // Steering that came late has a run of its own after the reply.
-      : !run.length && wanted(reply) && reply!.entry !== questions.get(id)?.id ? 'finished' : undefined;
+      : wanted(reply) && reply!.entry !== questions.get(id)?.id ? 'finished' : undefined;
     if (!ended || news?.said === ended || news?.said === 'failed') {
       if (news?.next) delete news.next;
       return [];
     }
     if (news?.next?.ended !== ended) item.news = { ...news, next: { ended, since: now } };
+    // Steering that came late has a run of its own after the reply.
+    if (ended === 'finished' && run.length) return [];
     return [{ id, ended, since: item.news!.next!.since, upTo: newest(item) }];
   });
 }
@@ -157,24 +158,17 @@ export async function markAsked(tx: Tx, id: ConversationId, question: EntryId) {
   await settle(tx, item);
   if (item.reply?.entry === question) item.reply.told = true;
 }
-/** Where the results of each chat end at one time. */
-export type ResultMark = ReadonlyMap<ConversationId, EntryId>;
-export async function markResults(tx: Tx): Promise<ResultMark> {
+/**
+ * An account connects. It gets the results that ended after `known`. The owner is in Pilot at that moment, which lists the
+ * others. Only the account that was `back` keeps what it has heard.
+ */
+export async function resetNews(tx: Tx, known: number, back: boolean) {
   await settleAll(tx);
-  return new Map((await tx.doc(UnreadResults)).chats.map(item => [item.id, newest(item)]));
-}
-/** Leave out what an owner knew before they connect. Somebody who comes `back` keeps what they have heard and are yet to hear. */
-export async function resetNews(tx: Tx, mark: ResultMark, back: boolean) {
   for (const item of (await tx.doc(UnreadResults)).chats) {
-    if (back && item.news?.next) continue;
-    if (!back) {
-      for (const outcome of [item.reply, item.lost]) if (outcome) delete outcome.told;
-      delete item.news;
-    }
-    item.news = { ...item.news, ...cover(item, mark.get(item.id) ?? 0 as EntryId) };
+    if (!back && item.news?.said) delete item.news.said;
+    if ((item.news?.next?.since ?? 0) <= known) item.news = { ...cover(item, newest(item)), ...(item.news?.said && { said: item.news.said }) };
   }
 }
-
 /**
  * Record how the chat's last run went. A new prompt changes the state that tells, so each admission calls this before it
  * writes anything. The owner has seen a chat that they write in.
@@ -216,7 +210,12 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   await closeResult(tx, id);
   const state = await tx.doc(UnreadResults);
   const unseen = row(state.chats, id)?.failed ?? [];
-  if (shown && unseen.includes(shown)) return shown;
+  if (shown && unseen.includes(shown)) {
+    // It is news again, unless an alert has said so. A channel can have had the one before.
+    const { news } = row(state.chats, id)!;
+    if (news?.failed) news.failed = Math.min(news.failed, shown - 1) as EntryId;
+    return shown;
+  }
   const chat = await tx.doc(Chat, id);
   const known = chat.startFailure;
   const latest = await tx.latestEntryId(id) ?? 0;

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
-import type { AlertMark, DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
+import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 import { configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
 
@@ -17,10 +17,8 @@ type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: s
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
 type Handlers = {
   receive: (messageId: number, text: string) => Promise<unknown>;
-  /** What the owner can see in Pilot now. */
-  mark: () => Promise<AlertMark>;
-  /** Tell this account what comes after that mark, as soon as it is connected. */
-  connecting: (destination: string, from: AlertMark) => Promise<void>;
+  /** Get ready to tell this account what happens. */
+  connecting: (destination: string) => Promise<void>;
 };
 export type Telegram = ReturnType<typeof createTelegram>;
 
@@ -38,8 +36,6 @@ function parseSaved(contents: string): Saved {
 export function createTelegram(configuredUser: number | undefined, chatUrl: (id: string) => string, shutdown: AbortSignal) {
   const managed = configuredUser !== undefined;
   let path: string | undefined;
-  // What each session could see in Pilot when it first asked about Telegram, which the setup does as it opens.
-  const marks = new WeakMap<AbortSignal, { mark: AlertMark; until: number }>();
   let connection: Connection | undefined;
   let attempt: Attempt | undefined;
   let handlers: Handlers | undefined;
@@ -75,12 +71,6 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       ...(mine?.url && { attempt: { id: mine.id, bot: mine.bot, url: mine.url, error: mine.error } })
     };
   }
-  async function look(owner: AbortSignal) {
-    if (!connection && handlers && (marks.get(owner)?.until ?? 0) <= Date.now()) {
-      marks.set(owner, { mark: await handlers.mark(), until: Date.now() + linkMs });
-    }
-    return status(owner);
-  }
   function editable() {
     if (managed) throw new HTTPException(409, { message: 'Telegram is set up in the server configuration.' });
     if (!path || !handlers || shutdown.aborted) throw new HTTPException(503, { message: 'Pilot is starting or shutting down.' });
@@ -90,7 +80,6 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   /** Check the token, then wait for the owner to open the bot with a link that only this session gets. */
   async function start(owner: AbortSignal, input: string) {
     const { file, handlers } = editable();
-    const from = marks.get(owner)?.mark ?? await handlers.mark();
     if (connection) return status(owner);
     // People paste the whole message from BotFather.
     const token = /\d+:[\w-]{30,}/.exec(input)?.[0];
@@ -127,10 +116,11 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       const target = await exclusive(async () => {
         const over = () => attempt !== current || owner.aborted;
         if (over()) return;
-        const target = connectionTo(saved);
-        await handlers.connecting(target.destination, from);
         // The owner can cancel or sign out until the file is there.
-        if (await replacePrivateFile(file, JSON.stringify(saved) + '\n', () => !over())) return connection = target;
+        if (!await replacePrivateFile(file, JSON.stringify(saved) + '\n', () => !over())) return;
+        const target = connectionTo(saved);
+        await handlers.connecting(target.destination);
+        return connection = target;
       });
       end();
       if (!target) return;
@@ -168,7 +158,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     send: async (alert, signal) => through(signal, (target, signal) => target.alert(alert, signal))
   };
   return {
-    messenger, notifier, status: look, start, cancel, disconnect,
+    messenger, notifier, status, start, cancel, disconnect,
     /** Read the saved connection. Call it with the data directory's lock, before saved deliveries go on. */
     async load(dataDir: string) {
       path = join(dataDir, 'telegram.json');
