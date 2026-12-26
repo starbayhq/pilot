@@ -101,7 +101,8 @@ it('finds a fact that the summary dropped, and offers the tool only from the sum
   await chat.ask('Thanks.');
   expect(chat.requests.map(offered)).toEqual([false, false]);
   await chat.change({ compaction });
-  await chat.ask('Which release did I mean?', [search({ query: 'Release FINGERPRINT' }), search({ query: 'fingerprint' })]);
+  const brief = 'Which release did I mean? ' + 'Check every note. '.repeat(150);
+  await chat.ask(brief, [search({ query: 'Release FINGERPRINT' }), search({ query: 'fingerprint' })]);
   // The first request after the summary has the tool, without the fact.
   expect(offered(chat.requests[2])).toBe(true);
   expect(JSON.stringify(chat.requests[2])).not.toContain('zebra-4821');
@@ -111,6 +112,10 @@ it('finds a fact that the summary dropped, and offers the tool only from the sum
   });
   // The first search and its result are now older than the summary too. They are not a second source.
   expect(chat.results[1]).toEqual(chat.results[0]);
+  // So is the request itself. It is too long to repeat, but the model learns where it is.
+  const { messages } = await chat.runtime.get(chat.id);
+  const { id } = messages.find(message => message.text === brief)!;
+  expect(JSON.stringify(chat.requests[3])).toContain(`chat_history, entry ${parseInt(id, 10)}`);
 });
 
 it('reads a long result in parts, continues a search past its limit and stays inside its chat', async () => {

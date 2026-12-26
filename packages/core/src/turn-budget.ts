@@ -4,7 +4,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
   AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ToolTask, UserEntry, defineExtension, hook, section,
-  type ConversationId, type Cursor, type Harness, type LiveRun, type SubmissionId, type Tx
+  type ConversationId, type EntryId, type Cursor, type Harness, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
 import { Chat, keepSteers, type InteractiveRun } from './chat.ts';
 import { modelFilename } from './attachments.ts';
@@ -130,6 +130,8 @@ export function rememberInputs(active: InteractiveRun, placed: SubmissionId[]) {
   }
 }
 
+const reference = (entry: EntryId) => `\n\n[A message too long to repeat. Read it with chat_history, entry ${entry}, before you go on.]`;
+
 // Restore only complete, recent user instructions from the active run. Pi may
 // summarize them away while keeping the corresponding assistant/tool round.
 async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, active: InteractiveRun) {
@@ -138,7 +140,7 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
   const marker = await tx.latestHeadMarker(id);
   if (!CompactionEntry.is(marker) || (!active.continuationId && run.first && run.first >= marker.head)) return;
   const { inputs, attachment } = active;
-  let remaining = instructionBytes;
+  let remaining = instructionBytes - Buffer.byteLength(reference(marker.head));
   let context = '';
   const exchanges: Message[] = [];
   for (let i = inputs.length - 1; i >= 0; i--) {
@@ -148,10 +150,8 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
     if (inputs[i] === attachment?.id) {
       // Only the initial input accepts files. Give the complete caption priority over filenames.
       const { caption, names } = attachment;
-      if (caption && Buffer.byteLength(caption) <= remaining) {
-        const files = names && Buffer.byteLength(caption + names) <= remaining ? names : '';
-        context = caption + files + context;
-      }
+      const files = names && Buffer.byteLength(caption + names) <= remaining ? names : '';
+      context = (caption && Buffer.byteLength(caption) <= remaining ? caption + files : reference(input.entry)) + context;
       break;
     }
     const entry = await tx.entry(input.entry);
@@ -164,7 +164,10 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
     if (typeof text !== 'string') break;
     const line = '\n\n' + new Date(message.timestamp).toISOString() + '\n' + text;
     remaining -= Buffer.byteLength(line);
-    if (remaining < 0) break;
+    if (remaining < 0) {
+      context = reference(input.entry) + context;
+      break;
+    }
     if (reply && Array.isArray(message.content)) {
       const draft = message.content[0] as Draft;
       if (draft.question) {
