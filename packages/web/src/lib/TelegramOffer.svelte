@@ -18,8 +18,7 @@
     if (declined()) return;
     const timer = setTimeout(async () => {
       // Another device can have connected it. An offer is not worth an error message.
-      await runtime.refreshTelegram().catch(() => {});
-      due = true;
+      try { await runtime.refreshTelegram(); due = true; } catch {}
     }, delayMs);
     return () => clearTimeout(timer);
   });
