@@ -1260,11 +1260,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function prepareRoutineAdmission(conv: ConversationHandle): AdmitRoutine | null {
     if (closed || drain.stopping) return null;
     return async (tx, item, scheduledAt, byOwner) => {
-      const { place, meta } = await admission(tx, conv);
       const requestId = `routine:${item.id}:${scheduledAt}${byOwner ? ':now' : ''}`;
-      // The same time can come again after the clock went back. The prompt has run then, and the chat has moved on.
+      // The same time can come again after the clock went back. The prompt has run then, whatever has changed since. During
+      // a run it waits like any other, so that nobody takes that run for its own.
       const prior = await tx.submissionByRequest(conv.id, requestId);
-      if (prior) return prior.id;
+      if (prior && !(await tx.doc(LiveDoc, conv.id)).run) return prior.id;
+      const { place, meta } = await admission(tx, conv);
       const pin = item.workspace;
       // An unpinned standalone routine must never inherit a later workspace or its approvals.
       if (pin ? pin.location !== 'none' && !boundWorkspace(pin) : meta.location !== undefined) {

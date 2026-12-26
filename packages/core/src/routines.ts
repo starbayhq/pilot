@@ -225,6 +225,8 @@ export function createRoutines(options: {
             const now = runtime.now();
             const retry = { status: 'sleeping', until: now + retryMs, checkpoint: { phase: 'dispatch' } } as const;
             if (!admit) return retry;
+            // Archiving a chat pauses its routines, but a crash can come in between.
+            if ((await tx.doc(Chat, conv.id)).archived) for (const item of state.items) pause(item);
             const item = earliest(state);
             const due = item?.nextRunAt;
             if (item && due != null && due <= now) {
