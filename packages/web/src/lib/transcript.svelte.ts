@@ -51,6 +51,7 @@ export class Transcript {
     return message.id === undefined ? this.partialKey : this.#promoted.get(message) ?? message.id;
   }
 
+  #running = $derived(this.snapshot?.status === 'running');
   // Render a call and its result in the assistant's original order. A page can start
   // with an orphan result, and providers can reuse call IDs in a later round. A system
   // message, such as a routine that could not start, can land in the middle of a round.
@@ -58,16 +59,19 @@ export class Transcript {
     const round = new Map<string, ToolCall>();
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
     const rows: Row[] = [];
-    // The rows that end a reply, or say why a routine could not start, with the last message that the reader has seen there.
+    // The rows that end a reply, or say why a routine could not start, with the last message that they show.
     const ends = new Map<Row, string>();
+    let group: Row | undefined, shownIn: Row | undefined;
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
-    for (const [i, message] of messages.entries()) {
-      const previous = messages[i - 1], last = rows.at(-1);
-      const ended = !message || message.role === 'user' || message.role === 'system';
-      if (previous && last && (previous.failed && previous.role === 'system' || ended && (previous.role !== 'system' || previous.notice))) ends.set(last, previous.id);
+    for (let i = 0; i <= messages.length; i++) {
+      const message = messages[i], previous = messages[i - 1];
+      const ended = message === undefined ? !this.#running : !message || message.role === 'user' || message.role === 'system';
+      if (previous && shownIn && (ended || (previous.role === 'system' && previous.failed))) ends.set(shownIn, previous.id);
+      if (message === undefined) break;
       if (!message) {
         round.clear(); // Never associate calls and results across a gap.
         rows.push({ role: 'gap', id: 'gap' });
+        shownIn = undefined;
         continue;
       }
       if (superseded(message, messages[i + 1])) continue;
@@ -81,6 +85,7 @@ export class Transcript {
         const call = round.get(message.callId);
         if (call && call.name === message.name && !results.has(call)) {
           results.set(call, { status: message.failed ? 'failed' : 'completed', output: message.text });
+          shownIn = group;
           // The result updates its call, but a delegated task also has a transcript of its own.
           if (!message.delegation) continue;
         }
@@ -88,19 +93,17 @@ export class Transcript {
       const calls = message.role === 'assistant' && !message.artifact ? message.calls : undefined;
       if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
-        const group = rows.at(-1);
-        if (group?.role === 'tools') group.calls.push(...calls);
+        const last = rows.at(-1);
+        if (last?.role === 'tools') last.calls.push(...calls);
         else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: [...calls] });
+        group = rows.at(-1);
       }
+      shownIn = rows.at(-1);
     }
     return { rows, results, round, ends };
   });
   get rows() { return this.#toolHistory.rows; }
   get ends(): ReadonlyMap<unknown, string> { return this.#toolHistory.ends; }
-  /** The newest loaded message that `wanted` accepts. The live window can start in the middle of a long run. */
-  findLast(wanted: (message: ChatMessage) => boolean) {
-    return this.#tail.findLast(wanted) ?? this.#excerpt?.messages.findLast(wanted);
-  }
 
   liveCall(tool: LiveTool) {
     if (!tool.callId) return;

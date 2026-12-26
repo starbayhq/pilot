@@ -50,22 +50,18 @@
   });
 
   // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
-  // open panel, or below the part of the chat that the reader is at stays unread.
-  // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile. A
-  // link can also lead to such a routine or to an earlier reply, with newer messages out of sight.
+  // open panel, or above or below the part of the chat that the reader is at stays unread.
   let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
-  let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.findLast(message =>
-    entryOf(message.id) < Number(replying) || (message.role === 'system' && !!message.failed))?.id);
   let overlaysChanged = $state(0);
-  /** The element below the message `seen`. `space` is what the page leaves free below it. */
-  const watchEnd = (seen: string | undefined, space = 0) => (end: HTMLElement) => {
+  /** The element below the message `seen`. */
+  const watchEnd = (seen: string) => (end: HTMLElement) => {
     void overlaysChanged;
-    if (!onScreen || !seen) return;
+    if (!onScreen) return;
     const running = replying;
     // Each result gets a new observer, which first reports after layout.
     const observer = new IntersectionObserver(entries => {
       if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen, running);
-    }, { root: end.closest('.transcript'), rootMargin: `0px 0px ${space}px` });
+    }, { root: end.closest('.transcript') });
     observer.observe(end);
     return () => observer.disconnect();
   };
@@ -166,9 +162,8 @@
     const trigger = document.activeElement;
     await tick();
     if (history) await history.done;
-    // A result can end in a tool call, which has no ID of its own. Its end has one, unless it is the end of the chat.
+    // A result can end in a tool call, which has no ID of its own. Its end has one.
     const anchor = () => document.getElementById((end ? 'end-' : 'message-') + id);
-    if (!signal.aborted && end && Number(id) === entryOf(chat.snapshot?.messages.at(-1)?.id ?? '')) return scrollToLatest();
     if (!signal.aborted && !anchor()) {
       await loadHistory('link', request => chat.readExcerpt(selected, request, id, end), signal);
       await tick();
@@ -269,8 +264,7 @@
           <button disabled={pagingDisabled} onclick={loadOlder}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
-        <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor
-          seamAfter={replying === undefined ? undefined : result}>
+        <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet seam(seen: string)}
             <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}
@@ -288,7 +282,6 @@
           </article>
         {/if}
       </div>
-      {#if replying === undefined}<div {@attach watchEnd(result, 15)}></div>{/if}
     {/if}
   </div>
   {#if ready && !owner.follow}

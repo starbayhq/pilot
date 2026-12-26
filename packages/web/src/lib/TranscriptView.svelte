@@ -11,10 +11,10 @@
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
   let { transcript, assistantName = 'Pilot', userName = 'You', anchor = false,
-    waitingFor = 'response', connected, delegateActivity, gap, seam, seamAfter }: {
+    waitingFor = 'response', connected, delegateActivity, gap, seam }: {
     transcript: Transcript; gap?: Snippet;
-    /** Rendered below the row that shows the message `seamAfter`, below each earlier reply and below each routine that could not start. */
-    seam?: Snippet<[string]>; seamAfter?: string;
+    /** Rendered below each reply that has ended and each routine that could not start, with the last message there. */
+    seam?: Snippet<[string]>;
     assistantName?: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
     delegateActivity?: Snippet<[Delegation, boolean, string?]>;
   } = $props();
@@ -30,9 +30,6 @@
     if (!hasActivity) return transcript.partialKey ? [...saved, draft] : saved;
     return transcript.partialKey ? [...saved, live, draft] : [...saved, live];
   });
-  // A tool group has the ID of its first message.
-  let seamRow = $derived(seamAfter === undefined ? undefined : transcript.rows.findLast(row =>
-    row.role !== 'gap' && parseInt(row.id.replace('tools:', ''), 10) <= parseInt(seamAfter!, 10)));
   let delegateIds = $derived(delegations && new Set(delegations.map(child => child.conversationId)));
   let waitingOnCompaction = $derived(snapshot?.compactions?.some(task => task.blocking));
   let scheduled = $derived(!!(snapshot?.retry || snapshot?.compactions?.some(task => task.retry)));
@@ -70,7 +67,7 @@
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
   {/if}
-  {const end = $derived(row === seamRow ? seamAfter : transcript.ends.get(row))}
+  {const end = $derived(transcript.ends.get(row))}
   {#if end}{@render seam?.(end)}{/if}
 {/each}
 {#if snapshot}
