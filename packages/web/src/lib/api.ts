@@ -14,24 +14,32 @@ export class ApiError extends Error {
   }
 }
 
+/** No answer came back. The request may have arrived all the same. */
+export class Unreachable extends Error {
+  constructor(cause?: unknown, message = 'Could not reach Pilot.') { super(message, { cause }); }
+}
+// A press on Stop or Approve must not wait on a dead connection for as long as the browser does.
+export const controlTimeout = () => AbortSignal.timeout(15_000);
+
 export function apiPath(path: string) {
   return import.meta.env.BASE_URL + 'api/v1/' + path;
 }
 
 export async function request<T>(path: string, init: RequestInit, fallback = 'Request failed'): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(apiPath(path), init);
-  } catch (cause) {
+  const lost = (cause: unknown) => {
     // A request that ran out of time never got an answer. The caller stopped any other.
     if (init.signal?.aborted && init.signal.reason?.name !== 'TimeoutError') throw cause;
-    throw new Error('Could not reach Pilot.', { cause });
-  }
+    throw new Unreachable(cause);
+  };
+  const response = await fetch(apiPath(path), init).catch(lost);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    // Pilot explains its own errors. A proxy in front of it answers while Pilot restarts.
+    if (response.status >= 502 && !body) throw new Unreachable();
     throw new ApiError(response.status, body?.error ?? fallback, body?.code);
   }
-  return response.json();
+  // The connection can also drop between the headers and the end of the body.
+  return response.json().catch(lost);
 }
 
 export function api<T>(path: string, method = 'GET', data?: unknown, signal?: AbortSignal) {

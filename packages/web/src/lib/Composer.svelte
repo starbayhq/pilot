@@ -4,7 +4,7 @@
   import { formatMessageText, resumeLabel, type QuestionReply } from '@starbayhq/pilot-core/contracts';
   import { lengthWarning } from './drafts';
   import type { ChatWorkspace } from './chat-workspace.svelte';
-  import { api, ApiError } from './api';
+  import { api, ApiError, controlTimeout, Unreachable } from './api';
   import { onMissingUpdate } from './watch-conversation';
   import { addAttachment, readAttachment } from './attachments';
   import { slashCommands, slashPrefix, type Action } from './commands';
@@ -155,6 +155,7 @@
     } catch (e) {
       // A lost HTTP reply can arrive after the stream has already confirmed the change.
       if (owner === active && (e instanceof ApiError || outstanding())) report(e);
+      if (owner === active && e instanceof Unreachable) owner.watch?.resync();
     } finally {
       if (!touch.matches || editing) await restoreFocus(owner, trigger);
     }
@@ -188,7 +189,7 @@
   export function stop() {
     if (!running) return;
     const { runId: run, responseId } = current ?? {};
-    return runControl(() => api('conversations/' + selected + '/stop' + (run ? '?runId=' + encodeURIComponent(run) : ''), 'POST', {}),
+    return runControl(() => api('conversations/' + selected + '/stop' + (run ? '?runId=' + encodeURIComponent(run) : ''), 'POST', {}, controlTimeout()),
       () => running && current?.responseId === responseId);
   }
   async function resume() {
@@ -197,7 +198,7 @@
     const owner = active;
     owner.busy = true;
     await runControl(async () => {
-      try { await api('conversations/' + selected + '/resume', 'POST', { runId, expectedModel: model, offline }); }
+      try { await api('conversations/' + selected + '/resume', 'POST', { runId, expectedModel: model, offline }, controlTimeout()); }
       finally { owner.busy = false; }
       await tick();
       if (owner === active) scrollToLatest();
@@ -212,7 +213,7 @@
 
   async function removeSteer(submission: string) {
     removingSteers.add(submission);
-    await runControl(() => api(`conversations/${selected}/steering/${submission}`, 'DELETE'),
+    await runControl(() => api(`conversations/${selected}/steering/${submission}`, 'DELETE', undefined, controlTimeout()),
       () => !![...steering?.queued ?? [], ...undelivered ?? []].some(item => item.id === submission));
     removingSteers.delete(submission);
   }

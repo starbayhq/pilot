@@ -45,17 +45,20 @@ function conversationPosts(page: Page) {
 }
 
 // Let the server accept the first POST but drop its reply, then capture every retry.
-async function loseFirstReply(page: Page, url: string, status: number) {
+/** Loses every answer until `found()`, as a dropped connection does. The page sends again by itself meanwhile. */
+async function loseReplies(page: Page, url: string, status: number) {
   const bodies: { requestId: string; timezone?: string; firstMessage?: { timezone?: string } }[] = [];
+  let lost = true;
   await page.route(url, async route => {
     if (route.request().method() !== 'POST') return route.continue();
     bodies.push(route.request().postDataJSON());
     const response = await route.fetch();
     expect(response.status()).toBe(status);
-    if (bodies.length === 1) return route.abort('failed');
+    // The page can reload meanwhile.
+    if (lost) return route.abort('failed').catch(() => {});
     await route.fulfill({ response });
   });
-  return bodies;
+  return { bodies, sent: () => expect.poll(() => bodies.length).toBeGreaterThan(0), found() { lost = false; } };
 }
 
 test('loads sign-in options once and retries a failed lookup', async ({page,harness}) => {
@@ -579,7 +582,7 @@ test('New chat marks an unfinished prompt only while viewing another chat', asyn
   await expect(page.getByText('Reattach to send')).toBeVisible();
 });
 
-test('restores each draft and retries a lost create or send reply only on request', async ({page,harness,message}) => {
+test('restores each draft after a reload and retries a lost create or send reply only on request', async ({page,harness,message}) => {
   const [other] = await seedChats(page.request, harness, ['Other chat']);
   const send = page.getByRole('button', {name:'Send', exact:true});
   const file = { name:'note.txt', mimeType:'text/plain', buffer:Buffer.from('File contents') };
@@ -590,29 +593,29 @@ test('restores each draft and retries a lost create or send reply only on reques
   await message.fill('Read the note');
   await attach.setInputFiles(file);
   const api = harness.url + '/api/v1/conversations';
-  const created = await loseFirstReply(page, api, 201);
-  const posted = await loseFirstReply(page, '**/conversations/*/messages', 202);
+  const created = await loseReplies(page, api, 201);
+  const posted = await loseReplies(page, '**/conversations/*/messages', 202);
   await send.click();
-  await expect(page.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await created.sent();
   await page.reload();
   await expect(message).toHaveValue('Read the note');
   await expect(page.getByText('Reattach to send')).toBeVisible();
   await expect(send).toBeDisabled();
-  expect(posted).toEqual([]);
+  expect(posted.bodies).toEqual([]);
   await page.reload();
   await attach.setInputFiles(file);
+  created.found();
   await send.click();
-  await expect(page.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await posted.sent();
   await page.reload();
   await expect(page.getByText(/Delivery is unconfirmed/)).toBeVisible();
-  expect(posted).toHaveLength(1);
+  posted.found();
   await attach.setInputFiles(file);
   await send.click();
   await expect(message).toHaveValue('');
-  expect(created[0]).not.toHaveProperty('profile');
-  expect(created[0]).toMatchObject({ title: 'Read the note', autoTitle: true });
-  expect(created).toEqual([created[0], created[0]]);
-  expect(posted).toEqual([posted[0], posted[0]]);
+  expect(created.bodies[0]).not.toHaveProperty('profile');
+  expect(created.bodies[0]).toMatchObject({ title: 'Read the note', autoTitle: true });
+  for (const { bodies } of [created, posted]) expect(bodies).toEqual(bodies.map(() => bodies[0]));
   expect(await (await page.request.get(api)).json()).toHaveLength(2);
   const id = new URL(page.url()).pathname.split('/').at(-1);
   const chat: ConversationSnapshot = await (await page.request.get(api + '/' + id)).json();
@@ -626,6 +629,23 @@ test('restores each draft and retries a lost create or send reply only on reques
   await expect(message).toHaveValue('');
 });
 
+test('sends a message again by itself while its answer is lost', async ({ page, harness }) => {
+  await openWorkspace(page, harness);
+  for (const [text, url, status] of [['First', harness.url + '/api/v1/conversations', 201], ['Second', '**/conversations/*/messages', 202]] as const) {
+    const { bodies, found } = await loseReplies(page, url, status);
+    await sendMessage(page, text);
+    // The stream of an open chat shows by itself that the message has arrived.
+    if (text === 'First') await expect(page.getByText('No answer yet. Sending again…')).toBeVisible();
+    await expect.poll(() => bodies.length).toBeGreaterThan(1);
+    found();
+    await expect(page.locator('.markdown').last()).toHaveText('Local echo: ' + text);
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
+    await expect(page.locator('article.user', { hasText: text })).toHaveCount(1);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(bodies).toEqual(bodies.map(() => bodies[0]));
+  }
+});
+
 test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
@@ -635,17 +655,18 @@ test('sends the browser timezone and preserves it across lost-reply retries afte
   });
   await openWorkspace(page, harness);
   const send = page.getByRole('button', {name:'Send', exact:true});
-  const posted = await loseFirstReply(page, harness.url + '/api/v1/conversations', 201);
+  const { bodies: posted, sent: lost, found } = await loseReplies(page, harness.url + '/api/v1/conversations', 201);
   await message.fill('Every morning at 9 AM.');
   await send.click();
-  await expect(page.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await lost();
   expect(posted[0].firstMessage?.timezone).toBe('Asia/Kolkata');
   await page.evaluate(() => sessionStorage.setItem('test-timezone', 'America/New_York'));
   await page.reload();
   await expect(page.getByText(/Delivery is unconfirmed/)).toBeVisible();
+  found();
   await send.click();
   await expect(message).toHaveValue('');
-  expect(posted).toEqual([posted[0], posted[0]]);
+  expect(posted).toEqual(posted.map(() => posted[0]));
   await expect(page.locator('article.user')).toHaveCount(1);
   const next = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/messages'));
   await message.fill('What time is it here?');
@@ -658,10 +679,13 @@ test('sends the browser timezone and preserves it across lost-reply retries afte
 test('keeps an in-flight follow-up locked while recovering a first receipt', async ({page,harness,isMobile,message}) => {
   await openWorkspace(page, harness);
   const title = 'First question';
-  const posted = await loseFirstReply(page, harness.url + '/api/v1/conversations', 201);
+  const posted = await loseReplies(page, harness.url + '/api/v1/conversations', 201);
   await sendMessage(page, title);
-  await expect(page.getByText('Delivery is unconfirmed. Check recent chats before retrying.')).toBeVisible();
+  await posted.sent();
   await page.reload();
+  await expect(page.getByText('Delivery is unconfirmed. Check recent chats before retrying.')).toBeAttached();
+  posted.found();
+  const lost = posted.bodies.length;
   if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   // The page never showed the reply, so its chat still says so.
   await page.getByRole('link', {name:title + ' New reply', exact:true}).click();
@@ -679,7 +703,7 @@ test('keeps an in-flight follow-up locked while recovering a first receipt', asy
     await expect(message).toHaveValue(title);
     await page.getByRole('button', {name:'Send', exact:true}).click();
     await expect(page.locator('.markdown')).toHaveText('Local echo: ' + title);
-    expect(posted).toHaveLength(2);
+    expect(posted.bodies).toHaveLength(lost + 1);
     await expect(message).not.toBeEditable();
   } finally { reply.resolve(); }
   await expect(page.getByRole('alert')).toHaveText('Try later.');

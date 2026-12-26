@@ -5,7 +5,7 @@ import { onMissingUpdate, validSummary, watchConversation } from './watch-conver
 import { api, ApiError, request } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts } from './drafts';
-import { createConversation, postAnswer, postMessage, type UploadProgress } from './message-delivery';
+import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { workspaceSettingsKey } from './workspace-choice';
 
 /** With `top`, the message returns to that offset instead of the middle of the view. With `end`, its end goes there. */
@@ -108,6 +108,8 @@ class PendingSend {
   constructor(readonly questionId?: string) {}
   uploading = $state.raw<UploadProgress>();
   preview = $state.raw<Preview>();
+  /** A try got no answer. The next one is on its way. */
+  retrying = $state(false);
 }
 
 // The list, drafts and pending sends survive navigation. Each selection gets
@@ -497,9 +499,11 @@ export class ChatWorkspace {
     this.#outbox.set(id, pending);
     this.error = question.error = '';
     try {
-      const messageId = await postAnswer(current, { questionId: question.id, answers }, this.runtime.offline);
+      const { offline } = this.runtime;
+      const messageId = await untilAnswered(() => postAnswer(current, { questionId: question.id, answers }, offline),
+        () => this.#outbox.get(id) === pending);
       const chat = this.active;
-      if (this.#outbox.get(id) === pending && chat.id === id && !chat.reached(messageId)) {
+      if (messageId && this.#outbox.get(id) === pending && chat.id === id && !chat.reached(messageId)) {
         chat.accepted = { messageId, text: 'Answer sent', files: [] };
       }
     } catch (cause) {
@@ -529,10 +533,16 @@ export class ChatWorkspace {
     if (!steerId && !draft.attempt) pending.preview = input;
     this.#outbox.set(id, pending);
     this.error = '';
+    let cancelled = false;
+    const waiting = () => !cancelled && this.#outbox.get(id) === pending;
+    const retrying = () => { pending.retrying = true; };
+    // A failed try has saved the request ID with the draft.
+    const latest = () => draft = this.drafts.get(id) ?? draft;
     try {
       let receipt: Awaited<ReturnType<typeof postMessage>>;
       if (!id) {
-        const created = await createConversation(this.drafts, draft, this.runtime.creationSettings, workspaceRevision);
+        const { creationSettings } = this.runtime;
+        const created = await untilAnswered(() => createConversation(this.drafts, latest(), creationSettings, workspaceRevision), waiting, retrying);
         if (!created || this.#outbox.get(id) !== pending) return;
         if (created.error) {
           this.remember(created.snapshot);
@@ -552,11 +562,13 @@ export class ChatWorkspace {
           owner = this.active;
         } else this.remember(created.snapshot);
       }
-      receipt ??= await postMessage(this.drafts, id, draft, {
+      receipt ??= await untilAnswered(() => postMessage(this.drafts, id, latest(), {
         expectedModel, offline, workspaceRevision, steerId,
-        onUpload(progress) { pending.uploading = progress; },
+        onUpload(progress) {
+          pending.uploading = progress && { ...progress, cancel() { cancelled = true; progress.cancel(); } };
+        },
         onEditedRetry() { pending.preview = input; }
-      });
+      }), waiting, retrying);
       // Cancel leaves the draft intact. Moving focus to Message could turn a second Enter into a retry.
       if (!receipt) return;
       const chat = this.active;

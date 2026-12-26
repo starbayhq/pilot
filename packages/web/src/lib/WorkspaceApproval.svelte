@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
   import { multilineArguments, requestedEdit } from './approval-text';
@@ -85,10 +85,12 @@
     decided = key;
     error = '';
     try {
-      await api(`conversations/${id}/workspace-approvals/${taskId}`, 'POST', { allow, park });
+      await api(`conversations/${id}/workspace-approvals/${taskId}`, 'POST', { allow, park }, controlTimeout());
       if (key === request) confirmed = key;
     } catch (cause) {
       if (!handleUnauthorized(cause) && key === request) error = (cause instanceof Error && cause.message) || 'Could not send the decision.';
+      // The decision may have arrived. The stream can be on the same dead connection.
+      if (cause instanceof Unreachable) resync();
     }
   }
 </script>

@@ -2,7 +2,7 @@
   import { getAbortSignal, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { Delegation } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
@@ -212,7 +212,7 @@
     workspace.error = '';
     cancellingDelegates.add(assignmentId);
     try {
-      await api(`conversations/${id}/delegations/${conversationId}/cancel`, 'POST', { assignmentId });
+      await api(`conversations/${id}/delegations/${conversationId}/cancel`, 'POST', { assignmentId }, controlTimeout());
       onMissingUpdate(owner.watch?.resync, () => !!owner.delegations?.some(task =>
         task.conversationId === conversationId && task.assignmentId === assignmentId &&
         (task.status === 'running' || task.status === 'waiting')));
@@ -283,7 +283,7 @@
         {#if preview}
           <article class="user">
             <SentMessage speaker="You" text={preview.text} pendingFiles={preview.files}
-              delivery={preview.messageId ? 'Sent' : 'Sending…'}/>
+              delivery={preview.messageId ? 'Sent' : workspace.pending?.retrying ? 'No answer yet. Sending again…' : 'Sending…'}/>
           </article>
         {/if}
       </div>

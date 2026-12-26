@@ -1,10 +1,13 @@
 import type { AttachmentInput, ConversationSnapshot, QuestionReply } from '@starbayhq/pilot-core/contracts';
-import { api, ApiError } from './api';
+import { api, ApiError, Unreachable } from './api';
 import { uploadAttachment, type Draft, type DraftSettings } from './attachments';
 import { browserTimezone } from './dates';
 import { draftTitle, messageDigest, type Drafts } from './drafts';
 
 const sendTimeout = 30_000;
+// Pilot accepts text at once. A longer wait often means a dead connection, and a browser can hold several of them.
+const textTimeout = 8_000;
+const giveUpAfter = 45_000;
 const setupTimeoutMessage = 'Chat setup timed out. Try sending again.';
 
 type Receipt = { id: string; requestId: string; messageId?: string };
@@ -20,12 +23,30 @@ async function sendRequest<T>(ms: number, timeoutMessage: string, request: (sign
   catch (cause) {
     // An error status is definitive even if its response body timed out.
     if (!signal.aborted || cause instanceof ApiError) throw cause;
-    throw new Error(timeoutMessage, { cause });
+    throw new Unreachable(cause, timeoutMessage);
+  }
+}
+
+/**
+ * Sends again while no answer comes, for about 45 seconds. The server accepts each request ID once, so a send that did
+ * arrive is not repeated. Returns undefined once `active` says that nobody waits for it any more.
+ */
+export async function untilAnswered<T>(send: () => Promise<T>, active: () => boolean, retrying?: () => void) {
+  const end = performance.now() + giveUpAfter;
+  for (let tries = 1, wait = 500;; tries++, wait = Math.min(wait * 2, 4000)) {
+    try { return await send(); }
+    catch (cause) {
+      // A phone can suspend the page during the first try. Always make a second one.
+      if (!(cause instanceof Unreachable) || (tries > 1 && performance.now() > end)) throw cause;
+    }
+    retrying?.();
+    await new Promise(resolve => setTimeout(resolve, wait));
+    if (!active()) return;
   }
 }
 
 export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply, offline: boolean) {
-  const receipt = await sendRequest(sendTimeout, 'Answer timed out. Check this chat before retrying.',
+  const receipt = await sendRequest(textTimeout, 'Answer timed out. Check this chat before retrying.',
     signal => api<Receipt>('conversations/' + chat.id + '/answers', 'POST', {
       ...reply, expectedModel: chat.model, offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
     }, signal));
@@ -79,7 +100,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   let snapshot: ConversationSnapshot | undefined;
   try {
     if (first) {
-      const receipt = await sendRequest(sendTimeout, 'Send timed out. Check your chats before retrying.', signal =>
+      const receipt = await sendRequest(textTimeout, 'Send timed out. Check your chats before retrying.', signal =>
         api<Receipt & { snapshot: ConversationSnapshot }>('conversations', 'POST',
           { ...creation, firstMessage: { text, timezone: first.timezone, allowQuestions: true } }, signal));
       if (drafts.get('') !== pending) return;
@@ -218,7 +239,8 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     const body = { ...message, allowQuestions: true, expectedModel: attempt.expectedModel, offline: attempt.offline, workspaceRevision: revision,
       requestId: attempt.requestId, timezone: attempt.timezone, steerId: attempt.steerId };
     // Admission can process four PDFs sequentially, up to 20 seconds each.
-    const receipt = await sendRequest(sendTimeout + (files?.count ?? 0) * 20_000, 'Send timed out. Check this chat before retrying.',
+    const timeout = files?.count ? sendTimeout + files.count * 20_000 : textTimeout;
+    const receipt = await sendRequest(timeout, 'Send timed out. Check this chat before retrying.',
       signal => api<Receipt>('conversations/' + id + '/messages', 'POST', body, signal));
     if (drafts.get(id) !== pending) return;
     if (!confirmed(receipt, attempt.requestId)) throw new Error('Message not confirmed. Check this chat before retrying.');

@@ -463,7 +463,7 @@ it.each([401, 409])('preserves HTTP %i when the error body stalls', async status
   const result = send(drafts, 3);
   await expect(result).rejects.toBeInstanceOf(ApiError);
   await expect(result).rejects.toMatchObject({ status });
-  expect(timeout.mock.calls).toEqual([[30_000]]);
+  expect(timeout.mock.calls).toEqual([[8_000]]);
   expect(!!drafts.get('chat')?.attempt).toBe(status !== 409);
 });
 
