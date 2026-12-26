@@ -24,10 +24,10 @@ async function sendRequest<T>(ms: number, timeoutMessage: string, request: (sign
   }
 }
 
-export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply) {
+export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply, offline: boolean) {
   const receipt = await sendRequest(sendTimeout, 'Answer timed out. Check this chat before retrying.',
     signal => api<Receipt>('conversations/' + chat.id + '/answers', 'POST', {
-      ...reply, expectedModel: chat.model, offline: chat.offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
+      ...reply, expectedModel: chat.model, offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
     }, signal));
   if (!confirmed(receipt, 'question:' + reply.questionId) || !receipt.messageId?.endsWith('.0')
       || !Number.isSafeInteger(Number(receipt.messageId)) || Number(receipt.messageId) <= Number(reply.questionId)) {

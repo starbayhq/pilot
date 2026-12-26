@@ -816,7 +816,13 @@ test('turns web access off for one chat, and by default for new chats in its pro
   })] };
   await withBrowserHost({
     ...options, extensions: [...options.extensions, web],
-    mockResponse: ctx => fauxAssistantMessage(getCurrentTools(ctx.messages).some(tool => tool.name === 'look_up') ? 'I can search.' : 'I cannot search.')
+    mockResponse: ctx => {
+      const last = ctx.messages.at(-1);
+      if (last?.role === 'user' && contentText(last.content).includes('Ask me first')) {
+        return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Are you sure?', options: [] }] }), { stopReason: 'toolUse' });
+      }
+      return fauxAssistantMessage(getCurrentTools(ctx.messages).some(tool => tool.name === 'look_up') ? 'I can search.' : 'I cannot search.');
+    }
   }, async host => {
     await openWorkspace(page, host);
     const runtime = page.getByRole('button', { name: /^Runtime settings/ });
@@ -833,11 +839,34 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await send(page, 'Can you search?');
     await expect(page.getByText('I cannot search.', { exact: true })).toBeVisible();
     await expect(runtime).toHaveAccessibleName(/web access off/);
-    // The server refuses it if another tab has turned web access on.
-    const message = page.waitForRequest(/\/messages$/);
-    await send(page, 'Are you sure?');
-    expect((await message).postDataJSON()).toMatchObject({ offline: true });
+
+    // The server refuses each of these if another tab has turned web access on.
+    const body = async (path: RegExp) => (await page.waitForRequest(path)).postDataJSON();
+    let sent = body(/\/messages$/);
+    await send(page, 'Ask me first.');
+    expect(await sent).toMatchObject({ offline: true });
+    sent = body(/\/answers$/);
+    await page.getByRole('textbox', { name: 'Your answer' }).fill('Yes');
+    await page.getByRole('button', { name: 'Send answer' }).click();
+    expect(await sent).toMatchObject({ offline: true });
     await expect(page.getByText('I cannot search.', { exact: true })).toHaveCount(2);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Later');
+    await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Schedule message' });
+    const save = dialog.getByRole('button', { name: 'Schedule message' });
+    await expect(save).toBeVisible();
+    const chat = host.url + 'api/v1/' + new URL(page.url()).pathname.replace(/^\/chats/, 'conversations');
+    const setOffline = async (offline: boolean) =>
+      expect(await page.request.patch(chat, { headers: { Origin: new URL(host.url).origin }, data: { offline } })).toBeOK();
+    await setOffline(false);
+    await save.click();
+    await expect(dialog.getByRole('alert')).toContainText('Web access is on in this chat again.');
+    await dialog.getByRole('button', { name: 'Use web access' }).click();
+    await save.click();
+    await expect(page.getByRole('heading', { name: 'Later' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close routines' }).click();
+    await setOffline(true);
+    await expect(runtime).toHaveAccessibleName(/web access off/);
 
     // The choice was for this chat alone, until the owner asks for more.
     await send(page, '/new');

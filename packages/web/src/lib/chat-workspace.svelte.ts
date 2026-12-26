@@ -497,7 +497,7 @@ export class ChatWorkspace {
     this.#outbox.set(id, pending);
     this.error = question.error = '';
     try {
-      const messageId = await postAnswer(current, { questionId: question.id, answers });
+      const messageId = await postAnswer(current, { questionId: question.id, answers }, this.runtime.offline);
       const chat = this.active;
       if (this.#outbox.get(id) === pending && chat.id === id && !chat.reached(messageId)) {
         chat.accepted = { messageId, text: 'Answer sent', files: [] };

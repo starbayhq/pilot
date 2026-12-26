@@ -9,8 +9,8 @@
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
   import { describeRoutineRun } from './status-text';
 
-  let { id, title, activeModel, archived, documentVisible, workspace, draft, serviceChecks, close, manageChat, openChat, scheduled }: {
-    id: string; title: string; activeModel?: ModelInfo; archived: boolean; documentVisible: boolean;
+  let { id, title, activeModel, offline, archived, documentVisible, workspace, draft, serviceChecks, close, manageChat, openChat, scheduled }: {
+    id: string; title: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
     workspace?: { revision: number; name: string }; draft?: Draft; serviceChecks: boolean; close: () => void;
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
@@ -21,9 +21,9 @@
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
-  type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; workspaceRevision?: number };
+  type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; offline: boolean; workspaceRevision?: number };
   function newRoutine(draft?: Draft): Editor {
-    return { id: crypto.randomUUID(), draft, expectedModel: draft?.settings?.model ?? activeModel?.id, workspaceRevision: workspace?.revision };
+    return { id: crypto.randomUUID(), draft, expectedModel: draft?.settings?.model ?? activeModel?.id, offline, workspaceRevision: workspace?.revision };
   }
   let editor = $state.raw<Editor | undefined>(untrack(() => draft ? newRoutine(draft) : undefined));
   let groups = $state.raw<RoutineGroup[]>();
@@ -92,7 +92,7 @@
     (dialog.querySelector<HTMLElement>(`[data-routine="${routine}"] .edit`) ?? dialog.querySelector<HTMLElement>('.foot button') ?? heading).focus();
   }
   function edit(initial?: Routine) {
-    editor = initial ? { id: initial.id, initial } : newRoutine();
+    editor = initial ? { id: initial.id, initial, offline } : newRoutine();
     error = undefined; deleting = undefined;
   }
   async function cancelEdit() {
@@ -142,11 +142,11 @@
   }
   async function save(input: RoutineInput) {
     if (!editor) return;
-    const { id: routine, initial, draft, expectedModel, workspaceRevision } = editor;
+    const { id: routine, initial, draft, expectedModel, offline, workspaceRevision } = editor;
     const chat = id;
     const saved = await mutate(routine, () => initial
-      ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision })
-      : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, workspaceRevision }));
+      ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline })
+      : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, offline, workspaceRevision }));
     if (saved && draft) scheduled(chat, draft);
   }
   // After a conflicting change the editor keeps what was typed until the user reloads the routine as it is now.
@@ -157,7 +157,7 @@
     try {
       const current = (await api<Routine[]>(path)).find(item => item.id === routine);
       error = undefined;
-      if (current) editor = { id: routine, initial: current };
+      if (current) editor = { id: routine, initial: current, offline };
       else { editor = undefined; error = new Error('This routine was deleted.'); }
     } catch (e) { report(e); }
     finally { busy = false; }
@@ -181,7 +181,12 @@
   {#if error && !failedRow}<div class="error" role="alert">{error.message}
     {#if conflict === 'routine_revision_conflict' && editor?.initial}
       <button disabled={busy} onclick={reload}>Reload routine</button>
-    {:else if conflict === 'submission_conflict' && editor && activeModel && !interactiveOnly && editor.expectedModel !== activeModel.id}
+    {:else if conflict === 'submission_conflict' && editor?.offline && !offline}
+      <button disabled={busy} onclick={() => {
+        editor = { ...editor!, offline: false };
+        error = undefined;
+      }}>Use web access</button>
+    {:else if conflict === 'submission_conflict' && editor && !editor.initial && activeModel && !interactiveOnly && editor.expectedModel !== activeModel.id}
       <button disabled={busy} onclick={() => {
         editor = { ...editor!, expectedModel: activeModel!.id };
         error = undefined;
@@ -262,10 +267,12 @@
                     {:else}
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
                       <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
-                        aria-describedby={labelId} onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id + '/run', 'POST', { revision: item.revision }))}>Run now</button>
+                        aria-describedby={labelId} onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id + '/run', 'POST', { revision: item.revision, offline }))}>Run now</button>
                       {#if item.state !== 'finished'}
                         <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
-                          onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', { paused: item.state === 'active', revision: item.revision }))}>
+                          onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', {
+                            paused: item.state === 'active', revision: item.revision, offline: offline && item.state !== 'active'
+                          }))}>
                           {item.state === 'active' ? 'Pause' : 'Resume'}
                         </button>
                       {/if}

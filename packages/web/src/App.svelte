@@ -376,7 +376,7 @@
     {#key panel}
       {#await loadRoutines() then Routines}
         <Routines id={panel === 'all-routines' ? '' : selected} title={selectedRow?.title ?? ''} archived={!!selectedRow?.archived}
-          {activeModel} documentVisible={visibility === 'visible'}
+          {activeModel} offline={runtime.offline} documentVisible={visibility === 'visible'}
           workspace={runtime.managed ? { revision: selectedRow?.workspaceRevision ?? 0, name: workspaceLabel(workspaceChoice ?? 'none', project) } : undefined}
           manageChat={group => openChatRoutines({ id: group.conversationId, archived: group.archived })}
           openChat={openRoutineRun}
