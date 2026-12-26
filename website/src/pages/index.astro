@@ -24,6 +24,8 @@ const asks = [
 ];
 const clock = `export default {
   name: 'example.clock',
+  // It sends nothing to another service, so chats without web access keep it.
+  offline: true,
   tools: [{
     name: 'current_time',
     description: 'Get the current UTC date and time.',
@@ -77,7 +79,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
         <h2>Your machine, your model</h2>
         <p>Pilot stores your chats and uploads on your machine. Your question and the material Pilot reads to answer it go to the model provider you choose.</p>
         <p>Use your ChatGPT or OpenCode Go plan, or an API key for OpenAI, DeepSeek, Claude, Gemini or OpenRouter.</p>
-        <p>To turn off Exa search and Jina Reader, disable <code>pilot.public-web</code> in <a href={pagePath('configuration')}>Pilot’s configuration</a> and restart.</p>
+        <p>For private work, <a href={pagePath('tools-and-extensions') + '#a-chat-can-go-without-the-web'}>turn web access off</a> in a chat, or for new chats in a project. Pilot then has no web search, page reading or connected tools there. The model provider still gets the chat.</p>
         <p><a href={pagePath('the-security-model')}>What Pilot protects, and what it can’t</a></p>
       </div>
       <Boundary />
