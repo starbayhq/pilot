@@ -225,8 +225,6 @@ export function createRoutines(options: {
             const now = runtime.now();
             const retry = { status: 'sleeping', until: now + retryMs, checkpoint: { phase: 'dispatch' } } as const;
             if (!admit) return retry;
-            // Archiving a chat pauses its routines, but a crash can come in between.
-            if ((await tx.doc(Chat, conv.id)).archived) for (const item of state.items) pause(item);
             const item = earliest(state);
             const due = item?.nextRunAt;
             if (item && due != null && due <= now) {
@@ -540,8 +538,13 @@ export function createRoutines(options: {
     // Replace only the current alarm and retain any service change waiting for admission.
     async recover(harness: Harness, tasks: readonly TaskInspection[], restartLimit: number) {
       for (const { record } of tasks) {
-        if (record.kind !== Alarm.definition.name || record.version !== Alarm.definition.version
-            || (record.restarts ?? 0) < restartLimit || record.state.status !== 'pending' || record.abortRequested) continue;
+        if (record.kind !== Alarm.definition.name || record.version !== Alarm.definition.version) continue;
+        // Archiving a chat pauses its routines, but a crash can come in between.
+        if ((await harness.snapshot(Chat, record.conversationId, context))?.archived) {
+          await harness.commit(tx => this.archive(tx, record.conversationId), context);
+          continue;
+        }
+        if ((record.restarts ?? 0) < restartLimit || record.state.status !== 'pending' || record.abortRequested) continue;
         const checkpoint = record.state.checkpoint as AlarmCheckpoint;
         await harness.commit(async tx => {
           const { alarm } = await tx.doc(Routines, record.conversationId);
