@@ -9,7 +9,8 @@ import { Chat, delegationTask, requireToolChat, type Metadata } from './chat.ts'
 import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { citationNote } from './search-metadata.ts';
-import { messageLimit, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
+import { messageLimit, modelFailureReasons, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
+import { modelFailure } from './model-failure.ts';
 import { addResult, closeResult } from './unread.ts';
 import { awaitingApproval } from './workspace-approval.ts';
 
@@ -98,7 +99,8 @@ export function createWorkers(options: {
           const w = record(await tx.doc(Chat, task.conversationId), task.id);
           const receipt = w.submission && await tx.submission(w.submission);
           if (receipt?.answer && (await readAssistant(tx, receipt.answer)).cutoff) return finish(tx, task.conversationId, w, 'failed');
-          const reason = receipt?.status === 'unanswered' ? receipt.reason : undefined;
+          const reason = receipt?.status !== 'unanswered' ? undefined
+            : receipt.reason === 'model_error' ? modelFailureReasons[modelFailure(receipt.detail).reason] : receipt.reason;
           return finish(tx, task.conversationId, w, receipt?.status === 'done' ? 'completed' : w.stopping ? 'stopped' : 'failed',
             reason === 'aborted' && !w.stopping && (await tx.doc(Chat, w.child)).timeLimit ? timeLimitError : reason);
         }, ctx);

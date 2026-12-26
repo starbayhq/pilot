@@ -291,7 +291,8 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
 const cutOff = fauxAssistantMessage([{ type: 'text', text: 'New finding' }, fauxToolCall('skipped', { secret: 'private value' })], { stopReason: 'length' });
 it.each([
   ['cut-off', cutOff, 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.\nNew finding'],
-  ['silent', fauxAssistantMessage(''), 'The response finished without an answer.']
+  ['silent', fauxAssistantMessage(''), 'The response finished without an answer.'],
+  ['refused', fauxAssistantMessage('', { stopReason: 'error', errorMessage: '402: private-provider-diagnostic' }), 'The provider’s usage limit was reached.']
 ])('reports a %s follow-up to both worker tools without returning the previous answer', async (_kind, reply, detail) => {
   let child = '';
   const reports: string[] = [];
