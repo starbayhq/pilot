@@ -15,7 +15,7 @@ You have ten minutes before a meeting. Yesterday Pilot found out why the tests f
 
 - Find a passage and use it in a follow-up
 - Steer work in progress, answer a question and review an edit
-- Tell which parts of your work will be there when you come back
+- Tell which parts of your work will be there when you come back, and which chats need you first
 
 </Learn>
 
@@ -31,7 +31,7 @@ Select the time beside the reply, then **Copy message link**. Open the link in a
 
 </Callout>
 
-Clear the search box and give the chat a name you’ll remember. Open **Chat options** beside it, choose **Rename** and enter “Pantry test times”. Choose **Pin** in the same menu to keep it above recent chats. The most recently pinned chat comes first, above **Today** and **Earlier**. <Source file="packages/web/src/lib/SidebarChatActions.svelte" />
+Clear the search box and give the chat a name you’ll remember. Open **Chat options** beside it, choose **Rename** and enter “Pantry test times”. Choose **Pin** in the same menu to keep it above recent chats. The most recently pinned chat comes first, above **Today** and **Earlier**. Above the pinned chats, **Needs attention** lists [the chats that wait for you](/handbook/using-pilot/#needs-attention-gathers-what-you-missed). <Source file="packages/web/src/lib/SidebarChatActions.svelte" />
 
 ### Two shortcuts worth keeping
 
@@ -44,9 +44,9 @@ The switcher is handy when you’re halfway through a sentence. You can open an 
 
 ## Bring the finding into your next question
 
-Here’s the line you were looking for. “Each of the 48 tests downloads the price list.” Select it and choose **Quote**. Pilot puts the passage above your draft, leaving room for your question underneath. If you already attached a file, it stays there. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
+Here’s the line you were looking for. “Each of the 48 tests downloads the price list.” Select it and choose **Quote**. Pilot puts the passage above your draft, leaving room for your question underneath. If you already attached a file, it stays there. <Source file="packages/web/src/extensions/eclipse/Selection.svelte" />
 
-To keep a passage for later, choose **Save note** instead. Open **Notes** beside **Appearance** to find it from any chat. Signed-in browsers share this notebook. Both selection tools come with [Eclipse](/handbook/extending-the-ui/) and need the notebook enabled. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" />
+To keep a passage for later, choose **Save note** instead. Open **Notes** beside **Appearance** to find it from any chat. Signed-in browsers share this notebook. If Pilot is connected to Logbook, [your notes go there instead](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). Both selection tools come with [Eclipse](/handbook/extending-the-ui/) and need the notebook enabled or Logbook connected. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" />
 
 <Aside>
 
@@ -60,7 +60,7 @@ Below the quote, write “Could we download the list once in `beforeAll`? Check 
 
 Click the model name to open **Runtime**. If you switch an existing chat to another online provider, Pilot asks you to confirm. Earlier messages, files and tool results can go to that provider with the next request. If you see **Confirm the model for this draft**, check the name before accepting it. Another tab may have changed the chat while you were writing. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-If you have a test log to share, choose **Attach files**. The model gets the full text of a log, so check it for private details first. For a screenshot, select the thumbnail to preview it. A PDF shows **Page text only** or **Page text and images**, depending on the model. [Files in, artifacts out](/handbook/files-and-artifacts/) covers the limits. <Source file="packages/web/src/lib/ComposerInput.svelte" />
+If you have a test log to share, choose **Attach files** or drop it anywhere in the chat. The model gets the full text of a log, so check it for private details first. For a screenshot, select the thumbnail to preview it. A PDF shows **Page text only** or **Page text and images**, depending on the model. [Files in, artifacts out](/handbook/files-and-artifacts/) covers the limits. <Source file="packages/web/src/lib/ComposerInput.svelte" />
 
 Press **Send**. At a keyboard, <Kbd>Enter</Kbd> sends and <Kbd>Shift Enter</Kbd> starts a fresh line. On a touchscreen, Return gives you a fresh line, so use **Send** when the question is ready. <Source file="packages/web/src/lib/ComposerInput.svelte" />
 
@@ -76,7 +76,9 @@ Use **Stop response** when you want to end the reply. Copy any waiting correctio
 
 </Callout>
 
-Choose **Resume response** to let Pilot continue after a stop. You may also see this button when a reply reaches a limit or the connection to the provider fails partway through an answer. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
+Choose **Resume response** to let Pilot continue after a stop, a failure or a limit. If the reply failed before the model had written anything, the button reads **Try again** and repeats your message with its files. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
+
+A reply can also fail while your correction is still in the queue. The correction then stays above the message box, marked **Not delivered**. **Resume response** or **Try again** sends it along. You can also copy it or choose **Remove undelivered message**. If you send a different message instead, Pilot drops the correction, so copy what you want to keep. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
 
 ## Answer a question or approve an action
 
@@ -92,7 +94,7 @@ The browser checks the receipt for `question:` followed by the question ID. A re
 
 <Callout type="key" title="An answer and an approval do different jobs">
 
-“Keep it in memory” tells Pilot which solution you prefer. With the default [workspace approvals](/handbook/approvals-and-yolo/), Pilot still needs your permission to edit the file or run a command.
+“Keep it in memory” tells Pilot which solution you prefer. With the default [workspace approvals](/handbook/approvals-and-yolo/), Pilot still needs your permission to edit the file, run a command or read a hidden file such as `.env`.
 
 </Callout>
 
@@ -110,14 +112,15 @@ Check the workspace name and the proposed action. For an edit, expand **Review 1
       { label: 'Current reply', cells: { close: 'Pilot can finish it on the host.', stop: 'Pilot ends this run. You can resume it later.' } },
       { label: 'Queued text', cells: { close: 'Stays on the host for Pilot to pick up.', stop: 'Pilot discards any correction still waiting.' } },
       { label: 'Delegated work', cells: { close: 'Can continue.', stop: 'Can continue. Use **Cancel** on the task itself to stop it.' } },
-      { label: 'Saved edits', cells: { close: 'Stay in the project.', stop: 'Stay in the project. Stopping a reply does not undo an edit.' } }
+      { label: 'Saved edits', cells: { close: 'Stay in the project.', stop: 'Stay in the project. Stopping a reply does not undo an edit.' } },
+      { label: 'Sidebar', cells: { close: 'Lists the chat under **Needs attention** when the reply has ended.', stop: 'Leaves the chat where it was. You already know how this reply ended.' } }
     ]}
   />
 </Figure>
 
-Once Pilot accepts a message, you can close the tab. The host can keep working. If Pilot needs a decision while you’re away, open the chat when you get back to see what’s waiting. To see what the work cost, enter `/session`. The estimate uses reported charges or API prices and leaves out automatic chat titles. <Source file="packages/web/src/lib/SessionDetails.svelte" />
+Once Pilot accepts a message, you can close the tab. The host can keep working. To see what the work cost, enter `/session`. The estimate uses reported charges or API prices and leaves out automatic chat titles. <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
-The browser saves unsent text for a reload in the same tab and warns you if it can’t. Look for **Draft** beside **New chat** to return to a message you started there. Reattach local files when prompted. Signing out clears the drafts in that tab. <Source file="packages/web/src/lib/drafts.ts" />
+The browser saves unsent text for a reload in the same tab and warns you if it can’t. Look for **Draft** beside **New chat** to return to a message you started there. Reattach local files when prompted. If your session ends by itself, sign in again in the same tab and the text is still there. **Sign out** clears the drafts in that tab. <Source file="packages/web/src/lib/drafts.ts" />
 
 <Aside>
 
@@ -125,9 +128,19 @@ If **Delivery is unconfirmed** appears, check the chat or recent chats before re
 
 </Aside>
 
+### Needs attention gathers what you missed
+
+When you come back, look at the top of the sidebar. **Needs attention** lists the chats that need an approval, have a question for you, failed or have a new reply. The number at the start of the browser tab’s title counts them. On a phone, a dot on the menu button tells you that another chat is waiting. A dot beside a chat’s title means that Pilot is still working there. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/App.svelte" />
+
+A reply counts as read once its end has been on your screen. If it arrives in a background tab, or below the part of the chat you’re reading, it stays in the list. A failure stays until its own message has been on screen, even if newer replies follow it. Choose the chat in the list to go to what you missed. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
+
+**Mark all read** clears the replies and failures. Approvals and questions stay until you deal with them. The list is the same on each of your devices, because the host keeps it. Replies you stopped and answers to your [Telegram questions](/handbook/telegram/) stay out of it. [The data model](/handbook/the-data-model/) shows how the host saves what you haven’t seen, and [The Svelte workspace](/handbook/the-svelte-workspace/) how the page decides that you have. <Source file="packages/core/src/unread.ts" />
+
+### Let Pilot repeat the check
+
 Want the same check tomorrow? With a model that supports [routines](/handbook/routines/), type your request in the idle chat and choose the calendar beside **Send**. Check the time and time zone. Only the text gets scheduled. For a recurring check, use `/routines`. <Source file="packages/web/src/App.svelte" />
 
-Look under **Routines** in the sidebar when you come back. **View in chat** takes you to the result. If Pilot is waiting for permission to run the tests, choose **Open chat** to review the command. <Source file="packages/web/src/lib/Routines.svelte" />
+Look under **Routines** in the sidebar when you come back. **View in chat** takes you to the result. If Pilot is waiting for permission to run the tests, choose **Open chat** to review the command. To try a routine before its time, open **Chat options → Routines** in its chat and choose **Run now**. The schedule stays as it is. <Source file="packages/web/src/lib/Routines.svelte" />
 
 Which parts of Pilot keep the chat, run a command and send you the results? [The cast](/handbook/the-cast/) introduces them.
 
@@ -137,6 +150,7 @@ Which parts of Pilot keep the chat, run a command and send you the results? [The
 - Steer a reply to add a correction. Stopping discards any correction still queued.
 - Answer a question to guide the work. Review an approval to decide whether an action should run.
 - An accepted message lives on the host. A draft belongs to the tab.
+- **Needs attention** lists the chats that wait for you. A reply leaves it once you have seen its end.
 
 </Recap>
 

@@ -159,19 +159,21 @@ export default {
 } satisfies UiExtension;
 ```
 
-**Select a passage.** Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/extensions/eclipse/notes/capture.js" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
+**Select a passage.** Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/extensions/eclipse/Selection.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/capture.js" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
 
 **Find it again.** The quick switcher searches note titles. The search box in **Notes** also checks the body and the title of the source chat. Eclipse keeps both changes if you pin a note in one tab and edit its text in another. If both tabs change the text differently, choose **Keep mine** or **Load theirs**. <Source file="packages/web/src/extensions/eclipse/notes/draft.svelte.js" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
 Signed-in browsers on the same Pilot instance share one notebook. Eclipse’s [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) saves notes in `extensions/eclipse/notes.sqlite` under Pilot’s data directory. It handles HTTP requests and gives the model no tools to read your notes. If you send a passage in a chat, it goes to the model provider. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
+**Use Logbook instead.** [Logbook](https://logbook.starbayhq.com/) is a separate app that keeps notes as Markdown files. When you [connect it over MCP](/handbook/mcp-tools/), it takes the place of the notebook. The notebook button and `/notes` open Logbook in another tab, and `/new-note` starts an entry there. **Save note** becomes **Save to Logbook**, which adds the passage as an entry with a link back to the chat. The quick switcher stops searching note titles, and **Quote** works as before. Your notes in Eclipse are kept but not copied, and they return if you disconnect Logbook. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/server/src/logbook.ts" />
+
 <DeepDive title="How Eclipse knows whether to show Notes">
 
 When a registered module sets `usesHostExtensions: true`, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions` after sign-in. It shares the list through `context.hostExtensions`. Opening **Enabled features** asks for a fresh list. A failed refresh leaves the last successful list in place. <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. The Notes button, `/notes`, `/new-note` and title search all depend on `notesAvailable()`. It looks for `eclipse` in `context.hostExtensions`. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. The Notes button, `/notes`, `/new-note` and title search all depend on `notesAvailable()`. It looks for `eclipse` in `context.hostExtensions`. `logbookAvailable()` looks for `mcp.logbook` in the same list and comes first, so Logbook works with the notebook turned off. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
-When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/notes`. After checking the session, Hono looks up the handler for `eclipse`. If the handler is missing, Hono returns `404`. <Source file="packages/web/src/extensions/eclipse/notes/api.js" /> <Source file="packages/server/src/app.ts" />
+When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/notes`. After checking the session, Hono looks up the handler for `eclipse`. If the handler is missing, Hono returns `404`. **Save to Logbook** posts to `/api/v1/extensions/mcp.logbook/notes`. `logbookNotes()` first looks for an entry with the same text and link, then calls Logbook’s `write` tool itself. No model takes part and no approval is needed, because you chose the passage. <Source file="packages/web/src/extensions/eclipse/notes/api.js" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/logbook.ts" />
 
 </DeepDive>
 
@@ -276,7 +278,7 @@ A button can fill the draft before you ever send it. Once you do send it, where 
 
 <Recap>
 
-- Prompt Starters and Eclipse run by default. Eclipse checks the server’s extension list before it offers Notes.
+- Prompt Starters and Eclipse run by default. Eclipse checks the server’s extension list before it offers Notes or, if you connected it, Logbook.
 - The installer pins a commit, the build follows active pointers, and browser switches apply at reload.
 - Themes change styles before Svelte starts. A replacement client can own the screen and still use Pilot’s HTTP API and event stream.
 

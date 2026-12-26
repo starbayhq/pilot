@@ -52,21 +52,25 @@ You decide on Friday that you want a short project update on Monday morning. You
 
 A <Term id="routine">routine</Term> is a named prompt that Pilot sends to the same chat for you. You can ask, “Every weekday at 9 AM in Asia/Kolkata, summarize the open questions in this chat.” Core tells the model to call `create_routine` with a self-contained prompt. Only after the call succeeds should it confirm the schedule, time zone, and next run. <Source file="packages/core/src/index.ts" />
 
+Before the routine is saved, a card shows you its name, schedule, workspace, and whole prompt. Choose **Approve** or **Deny**. The agent also needs your approval to change a prompt, schedule, or service check, or to resume a routine. [YOLO](/handbook/approvals-and-yolo/) doesn’t cover these requests, because the prompt runs later while nobody is watching. Renaming, pausing, and deleting need no approval, and neither does your own work in the routine editor. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+
 You can also say “every morning at 9 AM.” When Pilot accepts an ordinary message from the web composer, it saves your browser’s time zone as the chat’s default. A zone you name takes precedence. If the browser can’t identify your zone, name it in the request. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
 
-Routine tools are on by default, even without a project. A delegated task leaves scheduling to its parent. OpenCode Go works only for requests you start yourself. Pause this chat’s routines before switching to it, and choose another model to schedule or resume them. <Source file="packages/core/src/routines.ts" />
+Routine tools are on by default, even without a project. OpenCode Go works only for requests you start yourself. Pause this chat’s routines before switching to it, and choose another model to schedule or resume them. <Source file="packages/core/src/routines.ts" />
 
-To save a routine yourself, open **Chat options → Routines → New routine**. Enter a name, prompt, schedule, and time zone. If the host has disabled routine tools, Core asks the model to explain that it can’t save the routine and suggest a prompt and schedule for this editor. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/index.ts" />
+To save a routine yourself, open **Chat options → Routines → New routine**. If the host has disabled routine tools, Core asks the model to suggest a prompt and schedule for this editor. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/index.ts" />
 
-Choose **Weekly** to pick one or more days. The preview shows the next occurrence and adds **Your time** when the local reading differs. For a repeating schedule, **More runs** or **More checks** shows three occurrences. Check them before saving. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
+Choose **Weekly** to pick one or more days. The preview shows the next occurrence and adds **Your time** when the local reading differs. For a repeating schedule, **More runs** or **More checks** shows three occurrences. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
 Already typed the prompt in a saved chat? When the chat is idle, choose the calendar beside **Send**, enter `/schedule` or pick **Schedule message** in the quick switcher. A successful save clears the matching text-only draft. If you attached files, only the text is scheduled and the draft stays intact. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
-The sidebar’s **Routines** button opens **All routines**. It includes archived chats and finished schedules. The list refreshes while visible. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/routines.ts" />
+The sidebar’s **Routines** button opens **All routines**. It includes archived chats and finished schedules. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/routines.ts" />
+
+To try a prompt at once, choose **Run now** in the chat’s own routine list. It works for a paused or finished routine too, becomes the **Last run**, and leaves the schedule as it is. If the chat is busy, the list says so and Pilot sends nothing. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/routines.ts" />
 
 <Callout type="try" title="Check Monday morning in the editor">
 
-In a saved chat, open **New routine**. Choose a one-off and enter a future Monday at 9 AM. Look at **Next run**, then change the time zone and watch the preview recalculate. You can close the editor once you’ve compared the two previews. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
+In a saved chat, open **New routine**. Choose a one-off and enter a future Monday at 9 AM. Look at **Next run**, then change the time zone and watch the preview recalculate. <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
 </Callout>
 
@@ -79,7 +83,7 @@ In a saved chat, open **New routine**. Choose a one-off and enter a future Monda
 
 </Figure>
 
-For a one-off, Pilot turns your local date and time into one instant. If the clocks go back and the time occurs twice, the error shows both UTC times. Switch to UTC to pick one. Choose a different time for a skipped hour. For a repeating routine, a <Term id="cron">cron expression</Term> tells Pilot which times count. `0 9 * * 1-5` means minute zero of hour nine, in every month, on weekdays. The time zone is part of the schedule, so viewing it from a different laptop leaves the calendar rule intact. <Source file="packages/core/src/routine-schedule.ts" /> <Source file="packages/web/src/lib/RoutineEditor.svelte" />
+For a one-off, Pilot turns your local date and time into one instant. If the clocks go back and the time occurs twice, the error shows both UTC times. Switch to UTC to pick one. Choose a different time for a skipped hour. For a repeating routine, a <Term id="cron">cron expression</Term> tells Pilot which times count. `0 9 * * 1-5` means minute zero of hour nine, in every month, on weekdays. The time zone is part of the schedule, so viewing it from a different laptop changes nothing. <Source file="packages/core/src/routine-schedule.ts" /> <Source file="packages/web/src/lib/RoutineEditor.svelte" />
 
 A repeating schedule behaves differently. A daily 2:30 AM prompt moves to 3:30 AM across a one-hour spring gap. When an hour repeats in the fall, a daily prompt runs at the first copy. A schedule that covers every hour can run in both copies. <Source file="packages/core/src/routine-schedule.ts" />
 
@@ -89,13 +93,13 @@ The time zone is a name such as `Asia/Kolkata` or `Europe/London`. Names give Pi
 
 </Aside>
 
-Travel can change your chat’s default. The schedule keeps its own zone until you edit it. Retrying an uncertain send keeps the zone captured for that attempt, even after a tab reload. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" />
+Travel can change your chat’s default. The schedule keeps its own zone until you edit it. <Source file="packages/core/src/routines.ts" />
 
 Suppose you schedule Monday’s report on **This machine**, then change models and [switch the chat to Docker](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). Monday’s prompt uses the new model in the original project on **This machine**. Editing the schedule leaves its <Term id="workspace-location">location</Term> alone. To move the work, pause the old routine and create another in the desired workspace. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
 <DeepDive title="The editor and the server agree on the next occurrence">
 
-`RoutineEditor.svelte` turns the frequency presets into either `once` or `cron`. `POST /api/v1/routines/preview` runs `nextOccurrence()` against the server’s time and returns `nextRunAt` in Unix milliseconds. For cron it adds two more times in `following`. `POST /api/v1/conversations/:id/routines` validates and saves the routine. The same collection supports GET, with PUT to replace a definition, PATCH to pause or resume, and DELETE to remove a routine at `/:routine`. `GET /api/v1/routines` returns groups by chat. <Source file="packages/web/src/lib/RoutineEditor.svelte" /> <Source file="packages/server/src/routine-routes.ts" /> <Source file="packages/core/src/routine-schedule.ts" />
+`RoutineEditor.svelte` turns the frequency presets into either `once` or `cron`. `POST /api/v1/routines/preview` runs `nextOccurrence()` against the server’s time and returns `nextRunAt` in Unix milliseconds. For cron it adds two more times in `following`. `POST /api/v1/conversations/:id/routines` validates and saves the routine. The same collection supports GET, with PUT to replace a definition, PATCH to pause or resume, and DELETE to remove a routine at `/:routine`. POST to `/:routine/run` sends the prompt now and returns HTTP 202. `GET /api/v1/routines` returns groups by chat. <Source file="packages/web/src/lib/RoutineEditor.svelte" /> <Source file="packages/server/src/routine-routes.ts" /> <Source file="packages/core/src/routine-schedule.ts" />
 
 Pilot accepts cron expressions of up to 128 characters with five numeric fields, including wildcards, lists, ranges and steps. When both day fields are restricted, matching either suffices. Pilot uses `Temporal` to walk changes in UTC offset. With restricted hours, only the first skipped match can shift forward, within the same date and before the next real match. <Source file="packages/core/src/routine-schedule.ts" />
 
@@ -108,6 +112,8 @@ Core permits up to 50 routines per chat, counting paused and finished ones. The 
 The model starts with `create_routine` and `list_routines`. A list page holds up to eight routines with their next local run times. A prompt over 256 characters becomes a `promptPreview`. The model requests the full text with `readPrompt: {id, revision}` and passes `next` back for more. <Source file="packages/core/src/routines.ts" />
 
 Saving the first routine reveals three more tools. All require its ID and revision. `update_routine` changes only the fields supplied. `pause_routine` takes `paused: true` to pause or `false` to resume. `delete_routine` removes the definition. Editing leaves a pause in place. <Source file="packages/core/src/routines.ts" />
+
+`schedulingTool()` gives `create_routine`, `update_routine`, and `pause_routine` an approval with the scope `pilot.routines`. Its `review()` applies the change to a copy of the list and returns the routine for the card. A change that can’t work fails there, before anyone is asked. If no prompt, schedule, or condition changes and nothing resumes, `review()` returns nothing and the call goes ahead. An edit you make while the card is open raises the revision, so an approved update fails instead of overwriting it. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/test/routine-tools.test.ts" />
 
 The tools share the API’s `createChange()`, `editChange()`, `pauseChange()`, and `removeChange()` functions. `changeIn()` applies the change and rearms the alarm inside the transaction. Before reading a saved tool result or changing anything, `authorize()` rejects disabled routine tools and owned child conversations. A routine ID from another chat cannot select a definition in this one. <Source file="packages/core/src/routines.ts" />
 
@@ -144,7 +150,7 @@ The host enables checks with `pilot.system-diagnostics` on Linux or macOS. `chec
 
 The alarm checks the service before it enters the admission queue. Inside the commit it checks the alarm ID, then `matchesOccurrence()` compares the routine ID, revision and due time. An edit during the probe can invalidate the result. If admission raises `AdmissionBusy`, the alarm saves the observation in its checkpoint and keeps the previous baseline. After a restart it can deliver the observed change without probing again. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-A service check requires a repeating schedule. `update_routine` keeps an omitted condition. Pass `condition: false` to remove it. The [HTTP API](/handbook/http-api/#routines) replaces the definition on PUT, so include the condition to keep checking. Changing the service or scope clears the baseline and `lastCheck`. <Source file="packages/core/src/routines.ts" />
+A service check requires a repeating schedule. `update_routine` keeps an omitted condition. Pass `condition: false` to remove it. The [HTTP API](/handbook/http-api/#routines) replaces the definition on PUT, so include the condition to keep checking. Changing the service or scope clears the baseline and `lastCheck`. **Run now** skips the probe and tells the model that Pilot observed no change. <Source file="packages/core/src/routines.ts" />
 
 </DeepDive>
 
@@ -168,7 +174,7 @@ If the Pilot host was off on Monday morning, start it again and an active one-of
 
 If the chat is busy when a prompt is due, the alarm waits on the active task when it has its ID. If other chats fill the host’s run limit, the alarm tries again after five seconds. <Source file="packages/core/src/routines.ts" />
 
-A run waiting for approval keeps its chat busy and frees a slot for other chats. Choose **Open chat** and check the destination on the [approval card](/handbook/approvals-and-yolo/). After a switch, edits and commands in the routine’s original project need manual approval. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
+A run waiting for approval keeps its chat busy and frees a slot for other chats. Choose **Open chat** and check the destination on the [approval card](/handbook/approvals-and-yolo/). After a switch, edits and commands in the routine’s original project need manual approval. A run also waits for you before it reads service logs, changes data through an [MCP server](/handbook/mcp-tools/), or opens a hidden file without YOLO. The [Telegram bot](/handbook/telegram/) can tell you when a chat has waited a minute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
 
 <DeepDive title="The dispatch commit ties the receipt to the next alarm">
 
@@ -176,9 +182,9 @@ A run waiting for approval keeps its chat busy and frees a slot for other chats.
 
 `createChange()` saves the current location, even an explicit **No workspace**, with a new routine. A routine saved without a location can run only while its chat also has none. The list shows `workspaceName`, keeping the scope private. A routine created by a tool during a scheduled run inherits that run’s workspace. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
-`prepareRoutineAdmission()` checks the saved binding. If the original project was replaced, dispatch records “The original routine workspace is unavailable.” in the failed last run. No prompt enters the chat. When the binding matches but the <Term id="workspace-revision">workspace revision</Term> differs, `place()` saves `routineWorkspace` without YOLO. The scheduled prompt names its destination. Resume uses the same binding. Your next manual message clears it and uses the composer’s selection. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+`prepareRoutineAdmission()` checks the saved binding. If the original project was replaced, dispatch records “The original routine workspace is unavailable.” in the failed last run. When the binding matches but the <Term id="workspace-revision">workspace revision</Term> differs, `place()` saves `routineWorkspace` without YOLO. The scheduled prompt names its destination. Resume uses the same binding. Your next manual message clears it and uses the composer’s selection. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-[Admission](/handbook/the-core-runtime/#admission) uses a request ID built from the routine ID and occurrence time. `pilot.routine-message` records the name and time. The old alarm’s retirement, the receipt reference in `lastRun`, any next alarm, and the run deadline commit with the accepted input. Core arms the deadline after the commit. An approval wait defers deadline aborts. When Pilot accepts a decision, it adds the time spent waiting back to the budget before checking the deadline again. If the process dies before commit, dispatch can be attempted again. After commit, the saved submission is the work to recover. At startup, `recover()` replaces a current alarm at its restart limit and keeps its checkpoint. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="tests/recovery.test.ts" />
+[Admission](/handbook/the-core-runtime/#admission) uses a request ID built from the routine ID and occurrence time. **Run now** adds `:now`, so it can’t stand in for the occurrence due at that time. `pilot.routine-message` records the name and time. The old alarm’s retirement, the receipt reference in `lastRun`, any next alarm, and the run deadline commit with the accepted input. Core arms the deadline after the commit. An approval wait defers deadline aborts. When Pilot accepts a decision, it adds the time spent waiting back to the budget before checking the deadline again. If the process dies before commit, dispatch can be attempted again. After commit, the saved submission is the work to recover. At startup, `recover()` replaces a current alarm at its restart limit and keeps its checkpoint. It also pauses the routines of a chat that a crash left archived with its alarm still set. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="tests/recovery.test.ts" />
 
 ```ts title="packages/core/src/routines.ts" source
           // Admission, its receipt, the next alarm and retiring this task are a single Pi commit.
@@ -188,7 +194,7 @@ A run waiting for approval keeps its chat busy and frees a slot for other chats.
         }, ctx);
 ```
 
-If admission returns a runtime error other than a busy rejection, the alarm records the error and advances. If calendar calculation throws, the failed commit rolls back. A second commit records the failure only if the routine ID, revision and due time still match. A repeating routine pauses if the next time cannot be calculated, leaving the chat’s other routines eligible for an alarm. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+If admission returns a runtime error other than a busy rejection, the alarm records the error and advances. `showFailure()` puts it in the chat as a `pilot.routine-failure` entry without any text for the model, and `lastRun.entry` points there. If this routine’s previous run failed with the same error and you haven’t seen that entry, it is used again. If calendar calculation throws, the failed commit rolls back. A second commit records the failure only if the routine ID, revision and due time still match. A repeating routine pauses if the next time cannot be calculated, leaving the chat’s other routines eligible for an alarm. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 </DeepDive>
 
@@ -206,43 +212,40 @@ If admission returns a runtime error other than a busy rejection, the alarm reco
 
 <Callout type="key" title="Check Last run for the outcome">
 
-A one-off has no next occurrence once Pilot dispatches it. The list holds back **Finished** while the reply is running or waiting for approval. Read **Last run** to see whether it succeeded. A reply cut short at the model’s output limit counts as failed. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/routines.ts" />
+A one-off has no next occurrence once Pilot dispatches it. The list holds back **Finished** while the reply is running or waiting for approval. Read **Last run** to see whether it succeeded. A reply that was cut short at the model’s output limit or ended without text counts as failed. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/routines.ts" />
 
 </Callout>
 
 Use **Stop response** in the chat to stop a reply that already started. Use **Pause** or delete the routine to change what happens next time. The past prompt stays in the conversation under the name it had at dispatch. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
 
-In either list, **View in chat** opens the answer or, if none is available, the saved prompt. For an older message you may see **Load messages in between** below it. A run shown as **Waiting for approval** has the **Open chat** button instead. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
+Sometimes a prompt can’t start at all, for example because its SSH machine is offline. The chat then shows which routine failed and why, and moves to [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed). Pilot doesn’t try that occurrence again, but a repeating routine keeps its next one. If that fails for the same reason, you get no second message until you have seen the first or written in the chat. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/unread.ts" />
+
+In either list, **View in chat** opens the answer or, if there is none, the saved prompt or the message about the failed start. A run shown as **Waiting for approval** has the **Open chat** button instead. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
 <Callout type="gotcha" title="Restoring a chat leaves its routines paused">
 
-Archiving a chat pauses its active routines. Restore the chat and explicitly resume the schedules you want. If a paused one-off’s time has already passed, edit its time and then resume it. Saving the edit keeps the pause in place. <Source file="packages/core/src/routines.ts" />
+Archiving a chat pauses its active routines. Restore the chat and explicitly resume the schedules you want. <Source file="packages/core/src/routines.ts" />
 
 </Callout>
 
-<Aside>
-
-A routine’s *revision* is the version number the editor or model loaded. Pilot uses it to detect a change made since that read. <Source file="packages/core/src/routines.ts" />
-
-</Aside>
-
 <DeepDive title="The receipt tracks the run, and the revision protects the editor">
 
-When admission succeeds, the stored last run points at its submission receipt. A completed receipt yields `completed` unless the answer hit the output limit. A pending one can read `running` or `waiting`. Pilot checks approvals in this chat and in a delegated child when the parent has a sleeping waiter for that child. Stopping the routine’s parent response leaves independent children running. An aborted receipt reads `stopped`, or `failed` with the time-limit reason when Core marked that submission in `pilot.routine-deadline`. For `model_error`, `present()` adds the same [failure category](/handbook/when-things-go-wrong/) the chat uses. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
+When admission succeeds, the stored last run points at its submission receipt. A completed receipt yields `completed` unless the answer hit the output limit or has no text. A pending one can read `running` or `waiting`. Pilot checks approvals in this chat and in a delegated child when the parent has a sleeping waiter for that child. Stopping the routine’s parent response leaves independent children running. An aborted receipt reads `stopped`, or `failed` with the time-limit reason when Core marked that submission in `pilot.routine-deadline`. For `model_error`, `present()` adds the same [failure category](/handbook/when-things-go-wrong/) the chat uses. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
-Pilot starts the revision at 1 and increases it for definition changes, pause, resume, and when dispatch finishes a one-off or pauses a faulty schedule. Updates to `nextRunAt`, `lastCheck` and `lastRun` leave it unchanged. The browser sends the revision with PUT and PATCH and in the DELETE query. A stale value gets HTTP 409 with `routine_revision_conflict`. For an edit, the form keeps your input and offers **Reload routine**. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
+A routine’s *revision* is its version number, which lets Pilot detect a change made since the editor or model read it. It starts at 1 and increases for definition changes, pause, resume, and when dispatch finishes a one-off or pauses a faulty schedule. Updates to `nextRunAt`, `lastCheck` and `lastRun` leave it unchanged. The browser sends the revision with PUT and PATCH and in the DELETE query. A stale value gets HTTP 409 with `routine_revision_conflict`. For an edit, the form keeps your input and offers **Reload routine**. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
 For creation, the editor sends `expectedModel` and the current workspace revision when available. If another tab changed either, review the new model or destination before trying again. <Source file="packages/web/src/lib/Routines.svelte" />
 
 </DeepDive>
 
-If you want Monday’s update to reach you while the tab is closed, the host can also post it to a Telegram channel. Dispatch saves a separate delivery task for the occurrence. It waits through approvals and tool calls, then reports the final answer, failure, or stop. A delivery problem leaves the result available in the chat. [Telegram chats and routine notifications](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) follows the post from the saved receipt to the channel. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+If you want Monday’s update to reach you while the tab is closed, the host can also post it to a Telegram channel. The post waits through approvals and tool calls, then reports the final answer, failure, or stop. A delivery problem leaves the result available in the chat. [Telegram chats and routine notifications](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) follows the post from the saved receipt to the channel. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
 
 <Recap>
 
 - A routine uses the chat’s current model and the workspace where you scheduled it.
 - One current alarm per chat covers the earliest occurrence, and dispatch saves the receipt and the next alarm as part of the same commit.
 - For a service routine, compare Last check with Last run. Only an observed change from the last known state triggers the prompt.
+- A routine the agent makes waits for your approval. One that can’t start leaves the reason in its chat.
 
 </Recap>
 

@@ -87,9 +87,9 @@ Sidebar search looks through saved chats on the host. With `pilot.web-search`, a
 
 </Aside>
 
-The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
+The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. So do Pilot’s messages about a routine that could not start and its requests to the model to finish a reply. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. If you connected Logbook, search for your notes there. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
 <Callout type="try" title="Search for a distinctive word you remember">
 
@@ -115,7 +115,7 @@ Core keeps the best FTS5 rank in each chat, taking the higher row ID on a tie. I
 
 Core reads up to four entries per page because an entry can carry large attachment inputs. It writes all new entries for a chat into the in-memory index in one transaction, then advances its record of how far it read. The search chain serializes these updates and drains at shutdown. On refresh it removes rows for chats that left the view. When a browser cancels a search, the host releases the caller immediately. The queue handles any rollback before a later search runs. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/app.ts" />
 
-For a `pilot.resume` entry, `indexEntry()` indexes **Resume response**, the label you see in the transcript. Searching for that label can find the chat. The longer continuation instructions go to the model and stay out of the search index. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/view.ts" />
+For a `pilot.resume` entry, `indexEntry()` indexes what you see in the transcript. That is the label **Resume response** or **Try again**, followed by any correction that the failed reply had missed. Searching for either can find the chat. The longer continuation instructions go to the model and stay out of the search index. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/view.ts" />
 
 </DeepDive>
 
@@ -142,7 +142,9 @@ The meter reads `contextWindow` from the chat snapshot. It measures committed en
 
 Look beside the model name for **reported** or **estimated**. After a straightforward reply from the selected model, Pilot can use the token measurement from that reply. Once you send a new message, its tokens need estimating until a new applicable measurement arrives. If you change models, Pilot can also reuse a measurement from the old model while labeling the current figure estimated. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
 
-Pi can make room by summarizing earlier messages. For that summary, Pilot keeps the beginning and end of long tool results, marks failures and includes citation links. <Source file="packages/core/src/turn-budget.ts" /> The transcript tells you when a summary runs in the background and when the reply is waiting for one. If the summary fails, open the context meter and look for **Last compaction failure**. That entry can outlast the task, including when a background summary failed and the answer finished successfully. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="tests/browser/run-status.spec.ts" />
+Pi can make room by summarizing earlier messages. For that summary, Pilot keeps the beginning and end of long tool results, marks failures and includes citation links. If the history is longer than the selected model can take, Pilot shortens it first. <Source file="packages/core/src/turn-budget.ts" /> The transcript tells you when a summary runs in the background and when the reply is waiting for one. If the summary fails, open the context meter and look for **Last compaction failure**. That entry can outlast the task, including when a background summary failed and the answer finished successfully. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="tests/browser/run-status.spec.ts" />
+
+A summary replaces the older messages only in what the model receives. You can still read them in the chat and find them with a search. The model can look them up too. After the first summary it gets the `chat_history` tool, which finds the exact text of an earlier message in the same chat, such as a path or an error. <Source file="packages/core/src/chat-history.ts" />
 
 <Callout type="key" title="The meter measures space, and session stats measure work">
 
@@ -154,7 +156,15 @@ The context meter follows the active material for the model. The session report 
 
 `measureContext()` can use measurements from replies that called tools. It matches results to calls and estimates the extra tokens for the results, missing-result markers and any later user messages. The count can be `reported` only for a final measurement at the newest entry, with no missing results, for the selected provider and model. A `toolUse` stop always gives an estimate. <Source file="packages/core/src/context-window.ts" />
 
-If the backward scan encounters a head change, edits, or an entry the fast path cannot use before it finds a usable reply, core asks Pi for the active context at the newest entry. It looks for a usage measurement after the active head and estimates the messages beyond that measurement, or estimates the active messages from the beginning if it finds none. This path always returns an estimated count. Core caches the measurement by the newest immutable entry, then reads the current model’s limit separately. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
+If the backward scan encounters a head change, edits, or an entry the fast path cannot use before it finds a usable reply, core asks Pi for the active context at the newest entry. It looks for a usage measurement after the active head and estimates the messages beyond that measurement, or estimates the active messages from the beginning if it finds none. This path always returns an estimated count. `contextMeasurement()` skips messages about routines that could not start, because the model never receives them. Core caches the measurement by the newest immutable entry, then reads the current model’s limit separately. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/index.ts" />
+
+</DeepDive>
+
+<DeepDive title="What happens when a model can’t finish the summary">
+
+`beforeSummarize()` shortens the history to fit the selected model, because the chat may have grown in a model with a larger window. If the last summary still hit an output or context limit, the same request would fail again. `beforeCompact()` then declines background summaries. When a reply is waiting for one, `historyExcerpt()` builds the summary from excerpts of the saved messages, without a model call. Changing the model or its thinking level lets Pilot ask a model again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/history-excerpt.ts" />
+
+`chat_history` takes a literal `query` or the ID of one entry. A search reads up to 2,000 entries from newest to oldest and returns up to five excerpts. Reading an entry returns up to 8,000 characters at a time. The tool sees only its own chat. <Source file="packages/core/src/chat-history.ts" />
 
 </DeepDive>
 
