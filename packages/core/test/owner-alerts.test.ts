@@ -15,13 +15,15 @@ const deploy = defineExtension({ name: 'test.workspace', tools: [defineTool({
   name: 'bash', description: 'Run a command.', parameters: obj({ command: str() }), replay: 'unsafe',
   async execute() { return { output: [{ type: 'text', text: 'Ran.' }] }; }
 })] });
-// Each user message asks for one command, one question or one delegated task.
+// Each user message asks for one command, one question or two delegated tasks.
 const mockResponse: RuntimeOptions['mockResponse'] = ctx => {
   const { messages } = ctx;
-  if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
   const text = JSON.stringify(messages.findLast(message => message.role === 'user')!.content);
+  if (lastMessage(ctx)?.role === 'toolResult' || text.includes('Thanks')) return fauxAssistantMessage('Done.');
   if (text.includes('Ask')) return call('ask_user', { questions: [{ question: 'Which format?', options: [] }] });
-  if (text.includes('Delegate') && getCurrentTools(messages).some(tool => tool.name === 'delegate')) return call('delegate', { task: 'Deploy it.' });
+  if (text.includes('Delegate') && getCurrentTools(messages).some(tool => tool.name === 'delegate')) {
+    return fauxAssistantMessage(['Deploy it.', 'Test it.'].map(task => fauxToolCall('delegate', { task })), { stopReason: 'toolUse' });
+  }
   return call('bash', { command: 'deploy --token private-value' });
 };
 const options = { extensions: [deploy], mockResponse, workspaceApproval: { scope: 'a', extensions: [deploy.name] } };
@@ -133,14 +135,31 @@ it('keeps count of the minute and of what it has said across restarts, and start
   expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
-it('names the parent chat of a specialist that waits', async () => {
+it.each([false, true])('names the parent chat of each specialist that waits, and says that the chat finished after the last one or another reply (%s)', async another => {
   const ownerNotifier = notifier();
   const runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create({ title: 'Parent' });
   await runtime.submit(id, 'Delegate it', 'one');
-  await requested(runtime, id);
+  const tasks = async () => (await runtime.get(id)).delegations ?? [];
+  await eventually(async () => expect((await tasks()).map(task => task.approvals?.length)).toEqual([1, 1]));
+  await settled(runtime, id);
+  await look();
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([{ conversationId: id, title: 'Parent', entry: expect.any(Number), tool: 'bash' }]);
+  const waiting = { conversationId: id, title: 'Parent', entry: expect.any(Number), tool: 'bash' };
+  if (another) await runtime.submit(id, 'Thanks', 'two');
+  else for (const task of [0, 1]) {
+    expect(alerts(ownerNotifier)).toEqual([waiting, waiting]);
+    const { conversationId, approvals } = (await tasks())[task];
+    const { taskId, park } = approvals![0].approval!;
+    await runtime.approveWorkspace(conversationId, taskId, true, park);
+    await eventually(async () => expect((await tasks())[task].status).toBe('completed'));
+    await look();
+    await look(60_000);
+  }
+  await settled(runtime, id);
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual([waiting, waiting, { conversationId: id, title: 'Parent', entry: expect.any(Number), ended: 'finished' }]);
 });
 
 it.each([false, true])('tells the owner about a question only while it has no answer (answered: %s)', async answered => {

@@ -150,7 +150,7 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
     if (news?.next?.ended !== ended) item.news = { ...news, next: { ended, since: now } };
     // Steering that came late has a run of its own after the reply.
     if (ended === 'finished' && run.length) return [];
-    return [{ id, ended, since: item.news!.next!.since, upTo: newest(item) }];
+    return [{ id, ended, since: item.news!.next!.since, upTo: newest(item), prompts: wanted.map(outcome => outcome.to) }];
   });
 }
 /** Where the owner goes on reading a chat: at the first result that they have not seen. */

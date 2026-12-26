@@ -89,9 +89,16 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
       if (since + alertDelayMs > now || open.includes(key) || !ready(key)) continue;
       return 'question' in call ? { key, chat, alert: await titled(chat), question: call.question } : { key, chat, alert: { ...await titled(chat), ...call } };
     }
-    for (const { id: chat, since, ...result } of results) {
+    for (const { id: chat, since, prompts, ...result } of results) {
       const key = result.ended + ':' + chat;
-      if (since + alertDelayMs <= now && ready(key)) return { key, chat, alert: { ...await titled(chat), ended: result.ended }, result };
+      if (since + alertDelayMs > now || !ready(key)) continue;
+      if (result.ended === 'finished') {
+        // The end of the work that a reply handed out is its news. A task that ended before the others has no prompt.
+        const tasks = (await tx.doc(Chat, chat)).delegations?.filter(task => task.status === 'running' && task.askedBy) ?? [];
+        const asked = await Promise.all(tasks.map(async task => (await tx.submission(task.askedBy!))?.entry));
+        if (asked.length && prompts.every(prompt => !prompt || asked.some(entry => entry === prompt))) continue;
+      }
+      return { key, chat, alert: { ...await titled(chat), ended: result.ended }, result };
     }
   }
   async function check() {
