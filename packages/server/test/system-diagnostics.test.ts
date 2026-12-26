@@ -1,16 +1,18 @@
 import { compile } from '@earendil-works/pi-schema';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { platform, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createRuntime, type GuardedTool } from '@starbayhq/pilot-core';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { runDiagnosticCommand } from '../src/diagnostics-command.ts';
 import { checkRoutineService, systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
 
-vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof import('node:os')>(), platform: vi.fn() }));
-vi.mock('../src/diagnostics-command.ts', () => ({ runDiagnosticCommand: vi.fn() }));
+const { platform, runDiagnosticCommand } = vi.hoisted(() => ({
+  platform: vi.fn(() => process.platform), runDiagnosticCommand: vi.fn<typeof import('../src/diagnostics-command.ts').runDiagnosticCommand>()
+}));
+vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof import('node:os')>(), platform }));
+vi.mock('../src/diagnostics-command.ts', () => ({ runDiagnosticCommand }));
 
 const signal = new AbortController().signal;
 async function invoke(name: string, args: object = {}, stored = false) {
@@ -200,10 +202,13 @@ it.each([
   // macOS filters its one log by process name alone, so the card must not promise a scope.
   ['darwin', { name: 'demo', last: '5m', lines: 30 }]
 ] as const)('reads service logs on %s only after the user approves exactly what the call covers', async (os, shown) => {
+  vi.mocked(platform).mockReturnValue(os);
+  // The tools take the name of the system when they load.
+  vi.resetModules();
+  const { systemDiagnosticsExtension } = await import('../src/system-diagnostics.ts');
   const asks = systemDiagnosticsExtension.tools!.flatMap(tool => (tool as GuardedTool).approval ? [[tool.name, (tool as GuardedTool).approval!.scope]] : []);
   // An approval from before the scope named the system does not count.
-  expect(asks).toEqual([['service_logs', expect.stringMatching(/^pilot\.service-logs\./)]]);
-  vi.mocked(platform).mockReturnValue(os);
+  expect(asks).toEqual([['service_logs', 'pilot.service-logs.' + os]]);
   vi.mocked(runDiagnosticCommand).mockResolvedValue('header\nTOKEN=secret');
   let scope: string | undefined;
   const root = await mkdtemp(join(tmpdir(), 'pilot-logs-'));
