@@ -88,10 +88,15 @@
     transcriptHeight = height;
   }
 
+  /** A chat can open late. Whoever has started to write by then keeps the field they are in. */
+  function typing() {
+    const active = document.activeElement;
+    return (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && !!active.value;
+  }
   function focusApproval() {
     scrollToLatest();
     // The dialog that held the focused button is gone, so focus moves to the request.
-    if (!focusRequest(transcript)) onmissing();
+    if (!typing() && !focusRequest(transcript)) onmissing();
   }
 
   type HistorySource = 'earlier' | 'gap' | 'link';
@@ -185,8 +190,7 @@
       return;
     }
     const active = document.activeElement;
-    const typing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && active.value;
-    const restoreFocus = active === document.body || (active === trigger && !typing);
+    const restoreFocus = active === document.body || (active === trigger && !typing());
     if (target) {
       place!.scrollIntoView({ block: 'center' });
       owner.follow = followsTranscript(transcript);
