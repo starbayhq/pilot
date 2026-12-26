@@ -168,7 +168,10 @@ async function perform(input) {
 export async function runProjectFile(input) {
   try { await perform(input); }
   catch (error) {
-    console.log(JSON.stringify(error.code === 'ENOENT' ? { error: 'Project file not found.', code: 'not_found' } : { error: error.message }));
+    // The folder of a staged write has a name that means nothing outside this file.
+    const readOnly = /^mkd/.test(error.syscall) && ['EACCES', 'EROFS'].includes(error.code);
+    console.log(JSON.stringify(error.code === 'ENOENT' ? { error: 'Project file not found.', code: 'not_found' }
+      : { error: readOnly ? 'Pilot cannot write to this project folder. Check its permissions and that it is not mounted read-only.' : error.message }));
   }
 }
 

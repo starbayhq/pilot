@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -394,6 +394,16 @@ it('rejects linked directories and files when writing into a nested project', as
   await link(join(root, 'src/nested/ordinary.txt'), join(root, 'src/nested/linked.txt'));
   await expect(write('alias/other.txt')).rejects.toThrow('without symbolic or hard links');
   await expect(write('src/nested/linked.txt')).rejects.toThrow('without symbolic or hard links');
+});
+
+it.skipIf(process.getuid?.() === 0)('says when it cannot write to the project', async () => {
+  const call = await tools();
+  await chmod(root, 0o500);
+  try {
+    for (const path of ['a.txt', 'new/a.txt']) {
+      await expect(call('write', { path, content: 'a' })).rejects.toThrow('Pilot cannot write to this project folder.');
+    }
+  } finally { await chmod(root, 0o700); }
 });
 
 it('finds files like Pi, reports a missing one after one container, and edits only UTF-8 text', async () => {
