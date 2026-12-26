@@ -141,13 +141,15 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   ]);
 });
 
-it('handles many stars in an ignore rule without trying every way to divide the name', async () => {
+it('handles many stars in an ignore rule, and too many rules, without stalling', async () => {
   const name = 'a'.repeat(60);
   await writeFile(join(project, '.gitignore'), 'a*'.repeat(12) + 'b\n');
   for (const file of [name, name + 'b']) await writeFile(join(project, file), '');
-  const result = execFileSync(process.execPath, [fileURLToPath(searchWorker), '{"mode":"find","glob":"*"}'],
-    { cwd: project, encoding: 'utf8', timeout: 5000 });
-  expect(JSON.parse(result).text).toBe(name);
+  const find = () => JSON.parse(execFileSync(process.execPath, [fileURLToPath(searchWorker), '{"mode":"find","glob":"*"}'],
+    { cwd: project, encoding: 'utf8', timeout: 5000 })).text;
+  expect(find()).toBe(name);
+  await writeFile(join(project, '.gitignore'), 'b\n'.repeat(1_000_000));
+  expect(find()).toContain('1 entry could not be read.');
 });
 
 it('shows the match in a clipped UTF-8 line and marks only confirmed overflows', async () => {

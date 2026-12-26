@@ -6,7 +6,7 @@ import { posix, relative, resolve, sep } from 'node:path';
 const root = process.cwd();
 // Pi cuts a result at 50 KiB, which must not cost it a notice at its end.
 const maxLines = 200, perFile = 50, maxBytes = 48 * 1024;
-const maxFile = 2 * 1024 * 1024, maxNamedFile = 16 * 1024 * 1024;
+const maxFile = 2 * 1024 * 1024, maxNamedFile = 16 * 1024 * 1024, maxRules = 10_000;
 
 const characterClasses = {
   alnum: 'a-zA-Z0-9', alpha: 'a-zA-Z', blank: ' \\t', cntrl: '\\x00-\\x1f\\x7f', digit: '0-9', graph: '!-~', lower: 'a-z',
@@ -105,14 +105,15 @@ function ignoreRules(directory, entries, failed) {
       const negated = line.startsWith('!');
       if (negated) line = line.slice(1);
       if (!line) continue;
+      if (rules.length === maxRules) { failed(); break; }
       const directoryOnly = line.endsWith('/');
       if (directoryOnly) line = line.slice(0, -1);
       const anchored = line.includes('/');
-      try { rules.unshift({ negated, directoryOnly, anchored, match: new RegExp('^' + globSource(line.replace(/^\//, '')) + '$', 's') }); }
+      try { rules.push({ negated, directoryOnly, anchored, match: new RegExp('^' + globSource(line.replace(/^\//, '')) + '$', 's') }); }
       catch { /* Git also skips a pattern that it cannot read. */ }
     }
   }
-  return rules.length ? { directory, rules } : undefined;
+  return rules.length ? { directory, rules: rules.reverse() } : undefined;
 }
 function ignored(stack, path, name, isDirectory) {
   for (let i = stack.length - 1; i >= 0; i--) {
