@@ -3,12 +3,11 @@ import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { CompactionEntry, ResetEntry, type Conversation, type ConversationId, type EntryId, type EntryRecord, type Harness } from '@earendil-works/pi-durable';
-import { formatMessageText } from './contracts.ts';
+import { formatMessageText, searchResultLimit } from './contracts.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { Chat } from './chat.ts';
 import { AttachmentMessage, ResumeMessage, messageId, noticeText, resumeText, chatPageSize, readPages, topLevelPages } from './view.ts';
 
-const resultLimit = 50;
 const rankBatch = 1024;
 const hitMarker = '\u0001';
 type Titles = Map<ConversationId, string>;
@@ -230,7 +229,7 @@ function createScope(harness: Harness, archived: boolean) {
     const results = new Map<ConversationId, ReturnType<typeof hit> | null>();
     for (const [id, title] of chats) {
       if (title.includes(needle)) results.set(id, null);
-      if (results.size === resultLimit) break;
+      if (results.size === searchResultLimit) break;
     }
     // JS folds newer scripts that unicode61 keeps distinct. Include the original spelling too.
     const words = /[^\p{ASCII}]/u.test(query)
@@ -246,10 +245,10 @@ function createScope(harness: Harness, archived: boolean) {
           await setImmediate();
           signal?.throwIfAborted();
         }
-        if (results.size < resultLimit) {
+        if (results.size < searchResultLimit) {
           for (const { chat } of [...best.values()].sort((a, b) => a.rank - b.rank || b.chat - a.chat)) {
             results.set(chat, null);
-            if (results.size === resultLimit) break;
+            if (results.size === searchResultLimit) break;
           }
         }
         const winners: number[] = [];

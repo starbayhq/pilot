@@ -6,6 +6,7 @@ export const publicWebSearchTool = 'search_public_web';
 export const messageLimit = 32_768;
 export const conversationHeartbeatMs = 8_000;
 export const searchQueryLimit = 256;
+export const searchResultLimit = 50;
 export const defaultDevelopmentProject = 'pilot-scratch';
 export const workspaceLocations = ['local', 'ssh', 'docker'] as const;
 export type WorkspaceLocation = typeof workspaceLocations[number];

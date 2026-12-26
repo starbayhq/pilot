@@ -2,7 +2,7 @@
   import { getAbortSignal, onMount, tick, untrack, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
-  import { searchQueryLimit } from '@starbayhq/pilot-core/contracts';
+  import { searchQueryLimit, searchResultLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
   import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
@@ -286,9 +286,10 @@
       <button onclick={() => limit += batchSize}>Show more chats</button>
     {/if}
     {#if chatQuery}
-      <p role="status" class={['nav-empty', { 'visually-hidden': visible.length > 0 }]}>
+      {const capped = $derived(visible.length === searchResultLimit)}
+      <p role="status" class={['nav-empty', { 'visually-hidden': visible.length > 0 && !capped }]}>
         {searchStatus === 'loading' ? 'Searching…' : searchStatus === 'error' ? 'Could not search chats.'
-          : !visible.length ? 'No matching chats.' : visible.length === 1 ? '1 matching chat.' : visible.length + ' matching chats shown.'}
+          : !visible.length ? 'No matching chats.' : visible.length === 1 ? '1 matching chat.' : visible.length + ' matching chats shown.' + (capped ? ' Try a more specific word.' : '')}
       </p>
     {:else if !visible.length}
       <p class="nav-empty">{archived ? 'No archived conversations yet.' : 'No conversations yet.'}</p>
