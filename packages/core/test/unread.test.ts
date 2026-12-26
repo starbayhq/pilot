@@ -2,7 +2,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
-import type { PilotRuntime, RoutineNotifier } from '../src/index.ts';
+import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { runtimeFixture } from './runtime-fixture.ts';
 
@@ -129,7 +129,9 @@ it('treats archiving as reading, unless the chat is back before its reply ends',
 });
 
 it('keeps Telegram replies out, since the owner gets them there, and lists only what the owner asked here', async () => {
-  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: () => fauxAssistantMessage('Hello.') });
+  const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
+  const directMessenger = { destination: 'test', send };
+  const runtime = await open({ directMessenger, mockResponse: () => fauxAssistantMessage('Hello.') });
   await runtime.receiveDirectMessage(1, 'Hi');
   const [{ id }] = await runtime.list();
   await settled(runtime, id);
@@ -141,6 +143,18 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
   expect((await runtime.activity()).unread).toMatchObject([{ title: 'Telegram', ...last(web) }]);
   await runtime.read([last(web)]);
   expect(await unread(runtime)).toEqual([]);
+
+  // Nobody got these: one that Telegram did not confirm, and one for an account that is gone.
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  send.mockRejectedValueOnce(new Error('No answer.'));
+  for (const [message, destination] of [[3, 'test'], [4, 'other']] as const) {
+    await runtime.receiveDirectMessage(message, 'Again');
+    directMessenger.destination = destination;
+    const reply = await settled(runtime, id);
+    await vi.waitFor(async () => expect((await runtime.activity()).unread).toMatchObject([{ replies: [last(reply).messageId] }]));
+    await runtime.read([last(reply)]);
+  }
+  expect(send).toHaveBeenCalledTimes(3);
 });
 
 it('lists a question as asking even after it was read', async () => {

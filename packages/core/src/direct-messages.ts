@@ -4,7 +4,7 @@ import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
 import { Chat } from './chat.ts';
 import { restoreQuestion } from './questions.ts';
-import { closeResult } from './unread.ts';
+import { closeResult, expectResult } from './unread.ts';
 
 export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string }>;
 type Answer = { submission: SubmissionId } | { notice: string };
@@ -25,7 +25,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
       const text = 'text' in result ? result.text
         : 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + '). Open the conversation in Pilot for details.';
       return { messageId, text };
-    });
+    }, expectResult);
   return {
     extension: defineExtension({ name: 'pilot.direct-messages', tasks: [Reply.task] }),
     async receive(conv: Conversation, { destination, messageId, text }: Incoming, admit: Admit) {
