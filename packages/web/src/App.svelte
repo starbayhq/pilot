@@ -275,6 +275,7 @@
   // Waiting runs link to the live approval. Other runs use the same message links as chat search.
   function openRoutineRun({ conversationId, archived }: RoutineGroup, messageId?: string) {
     panel = null;
+    drawer = false;
     workspace.choose({ id: conversationId, archived }, messageId ? '#message-' + messageId : '');
     if (!messageId) workspace.jumpTo('approval');
   }
@@ -327,7 +328,7 @@
     <Sidebar bind:this={sidebar} {workspace} {drawer} {shortcut} {shellWidth} documentVisible={visibility === 'visible'}
       {newChat} {choose} {openChatRoutines}
       close={() => setDrawer(false)} resize={width => { sidebarWidth = width; }}
-      openPanel={name => { if (name === 'all-routines') drawer = false; panel = name; }}>
+      openPanel={name => panel = name}>
       <ExtensionSlot extensions={uiRegistry.sidebar} context={uiContext} />
     </Sidebar>
     <main class={['work', { untitled: !selected, 'new-conversation': !selected && !preview }]} inert={drawer}>
