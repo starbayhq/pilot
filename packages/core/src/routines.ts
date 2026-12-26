@@ -308,7 +308,7 @@ export function createRoutines(options: {
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastFailure }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastFailure?.error === error ? lastFailure.entry : undefined, async after =>
+    return addFailure(tx, id, lastFailure?.error === error ? lastFailure.entry : undefined, !!options.notifier, async after =>
       (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id);
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
@@ -325,8 +325,7 @@ export function createRoutines(options: {
         destination, name: item.name, timezone: item.schedule.timezone,
         scheduledAt: lastRun.scheduledAt, dispatchedAt: now, ...occurrence
       });
-      if (submissionId) await postResult(tx, id, { run: submissionId });
-      else if (lastRun.entry) await postResult(tx, id, { failure: lastRun.entry });
+      if (submissionId) await postResult(tx, id, submissionId);
     }
   }
   function arm(tx: Tx, conversationId: ConversationId, at: number, checkpoint?: AlarmCheckpoint) {

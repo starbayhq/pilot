@@ -240,6 +240,15 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   busy.resolve();
   await ended();
   expect(alerts(ownerNotifier)).toEqual([finished]);
+
+  // Another account hears about the result of the last hour, although an older one waits in the same chat.
+  await look(7_200_000);
+  expect(await run()).toEqual([]);
+  await runtime.connectAlerts('telegram:dm:1:3');
+  ownerNotifier.destination = 'telegram:dm:1:3';
+  await look();
+  await look(60_000);
+  expect(alerts(ownerNotifier)).toEqual([finished]);
 });
 
 it('keeps trying until a message is through, also after a crash or with a new token, and lets others pass a refused one', async () => {

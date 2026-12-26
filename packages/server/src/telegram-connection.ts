@@ -119,7 +119,8 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
         // The owner can cancel or sign out until the file is there.
         if (!await replacePrivateFile(file, JSON.stringify(saved) + '\n', () => !over())) return;
         const target = connectionTo(saved);
-        await handlers.connecting(target.destination);
+        try { await handlers.connecting(target.destination); }
+        catch (error) { await rm(file, { force: true }); throw error; }
         return connection = target;
       });
       end();

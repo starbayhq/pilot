@@ -15,12 +15,13 @@ type Outcome = { to: EntryId; entry: EntryId; posted?: true; told?: true };
  * - `reply`: the newest reply.
  * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
  * - `failed`: the messages about routines that could not start, oldest first. They have no run.
+ * - `noted`: when Pilot noticed the newest result, which is its `entry`.
  * - `news`: what alerts say about the chat. `next` is what the owner has yet to hear. `said` lasts until they look at the
  *   chat, and `failed` is the last entry of `failed` that they have heard about.
  */
 type Result = {
   id: ConversationId; run: SubmissionId[]; posted?: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[];
-  news?: { next?: { ended: Ended; since: number }; said?: Ended; failed?: EntryId };
+  noted?: { entry: EntryId; at: number }; news?: { next?: { ended: Ended; since: number }; said?: Ended; failed?: EntryId };
 };
 export type Ended = 'finished' | 'failed';
 
@@ -128,6 +129,7 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
   const wanted = (outcome?: Outcome) => !!outcome && !outcome.told && !outcome.posted;
   return (await tx.doc(UnreadResults)).chats.flatMap(item => {
     const { id, run, reply, lost, failed, news } = item;
+    if (newest(item) > (item.noted?.entry ?? 0)) item.noted = { entry: newest(item), at: now };
     const ended: Ended | undefined = wanted(lost) || (failed.at(-1) ?? 0) > (news?.failed ?? 0) ? 'failed'
       : wanted(reply) && reply!.entry !== questions.get(id)?.id ? 'finished' : undefined;
     if (!ended || news?.said === ended || news?.said === 'failed') {
@@ -159,14 +161,14 @@ export async function markAsked(tx: Tx, id: ConversationId, question: EntryId) {
   if (item.reply?.entry === question) item.reply.told = true;
 }
 /**
- * An account connects. It gets the results that ended after `known`. The owner is in Pilot at that moment, which lists the
+ * An account connects. It gets the chats with a result since `known`. The owner is in Pilot at that moment, which lists the
  * others. Only the account that was `back` keeps what it has heard.
  */
 export async function resetNews(tx: Tx, known: number, back: boolean) {
   await settleAll(tx);
   for (const item of (await tx.doc(UnreadResults)).chats) {
     if (!back && item.news?.said) delete item.news.said;
-    if ((item.news?.next?.since ?? 0) <= known) item.news = { ...cover(item, newest(item)), ...(item.news?.said && { said: item.news.said }) };
+    if ((item.noted?.at ?? 0) <= known) item.news = { ...cover(item, newest(item)), ...(item.news?.said && { said: item.news.said }) };
   }
 }
 /**
@@ -192,28 +194,28 @@ export async function expectResult(tx: Tx, id: ConversationId, run: SubmissionId
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, { run: [...row(state.chats, id)?.run ?? [], run] });
 }
-/** The channel for routines gets this result, whatever the configuration says by the time it is there. */
-export async function postResult(tx: Tx, id: ConversationId, result: { run: SubmissionId } | { failure: EntryId }) {
+/** The channel for routines gets the result of this run, whatever the configuration says by the time it is there. */
+export async function postResult(tx: Tx, id: ConversationId, run: SubmissionId) {
   const item = row((await tx.doc(UnreadResults)).chats, id);
-  if (!item) return;
-  if ('run' in result) item.posted = [...item.posted ?? [], result.run];
-  // An earlier failure can still be news.
-  else if ((item.failed.findLast(entry => entry < result.failure) ?? 0) <= (item.news?.failed ?? 0)) item.news = { ...item.news, failed: result.failure };
+  if (item) item.posted = [...item.posted ?? [], run];
 }
 
 /**
  * Add a failure that has no run. `shown` is a message in the chat that already reports the same failure. It serves again
  * until the owner has seen it, and `append` then writes another. `after` is the last entry before it that is not such a
- * message, or 0. Returns the message that reports this failure.
+ * message, or 0. The channel for routines gets a failure that is `posted`. Returns the message that reports this failure.
  */
-export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | undefined, append: (after: EntryId | 0) => Promise<EntryId>) {
+export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | undefined, posted: boolean, append: (after: EntryId | 0) => Promise<EntryId>) {
   await closeResult(tx, id);
   const state = await tx.doc(UnreadResults);
   const unseen = row(state.chats, id)?.failed ?? [];
   if (shown && unseen.includes(shown)) {
     // It is news again, unless an alert has said so. A channel can have had the one before.
-    const { news } = row(state.chats, id)!;
-    if (news?.failed) news.failed = Math.min(news.failed, shown - 1) as EntryId;
+    const item = row(state.chats, id)!;
+    if (!posted) {
+      delete item.noted;
+      if (item.news?.failed) item.news.failed = Math.min(item.news.failed, shown - 1) as EntryId;
+    }
     return shown;
   }
   const chat = await tx.doc(Chat, id);
@@ -222,7 +224,10 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   const after = known && latest === known.entry ? known.after : latest;
   const entry = await append(after);
   chat.startFailure = { entry, after };
-  state.chats = list(state.chats, id, { failed: [...unseen, entry].slice(-failureLimit) });
+  const news = row(state.chats, id)?.news;
+  state.chats = list(state.chats, id, { failed: [...unseen, entry].slice(-failureLimit),
+    // An earlier failure can still be news.
+    ...(posted && (unseen.at(-1) ?? 0) <= (news?.failed ?? 0) && { news: { ...news, failed: entry } }) });
   return entry;
 }
 
