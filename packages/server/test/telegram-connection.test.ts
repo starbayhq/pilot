@@ -14,6 +14,8 @@ let shutdown: AbortController;
 let updates: { update_id: number; message: object }[];
 let sent: { chat_id: number; text: string }[];
 let refused: number | undefined;
+/** The owner has blocked the bot. */
+let blocked: boolean;
 /** Telegram takes a message and does not answer. */
 let silent: boolean;
 
@@ -23,6 +25,7 @@ beforeEach(async () => {
   updates = [];
   sent = [];
   refused = undefined;
+  blocked = false;
   silent = false;
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const [, used, method] = /\/bot([^/]+)\/(\w+)$/.exec(String(url))!;
@@ -30,6 +33,7 @@ beforeEach(async () => {
     if (used !== token) return Response.json({ ok: false }, { status: 401 });
     if (method === 'getMe') return Response.json({ ok: true, result: { username: 'my_pilot_bot' } });
     if (method === 'sendMessage') {
+      if (blocked) return Response.json({ ok: false }, { status: 403 });
       sent.push(input);
       if (silent) await new Promise((_, reject) => { init!.signal!.addEventListener('abort', reject); });
       return Response.json({ ok: true });
@@ -93,13 +97,21 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   write(6, { id: 321 }, 'And after that?');
   await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?']]));
 
+  const alert = { conversationId: '7', title: 'Report' };
+  blocked = true;
+  await expect(restarted.telegram.notifier.send(alert, owner)).rejects.toMatchObject({ code: 'telegram_403' });
+  expect(restarted.telegram.status(owner).problem).toContain('may not have reached you');
+  blocked = false;
+  await restarted.telegram.notifier.send(alert, owner);
+  expect(restarted.telegram.status(owner)).toEqual(status);
+
   silent = true;
-  const unanswered = expect(restarted.telegram.notifier.send({ conversationId: '7', title: 'Report' }, owner)).rejects.toThrow();
+  const unanswered = expect(restarted.telegram.notifier.send(alert, owner)).rejects.toThrow();
   expect(await restarted.telegram.disconnect(owner)).toEqual({ connected: false });
   await unanswered;
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
-  await expect(restarted.telegram.notifier.send({ conversationId: '7', title: 'Report' }, owner)).rejects.toMatchObject({ code: 'telegram_disconnected' });
-  expect(sent).toHaveLength(2);
+  await expect(restarted.telegram.notifier.send(alert, owner)).rejects.toMatchObject({ code: 'telegram_disconnected' });
+  expect(sent).toHaveLength(3);
 });
 
 it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the owner %s while it is being saved', async how => {

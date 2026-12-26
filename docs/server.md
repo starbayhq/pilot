@@ -373,7 +373,7 @@ Leave a task running and close the tab. Pilot tells you in Telegram when it has 
 
 The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
 
-Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, and when Telegram no longer accepts the token. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
+Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
 Pilot keeps the token in `telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
 

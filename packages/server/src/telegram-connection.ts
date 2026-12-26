@@ -13,7 +13,7 @@ const refusals: Record<number, string> = {
 const refusal = (status: number) => refusals[status] ?? 'Telegram no longer accepts the token of this bot. Copy the current one from BotFather.';
 
 type Saved = { token: string; userId: number; bot: string; account: string };
-type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number };
+type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number; unsent?: boolean };
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
 type Handlers = {
   receive: (messageId: number, text: string) => Promise<unknown>;
@@ -56,10 +56,15 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     target.polling = target.poll(handlers.receive, AbortSignal.any([shutdown, target.stop.signal]), offset)
       .then(refused => { target.refused = refused; });
   }
-  /** Send with the connection of this moment, and stop when that ends. */
-  function through<T>(signal: AbortSignal, send: (target: Connection, signal: AbortSignal) => Promise<T>) {
-    if (!connection) throw deliveryError('telegram_disconnected');
-    return send(connection, AbortSignal.any([signal, connection.stop.signal]));
+  /** Send with the connection of this moment, and stop when that ends. Settings tells when the last message may not have arrived. */
+  async function through<T>(signal: AbortSignal, send: (target: Connection, signal: AbortSignal) => Promise<T>) {
+    const target = connection;
+    if (!target) throw deliveryError('telegram_disconnected');
+    try {
+      const refusal = await send(target, AbortSignal.any([signal, target.stop.signal]));
+      target.unsent = !!refusal;
+      return refusal;
+    } catch (error) { target.unsent = true; throw error; }
   }
 
   function status(owner: AbortSignal) {
@@ -67,7 +72,9 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     return {
       connected: !!connection, ...(managed && { managed }),
       ...(connection?.bot && { bot: connection.bot, account: connection.account }),
-      ...(connection?.refused && { problem: refusal(connection.refused) }),
+      ...(connection?.refused ? { problem: refusal(connection.refused) } : connection?.unsent && {
+        problem: 'Pilot’s last message may not have reached you. If you have blocked the bot in Telegram, unblock it. Pilot sends its alerts again until they arrive.'
+      }),
       ...(mine?.url && { attempt: { id: mine.id, bot: mine.bot, url: mine.url, error: mine.error } })
     };
   }
@@ -126,8 +133,8 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       end();
       if (!target) return;
       poll(target, offset);
-      await target.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, or when a reply that you left has ended. '
-        + 'You can also send a question.', target.stop.signal).catch(() => {});
+      await through(target.stop.signal, (to, signal) => to.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, '
+        + 'or when a reply that you left has ended. You can also send a question.', signal)).catch(() => {});
     })().catch(() => { current.error ??= 'Pilot could not save the connection. Check the storage of the server and try again.'; });
     return status(owner);
   }
@@ -152,11 +159,11 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
 
   const messenger: DirectMessenger = {
     get destination() { return connection?.destination; },
-    send: async (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId))
+    send: (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId))
   };
   const notifier: OwnerNotifier = {
     get destination() { return connection?.destination; },
-    send: async (alert, signal) => through(signal, (target, signal) => target.alert(alert, signal))
+    send: (alert, signal) => through(signal, (target, signal) => target.alert(alert, signal))
   };
   return {
     messenger, notifier, status, start, cancel, disconnect,
