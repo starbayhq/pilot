@@ -197,8 +197,8 @@ export class ChatWorkspace {
   }
   /** How many replies in this chat the owner has not seen, and the first entry that is news to them. */
   unread(id: string) {
-    const { replies = [], failures = [] } = this.#unread.get(id) ?? {};
-    return { replies: replies.length, first: Math.min(...[...replies, ...failures].map(entryOf)) };
+    const unread = this.#unread.get(id);
+    return unread && { replies: unread.replies.length, first: Math.min(...[...unread.replies, ...unread.failures].map(entryOf)) };
   }
   /** `asked` is when the poll left, by the page's clock. Returns false for one that is out of date and changes nothing. */
   updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
@@ -228,8 +228,9 @@ export class ChatWorkspace {
     // What came before that reply is complete.
     const running = !!responseId && place >= Number(responseId);
     const places = this.#seen.get(id) ?? new Map<number, boolean>();
-    // The same place says something new once its reply has ended, or if something else went wrong there.
-    if (places.has(place) && (running || !places.get(place)) && !this.#unread.get(id)?.failures.some(failure => entryOf(failure) === place)) return;
+    const { replies = [], failures = [] } = this.#unread.get(id) ?? {};
+    // The same place says something new once its reply has ended, or if the server lists it again.
+    if (places.has(place) && (running || !places.get(place)) && ![...replies, ...failures].some(result => entryOf(result) === place)) return;
     this.#seen.set(id, places.set(place, running));
     this.#unconfirmed = [...this.#unconfirmed, { id, messageId, ...(running && { responseId }) }];
     // Several messages can come into view at once. One request reports them.

@@ -56,7 +56,8 @@
   /** The element below the message `seen`. */
   const watchEnd = (seen: string) => (end: HTMLElement) => {
     void overlaysChanged;
-    if (!onScreen) return;
+    // On the way to a message, the page can show others that nobody has read.
+    if (!onScreen || owner.jump) return;
     const running = replying;
     // Each result gets a new observer, which first reports after layout.
     const observer = new IntersectionObserver(entries => {

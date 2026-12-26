@@ -74,7 +74,7 @@ test('gathers what happened while the owner was away, and clears it on every dev
     return reply(ctx);
   };
   await withBrowserHost({ mockResponse }, async host => { try {
-    await openWorkspace(page, host);
+    await openDraft(page, host);
     await expect(page).toHaveTitle(/^Starbay Pilot/);
     const other = device(page, host);
     // Nothing here saw these chats run.
@@ -314,6 +314,38 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect(page.getByText('Line 80').nth(1)).toBeInViewport();
     await expect(page.getByText('Line 80').nth(2)).not.toBeInViewport();
     await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(1);
+  });
+});
+
+test('leads to the first of many results, and takes none of those that it passes as read', async ({ page, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openDraft(page, host);
+    const headers = { Origin: new URL(host.url).origin };
+    const other = device(page, host);
+    const replies = async () => (await other.activity()).unread[0]?.replies ?? [];
+    const id = await other.start('Trains', 'Ask');
+    const routines = `${host.url}api/v1/conversations/${id}/routines`;
+    const routine = await (await page.request.post(routines, { headers, data: {
+      name: 'Morning', prompt: 'Work', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } } })).json();
+    // More than the chat loads at first.
+    for (let count = 2; count <= 15; count++) {
+      await expect(await page.request.post(`${routines}/${routine.id}/run`, { headers, data: {} })).toBeOK();
+      await expect.poll(async () => (await replies()).length, { intervals: [50] }).toBe(count);
+    }
+    const all = await replies();
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Has a question']);
+    const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    await page.route('**/history?**', async route => { arrived.resolve(); await release.promise; await route.continue(); });
+    await list(page).getByRole('link', { name: /^Trains/ }).click();
+    await arrived.promise;
+    await expect(page.getByText('All done.', { exact: true }).first()).toBeVisible();
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await replies()).toEqual(all);
+    release.resolve();
+    await expect(page.locator('.transcript').getByText('has a question for you')).toBeInViewport();
+    await expect.poll(async () => (await replies()).includes(all[0])).toBe(false);
+    expect(await replies()).toContain(all.at(-1));
   });
 });
 

@@ -73,7 +73,7 @@ it('keeps a failure until its own message was on screen, and reports each place 
   expect([marks()[0], workspace.unread('1')]).toEqual(['failed', { replies: 0, first: 5 }]);
   workspace.seen('1', '5.0', '8');
   workspace.seen('1', '7.0');
-  expect(workspace.unread('1').first).toBe(6);
+  expect(workspace.unread('1')?.first).toBe(6);
   // The list need not name a failure, for example while its chat is working.
   workspace.seen('1', '3.0');
   // The page may close before the first request is through.
@@ -84,9 +84,9 @@ it('keeps a failure until its own message was on screen, and reports each place 
   expect(requests.map(item => item.chats)).toEqual([[last], [last, ...others], others]);
   answer(2);
   // A prompt that ran out of time in the queue has no message, so it can fail at a place that was read.
-  await vi.waitUntil(() => fail('5.0', '6.0') && workspace.unread('1').first === 5);
+  await vi.waitUntil(() => fail('5.0', '6.0') && workspace.unread('1')?.first === 5);
   workspace.seen('1', '5.0');
-  expect(workspace.unread('1').first).toBe(6);
+  expect(workspace.unread('1')?.first).toBe(6);
   await sent(4);
   void workspace.markAllRead();
   expect(marks()).toEqual([undefined, undefined]);

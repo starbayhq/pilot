@@ -251,7 +251,7 @@
       {const format = $derived(duplicateFormat(row))}
       {const created = $derived(format && { label: format.format(row.createdAt), full: chatTimestamp.format(row.createdAt) })}
       {const mark = $derived(workspace.mark(row.id))}
-      {const unread = $derived(mark === 'failed' || mark === 'new' ? workspace.unread(row.id) : undefined)}
+      {const unread = $derived(workspace.unread(row.id))}
       {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : unread ? '#end-' + unread.first : '')}
       <div class="chat-row">
         <a href={chatPath(row.id) + hash} title={created ? row.title + '\n' + created.full : row.title} aria-current={row.id === selected ? 'page' : undefined}
