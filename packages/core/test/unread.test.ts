@@ -1,4 +1,4 @@
-import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
@@ -144,8 +144,9 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
 });
 
 it('lists a question as asking even after it was read', async () => {
-  const runtime = await open({ mockResponse: ctx => fauxAssistantMessage(
-    fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: prompt(ctx) === 'Stop' ? 'stop' : 'toolUse' }) });
+  const call = fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] });
+  const runtime = await open({ mockResponse: ctx => prompt(ctx) === 'Stop' ? fauxAssistantMessage(call)
+    : fauxAssistantMessage([fauxText('One thing first.'), call], { stopReason: 'toolUse' }) });
   const { id } = await runtime.create({ title: 'Plan' });
   await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
   const state = await settled(runtime, id);

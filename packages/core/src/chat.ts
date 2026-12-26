@@ -129,13 +129,15 @@ export const RoutineFailure = defineEntry<{ name: string; error: string; schedul
 export function isAside(entry: EntryRecord) {
   return CompactionEntry.is(entry) || RoutineFailure.is(entry);
 }
-/** The chat's newest entry that is not an aside, and that `wanted` accepts. It loads one at a time, since a prompt can hold images. */
-export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId, wanted: (entry: EntryRecord) => boolean = () => true) {
-  const latest = await tx.latestEntryId(conversationId);
-  let entry = latest && await tx.entry(latest);
+/** The chat's newest entry in a range that is not an aside, and that `wanted` accepts. It loads one at a time, since a prompt can hold images. */
+export async function latestEntry(tx: Tx, conversationId: ConversationId, { minEntryId, maxEntryId, wanted = () => true }:
+  { minEntryId?: EntryId; maxEntryId?: EntryId; wanted?: (entry: EntryRecord) => boolean } = {}) {
+  const upTo = async (maxEntryId: number) => (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: maxEntryId as EntryId }, 1)).items[0];
+  const latest = maxEntryId ?? await tx.latestEntryId(conversationId);
+  let entry = latest && (maxEntryId ? await upTo(maxEntryId) : await tx.entry(latest));
   while (entry && (isAside(entry) || !wanted(entry))) {
     if (RoutineFailure.is(entry)) entry = entry.data.after ? await tx.entry(entry.data.after) : undefined;
-    else entry = (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: entry.id - 1 as EntryId }, 1)).items[0];
+    else entry = await upTo(entry.id - 1);
   }
   return entry && entry.id >= (minEntryId ?? 0) ? entry : undefined;
 }

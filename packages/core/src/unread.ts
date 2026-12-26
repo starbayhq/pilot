@@ -51,22 +51,28 @@ async function settle(tx: Tx, item: Result) {
     delete item.failed;
     return;
   }
-  const shown = (entry: EntryRecord) => messages([entry]).length > 0;
-  for (const { id, entry: to, answer, reason } of ended) {
-    // The last message before the next prompt. One that ran out of time in the queue has none, so it goes with the newest.
-    const next = receipts.find(receipt => receipt.id > id && receipt.entry)?.entry ?? Infinity;
-    const end = async () => (await latestEntry(tx, item.id, to, entry => entry.id < next && shown(entry)))?.id;
+  const found: Pick<Result, 'reply' | 'lost'> = {};
+  const wanted = (entry: EntryRecord) => messages([entry]).length > 0;
+  let maxEntryId: EntryId | undefined;
+  // The newest first, since each kind keeps only that. What a prompt left ends where the next one begins.
+  for (const { id, entry: to, answer, reason } of receipts.toSorted((a, b) => (b.entry ?? Infinity) - (a.entry ?? Infinity))) {
+    const range = { minEntryId: to, maxEntryId, wanted };
+    if (to) maxEntryId = to - 1 as EntryId;
+    if (item.run.includes(id)) continue;
     if (to && answer) {
       // Pi counts a cut-off reply as an answer. The routine's own status does not.
-      const cut = !interactive && (await readAssistant(tx, answer)).cutoff;
-      // An answer that only asks a question is not shown itself. The result of its call is.
-      const reply = await tx.entry(answer);
-      item[cut ? 'lost' : 'reply'] = { to, entry: reply && shown(reply) ? answer : await end() ?? to };
-    } else if (reason !== 'aborted' || timeLimit) {
-      const entry = await end() ?? to;
-      if (entry) item.lost = { to: to ?? entry, entry };
+      const { assistant, cutoff } = await readAssistant(tx, answer);
+      const kind = cutoff && !interactive ? 'lost' : 'reply';
+      // The chat shows a question as the result of the call that asked it.
+      const called = assistant?.content.some(block => block.type === 'toolCall');
+      found[kind] ??= { to, entry: called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer };
+    } else if (!found.lost && (reason !== 'aborted' || timeLimit)) {
+      // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
+      const entry = (await latestEntry(tx, item.id, range))?.id ?? to;
+      if (entry) found.lost = { to: to ?? entry, entry };
     }
   }
+  Object.assign(item, found);
 }
 async function settleAll(tx: Tx) {
   const state = await tx.doc(UnreadResults);

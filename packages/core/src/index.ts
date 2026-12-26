@@ -1279,7 +1279,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     };
   }
   async function lastAttempt(tx: Tx, id: ConversationId, meta: Metadata, live: LiveState) {
-    return resumableTask(meta, live, await latestEntry(tx, id, live.runFailure?.first));
+    return resumableTask(meta, live, await latestEntry(tx, id, { minEntryId: live.runFailure?.first }));
   }
   async function submit(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions = {}) {
     if (requestId.startsWith('question:')) throw new RuntimeError(400, 'Reserved question request ID.');
