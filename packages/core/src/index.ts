@@ -1328,6 +1328,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const model = submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
           await dismissResult(tx, conv.id);
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
+          // It joins the reply, or gets a run of its own if the model has just finished.
+          await expectResult(tx, conv.id, id);
           // Pi drops the text of an input that it withdraws when the run fails.
           meta.steers = [...meta.steers ?? [], { id, text }];
           const inputs = meta.interactive.questionInputs;

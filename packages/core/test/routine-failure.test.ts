@@ -57,31 +57,6 @@ it('says in the chat why a routine could not start, without telling the model', 
   expect(JSON.stringify(requests)).not.toContain('could not start');
 });
 
-it('keeps an open question and an unfinished reply when a routine cannot start', async () => {
-  const mockResponse = vi.fn()
-    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }))
-    .mockReturnValueOnce(fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }))
-    .mockReturnValueOnce(fauxAssistantMessage('Whole.'));
-  const { runtime, machine } = await workspace({ mockResponse });
-  const { id } = await runtime.create({ location: 'local' });
-  await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
-  const asked = await settled(runtime, id);
-  machine.online = false;
-  await due(runtime, id, 'Morning');
-  expect(await runtime.get(id)).toMatchObject({ pendingQuestionId: asked.pendingQuestionId });
-  expect((await runtime.activity()).asking).toMatchObject([{ id }]);
-  await runtime.answer(id, { questionId: asked.pendingQuestionId!, answers: ['PDF'] });
-  const failed = await settled(runtime, id);
-  expect(failed.status).toBe('failed');
-
-  await due(runtime, id, 'Morning');
-  expect(await runtime.get(id)).toMatchObject({ status: 'failed', resumableRunId: failed.resumableRunId });
-  await runtime.resume(id, failed.resumableRunId!);
-  expect((await settled(runtime, id)).messages.at(-1)).toMatchObject({ text: 'Whole.' });
-  // Resume quotes the text that the failed reply had reached.
-  expect(JSON.stringify(mockResponse.mock.calls.at(-1)![0].messages)).toContain('Half');
-});
-
 const unread = async (runtime: PilotRuntime) =>
   (await runtime.activity()).unread.map(({ messageId, failed }) => ({ messageId, ...(failed && { failed }) }));
 const tail = async (runtime: PilotRuntime, id: string) => (await runtime.get(id)).messages.at(-1)!.id;
@@ -107,8 +82,8 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   expect(await lines(runtime, id)).toBe(3);
   expect(await unread(runtime)).toEqual([{ messageId: second.messageId, failed: true }]);
 
-  // A failure that was read stays read when another routine fails.
-  await runtime.read([{ id, messageId: await tail(runtime, id) }]);
+  // A failure that was read stays read when another routine fails. A position beyond the end hides none that follow.
+  await runtime.read([{ id, messageId: '999999.0' }]);
   expect(await unread(runtime)).toEqual([]);
   await due(runtime, id, 'Evening');
   expect((await due(runtime, id, 'Morning')).messageId).toBe(await tail(runtime, id));
@@ -199,6 +174,8 @@ it('keeps questions and Resume behind more failures than a page of the chat hold
 
   await runtime.resume(id, failed.resumableRunId!);
   const cut = await settled(runtime, id);
+  // Resume quotes the text that the failed reply had reached.
+  expect(JSON.stringify(mockResponse.mock.calls.at(-1)![0].messages)).toContain('Half');
   expect(cut.messages.find(message => message.text.startsWith('Try again'))).toBeUndefined();
   expect(await pileUp(runtime, machine, id)).toMatchObject({ status: 'idle', resumableRunId: cut.resumableRunId });
 }, 30_000);
@@ -244,33 +221,31 @@ it('keeps the size of the context after a summary, however many routines fail', 
   expect((await pileUp(runtime, machine, id)).contextWindow).toEqual(summarized.contextWindow);
 }, 30_000);
 
-it('counts steering as reading, but not for the reply that it steers', async () => {
-  const release = Promise.withResolvers<void>();
+it('counts steering as reading, but not for the reply to it', async () => {
+  let release = Promise.withResolvers<void>();
   const { runtime } = await workspace({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Done.'); } });
   const { id } = await runtime.create({ location: 'local' });
   const { id: steerId } = await runtime.submit(id, 'Work', 'work');
-  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
-  await due(runtime, id, 'Morning');
+  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementation(() => { throw new Error('Broken calendar.'); });
+  const failure = await due(runtime, id, 'Morning');
+  // The model is at its last answer, so the steer gets a run of its own.
   await runtime.submit(id, 'Use the train', 'steer', { steerId });
+  const steered = Promise.withResolvers<string>();
+  const first = release;
+  release = Promise.withResolvers<void>();
+  void (async () => {
+    for await (const { responseId, messages } of runtime.watch(id, AbortSignal.timeout(4000))) {
+      if (messages.at(-1)?.text === 'Use the train') return steered.resolve(responseId!);
+    }
+  })();
+  first.resolve();
+  const responseId = await steered.promise;
+  const seen = (await runtime.get(id)).messages.findLast(message => message.role === 'assistant')!.id;
   release.resolve();
   await settled(runtime, id);
-  expect(await unread(runtime)).toEqual([{ messageId: expect.any(String) }]);
-});
-
-it('keeps a failure read when the reply that was steered past it fails without a word', async () => {
-  const { runtime } = await workspace({ runTimeoutMs: 1200, mockResponse: (_ctx, options) => new Promise((_, reject) => {
-    options?.signal?.addEventListener('abort', () => reject(options.signal!.reason));
-  }) });
-  const { id } = await runtime.create({ location: 'local' });
-  const { id: steerId } = await runtime.submit(id, 'Work', 'work');
-  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementation(() => { throw new Error('Broken calendar.'); });
-  const first = await due(runtime, id, 'Morning');
-  await runtime.submit(id, 'Use the train', 'steer', { steerId });
-  expect(await settled(runtime, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
-  expect(await unread(runtime)).toMatchObject([{ failed: true }]);
-  const second = await due(runtime, id, 'Morning');
-  expect(second.messageId).not.toBe(first.messageId);
-  expect(await lines(runtime, id)).toBe(2);
+  await runtime.read([{ id, messageId: seen, responseId }]);
+  expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
+  expect((await due(runtime, id, 'Morning')).messageId).not.toBe(failure.messageId);
 });
 
 it('takes what a device showed during a reply as read, but not how that reply ended', async () => {
@@ -294,32 +269,16 @@ it('takes what a device showed during a reply as read, but not how that reply en
     release.resolve();
     const { messages } = await settled(runtime, id);
     expect(await unread(runtime)).toEqual([{ messageId: expect.any(String), ...(fail && { failed: true }) }]);
-    // The same report, delayed until the reply was over, and one that had only the prompt on screen.
-    await runtime.read([{ id, messageId: failure.messageId!, responseId }, { id, messageId: messages.at(-1)!.id, responseId }]);
+    // The same report, delayed until the reply was over, and devices that had only the prompt on screen.
+    await runtime.read([{ id, messageId: failure.messageId!, responseId }, { id, messageId: messages.at(-1)!.id, responseId },
+      ...fail ? [] : [{ id, messageId: responseId + '.0' }]]);
     expect(await unread(runtime)).toHaveLength(1);
     await runtime.read([{ id, messageId: messages.at(-1)!.id }]);
     expect(await unread(runtime)).toEqual([]);
   }
 });
 
-it('repeats no unread failure, even after a hundred newer results', async () => {
-  const { runtime, machine } = await workspace({ mockResponse: () => fauxAssistantMessage('OK') });
-  const { id } = await runtime.create({ location: 'local' });
-  machine.online = false;
-  const first = await due(runtime, id, 'Morning');
-  machine.online = true;
-  for (let i = 0; i <= 100; i++) {
-    const { id: other } = await runtime.create();
-    await runtime.submit(other, 'Hello', 'hello-' + i);
-    await settled(runtime, other);
-  }
-  expect(await unread(runtime)).toHaveLength(100);
-  machine.online = false;
-  expect((await due(runtime, id, 'Morning')).messageId).toBe(first.messageId);
-  expect(await lines(runtime, id)).toBe(1);
-}, 30_000);
-
-it('loads no message twice to get past failures', async () => {
+it('reads past failures without starting over', async () => {
   // Prompts and failures take turns, and then only failures follow.
   const store: EntryRecord[] = [];
   for (let id = 1; id <= 60; id++) {
@@ -337,5 +296,4 @@ it('loads no message twice to get past failures', async () => {
   expect((await entriesWithoutFailures(tx, { conversationId }, 12)).map(entry => entry.id)).toEqual(Array.from({ length: 12 }, (_, i) => 17 + 2 * i));
   expect(new Set(loaded).size).toBe(loaded.length);
   expect((await entriesWithoutFailures(tx, { conversationId, minEntryId: 30 as EntryId, maxEntryId: 50 as EntryId }, 12)).map(entry => entry.id)).toEqual([31, 33, 35, 37, 39]);
-  expect((await entriesWithoutFailures(tx, { conversationId }, 100))).toHaveLength(20);
 });

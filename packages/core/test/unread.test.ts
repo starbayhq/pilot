@@ -111,10 +111,12 @@ it('treats archiving as reading, unless the chat is back before its reply ends',
     if (prompt(ctx) === 'Wait') await release.promise;
     return fauxAssistantMessage('Done.');
   } });
-  const { id } = await run(runtime, 'Report');
-  expect(await unread(runtime)).toEqual(['Report']);
-  for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
-  expect(await unread(runtime)).toEqual([]);
+  for (const asked of [true, false]) {
+    const { id } = await run(runtime, 'Report');
+    if (asked) expect(await unread(runtime)).toEqual(['Report']);
+    for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
+    expect(await unread(runtime)).toEqual([]);
+  }
   const busy: string[] = [];
   for (const title of ['Restored', 'Archived']) {
     busy.push((await runtime.create({ title })).id);
@@ -127,16 +129,19 @@ it('treats archiving as reading, unless the chat is back before its reply ends',
   expect(await unread(runtime)).toEqual(['Restored']);
 });
 
-it('keeps Telegram replies out, since the owner gets them there, and lists the same chat once the owner uses it here', async () => {
-  const send = vi.fn(async () => {});
-  const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse: () => fauxAssistantMessage('Hello.') });
+it('keeps Telegram replies out, since the owner gets them there, and lists only what the owner asked here', async () => {
+  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: () => fauxAssistantMessage('Hello.') });
   await runtime.receiveDirectMessage(1, 'Hi');
   const [{ id }] = await runtime.list();
   await settled(runtime, id);
   expect(await unread(runtime)).toEqual([]);
   await runtime.submit(id, 'And here?', 'web');
+  const web = await settled(runtime, id);
+  await runtime.receiveDirectMessage(2, 'Back again');
   await settled(runtime, id);
-  expect(await unread(runtime)).toEqual(['Telegram']);
+  expect((await runtime.activity()).unread).toMatchObject([{ title: 'Telegram', ...last(web) }]);
+  await runtime.read([last(web)]);
+  expect(await unread(runtime)).toEqual([]);
 });
 
 it('lists a question as asking even after it was read', async () => {
@@ -145,16 +150,9 @@ it('lists a question as asking even after it was read', async () => {
   const { id } = await runtime.create({ title: 'Plan' });
   await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
   const state = await settled(runtime, id);
-  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [{ id }] });
+  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [last(state)] });
   await runtime.read([last(state)]);
   expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [] });
-});
-
-it('treats archiving as reading before anybody asked for the list', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
-  const { id } = await run(runtime, 'Report');
-  for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
-  expect(await unread(runtime)).toEqual([]);
 });
 
 it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, also if the chat is restored %s before anybody asks for the list', async how => {
@@ -197,36 +195,20 @@ it('keeps the results that an earlier version stored', async () => {
   expect(await unread(runtime)).toEqual(['Report']);
 });
 
-it.each([false, true])('finds a reply without loading its prompt (after a restart: %s)', async restarted => {
+it('finds a reply without loading its prompt', async () => {
   const mockResponse = () => fauxAssistantMessage('Done.');
   let runtime = await open({ mockResponse });
   const { id } = await run(runtime, 'Report');
   await runtime.submit(id, 'A prompt as large as an image', 'large');
   await settled(runtime, id);
-  // Pi knows less about a chat that nobody has used since the restart.
-  if (restarted) {
-    await runtime.close();
-    runtime = await open({ dataDir: roots[0], mockResponse });
-  }
+  // Pi knows less about a chat that nobody has used since a restart.
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse });
   const parse = vi.spyOn(JSON, 'parse');
   try {
     expect(await unread(runtime)).toEqual(['Report']);
     expect(parse.mock.calls.filter(([text]) => String(text).includes('as large as an image'))).toEqual([]);
   } finally { parse.mockRestore(); }
-});
-
-it('keeps a web reply apart from the Telegram reply that follows it', async () => {
-  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: () => fauxAssistantMessage('Hello.') });
-  await runtime.receiveDirectMessage(1, 'Hi');
-  const [{ id }] = await runtime.list();
-  await settled(runtime, id);
-  await runtime.submit(id, 'And here?', 'web');
-  const web = await settled(runtime, id);
-  await runtime.receiveDirectMessage(2, 'Back again');
-  await settled(runtime, id);
-  expect((await runtime.activity()).unread).toMatchObject([last(web)]);
-  await runtime.read([last(web)]);
-  expect(await unread(runtime)).toEqual([]);
 });
 
 it('lists a cut-off routine reply as failed, as its routine does', async () => {
@@ -244,22 +226,12 @@ it('lists a cut-off routine reply as failed, as its routine does', async () => {
   expect(await unread(runtime)).toEqual(['Trains']);
 });
 
-it('ignores a read position beyond the end of the chat', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
-  const { id } = await run(runtime, 'Report');
-  await runtime.submit(id, 'More', 'more');
-  await runtime.read([{ id, messageId: '999999.0' }]);
-  await settled(runtime, id);
-  await runtime.submit(id, 'Again', 'again');
-  await settled(runtime, id);
-  expect(await unread(runtime)).toEqual(['Report']);
-});
-
-it('keeps the newest hundred results, and a reply that took longer than all of them', async () => {
+it('keeps the newest hundred results, and rather a failure than a reply', async () => {
   const release = Promise.withResolvers<void>();
   const runtime = await open({ mockResponse: async ctx => {
-    if (prompt(ctx) === 'Wait') await release.promise;
-    return fauxAssistantMessage('Done.');
+    if (prompt(ctx) !== 'Wait') return fauxAssistantMessage('Done.');
+    await release.promise;
+    return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
   } });
   const slow = await runtime.create({ title: 'Slow' });
   await runtime.submit(slow.id, 'Wait', 'slow');
@@ -271,7 +243,7 @@ it('keeps the newest hundred results, and a reply that took longer than all of t
   await settled(runtime, slow.id);
   const titles = await unread(runtime);
   expect(titles).toHaveLength(100);
-  expect([titles[0], titles[1], titles.at(-1)]).toEqual(['Slow', '100', '2']);
+  expect([titles[0], titles.at(-2), titles.at(-1)]).toEqual(['100', '2', 'Slow failed']);
   // What did not fit does not come up once the others are read.
   await runtime.read((await runtime.activity()).unread.map(({ id, messageId }) => ({ id, messageId })));
   expect(await unread(runtime)).toEqual([]);

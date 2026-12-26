@@ -1,16 +1,18 @@
 import { defineDoc, LiveDoc, type ConversationId, type EntryId, type SubmissionId, type Tx } from '@earendil-works/pi-durable';
-import { Chat, findEntry } from './chat.ts';
+import { Chat, findEntry, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
+/** How a run ended: the prompt `to` that it answers, and the reply `entry`, or the prompt again if there is none. */
+type Outcome = { to: EntryId; entry: EntryId };
 /**
  * A chat with something that the owner has not seen.
- * - `run`: the newest prompt, until somebody asks how it went. 0 for one that an earlier version stored without its ID.
- * - `reply`: the newest reply, and the prompt it answers.
- * - `lost`: the newest prompt that got no reply, or a routine's prompt whose reply was cut off.
+ * - `run`: the newest prompt or steer, until somebody asks how it went. 0 for one that an earlier version stored without its ID.
+ * - `reply`: the newest reply.
+ * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
  * - `failed`: the newest message about a routine that could not start. It has no run.
  */
-type Result = { id: ConversationId; run?: SubmissionId | 0; reply?: { to: EntryId; entry: EntryId }; lost?: EntryId; failed?: EntryId };
+type Result = { id: ConversationId; run?: SubmissionId | 0; reply?: Outcome; lost?: Outcome; failed?: EntryId };
 
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
 // restarted before the run ended.
@@ -19,15 +21,16 @@ const UnreadResults = defineDoc<{ chats: Result[] }>({
   // Version 1 left out `entry` while a run went on, and only knew where a result ends.
   migrate: ({ chats }) => ({
     chats: (chats as { id: ConversationId; entry?: EntryId; failed?: true }[]).map(({ id, entry, failed }) =>
-      ({ id, ...(entry === undefined ? { run: 0 as const } : failed ? { lost: entry } : { reply: { to: entry, entry } }) }))
+      ({ id, ...(entry === undefined ? { run: 0 as const } : { [failed ? 'lost' : 'reply']: { to: entry, entry } }) }))
   })
 });
-// Every browser polls the list. The oldest results leave it first.
+// Every browser polls the list. The oldest results leave it first, and replies before failures.
 const unreadLimit = 100;
 
 const row = (chats: Result[], id: ConversationId) => chats.find(item => item.id === id);
 /** Pi numbers entries in order, so the highest one is the newest. */
-const newest = ({ reply, lost, failed }: Result) => Math.max(reply?.entry ?? 0, lost ?? 0, failed ?? 0) as EntryId;
+const newest = ({ reply, lost, failed }: Result) => Math.max(reply?.entry ?? 0, lost?.entry ?? 0, failed ?? 0) as EntryId;
+const hasFailed = ({ lost, failed }: Result) => !!(lost || failed);
 
 /** Record how the newest run went once it has ended. A run that the owner stopped and one that ended in the archive add nothing. */
 async function settle(tx: Tx, item: Result) {
@@ -43,31 +46,35 @@ async function settle(tx: Tx, item: Result) {
     delete item.failed;
     return;
   }
-  // The receipt names the prompt and its answer, so nothing is loaded to find them. A prompt can hold images.
-  const receipt = run ? await tx.submission(run) : undefined;
-  const reason = live.runFailure?.reason ?? receipt?.reason;
+  const { runFailure } = live;
+  // The receipt names the prompt and its answer, so nothing is loaded to find them. A prompt can hold images. A steer that
+  // came too late for the reply it was meant for got a run of its own, and one that a failure withdrew has no entry.
+  const input = runFailure?.inputs[0] ?? run;
+  const receipt = input ? await tx.submission(input) : undefined;
+  const reason = runFailure?.reason ?? receipt?.reason;
   if (reason === 'aborted' && !timeLimit) return;
   const to = receipt?.entry ?? (await findEntry(tx, item.id, entry => messages([entry]).some(message => message.role !== 'system')))?.id;
   if (to === undefined) return;
-  const entry = receipt?.answer ?? to;
+  // The chat shows a question as the result of the call that asked it.
+  const entry = (!reason && interactive && interactive.asked && (await latestEntry(tx, item.id))?.id) || (receipt?.answer ?? to);
   // Pi counts a cut-off reply as an answer. The routine's own status does not.
-  if (reason || (!interactive && (await readAssistant(tx, entry)).cutoff)) item.lost = to;
-  else item.reply = { to, entry };
+  const lost = reason || (!interactive && (await readAssistant(tx, entry)).cutoff);
+  item[lost ? 'lost' : 'reply'] = { to, entry };
 }
 async function settleAll(tx: Tx) {
   const state = await tx.doc(UnreadResults);
   for (const item of state.chats) await settle(tx, item);
   const kept = state.chats.filter(item => item.run !== undefined || newest(item));
   const ended = kept.filter(item => item.run === undefined).sort((a, b) => newest(b) - newest(a));
-  const dropped = new Set(ended.splice(unreadLimit));
+  const dropped = new Set(ended.toSorted((a, b) => Number(hasFailed(b)) - Number(hasFailed(a))).slice(unreadLimit));
   if (kept.length < state.chats.length || dropped.size) state.chats = kept.filter(item => !dropped.has(item));
-  return ended;
+  return ended.filter(item => !dropped.has(item));
 }
 
 /** The results the owner has not seen yet, newest first. */
 export async function unreadResults(tx: Tx) {
   // The document is only valid within its transaction.
-  return (await settleAll(tx)).map(item => ({ id: item.id, entry: newest(item), failed: !!(item.lost || item.failed) }));
+  return (await settleAll(tx)).map(item => ({ id: item.id, entry: newest(item), failed: hasFailed(item) }));
 }
 
 /**
@@ -100,7 +107,7 @@ function list(chats: Result[], id: ConversationId, change: Omit<Result, 'id'>) {
   Object.assign(item, change);
   return chats;
 }
-/** Expect a result from a prompt. Its commit has called `closeResult` before. */
+/** Expect a result from a prompt or a steer. Its commit has called `closeResult` or `dismissResult` before. */
 export async function expectResult(tx: Tx, id: ConversationId, run: SubmissionId) {
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, { run });
@@ -132,8 +139,8 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
     const item = row(state.chats, id);
     if (item) {
       await settle(tx, item);
-      const seen = (prompt?: EntryId) => prompt !== undefined && prompt <= upTo && prompt < replying;
-      if (seen(item.reply?.to)) delete item.reply;
+      const seen = (outcome?: Outcome) => outcome && outcome.entry <= upTo && outcome.to < replying;
+      if (seen(item.reply)) delete item.reply;
       if (seen(item.lost)) delete item.lost;
       if (item.failed && item.failed <= upTo) delete item.failed;
       if (item.run === undefined && !newest(item)) state.chats = state.chats.filter(other => other.id !== id);
