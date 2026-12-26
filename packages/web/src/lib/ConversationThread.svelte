@@ -185,7 +185,8 @@
       return;
     }
     const active = document.activeElement;
-    const restoreFocus = active === document.body || (active === trigger && !(active instanceof HTMLTextAreaElement && active.value));
+    const typing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && active.value;
+    const restoreFocus = active === document.body || (active === trigger && !typing);
     if (target) {
       place!.scrollIntoView({ block: 'center' });
       owner.follow = followsTranscript(transcript);
