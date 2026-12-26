@@ -103,13 +103,21 @@ Hosted search (`pilot.web-search`) is enabled by default, including when you con
 
 Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. The built-in `pilot.clock` tool provides current UTC time for requests such as “the past 24 hours.” Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
+### Keep a chat off the web
+
+Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat.
+
+To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
+
+Two things stay as they are. The provider of your model still receives the chat, and a model that searches the web by itself keeps doing so. Shell commands on **This machine** or an **SSH machine** can still use the network after you approve them, or at once in YOLO mode. In Docker they have no network.
+
 ## Project access
 
 To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can then use projects under `<storage.data_dir>/projects/`. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
-In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** before sending the first message.
+In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** before sending the first message.
 
 To switch during a conversation, finish or stop the reply and any delegated tasks. Click the workspace name beside the chat title, choose a destination and click **Switch workspace**. Pilot keeps the conversation, draft and model, records the switch in the chat and resets approvals to manual. Files, background jobs and existing routines stay in their original workspace. The default for new chats stays the same.
 
