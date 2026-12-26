@@ -6,7 +6,7 @@ import { Drafts } from '../src/lib/drafts';
 import { createConversation, postMessage, type UploadProgress } from '../src/lib/message-delivery';
 
 const drafts = new Drafts();
-const settings = { model: 'test/first', thinkingLevel: null, yolo: false };
+const settings = { model: 'test/first', thinkingLevel: null, yolo: false, offline: false };
 const creation = { ...settings, requestId: 'lost', title: 'Original' };
 const draft = { text: 'Edited', attachments: [], creation };
 
@@ -150,9 +150,12 @@ it('never switches a recovered chat to another provider automatically', async ()
 
 it('keeps the original creation key when updating the recovered chat fails', async () => {
   drafts.set('', draft);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ id: 'chat', model: settings.model, messages: [] }))
-    .mockResolvedValueOnce(Response.json({}, { status: 400 })));
-  await expect(createConversation(drafts, draft, { ...settings, model: 'test/second' })).rejects.toMatchObject({ status: 400 });
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ id: 'chat', model: settings.model, messages: [] }))
+    .mockResolvedValueOnce(Response.json({}, { status: 400 }));
+  vi.stubGlobal('fetch', request);
+  await expect(createConversation(drafts, draft, { ...settings, offline: true })).rejects.toMatchObject({ status: 400 });
+  // The message must not go to the recovered chat while that still has web access.
+  expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ offline: true });
   expect(drafts.get('')?.creation).toEqual(creation);
   expect(drafts.has('chat')).toBe(false);
 });

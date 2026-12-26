@@ -178,10 +178,10 @@ export class ChatWorkspace {
 
   // Keep plain summaries and replace a row only when its metadata changes.
   remember(s: ConversationSummary) {
-    const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, project, location, workspaceUnavailable, workspaceRevision } = s;
+    const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision } = s;
     const row = this.byId.get(id);
     if (row && (row.workspaceRevision ?? 0) > (workspaceRevision ?? 0)) return;
-    const summary = { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, project, location, workspaceUnavailable, workspaceRevision };
+    const summary = { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision };
     if (!row) this.rows = [summary, ...this.rows].sort((a, b) => b.createdAt - a.createdAt);
     else if ((Object.keys(summary) as (keyof ConversationSummary)[]).some(key => summary[key] !== row[key])) {
       this.rows = this.rows.with(this.rows.indexOf(row), summary);
@@ -412,9 +412,22 @@ export class ChatWorkspace {
     () => { chat.connection = 'Disconnected'; this.error = 'Reload to use this server version.'; },
     () => void this.runtime.refreshAgent());
   }
-  workspaceChanged = async () => {
+  // Other tabs read the settings again.
+  #announceSettings() {
     try { localStorage.setItem(workspaceSettingsKey, crypto.randomUUID()); } catch { /* Storage is optional. */ }
+  }
+  workspaceChanged = async () => {
+    this.#announceSettings();
     await this.runtime.refreshAgent(true);
+  };
+
+  /** Start new chats in the workspace and project of this chat with the web access that this chat has. */
+  keepWebAccess = async () => {
+    const session = this.#session;
+    try {
+      await this.runtime.keepWebAccess();
+      this.#announceSettings();
+    } catch (cause) { if (session === this.#session) this.report(cause); }
   };
 
   chooseWorkspace = (location: WorkspaceChoice, project?: string) => {

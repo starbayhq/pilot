@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { obj, opt, str } from '@earendil-works/pi-schema';
@@ -802,6 +803,53 @@ test('starts new chats in YOLO mode by default and remembers a draft approval ov
     await expect(runtime).toHaveAccessibleName(/YOLO/);
     await send(page, '/new');
     await expect(runtime).not.toHaveAccessibleName(/YOLO/);
+  });
+});
+
+test('turns web access off for one chat, and by default for new chats in its project', async ({ page }) => {
+  const options = locationFixture();
+  const prefs = options.workspaceApproval.locations.settings();
+  prefs.enabled = ['local'];
+  prefs.defaultLocation = 'local';
+  const web = { online: true as const, name: 'test.web', tools: [defineTool({
+    name: 'look_up', description: 'Look something up.', parameters: obj({}), execute: async () => ({})
+  })] };
+  await withBrowserHost({
+    ...options, extensions: [...options.extensions, web],
+    mockResponse: ctx => fauxAssistantMessage(getCurrentTools(ctx.messages).some(tool => tool.name === 'look_up') ? 'I can search.' : 'I cannot search.')
+  }, async host => {
+    await openWorkspace(page, host);
+    const runtime = page.getByRole('button', { name: /^Runtime settings/ });
+    const access = page.getByRole('combobox', { name: /^Web access/ });
+    const close = page.getByRole('button', { name: 'Close runtime settings' });
+    const inProject = 'for new chats in This machine · pilot-scratch';
+    await runtime.click();
+    await expect(access).toHaveValue('on');
+    await expect(access).toHaveAccessibleDescription(/can send text from this chat to other services/);
+    await access.selectOption('off');
+    await expect(access).toHaveAccessibleDescription(/Shell commands can use the network once you approve them/);
+    await close.click();
+    await page.reload();
+    await send(page, 'Can you search?');
+    await expect(page.getByText('I cannot search.', { exact: true })).toBeVisible();
+    await expect(runtime).toHaveAccessibleName(/web access off/);
+
+    // The choice was for this chat alone, until the owner asks for more.
+    await send(page, '/new');
+    await expect(runtime).not.toHaveAccessibleName(/web access off/);
+    await page.goBack();
+    await runtime.click();
+    await page.getByRole('button', { name: 'Turn off ' + inProject }).click();
+    await expect(page.getByRole('button', { name: inProject })).toHaveCount(0);
+    await close.click();
+    await send(page, '/new');
+    await expect(runtime).toHaveAccessibleName(/web access off/);
+    await runtime.click();
+    await access.selectOption('on');
+    await expect(page.getByRole('button', { name: 'Turn on ' + inProject })).toBeVisible();
+    await close.click();
+    await send(page, 'Can you search now?');
+    await expect(page.getByText('I can search.', { exact: true })).toBeVisible();
   });
 });
 

@@ -34,7 +34,7 @@ export class Drafts extends SvelteMap<string, Draft> {
   readonly unsaved = new SvelteSet<string>();
 
   override set(id: string, draft: Draft) {
-    const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined);
+    const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined);
     if (!draft.text && !draft.attachments.length && !hasSettings) {
       this.delete(id);
       return this;

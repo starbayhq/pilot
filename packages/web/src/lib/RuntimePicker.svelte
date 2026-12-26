@@ -11,9 +11,13 @@
     { id: 'ask', name: 'Ask before edits and commands' },
     { id: 'yolo', name: 'YOLO in this chat' }
   ];
+  const webOptions = [
+    { id: 'on', name: 'On' },
+    { id: 'off', name: 'Off in this chat' }
+  ];
   let {
     agent, models, activeModel, model, thinkingLevel, disabled, chatGPT,
-    location, locations, workspaceUnavailable, project, selected, yolo, change, onopen
+    location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change, onopen
   }: {
     agent?: AgentInfo;
     models: ModelInfo[];
@@ -28,6 +32,10 @@
     project?: string;
     selected: string;
     yolo?: boolean;
+    offline: boolean;
+    /** New chats in this workspace and project start without web access. */
+    offlineByDefault: boolean;
+    keepWebAccess: () => Promise<void>;
     change: (patch: ConversationPatch) => Promise<void>;
     onopen: () => void;
   } = $props();
@@ -89,7 +97,7 @@
   ]);
   let thinkingName = $derived(thinkingLabel(thinkingLevel));
   let runtimeLabel = $derived(['Runtime settings', modelName,
-    destination || (project && 'project ' + project), levels.length > 0 && 'thinking ' + thinkingName, yolo && 'YOLO'].filter(Boolean).join(', '));
+    destination || (project && 'project ' + project), levels.length > 0 && 'thinking ' + thinkingName, yolo && 'YOLO', offline && 'web access off'].filter(Boolean).join(', '));
 
   export async function open(field: 'model' | 'thinking' = 'model') {
     if (disabled) return;
@@ -136,6 +144,7 @@
     <span class={['detail', { destination }]} title={destination || project}>{destination || project}</span>
   {/if}
   {#if yolo}<span class="yolo">YOLO</span>{/if}
+  {#if offline}<span class="offline">Web off</span>{/if}
   {#if levels.length}
     <span class="effort">{thinkingName}<span>{' effort'}</span></span>
   {/if}
@@ -214,6 +223,24 @@
       <p class="project-hint" id={panelId + '-local'}>YOLO skips approval for edits, commands and reads of hidden files. {localShellHint}</p>
     {/if}
   {/if}
+  {#if agent?.web || offline}
+    {@render field('Web access', offline ? 'off' : 'on', webOptions, id => change({ offline: id === 'off' }), false, panelId + '-web')}
+    <p class="project-hint" id={panelId + '-web'}>
+      {#if !offline}
+        Web search, page reading and connected tools can send text from this chat to other services.
+      {:else}
+        No web search, page reading or connected tools here or in delegated tasks. The model’s provider still receives the chat.
+        {#if hasWorkspace && location !== 'docker'}
+          Shell commands can use the network{yolo ? ', and YOLO runs them without asking.' : ' once you approve them.'}
+        {/if}
+      {/if}
+      {#if location && offline !== offlineByDefault}
+        <button type="button" class="keep" {disabled} onclick={keepWebAccess}>
+          {offline ? 'Turn off' : 'Turn on'} for new chats {hasWorkspace ? 'in ' + destination : 'without a workspace'}
+        </button>
+      {/if}
+    </p>
+  {/if}
   {#if activeModel?.provider === 'openai' && chatGPT}
     <p class="plan-usage">Using ChatGPT plan · <ChatGPTUsage/></p>
   {:else if activeModel?.provider === 'opencode-go'}
@@ -250,9 +277,11 @@
   .model { color:var(--pilot-foreground); font-weight:600; }
   .effort { white-space:nowrap; font-weight:400; }
   .effort::before { content:'·'; margin-inline-end:7px; }
-  .yolo {
-    flex:none; padding:1px 5px; border:1px solid var(--danger); border-radius:var(--radius-sm);
-    color:var(--danger); font-size:.7rem; font-weight:700; letter-spacing:.04em;
+  .yolo, .offline { flex:none; padding:1px 5px; border:1px solid; border-radius:var(--radius-sm); font-size:.7rem; }
+  .yolo { color:var(--danger); font-weight:700; letter-spacing:.04em; }
+  .keep {
+    display:block; min-height:var(--composer-control); padding:0; border:0; background:none; color:var(--accent-text);
+    font:inherit; text-align:left; text-decoration:underline; overflow-wrap:anywhere;
   }
   .runtime-panel {
     border-radius:var(--radius); width:min(22.5rem, calc(100vw - 2rem)); max-height:70dvh; padding:14px;

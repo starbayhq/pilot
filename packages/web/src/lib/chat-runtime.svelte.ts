@@ -1,4 +1,4 @@
-import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
+import { developmentProjectName, workspaceKey } from '@starbayhq/pilot-core/contracts';
 import type { AgentInfo, ConversationPatch, ModelInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import type { ProviderStatus } from './ChatGPTLogin.svelte';
 import type { TelegramStatus } from './TelegramSetup.svelte';
@@ -49,7 +49,10 @@ export class ChatRuntime {
     !this.unavailableReason && (this.location ? !!this.#projects : !!this.agent?.workspace)
     && (this.#settings.yolo ?? this.agent?.defaultYolo ?? false));
 
-  creationSettings = $derived({ ...this.#settings, yolo: !!this.yolo });
+  offlineByDefault = $derived(!!this.location && !!this.agent?.offline?.includes(workspaceKey(this.location, this.project)));
+  offline = $derived(this.#id ? !!this.row?.offline : this.#settings.offline ?? this.offlineByDefault);
+
+  creationSettings = $derived({ ...this.#settings, yolo: !!this.yolo, offline: this.offline });
 
   unsaved = $derived.by(() => this.#workspace.drafts.unsaved.has(this.#id));
   draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? { text: '', attachments: [] });
@@ -63,7 +66,7 @@ export class ChatRuntime {
   }
 
   clearCommand(command?: string) {
-    if (!this.#id && command !== '/new' && this.#settings.yolo !== undefined) {
+    if (!this.#id && command !== '/new' && (this.#settings.yolo !== undefined || this.#settings.offline !== undefined)) {
       this.updateDraft({ text: '', attachments: [] });
     } else this.#workspace.drafts.delete(this.#id);
   }
@@ -89,7 +92,7 @@ export class ChatRuntime {
       }
       this.#settings = { ...this.#settings, location: patch.location,
         project: patch.project ?? preferredProject(this.agent, patch.location),
-        yolo: this.#settings.yolo === false ? false : undefined };
+        yolo: this.#settings.yolo === false ? false : undefined, offline: this.#settings.offline || undefined };
     } else if (patch.model) {
       this.#pickedModel = true;
       this.#settings.thinkingLevel = this.#compatibleLevel(patch.model, this.thinkingLevel);
@@ -97,11 +100,20 @@ export class ChatRuntime {
     } else if (patch.thinkingLevel !== undefined) this.#settings.thinkingLevel = patch.thinkingLevel;
     else if (patch.project !== undefined) {
       this.#settings.project = patch.project;
+      // Web access that was turned on for one project says nothing about another.
+      this.#settings.offline ||= undefined;
       if (this.#projects?.projects?.includes(patch.project)) rememberProject(patch.project, this.location);
     } else if (patch.yolo !== undefined) this.#settings.yolo = patch.yolo;
-    if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || this.#workspace.drafts.has('')) {
+    else if (patch.offline !== undefined) this.#settings.offline = patch.offline;
+    if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
       this.updateDraft(this.draft);
     }
+  }
+
+  async keepWebAccess() {
+    const request = ++this.#agentRequest;
+    const agent = await api<AgentInfo>('settings/web-access', 'PUT', { location: this.location, project: this.project, offline: this.offline });
+    if (request === this.#agentRequest) this.agent = agent;
   }
 
   async refreshTelegram() {
@@ -151,7 +163,7 @@ export class ChatRuntime {
     const project = (sameLocation ? this.#settings.project : undefined) ?? preferredProject(agent, location);
     if (!sameLocation || project !== this.#settings.project) {
       this.#settings = { ...this.#settings, location, project,
-        yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined };
+        yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined, offline: this.#settings.offline || undefined };
       if (this.#workspace.drafts.has('')) this.updateDraft(this.draft);
     }
   }

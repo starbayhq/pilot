@@ -43,7 +43,7 @@ function needsNewRequest(error: ApiError, retry: boolean) {
 
 // A lost create reply must be retried with the original payload. A different
 // workspace needs a new request because its binding must be set at creation.
-export async function createConversation(drafts: Drafts, draft: Draft, settings: DraftSettings & { yolo: boolean },
+export async function createConversation(drafts: Drafts, draft: Draft, settings: DraftSettings & { yolo: boolean; offline: boolean },
   workspaceRevision?: number) {
   if (drafts.get('') !== draft) return;
   const text = draft.text.trim();
@@ -52,7 +52,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
   const creation = sameBinding ? attempt : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };
   const changed = creation.model !== settings.model || creation.thinkingLevel !== settings.thinkingLevel
-    || !!creation.yolo !== settings.yolo;
+    || !!creation.yolo !== settings.yolo || !!creation.offline !== settings.offline;
   // Text-only first sends can start generation on the create round trip. Save the
   // same key, digest and timezone before dispatch so a lost response is replayable.
   const direct = !draft.attachments.length && !changed && creation.yolo !== undefined;
@@ -88,10 +88,12 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
     snapshot = await sendRequest(sendTimeout, setupTimeoutMessage, signal =>
       api<ConversationSnapshot>('conversations', 'POST', creation, signal));
     if (drafts.get('') !== pending) return;
-    // Apply any model or approval changes made before retrying to the recovered chat.
-    if ((changed || snapshot.yolo && !settings.yolo) && !conflictWith(snapshot)) {
-      const patch = changed ? { model: settings.model, expectedModel: snapshot.model, thinkingLevel: settings.thinkingLevel, yolo: settings.yolo }
-        : { yolo: false };
+    // Apply any model, approval or web access changes made before retrying to the recovered chat.
+    const looser = snapshot.yolo && !settings.yolo || !snapshot.offline && settings.offline;
+    if ((changed || looser) && !conflictWith(snapshot)) {
+      const { model, thinkingLevel, yolo, offline } = settings;
+      const patch = changed ? { model, expectedModel: snapshot.model, thinkingLevel, yolo, offline }
+        : { ...(!yolo && { yolo }), ...(offline && { offline }) };
       const path = 'conversations/' + snapshot.id;
       snapshot = await sendRequest(sendTimeout, setupTimeoutMessage, signal =>
         api<ConversationSnapshot>(path, 'PATCH', { ...patch, workspaceRevision }, signal));

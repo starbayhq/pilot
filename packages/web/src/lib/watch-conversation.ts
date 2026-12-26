@@ -107,7 +107,7 @@ const summaryFields = {
   title: string, archived: boolean, pinnedAt: optional(index), model: string, createdAt: Number.isFinite,
   thinkingLevel: nullable(oneOf(...thinkingLevels)),
   project: optional(string), location: optional(oneOf(...workspaceLocations, 'none')),
-  workspaceRevision: optional(index), workspaceUnavailable: optional(flag), yolo: optional(flag)
+  workspaceRevision: optional(index), workspaceUnavailable: optional(flag), yolo: optional(flag), offline: optional(flag)
 };
 export const validSummary = shape(summaryFields);
 const steers = list(shape({ id: string, text: string }));

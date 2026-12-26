@@ -9,6 +9,8 @@ export type DraftAttachment =
 export type DraftSettings = Pick<ConversationSummary, 'model' | 'thinkingLevel' | 'project' | 'location'> & {
   /** Unset follows the workspace default. */
   yolo?: boolean;
+  /** No web access. Unset follows the default of the workspace and project. */
+  offline?: boolean;
 };
 export type Draft = {
   text: string; attachments: DraftAttachment[];

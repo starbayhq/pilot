@@ -50,7 +50,7 @@
   let { active, runtime, pending, question, busy, composingDisabled, controlsDisabled, report, change, error } = $derived(workspace);
   let { id: selected, current, running, archived: chatArchived, connection, delegations, loadingFiles } = $derived(active);
   let { draft, agent, models: catalog, model, thinkingLevel, activeModel, provider, location: workspaceChoice,
-    locations, project, yolo, unavailableReason, invalidProject, draftModelChanged } = $derived(runtime);
+    locations, project, yolo, offline, offlineByDefault, unavailableReason, invalidProject, draftModelChanged } = $derived(runtime);
   let usingChatGPTPlan = $derived(provider.connected && activeModel?.provider === 'openai');
   let steering = $derived(current?.steering);
   let undelivered = $derived(current?.undelivered);
@@ -312,7 +312,7 @@
         <RuntimePicker bind:this={runtimePicker} {agent} models={catalog} {activeModel} {model} {thinkingLevel} disabled={controlsDisabled}
           onopen={() => { if (provider.enabled) void runtime.refreshCatalog().catch(report); }}
           location={workspaceChoice === 'none' && !runtime.managed ? undefined : workspaceChoice} {locations} workspaceUnavailable={!!unavailableReason}
-          {project} {selected} {yolo} {change} chatGPT={provider.connected}/>
+          {project} {selected} {yolo} {offline} {offlineByDefault} keepWebAccess={workspace.keepWebAccess} {change} chatGPT={provider.connected}/>
         {#if !selected}{@render workspacePicker()}{/if}
         <div class="extension-actions">{@render children()}</div>
         <div class="send-controls">
