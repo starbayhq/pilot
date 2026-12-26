@@ -11,6 +11,7 @@ const { createServer, createRuntime, loadConfig } = vi.hoisted(() => ({
 vi.mock('node:http', async importOriginal => ({ ...await importOriginal<typeof import('node:http')>(), createServer }));
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(),
+  access: async () => {},
   mkdir: async () => {},
   realpath: async (path: string) => path,
   readFile: async () => '/'

@@ -28,10 +28,10 @@ export async function loadMcpConfig(path: string, names: readonly string[]): Pro
   if (names.some(name => !validMcpName(name))) throw new Error('Invalid MCP extension name. Use mcp.<server> in extensions.add or extensions.enabled with letters, digits, underscores or hyphens.');
   let source: string;
   try { source = await readFile(path, 'utf8'); }
-  catch { throw new Error('Could not read the file set in mcp.config.'); }
+  catch { throw new Error(`Could not read ${path}, the file set in mcp.config.`); }
   let json: unknown;
   try { json = JSON.parse(source); }
-  catch { throw new Error('The file set in mcp.config must contain valid JSON.'); }
+  catch { throw new Error(`${path}, the file set in mcp.config, must contain valid JSON.`); }
   if (!record(json) || !record(json.mcpServers)) throw new Error('mcp.config must contain an mcpServers object.');
   const entries = json.mcpServers;
   return names.flatMap(name => {

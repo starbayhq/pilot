@@ -67,6 +67,8 @@ it('trims config paths and names, rejects duplicate names and reports nested unk
   await expect(loadConfig(path)).rejects.toThrow(/extensions\.modules/);
   await writeFile(path, '[extensions.project_shell]\nimage = "local"\nvolume = "volume"\nextra = true');
   await expect(loadConfig(path)).rejects.toThrow(/extensions\.project_shell\.extra/);
+  await writeFile(path, '[runtime]\nopenai_model = "private');
+  await expect(loadConfig(path)).rejects.toThrow(/^Invalid TOML in .*settings\.toml, line 2, column \d+\.$/);
 });
 
 it('offers no tools under an empty allowlist', async () => {

@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { access, constants, mkdir, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { flushCompileCache } from 'node:module';
 import { join } from 'node:path';
@@ -52,6 +52,7 @@ export async function start(file?: ConfigFile) {
   const basePath = base.slice(0, -1);
   await mkdir(config.dataDir, { mode: 0o700, recursive: true });
   const data = await realpath(config.dataDir);
+  await access(data, constants.W_OK).catch(() => { throw new Error(`Pilot can’t write to ${data}. Check the permissions of this folder and whether its disk is read-only.`); });
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
   const extensionRoutes = new Map<string, ExtensionFetch>();
   let sandbox: CodemodeSandbox | undefined;

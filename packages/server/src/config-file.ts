@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { parse } from 'smol-toml';
+import { parse, type TomlError } from 'smol-toml';
 
 export type ConfigFile = { path: string; parsed: unknown };
 
@@ -23,7 +23,9 @@ export async function readConfigFile(filename = process.env.PILOT_CONFIG): Promi
   }
   try {
     return { path, parsed: parse(source) };
-  } catch {
-    throw new Error(`Invalid TOML in ${path}.`);
+  } catch (error) {
+    // The parser's message quotes the file, which can hold secrets.
+    const { line, column } = error as TomlError;
+    throw new Error(`Invalid TOML in ${path}, line ${line}, column ${column}.`);
   }
 }
