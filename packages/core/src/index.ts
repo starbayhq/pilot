@@ -1340,6 +1340,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const { expectedModel, offline, workspaceRevision, timezone } = options;
     return dispatch(id, response.content, response.requestId, { expectedModel, offline, workspaceRevision, timezone, allowQuestions: true }, response);
   }
+  // A send whose connection is lost goes on preparing its files. A retry gets the same result, whatever has changed since.
+  const sends = new Map<string, Promise<{ id: string; requestId: string; messageId?: string }>>();
   async function dispatch(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions, reply?: ReturnType<typeof questionReply>) {
     const { attachments = [], prepare, timezone, workspaceRevision, steerId } = options;
     validateRequestId(requestId);
@@ -1446,21 +1448,27 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       else if (steerId === undefined || !budgets.get(conv.id)?.timer) await checkRunDeadline(conv.id);
       return { ...result, entry: send.entry };
     }
-    for (;;) {
-      const result = await exclusive(admit);
-      if (result.id !== undefined) {
-        // A steer can acquire an entry later. Keep its original receipt stable across retries.
-        return { id: String(result.id), requestId, ...(snapshot && { snapshot }), ...(steerId === undefined && result.entry && { messageId: result.entry + '.0' }) };
-      }
-      // PDF extraction and rendering run outside the store transaction and the workspace admission lock.
-      // Pin the first admission even for clients that omit expectedModel or offline.
-      expectedModel = result.model;
-      offline ||= result.offline;
-      files = await result.prepare();
-      if (files.length !== attachmentIds.length || files.some((file, i) => file.id !== attachmentIds[i])) {
-        throw new Error('Prepared uploads differ from the originals.');
+    async function deliver() {
+      for (;;) {
+        const result = await exclusive(admit);
+        if (result.id !== undefined) {
+          // A steer can acquire an entry later. Keep its original receipt stable across retries.
+          return { id: String(result.id), requestId, ...(steerId === undefined && result.entry && { messageId: result.entry + '.0' }) };
+        }
+        // PDF extraction and rendering run outside the store transaction and the workspace admission lock.
+        // Pin the first admission even for clients that omit expectedModel or offline.
+        expectedModel = result.model;
+        offline ||= result.offline;
+        files = await result.prepare();
+        if (files.length !== attachmentIds.length || files.some((file, i) => file.id !== attachmentIds[i])) {
+          throw new Error('Prepared uploads differ from the originals.');
+        }
       }
     }
+    const key = JSON.stringify([typeof chat === 'string' ? chat : String(chat.id), requestId, text, attachments]);
+    const receipt = sends.get(key) ?? deliver().finally(() => sends.delete(key));
+    sends.set(key, receipt);
+    return { ...await receipt, ...(snapshot && { snapshot }) };
   }
   async function resume(id: string, runId: string, options: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
     validateRunId(runId);

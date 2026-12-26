@@ -138,6 +138,19 @@ it('changes web access only between replies and delegated tasks, and keeps it ac
     await runtime.configure(id, { offline: false });
     return [{ id: 'pdf', name: 'Private.pdf', mimeType: 'application/pdf', parts: [{ type: 'text', text: 'Private' }] }];
   } })).rejects.toMatchObject(refused);
+  await runtime.configure(id, { offline: true });
+  // A retry while Pilot still prepares the file waits for that send, whatever has changed by then.
+  const parts = [{ type: 'text' as const, text: 'Private' }], retries: unknown[] = [];
+  const sent = await runtime.submit(id, '', 'retried', { attachments: ['pdf'], async prepare() {
+    await runtime.configure(id, { offline: false });
+    retries.push(runtime.submit(id, '', 'retried', { attachments: ['pdf'], offline: true }));
+    await runtime.configure(id, { offline: true });
+    return [{ id: 'pdf', name: 'Private.pdf', mimeType: 'application/pdf', parts }];
+  } });
+  expect(await Promise.all(retries)).toEqual([sent]);
+  await runtime.stop(id);
+  await finished(runtime, id);
+  await runtime.configure(id, { offline: false });
   await runtime.submit(id, 'delegate', 'delegate');
   await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
   await expect(runtime.configure(id, { offline: true })).rejects.toThrow('Finish or cancel all delegated tasks before changing web access.');
