@@ -1448,7 +1448,7 @@ it('notifies only for the scheduled answer after retained follow-ups and a resta
   await runtime.close();
 
   using opening = vi.spyOn(Harness, 'open');
-  await open({ clock, dataDir: roots[0], routineNotifier, extensions: [extension], mockResponse: ctx => {
+  const reopened = await open({ clock, dataDir: roots[0], routineNotifier, extensions: [extension], mockResponse: ctx => {
     const input = inputText(ctx.messages.findLast(m => m.role === 'user'));
     scheduled = input === 'Scheduled';
     return fauxAssistantMessage('Reply to ' + input);
@@ -1461,8 +1461,10 @@ it('notifies only for the scheduled answer after retained follow-ups and a resta
       expect(tasks.find(t => t.record.kind === 'pilot.routine-notification')?.record.state.status).toBe('waiting');
     });
     expect(routineNotifier.send).not.toHaveBeenCalled();
+    expect((await reopened.activity()).unread).toEqual([]);
   } finally { release.resolve(); }
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
+  expect((await reopened.activity()).unread).toMatchObject([{ id }]);
   expect(routineNotifier.send.mock.calls[0][0]).toMatchObject({
     name: 'Due', scheduledAt: routine.nextRunAt, status: 'completed', detail: 'Reply to Scheduled', startedAt: expect.any(Number)
   });

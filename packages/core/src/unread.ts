@@ -36,6 +36,8 @@ const hasFailed = ({ lost, failed }: Result) => !!(lost || failed);
 async function settle(tx: Tx, item: Result) {
   if (!item.run.length) return;
   const { run } = await tx.doc(LiveDoc, item.id);
+  // The answer is saved, but the chat is still working.
+  if (run?.afterRun) return;
   const receipts: SubmissionRecord[] = [];
   for (const id of item.run) {
     const receipt = await tx.submission(id);
