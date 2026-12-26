@@ -52,13 +52,14 @@ export function createWorkers(options: {
     if (published) w.artifacts = published;
     const slots = await tx.doc(Slots);
     slots.owners = slots.owners.filter(id => id !== w.owner);
-    // Once that reply is over, nobody collects the result. The chat says that there is one.
-    if (status !== 'stopped' && !(await tx.doc(LiveDoc, parent)).run?.inputs.includes(w.askedBy!)) {
+    // A signal reads its task first, which Pi refuses once this commit has written anything.
+    const waiters = await Promise.all((w.waiters ?? []).map(waiter => tx.signal(waiter, Changed, key(w), {})));
+    delete w.waiters;
+    // Once that reply is over, nobody collects the result unless a later one waits for it. The chat says that there is one.
+    if (status !== 'stopped' && !waiters.includes('delivered') && !(await tx.doc(LiveDoc, parent)).run?.inputs.includes(w.askedBy!)) {
       const failure = status === 'failed' && { failed: true as const };
       await addResult(tx, parent, async () => ({ to: 0, entry: (await tx.appendEntry(DelegationEnd, parent, { data: { title: w.title, ...failure } })).id, ...failure }));
     }
-    for (const waiter of w.waiters ?? []) await tx.signal(waiter, Changed, key(w), {});
-    delete w.waiters;
     return { status: 'sleeping', signals: [Changed.key('next-' + key(w))], checkpoint: { phase: 'start' } } as const;
   }
   // Conversation ownership lets children survive a stopped parent response or a disconnected browser.

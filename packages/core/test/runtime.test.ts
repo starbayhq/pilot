@@ -4045,6 +4045,8 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
   const done = await settled(runtime, parent.id);
   expect(done.delegations?.[0]?.status).toBe('completed');
   expect(done.messages.at(-1)?.text).toContain('completed');
+  // The reply that waited has the result, so the chat needs no line about it.
+  expect(done.messages.filter(m => m.role === 'system')).toEqual([]);
   expect(calls).toEqual(['compile']);
 
   await runtime.submit(parent.id, 'follow up', 'continue');
