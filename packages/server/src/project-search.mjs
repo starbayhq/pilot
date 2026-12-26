@@ -30,16 +30,36 @@ function bracket(glob, start) {
 }
 
 /** `*` and `?` stay within one path segment. */
-function globSource(glob) {
-  let source = '';
+function globSource(glob, alternative = 0) {
+  let source = '', star, directories;
+  // Between two stars in a name, keep the first match. The next star can take
+  // any extra characters. The same holds for `**/` and whole directories.
+  // A lookahead captures that shortest match without allowing backtracking into it.
+  function takeFirst(from, at) {
+    if (from === undefined) return;
+    const name = `s${alternative}_${at}`; // Brace alternatives share one RegExp.
+    source = source.slice(0, from) + `(?=(?<${name}>${source.slice(from)}))\\k<${name}>`;
+  }
+
   for (let i = 0; i < glob.length; i++) {
     const char = glob[i];
     if (char === '*') {
       const start = i, segment = i === 0 || glob[i - 1] === '/';
       while (glob[i + 1] === '*') i++;
-      if (i === start + 1 && segment && glob[i + 1] === '/') { source += '(?:.*/)?'; i++; }
-      else source += i === start + 1 && segment && i + 1 === glob.length ? '.*' : '[^/]*';
-    } else if (char === '?') source += '[^/]';
+      if (i === start + 1 && segment && glob[i + 1] === '/') {
+        takeFirst(directories, i);
+        directories = source.length;
+        star = undefined;
+        source += '(?:.*?/)??';
+        i++;
+      } else if (i === start + 1 && segment && i + 1 === glob.length) source += '.*';
+      else {
+        takeFirst(star, i);
+        star = source.length;
+        source += '[^/]*?';
+      }
+    } else if (char === '/') { star = undefined; source += '/'; }
+    else if (char === '?') source += '[^/]';
     else if (char === '[') {
       const found = bracket(glob, i);
       if (!found) throw new Error('This glob has a [ without its ].');

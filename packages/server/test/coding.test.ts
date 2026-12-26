@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
-import { projectSearch } from '../src/coding-search.ts';
+import { projectSearch, searchWorker } from '../src/coding-search.ts';
 
 let root: string;
 let project: string;
@@ -138,6 +139,15 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   expect(results[1].text.trim().split('\n')).toEqual([
     'visible.txt:1:test value 42', 'visible.txt:2:' + long.slice(0, 300) + '…', 'visible.txt:3:test value 46'
   ]);
+});
+
+it('handles many stars in an ignore rule without trying every way to divide the name', async () => {
+  const name = 'a'.repeat(60);
+  await writeFile(join(project, '.gitignore'), 'a*'.repeat(12) + 'b\n');
+  for (const file of [name, name + 'b']) await writeFile(join(project, file), '');
+  const result = execFileSync(process.execPath, [fileURLToPath(searchWorker), '{"mode":"find","glob":"*"}'],
+    { cwd: project, encoding: 'utf8', timeout: 5000 });
+  expect(JSON.parse(result).text).toBe(name);
 });
 
 it('shows the match in a clipped UTF-8 line and marks only confirmed overflows', async () => {
