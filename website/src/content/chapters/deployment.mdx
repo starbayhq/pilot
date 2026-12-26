@@ -81,7 +81,7 @@ Those locations keep the application, configuration, and <Term id="data-director
 
 `ProtectSystem=strict` makes the filesystem mostly read-only to the service. `StateDirectory` and `CacheDirectory` give it writable private locations for state and compile cache. `PrivateTmp` separates its temporary paths and `ProtectHome=true` hides home directories and `/run/user`. That last setting matters if you later give the service access to a rootless Docker socket. <Source file="deploy/linux/pilot.service" /> <Source file="docs/deployment.md" />
 
-`NoNewPrivileges` prevents gaining privileges through exec, and `RestrictSUIDSGID` restricts setting the set-user-ID and set-group-ID bits on files. The other directives restrict access to kernel settings, modules, logs and control groups, and lock the process execution personality. The service still has the privileges of its account and any engine or remote development account you connect. Node handles SIGTERM by stopping HTTP and closing its runtime. The unit sets an outer stop timeout of 30 seconds. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/host.ts" /> <Source file="docs/deployment.md" />
+`NoNewPrivileges` prevents gaining privileges through exec, and `RestrictSUIDSGID` restricts setting the set-user-ID and set-group-ID bits on files. The other directives restrict access to kernel settings, modules, logs and control groups, and lock the process execution personality. The service still has the privileges of its account and any engine or remote development account you connect. On SIGTERM, Node stops HTTP, gives running work up to 15 seconds to finish and closes its runtime. If that takes longer than 28 seconds in total it exits anyway, just before the unit’s stop timeout of 30 seconds. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/host.ts" /> <Source file="docs/deployment.md" />
 
 </DeepDive>
 
@@ -133,7 +133,7 @@ Pilot allows the listener’s host for health checks. A browser write opened at 
 
 ## Check both sides before enrolling a passkey
 
-Use the supplied Caddyfile with your hostname for a fresh Caddy installation. On a server with an existing Caddyfile, merge the site or add both the `@pilot` matcher and its `handle` block to the existing site. Preserve the other sites and the existing fallback. Validate the Caddy config, reload Caddy, then run `sudo systemctl enable --now pilot`. Put only mutually trusted apps on that origin. [The security model](/handbook/the-security-model/) explains why a second path on the hostname shares the browser boundary. <Source file="docs/deployment.md" />
+Use the supplied Caddyfile with your hostname for a fresh Caddy installation. On a server with an existing Caddyfile, merge the site or add both the `@pilot` matcher and its `handle` block to the existing site. Preserve the other sites and the existing fallback. Validate the Caddy config, reload Caddy, then run `sudo systemctl enable --now pilot`. Put only mutually trusted apps on that origin. Browsers ignore the port when they send a cookie, so a service on another port of the hostname can receive Pilot’s session cookie too. If you don’t trust every service there, give Pilot its own hostname. [The security model](/handbook/the-security-model/) explains why a second path on the hostname shares the browser boundary. <Source file="docs/deployment.md" />
 
 <Callout type="try" title="Check the listener and the proxy separately">
 
@@ -160,7 +160,7 @@ On Android, open that HTTPS URL and choose **Install** in the browser menu, some
 
 The signed-in owner enables each project <Term id="workspace-location">location</Term> in **Settings → Workspace**. Without saved settings all locations start off, even on an existing installation. The SSH and Docker tables are mutually exclusive. Either location can be enabled alongside the local one. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-**This machine.** Enable it and choose **Save changes**. In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can access the chat database and saved model login. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
+**This machine.** Enable it and choose **Save changes**. In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can read the chat database, the saved model login, and the API keys and tokens the service loads. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
 
 With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash`. Use **Workspace** in the composer to select **This machine** and a project. Ask for `pwd` to check the folder. <Source file="docs/deployment.md" /> <Source file="packages/core/src/index.ts" />
 
@@ -216,7 +216,7 @@ If a lookup fails, the tool result names the service that could not be reached o
 
 For a UI-only change on a running server, rebuild just the client with the deployed base path, for example `pnpm --filter @starbayhq/pilot-web build --base=/ai/`, then reload the page. Stop Pilot before a full build. A running process can still need files that a rebuild replaces. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
 
-Choose the release tag or revision you intend to run. Stop Pilot before backing up its data directory or replacing the checkout. Back up `/etc/pilot/` separately with the same private access as the store. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers which files to copy. Keep that backup to restore if you return to the previous release. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
+Choose the release tag or revision you intend to run. Stop Pilot before backing up its data directory or replacing the checkout, and wait for the process to exit. Back up `/etc/pilot/` separately with the same private access as the store. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers which files to copy. Keep that backup to restore if you return to the previous release. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
 
 Update the checkout, run `pnpm install --frozen-lockfile` and rebuild both packages with `pnpm build --base=/ai/` for this example. If the unit changed, install it again and reload systemd. Start Pilot against the same data directory, repeat both health checks, and read the version in the journal’s `ready` event. <Source file="docs/deployment.md" /> <Source file="packages/server/src/host.ts" />
 

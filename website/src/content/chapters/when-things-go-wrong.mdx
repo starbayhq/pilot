@@ -11,7 +11,7 @@ export const resumeFlow = {
     { from: 'core', to: 'disk', label: 'Save input', kind: 'store', title: 'Pilot records the input and deadline', body: 'Core saves the accepted input and the deadline together in `durable.sqlite`.' },
     { from: 'http', to: 'tab', label: '202', kind: 'reply', title: 'The host returns a receipt', body: 'The receipt identifies the accepted input. The conversation stream carries the outcome separately.' },
     { from: 'core', to: 'disk', label: 'Mark timeout', kind: 'store', title: 'The deadline runs out', body: 'Core saves the time-limit marker, then requests the abort.' },
-    { from: 'http', to: 'tab', label: 'Failed view', kind: 'event', title: 'The chat offers another attempt', body: 'In this unarchived main chat, the snapshot carries the time-limit error and the ID of the aborted run. The tab shows **Resume response**.' },
+    { from: 'http', to: 'tab', label: 'Failed view', kind: 'event', title: 'The chat offers another attempt', body: 'In this unarchived main chat, the snapshot carries the time-limit error and the ID of the aborted run. The tab shows **Resume response**, or **Try again** if the run left no text or tool result.' },
     { from: 'tab', to: 'http', label: 'Resume', title: 'You choose Resume response', body: 'The tab sends the snapshot’s `resumableRunId` as `runId` and the selected model as `expectedModel`. Your current composer draft stays where it is.' },
     { from: 'http', to: 'core', label: 'Continue', title: 'Core checks the model and the run ID', body: 'Core looks for a prior resume receipt. For a fresh request it checks that the model still matches and that the run can continue.' },
     { from: 'core', to: 'disk', label: 'New run', kind: 'store', title: 'Core saves a continuation', body: 'The next run gets a fresh deadline and round count. Its prompt points to the saved conversation and tool results.' },
@@ -55,7 +55,7 @@ You press Send and an alert appears above the composer. A few minutes later, in 
 <Learn>
 
 - Tell a refused request from an ended run or a failed tool call.
-- Retry an unconfirmed send and recognize the outcomes that offer Resume response.
+- Retry an unconfirmed send and continue a reply that stopped, failed or ended early.
 - Read the host’s logs and restore a stopped copy of its data directory.
 
 </Learn>
@@ -72,13 +72,13 @@ You press Send and an alert appears above the composer. A few minutes later, in 
     rows={[
       { label: 'What arrives', cells: { request: 'An HTTP error status and message', run: 'A conversation snapshot with the run outcome', tool: 'A failed tool result in the transcript' } },
       { label: 'Where to look', cells: { request: 'The alert or sign-in screen', run: 'The status and alert above the composer', tool: 'The tool activity row' } },
-      { label: 'What to do', cells: { request: 'Address the message and retry the same send if delivery is uncertain', run: 'Use **Resume response** when the chat offers it', tool: 'Open the result to inspect the reported failure' } }
+      { label: 'What to do', cells: { request: 'Address the message and retry the same send if delivery is uncertain', run: 'Follow the step in the alert, then use **Resume response** or **Try again**', tool: 'Open the result to inspect the reported failure' } }
     ]} />
 </Figure>
 
 Start with Send. The browser asks the <Term id="host">host</Term> to accept your input. A refusal comes back on that request, with a status such as `409` and a message such as “This conversation is already running.” If the connection drops, the browser may have no status at all. Your message may still have arrived even if the tab says “Could not reach Pilot.” <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/core/src/index.ts" />
 
-Once the host accepts your input, the outcome comes through the conversation snapshot, the current view the server sends to the tab. An accepted request can therefore have a successful HTTP reply and still leave you looking at a failed run. Read the alert above the composer for the run error, or the status line for **Response stopped**. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+Once the host accepts your input, the outcome comes through the conversation snapshot, the current view the server sends to the tab. Read the alert above the composer for the run error and what to do next, or the status line for **Response stopped**. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 <Aside>
 
@@ -86,17 +86,18 @@ Once the host accepts your input, the outcome comes through the conversation sna
 
 </Aside>
 
-A failed tool result belongs to the transcript. Open the activity row and read the output. For example, a denied workspace action gives the model a failure it can respond to, and a failed command can provide enough detail for the model to change its approach. The failed row can stay visible even after the agent writes an answer. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/web/src/lib/ChatEntry.svelte" />
+A failed tool result belongs to the transcript. Open the activity row and read the output. For example, a denied workspace action gives the model a failure it can respond to. The failed row can stay visible even after the agent writes an answer. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/web/src/lib/ChatEntry.svelte" />
+
+“The tool did not stop in time.” means a tool was still busy 10 seconds after Stop or the time limit. The reply ended without it, but its work may go on, so check the result yourself. <Source file="packages/core/src/index.ts" />
 
 If a saved chat’s <Term id="workspace-location">location</Term> is disabled or unavailable, the composer says “Restore access in Settings or switch workspaces beside the chat title.” You can still read and send messages. To work elsewhere, [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) in the idle chat. For a new chat, the browser blocks Send until your choice is available. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
-Open **Settings → Workspace** and re-enable the original location if it was turned off. For **This machine**, that gives approved commands the service user’s access, including to the chat database and saved model login. If an enabled location shows **Unavailable**, fix the cause and use **Retry connection**. The chat regains access if the project identity still matches. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
+Open **Settings → Workspace** and re-enable the original location if it was turned off. For **This machine**, that gives approved commands the service user’s access. If an enabled location shows **Unavailable**, fix the cause and use **Retry connection**. The chat regains access if the project identity still matches. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
-If a package download fails in **Docker**, check the hint shown in Runtime and Settings → Workspace, “Shell commands run without network access.” Optional web tools can look up documentation while the shell stays offline. <Source file="packages/web/src/lib/workspace-choice.ts" /> <Source file="packages/server/src/project-shell.ts" />
 
 <Callout type="key" title="Match the action to the failure">
 
-Retry Send to settle delivery of your input. Use **Resume response** to continue work on an input the chat already has.
+Retry Send to settle delivery of your input. Use **Resume response** or **Try again** to continue work on an input the chat already has.
 
 </Callout>
 
@@ -116,11 +117,11 @@ Retry Send to settle delivery of your input. Use **Resume response** to continue
 | 429 | The host has reached its concurrent run, attachment preparation, passkey flow or passkey verification limit. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/passkeys.ts" /> |
 | 499 | A request the client abandoned, when the handler catches the abort. <Source file="packages/server/src/app.ts" /> |
 | 500 | An unexpected exception or failure to confirm local removal of ChatGPT credentials. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/provider-login.ts" /> |
-| 503 | Core is closing, a development project could not be opened or OpenCode Go usage could not be checked. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/api-models.ts" /> |
+| 503 | Pilot is shutting down, a development project could not be opened or OpenCode Go usage could not be checked. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/api-models.ts" /> |
 
 `submission_conflict` can mean a changed model, an answered question or a cancelled correction. Review the chat before trying again. `workspace_revision_conflict` means the <Term id="workspace-revision">workspace revision</Term> changed. `routine_revision_conflict` means you need to reopen the routine. Creating a routine also checks the model and workspace you saw. <Source file="packages/core/src/chat.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
-In an existing chat, a 409 on a fresh attempt normally clears its request ID and keeps the draft. On an unchanged retry of an unconfirmed send, only `workspace_revision_conflict` and `submission_conflict` clear that ID. A busy chat can still accept the original request later. <Source file="packages/web/src/lib/message-delivery.ts" />
+In an existing chat, a 409 on a fresh attempt normally clears its request ID and keeps the draft. On an unchanged retry of an unconfirmed send, only `workspace_revision_conflict` and `submission_conflict` clear that ID. A busy chat can still accept the original request later. The browser waits 30 seconds for a text send, and another 20 seconds per image or PDF. Uploads get 30 seconds plus a second per 40 KiB in the batch. <Source file="packages/web/src/lib/message-delivery.ts" />
 
 For the errors attached to each operation, see [The HTTP API at a glance](/handbook/http-api/). A ChatGPT sign-in can also fail after the host accepted the request. `loginFailure()` chooses one of six fixed messages. A sign-in attempt expires after ten minutes. If only the code expired, try the saved connection again. If the account doesn’t match, choose a different account. For a busy port 1455, finish the other sign-in first. <Source file="packages/server/src/provider-login.ts" />
 
@@ -134,11 +135,11 @@ If you see “Delivery is unconfirmed”, check the chat before trying again. Fo
 
 An unchanged retry in a saved chat keeps the request ID, model, workspace revision, time zone and the reply you were steering. If another tab switched models, look for “Confirm the model for this draft.” Check the name before you accept. If the model is unavailable, use **Choose a model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/message-delivery.ts" />
 
-After an unconfirmed text-only first Send, changing the message, adding a file or changing the chat settings triggers a warning. The original message may already have arrived. Sending again after the warning starts a separate chat. <Source file="packages/web/src/lib/message-delivery.ts" />
+After an unconfirmed text-only first Send, any change triggers a warning, because the original may have arrived. Sending again starts a separate chat. <Source file="packages/web/src/lib/message-delivery.ts" />
 
 <Callout type="gotcha" title="Sign-in is a different failure path">
 
-After a restart, a protected request can return 401 because the <Term id="browser-session">browser session</Term> lived in server memory. The workspace locks and clears its drafts. A wrong token at sign-in leaves the form open for another try. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" />
+After a restart, a protected request can return 401 because the <Term id="browser-session">browser session</Term> lived in server memory. The workspace locks. Sign in again in the same tab to find your drafts. A wrong token at sign-in leaves the form open for another try. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" />
 
 </Callout>
 
@@ -146,21 +147,20 @@ After a restart, a protected request can return 401 because the <Term id="browse
   <Walkthrough id="resume-after-timeout" title="Two paths to Resume response" lanes={resumeFlow.lanes} scenarios={resumeScenarios} />
 </Figure>
 
-Pi counts each <Term id="tool-round">tool round</Term> toward the run’s cap. “This response reached its turn limit.” appears as an alert when Pi hits that cap, or as a status line after a successful reserved final answer. Read that answer to see what remains. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+Each <Term id="tool-round">tool round</Term> counts toward the run’s cap. “This response reached its turn limit.” appears as an alert when Pi hits that cap, or as a status line after a successful reserved final answer. Read that answer to see what remains. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-“The model reached its output limit.” means the provider cut the answer short. Tool calls in that message show **not run**. A routine or delegated task counts this outcome as a failure. In the chat you can choose **Resume response**. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
+“The model reached its output limit.” means the provider cut the reply short. Its tool calls show **not run**. If a reply ends inside a tool call or without any text, Pilot asks the model once to finish and says so in the chat. A second empty reply shows “The model finished without a reply.” A routine or delegated task counts a cut-off or empty last reply as a failure. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/message-delivery.ts" />
 
-You can also resume after Stop, a timeout, either turn limit or a model error that left reply text. The button starts a fresh run and keeps your draft. Switching locations removes the previous run’s Resume option. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+You can resume any of these, and every reply that failed or that you stopped. The button says **Try again** if the run left no text or tool result. It starts a fresh run with your saved message and files, and keeps your draft. Switching locations removes the option. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-<Aside>
+If a reply fails before the model reads your guidance, the text stays above the composer as **Not delivered**. Resuming sends it along. You can also copy or remove it. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-The browser allows 30 seconds for chat setup, an answer to a question or a text send. A message gets another 20 seconds per image or PDF. Uploads get 30 seconds plus a second per 40 KiB in the batch. These limits are separate from [the reply deadline](/handbook/the-core-runtime/). <Source file="packages/web/src/lib/message-delivery.ts" />
+A routine that cannot start says why in its chat and appears as **Failed** under **Needs attention**. It has no run to resume. Fix the cause, then choose **Run now** or wait for the next occurrence. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/unread.ts" />
 
-</Aside>
 
 <DeepDive title="How Pi’s run reasons become browser messages">
 
-Once a run settles, Pilot maps Pi’s failure to `status` and `error`. For a model error, `modelFailure()` turns the provider’s diagnostic into a fixed category. The browser shows the category’s explanation. The raw diagnostic stays out of the snapshot. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/view.ts" />
+Once a run settles, Pilot maps Pi’s failure to `status` and `error`. For a model error, `modelFailure()` turns the provider’s diagnostic into a fixed category. The browser shows its explanation and what to do next. The raw diagnostic stays out of the snapshot. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/view.ts" />
 
 For example, `chatgpt_reconnect` asks you to reconnect ChatGPT in Settings after a rejected refresh credential. With `chatgpt_refresh` you can try again first. A rejection of saved reasoning data appears as `conversation_state`. A failed [routine](/handbook/routines/) keeps its own `lastRun.failureReason` even after a later message in that chat succeeds. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
@@ -171,29 +171,29 @@ const error = reason === 'aborted' ? meta.timeLimit && timeLimitError
   : reason?.replaceAll('_', ' ');
 ```
 
-| Settled outcome | Snapshot | What the chat shows | Resume before switching locations in an unarchived main chat |
-| --- | --- | --- | --- |
-| Successful answer on the reserved final request | `idle` | This response reached its turn limit. | Yes |
-| `aborted` without timeout marker | `stopped` | Response stopped | Yes |
-| `aborted` with timeout marker | `failed`, `time limit reached` | This response reached its time limit. | Yes |
-| `turn_limit` | `failed`, `turn limit` | This response reached its turn limit. | Yes |
-| Model output limit | `idle`, message has `outputLimited: true` | The model reached its output limit. | Yes |
-| `model_error` | `failed`, `model error`, `failureReason` | The category’s message | Only if this attempt left nonblank reply text |
-| `no_model` | `failed` | no model | No |
-| `interrupted` | `failed` | interrupted | No |
-| `restart_limit` | `failed` | restart limit | No |
-| `faulted` | `failed` | faulted | No |
-| `orphaned` | `failed` | orphaned | No |
-| `reset` | `failed` | reset | No |
-| `nothing_to_answer` | `failed` | nothing to answer | No |
+An unarchived main chat can resume each of these outcomes until it switches locations.
+
+| Settled outcome | Snapshot | What the chat shows |
+| --- | --- | --- |
+| Successful answer on the reserved final request | `idle` | This response reached its turn limit. |
+| Model output limit | `idle`, message has `outputLimited: true` | The model reached its output limit. |
+| Empty reply | `idle` | The model finished without a reply. |
+| `aborted` without timeout marker | `stopped` | Response stopped |
+| `aborted` with timeout marker | `failed`, `time limit reached` | This response reached its time limit. |
+| `turn_limit` | `failed`, `turn limit` | This response reached its turn limit. |
+| `model_error` | `failed`, `model error`, `failureReason` | The category’s message and a next step |
+| `no_model` | `failed`, `no model` | The model for this response is unavailable. Choose another model. |
+| `interrupted` | `failed`, `interrupted` | Pilot stopped during this response. Try again. |
+| `restart_limit` | `failed`, `restart limit` | Pilot stopped repeatedly during this response. Check the server before you try again. |
+| `faulted`, `orphaned`, `reset`, `nothing_to_answer` | `failed` | The reason itself, such as “nothing to answer” |
 
 `interrupted` can follow a crash during generation when the retry budget runs out. `restart_limit` can follow repeated interruptions of a task before it commits new state. Pilot sets Pi’s restart limit to three. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
 
-A temporary provider error can get two retries starting at 250 ms. A requested delay over five seconds ends the attempt. `preventsReplay()` rules out retries after text, searches or sources arrive. Pilot also stops on rejected credentials, exhausted quota and rejected requests. For a ChatGPT plan, follow **Manage usage and credits** on a quota error. <Source file="packages/core/src/index.ts" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="packages/web/src/lib/Composer.svelte" />
+A temporary provider error can get seven retries over about a minute. The first wait is half a second, and each one doubles up to 32 seconds. The provider can ask for a longer wait with `Retry-After`. A request for more than 60 seconds ends the attempt. `preventsReplay()` rules out retries after text, searches or sources arrive. Pilot also stops on rejected credentials, exhausted quota and rejected requests. For a ChatGPT plan, follow **Manage usage and credits** on a quota error. <Source file="packages/core/src/index.ts" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-If the chat shows **no model**, check whether its selected model is still available. If a reply needs a summary to continue and the summary fails, the chat can report “Earlier messages could not be summarized.” Open the context meter for the last compaction failure. A background summary can fail while the reply itself succeeds. <Source file="packages/core/src/contracts.ts" /> <Source file="tests/browser/run-status.spec.ts" />
+If a reply needs a summary to continue and the summary fails, the chat can report “Earlier messages could not be summarized.” Open the context meter for the last compaction failure. A background summary can fail while the reply itself succeeds. If the model could not finish or read the last summary request, Pilot builds the next needed summary from excerpts without calling a model. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="tests/browser/run-status.spec.ts" />
 
-**Stop response** sends the active run ID. `abortRun()` withdraws queued corrections and marks the run for cancellation in one commit. Delegated tasks keep running. **Resume response** sends `runId` and `expectedModel`. A duplicate Resume returns the saved receipt. A stale run ID without a receipt gets 409. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+**Stop response** sends the ID of the step on screen. If the same reply has moved on, Core stops its current step. `abortRun()` withdraws queued corrections and marks the run for cancellation in one commit. Delegated tasks keep running. **Resume response** sends `runId` and `expectedModel`. A duplicate Resume returns the saved receipt. A stale run ID without a receipt gets 409. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 After interruption, `followUpInput()` can include the last 16,384 UTF-16 code units of the partial reply and its cited links in the assistant role. This works for Resume and a typed follow-up. An output-limited reply already stays in context. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 
@@ -203,13 +203,13 @@ After interruption, `followUpInput()` can include the last 16,384 UTF-16 code un
 
 Look in the terminal that started Pilot or the service log. A successful start prints the JSON event `ready`, with `version`, `origin` and the workspace `url`. It includes `accessTokenFile` in token mode or `passkeyCodeFile` if the host issued a code at startup. These fields give paths to the private files. The launcher prints a startup error and sets exit code 1 if startup fails. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/host.ts" />
 
-If startup rejects `runtime.api_models`, check the provider name, the model ID in the installed Pi catalog and the server’s API key. [Configuration, annotated](/handbook/configuration/) lists the matching variables. <Source file="packages/core/src/api-models.ts" />
+If startup rejects `runtime.api_models`, check the provider name, the model ID and the server’s API key. [Configuration, annotated](/handbook/configuration/) lists the variables. <Source file="packages/core/src/api-models.ts" />
 
 If an enabled location fails its startup check, `loadWorkspaceLocations()` logs `Workspace <id> unavailable: <reason>`. The host can reach `ready` while the location stays enabled and its tools are unavailable. Use **Retry connection** for a failed probe shown as **Unavailable**. Changes to the destination in TOML take effect after a restart. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/host.ts" />
 
 <DeepDive title="How to read Docker, Telegram and task errors">
 
-**Docker.** The same **Retry connection** button can appear if a [Docker project](/handbook/the-docker-project/) loses its pinned image or volume during a call. Restore a valid image and volume, then retry. If the new probe finds a different identity, start a new chat to use it. Retrying a connection leaves saved bindings alone. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/test/isolated-project.test.ts" />
+**Docker.** A package download fails because “Shell commands run without network access.” Runtime and Settings → Workspace show that hint. <Source file="packages/web/src/lib/workspace-choice.ts" /> The same **Retry connection** button can appear if a [Docker project](/handbook/the-docker-project/) loses its pinned image or volume during a call. Restore a valid image and volume, then retry. If the new probe finds a different identity, start a new chat to use it. Retrying a connection leaves saved bindings alone. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/test/isolated-project.test.ts" />
 
 **Telegram.** `telegram_dm_poll_retry` means the receiver will ask again. `telegram_dm_poll_stopped` includes the HTTP status that ended polling. With a 409, release the bot’s updates from the other poller or webhook, then restart Pilot. If a question reached the web chat but its reply is missing from Telegram, check the [delivery task](/handbook/telegram/#a-missing-post-can-still-have-a-saved-answer). <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
 
@@ -218,6 +218,8 @@ A `telegram_unconfirmed` result means the post may have arrived. Pilot retries o
 **Local jobs.** If a stop comes too late, check the final `outcome` with `background_jobs`. If the status says `lost`, the supervisor has gone more than 15 seconds without an update. Inspect the last output by job ID before you restart the command. <Source file="packages/server/src/local-background-jobs.ts" />
 
 **Task and extension errors.** `taskFaultEvent()` keeps the task ID and kind, conversation and extension where available. Only a faulted task adds its `reason`. The `error` object carries a name or value type, an optional code and a status for `RuntimeError`. String labels retain up to 64 ASCII letters, digits or `_.:-`. The formatter skips `task_interrupted` reports. <Source file="packages/core/src/fault-log.ts" />
+
+**Passkeys.** `passkey_code_cleanup_failed` means enrollment used the code but the host could not remove its file. <Source file="packages/server/src/passkeys.ts" />
 
 </DeepDive>
 
@@ -231,9 +233,10 @@ Pi’s `task_faulted`, `task_error` and `extension_error` reports log identifier
 
 </Aside>
 
-The event `storage_failed` has no additional fields. It means the runtime closed with a failure. The host stops serving and sets exit code 1. Once the storage problem is addressed and the process has exited, start Pilot again if your service manager has not already done so. Sign in to inspect the saved chat. [Durable by default](/handbook/durable-by-default/) explains what Pilot can recover after the process ends. <Source file="packages/server/src/host.ts" /> <Source file="deploy/linux/pilot.service" />
+The event `storage_failed` means the runtime closed with a failure. The host stops serving and sets exit code 1. Fix the storage problem, then start Pilot if your service manager has not already done so. [Durable by default](/handbook/durable-by-default/) explains what Pilot can recover after the process ends. <Source file="packages/server/src/host.ts" /> <Source file="deploy/linux/pilot.service" />
 
-If `passkey_code_cleanup_failed` appears, enrollment consumed the grant but the host could not remove its code file. The event has no additional fields. <Source file="packages/server/src/passkeys.ts" />
+A normal stop refuses new messages with “Pilot is shutting down.” and gives running tools and replies up to 15 seconds. If work still blocks the exit 28 seconds after the signal, the host logs `shutdown_timeout` and exits with code 1. The next start recovers that work as after a crash. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/drain.ts" />
+
 
 ## Copy the whole data directory while Pilot is stopped
 
@@ -243,11 +246,11 @@ If `passkey_code_cleanup_failed` appears, enrollment consumed the grant but the 
 
 First let [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) finish or ask Pilot to stop them and check their final status. Their supervisors can keep writing to `workspace-jobs/` and their commands can keep changing project files after the Pilot process exits. <Source file="packages/server/src/local-background-worker.mjs" /> <Source file="tests/recovery-worker.ts" />
 
-Stop Pilot with Ctrl+C or SIGTERM and wait for exit. Keep all hosts using the directory stopped until copying finishes. Archive the entire <Term id="data-directory">data directory</Term> named by `storage.data_dir`. SQLite sidecars can hold committed changes. <Source file="docs/backup.md" />
+Stop Pilot with Ctrl+C or SIGTERM and wait for exit, which can take up to 30 seconds. Keep all hosts using the directory stopped until copying finishes. Archive the entire <Term id="data-directory">data directory</Term> named by `storage.data_dir`. SQLite sidecars can hold committed changes. <Source file="docs/backup.md" />
 
 Make this backup before an upgrade. Pi Durable can migrate saved SQLite data when it opens the store. Keep your pre-upgrade copy in case you need to go back. <Source repo="pi" file="packages/durable/CHANGELOG.md" />
 
-Keep the archive private. It holds credentials alongside chats and original uploads. It includes `workspace-settings.json` and projects under `projects/` on This machine. Stop any apps writing to those projects before copying them. Save the matching configuration and instruction file separately. Record the Pilot revision (`git rev-parse HEAD` from the checkout) beside the backup, and supply provider credentials from your usual secret store. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
+Keep the archive private. It holds credentials alongside chats and original uploads. Stop any apps writing to local projects before copying them. Save the matching configuration and instruction file separately. Record the Pilot revision (`git rev-parse HEAD` from the checkout) beside the backup, and supply provider credentials from your usual secret store. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 For **SSH machine**, save `projects_root`, any separately mapped project directories, and the dedicated SSH identity and verified host key. Detached services can keep writing after Pilot stops. For a consistent backup, stop the relevant writers or use database dumps. Back up application volumes and databases separately, along with any Docker project volume. Start a new chat if the workspace identity changed. This includes local projects extracted into the new restore directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/development-runner.mjs" />
 
@@ -266,7 +269,7 @@ mkdir -p "$HOME/pilot-backups" &&
 
 </Callout>
 
-Restore only a trusted archive. Set `backup_dir` to the directory containing the archive you want to restore, or keep its value from the backup step if you are in the same shell. This extracts into a new private directory.
+Restore only a trusted archive. Set `backup_dir` to the directory containing the archive you want to restore, or keep its value from the backup step if you are in the same shell.
 
 ```sh
 restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
@@ -284,7 +287,7 @@ Which checks would catch a regression in these paths before you ship a change? [
 <Recap>
 
 - HTTP errors describe a request, snapshot errors describe a run, and failed tool rows describe individual calls.
-- Retry an unconfirmed send with the same input. **Resume response** starts a fresh run from saved work, including a reply cut short by the model.
+- Retry an unconfirmed send with the same input. **Resume response** and **Try again** start a fresh run from saved work.
 - Back up the stopped data directory as a unit. Save project data outside it separately and verify the restored copy.
 
 </Recap>

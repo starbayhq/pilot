@@ -92,7 +92,7 @@ Pilot is built for one operator. Signing in from a second browser gives you anot
 
 Try keeping a line from the reply. Select the text. **Quote** puts it above your draft, and **Save note** keeps it in the notebook. Open **Notes** in another chat and follow the link in the note back to the original message. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) supplies the Markdown notebook and the panel that shows your model in a new chat. Pilot enables both by default. <Source file="tests/browser/eclipse.spec.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-You can also ask a question from your phone in a private message to a [Telegram bot](/handbook/telegram/) you configure. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. If a question needs a workspace approval, open that chat to decide. <Source file="packages/core/src/direct-messages.ts" /> <Source file="docs/server.md" />
+You can also ask a question from your phone in a private message to a [Telegram bot](/handbook/telegram/) you configure. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. The bot also tells you when any of your chats has waited a minute for an approval or an answer. Open the chat in Pilot to decide. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/waiting-alerts.ts" />
 
 To run without file watchers, stop the development server, run `pnpm build` and then `pnpm start`. The build produces a server bundle and the browser files. The second command starts `packages/server/dist/server.mjs`. Both ways of starting use the same data directory with the same configuration. <Source file="package.json" />
 
@@ -116,7 +116,7 @@ Once Pilot accepts your message, the browser can go away. The reply can finish o
 
 To see the difference, type a draft in a second chat and reload that tab before pressing Send. The browser can restore the draft from its own storage. It becomes part of the server’s conversation history only after Pilot accepts it. <Source file="packages/web/src/lib/drafts.ts" /> <Source file="packages/core/src/index.ts" />
 
-Wait for Pilot to accept your message, then close the tab. When you reopen Pilot, you can find the chat in the workspace and read the reply. Pilot records the message and the work of answering it together. If the server itself stops during a reply, a new process can recover unfinished work that is still within its deadline. [Durable by default](/handbook/durable-by-default/) follows what gets saved and how Pilot decides what to pick up. <Source file="packages/core/src/index.ts" />
+Wait for Pilot to accept your message, then close the tab. When you reopen Pilot, the chat is under **Needs attention** at the top of the sidebar. It moves back among your other chats once the end of the reply has been on your screen. Pilot records the message and the work of answering it together. If the server itself stops during a reply, a new process can recover unfinished work that is still within its deadline. [Durable by default](/handbook/durable-by-default/) follows what gets saved and how Pilot decides what to pick up. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/index.ts" />
 
 <DeepDive title="What the reconnect and restart tests look for">
 
@@ -134,7 +134,7 @@ The recovery test goes further. It kills a child process during a model call, th
 
 Pilot uses one set of <Term id="agent-settings">agent settings</Term>, with instructions in `agents/chat.md`. Use the same chat to ask for help with writing or a project, or to inspect the host with its enabled diagnostics. Click the model name in the composer to change the model or reasoning effort. Workspace controls choose where project tools run. <Source file="agents/chat.md" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
-For project work, the signed-in owner enables a <Term id="workspace-location">location</Term> in **Settings → Workspace**. Pilot can work on the host with **This machine**, connect to a development account with **SSH machine**, or work in a container with **Docker**. Local commands run as the Pilot service user and can read its files, including chats and the saved model login. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+For project work, the signed-in owner enables a <Term id="workspace-location">location</Term> in **Settings → Workspace**. Pilot can work on the host with **This machine**, connect to a development account with **SSH machine**, or work in a container with **Docker**. Local commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 The first Send saves your choice with the chat. Later, when the work is finished, open **Workspace** beside the chat title to [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). You keep the conversation. The files stay where you worked on them. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 

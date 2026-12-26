@@ -18,7 +18,7 @@ export const configuration = [
   { id: 'agent', label: 'Agent instructions', text: '[agent]', body: 'The server reads one plain Markdown instruction file at startup.' },
   { text: '\ninstructions = "./agents/chat.md"\n' },
   { text: '\n' },
-  { id: 'telegram', label: 'Telegram destinations', text: '# [telegram]\n# routine_channel = "@my_channel"\n# dm_user_id = 123456789\n', body: 'Enable either feature by uncommenting the table and its key. The channel receives routine outcomes from this host. The user ID selects who may send private text. Both use the bot token supplied to the server.' },
+  { id: 'telegram', label: 'Telegram destinations', text: '# [telegram]\n# routine_channel = "@my_channel"\n# dm_user_id = 123456789\n', body: 'Enable either feature by uncommenting the table and its key. The channel receives routine outcomes from this host. The user ID selects who may send private text and who hears when a chat waits for them. Both use the bot token supplied to the server.' },
   { text: '\n' },
   { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional. Supply the matching key to the server before enabling a model. IDs must exist in the pinned Pi AI catalog.' },
   { text: '\nmax_concurrent_runs = 2\n' },
@@ -155,26 +155,26 @@ Use one `[telegram]` table for the features you want. Both keys are optional. Fo
 
 | Key in `[telegram]` | Accepted value | When set |
 | --- | --- | --- |
-| `dm_user_id` | Positive safe integer, such as `123456789` | Accept private text from this user and reply in the bot’s chat with them. |
+| `dm_user_id` | Positive safe integer, such as `123456789` | Accept private text from this user, reply in the bot’s chat, and tell them when a chat has waited a minute for an approval or an answer. |
 | `routine_channel` | A quoted channel handle such as `"@my_channel"`, or a negative channel ID as a decimal string or safe integer | Post routine outcomes from this host to the channel. Give the bot **Post Messages** permission there. |
 
 To find your ID, send `/start` to your bot privately. With the token in your environment, run `node scripts/telegram-id.mjs` from the checkout. Use only the line whose time matches your message. The script leaves the updates pending. <Source file="scripts/telegram-id.mjs" />
 
-The [Telegram chapter](/handbook/telegram/) follows each destination from setup through delivery. <Source file="packages/server/src/config.ts" /> <Source file="docs/server.md" />
+The [Telegram chapter](/handbook/telegram/) follows each destination from setup through delivery. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/waiting-alerts.ts" /> <Source file="docs/server.md" />
 
 ## Extensions and their backends
 
 The default list includes ten built-in extensions and the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
-`pilot.questions` lets the agent finish a turn with up to three questions. You can type an answer even when Pilot offers choices. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
+`pilot.questions` lets the agent finish a turn with up to three questions. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
 
-**Eclipse Notes.** Pilot serves the [Markdown notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) by default. To turn it off for everyone, add `"eclipse"` to `extensions.disabled`, restart Pilot and reload the page. The welcome panel and palettes still work. If you use a strict `extensions.enabled` list, include `"eclipse"` to keep Notes available. <Source file="packages/server/test/extension-config.test.ts" /> <Source file="tests/browser/eclipse.spec.ts" />
+**Eclipse Notes.** Pilot serves the [Markdown notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) by default. To turn it off for everyone, add `"eclipse"` to `extensions.disabled`, restart Pilot and reload the page. The welcome panel and palettes still work. If you use a strict `extensions.enabled` list, include `"eclipse"` to keep Notes available. With a connected `mcp.logbook` server, Logbook takes the place of Notes. <Source file="docs/server.md" /> <Source file="packages/server/test/extension-config.test.ts" /> <Source file="tests/browser/eclipse.spec.ts" />
 
 `pilot.routines` gives eligible top-level chats scheduling tools by default, even without a workspace. Opt out with `extensions.disabled`, or include it in a strict `extensions.enabled` list to grant access. UI and API scheduling remain available when these tools are disabled. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
 [Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
-The operator describes the **SSH machine** or **Docker** destination in TOML. The owner enables a project <Term id="workspace-location">location</Term> in **Settings → Workspace** and chooses the default for new chats. **This machine** needs no destination table. If you enable it, approved commands run as the Pilot service user and can access the chat database and saved model login. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+The operator describes the **SSH machine** or **Docker** destination in TOML. The owner enables a project <Term id="workspace-location">location</Term> in **Settings → Workspace** and chooses the default for new chats. **This machine** needs no destination table. If you enable it, approved commands run as the Pilot service user and can read the chat database, the saved model login and the API keys. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 | Key | Type | Default | Accepted values and effect |
 | --- | --- | --- | --- |
@@ -226,9 +226,9 @@ An `eclipse` path in `[extensions.modules]` there tells `loadConfig()` to skip t
 
 The production bundle reads the TOML file before calling `start()`. When `add` or `enabled` selects a name from `[extensions.modules]`, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. A path alone doesn’t select a module. Bundled Eclipse needs no custom path. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
 
-With `[mcp]` present, Pilot reserves `mcp.` names for <Term id="mcp">Model Context Protocol (MCP)</Term> servers. It resolves each selected name against `mcpServers` in the JSON file. Each HTTP entry accepts `"auto"` (the default) or `"2026-07-28"` in its `protocol` field. A missing entry or an unset `${VAR}` referenced in its headers stops startup. If discovery fails, Pilot warns and starts with an empty catalog for that server. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+With `[mcp]` present, Pilot reserves `mcp.` names for <Term id="mcp">Model Context Protocol (MCP)</Term> servers. It resolves each selected name against `mcpServers` in the JSON file. Each HTTP entry accepts `"auto"` (the default) or `"2026-07-28"` in its `protocol` field. A missing entry or an unset `${VAR}` referenced in its headers stops startup. If discovery fails, Pilot warns and starts with an empty catalog for that server. It keeps asking a server that was down and adds the tools once it answers. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-retry.ts" />
 
-Omit `exposure` on the JSON entry to let Pilot offer [catalog search](/handbook/mcp-tools/#when-the-model-searches-the-catalog) at 24 KiB of tool definitions per server. Set `"exposure": "direct"` to include that server’s tools from the first model request. <Source file="packages/server/src/mcp.ts" />
+Omit `exposure` on the JSON entry to let Pilot offer [catalog search](/handbook/mcp-tools/#when-the-model-searches-the-catalog) at 24 KiB of tool definitions per server. Set `"exposure": "direct"` to include that server’s tools from the first model request. Pilot asks you before it calls a tool that the server doesn’t declare read-only. Set `"approval": "never"` to let that server’s tools run without asking. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-config.ts" />
 
 `loadConfig()` accepts Bash and coding without a destination table. Docker configuration works with the defaults. If both project bundles are disabled or excluded, the Docker stanza warns and is ignored. An SSH stanza is likewise unused without either bundle. Missing required read roots or both backend tables present stop startup. <Source file="packages/server/src/config.ts" />
 
@@ -274,7 +274,7 @@ The UI extension installer passes the inherited environment to Git with its own 
 
 ### Add a tool and keep public web access
 
-The defaults include hosted search and the public-web tools. Adding Code Mode preserves both, alongside delegation and project tools. Restart after editing the file. <Source file="packages/server/src/config.ts" />
+The defaults include hosted search and the public-web tools. Adding Code Mode preserves both, alongside delegation and project tools. <Source file="packages/server/src/config.ts" />
 
 ```toml title="Illustration · Add Code Mode to the defaults"
 [extensions]

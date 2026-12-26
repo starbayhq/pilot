@@ -97,7 +97,7 @@ SQLite has other jobs besides the transcript. `store-lock.ts` holds a connection
 
 For the two persistent workspace locations, `persistentTools()` runs the same Node helper. It starts it directly on the host for **This machine** and invokes it through `ssh` for **SSH machine**. <Source file="packages/server/src/development-workspace.ts" />
 
-The other Pi packages show up at narrower boundaries. The app uses Pi Schema to define shapes for incoming requests, and the optional Code Mode extension is loaded from Pi Codemode and Pi Durable when enabled. Core uses Chord’s context helpers to carry information such as the workspace location and selected project scope into a tool call. These imports give you concrete places to look before opening the package documentation. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+The other Pi packages show up at narrower boundaries. The app uses Pi Schema to define shapes for incoming requests, and `openCodemode()` in `codemode.ts` loads the optional Code Mode extension from Pi Codemode and Pi Durable when you enable it. Core uses Chord’s context helpers to carry information such as the workspace location and selected project scope into a tool call. These imports give you concrete places to look before opening the package documentation. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 
@@ -139,7 +139,7 @@ When a feature catches your eye, start with the file that handles it and look at
 
 The passkey server asks SimpleWebAuthn to verify the browser’s assertion, including user verification. The browser imports its companion package in the sign-in screen. In a reply, `Markdown.svelte` creates the parser and sanitizes the resulting HTML before displaying it. <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/web/src/lib/Access.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" />
 
-The PDF worker opens the document and creates a canvas sized for the page. For images, `imageInfo()` reads the header and `processImage()` prepares what the model sees. An animated image contributes a single frame. The original upload stays available in the chat. <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/images.ts" />
+The PDF worker opens the document and creates a canvas sized for the page. For images, `imageInfo()` reads the header and `processImage()` prepares what the model sees. The decoding runs in a separate thread, `image-worker.ts`, which the server can end if an image takes too long. An animated image contributes a single frame. The original upload stays available in the chat. <Source file="packages/server/src/pdf-worker.ts" /> <Source file="packages/server/src/images.ts" />
 
 Two kinds of text get different treatment. `readConfigFile()` parses the operator’s settings as TOML. `loadAgent()` reads instructions as plain Markdown. A routine has its own parser, `cron()`, which checks each field before it looks for a matching date. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/routine-schedule.ts" />
 

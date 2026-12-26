@@ -29,7 +29,7 @@ Open \`http://127.0.0.1:1969/\`. Enter the token from \`data/access-token\` in t
 
 ## Build and configure the server
 
-Stop the foreground host with Ctrl+C before a full rebuild. The [server](${inPilot('docs/server.md')}) still needs the checkout and installed dependencies after the build.
+Stop the foreground host with Ctrl+C before a full rebuild. It can take up to 30 seconds to exit while running work finishes. The [server](${inPilot('docs/server.md')}) still needs the checkout and installed dependencies after the build.
 
 \`\`\`sh
 pnpm build && pnpm start
@@ -52,6 +52,8 @@ pnpm test:e2e
 \`\`\`
 
 \`pnpm spike\` runs just the crash recovery tests included in \`pnpm test\`. [Contributor guide](${inPilot('CONTRIBUTING.md')}) · [Changing Pilot](${chapter('changing-pilot')})
+
+These commands leave out the homepage and this handbook in \`website/\`. That folder has its own lockfile and [commands](${inPilot('website/README.md')}).
 
 ## Manage UI extensions
 

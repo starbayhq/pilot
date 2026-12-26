@@ -73,7 +73,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
         { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside',
           body: 'The selected remote provider receives the context for each model request. The provider sends back text or requests for tools.' },
         { id: 'telegram', label: 'Telegram', tag: 'Optional bot', kind: 'service', layer: 'outside',
-          body: 'The host can ask Telegram for private messages from one configured user and send back answers. A separate channel setting lets it post routine results.' },
+          body: 'The host can ask Telegram for private messages from one configured user and send back answers. It also tells that user when a chat waits for them. A separate channel setting lets it post routine results.' },
         { id: 'exa', label: 'Exa', tag: 'Public web search', kind: 'service', layer: 'outside',
           body: 'Receives the query from the host when Pilot calls `search_public_web`. The tool returns titles, URLs and excerpts.' },
         { id: 'jina', label: 'Jina Reader', tag: 'Public page reader', kind: 'service', layer: 'outside',
@@ -141,7 +141,7 @@ Hono serves the static build and calls core to submit messages. For a first mess
 
 For each PDF it prepares, the host forks a new Node.js process running `pdf-worker.ts`. Parsing can block while it works, so the separate process keeps the server responsive and lets the parent kill a worker that exceeds its deadline. Inside that child process, a separate thread checks how much memory the process is using while the parser works. <Source file="packages/server/src/pdf.ts" /> <Source file="packages/server/src/pdf-worker.ts" />
 
-The host prepares images with Pi Durable’s `pi-images` worker. It starts on demand and exits after five idle seconds. The model receives one still frame from an animation. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
+The host decodes images in a worker thread with Pi Durable’s `pi-images`. The thread starts on demand and ends after five idle seconds, or when one image takes longer than 20 seconds. The model receives one still frame from an animation. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/src/image-worker.ts" /> <Source file="packages/server/test/uploads.test.ts" />
 
 Optional Code Mode also runs scripts in a worker thread. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/codemode/README.md" />
 
@@ -157,7 +157,7 @@ The host project reader starts `rg` (ripgrep) for `find` and `grep`. Diagnostics
       name: 'data/', kind: 'dir', open: true, layer: 'store', note: 'Default private directory',
       children: [
         { name: 'durable.sqlite', layer: 'store', note: 'Conversations and work in progress',
-          body: 'Pi Durable keeps the messages, agent settings, queued work, checkpoints and usage here. SQLite also keeps journal and coordination files beside the database while it is in use.' },
+          body: 'Pi Durable keeps the messages, agent settings, queued work, checkpoints and usage here. Pilot adds the list of results that you haven’t seen on any device. SQLite also keeps journal and coordination files beside the database while it is in use.' },
         { name: 'owner.sqlite', layer: 'store', note: 'One runtime per directory',
           body: 'A separate SQLite connection holds an exclusive transaction here. The lock goes away when the owning connection or process ends. The file can stay.' },
         { name: 'access-token', layer: 'store', note: 'Workspace sign-in in token mode',
@@ -233,7 +233,7 @@ try {
 
 The lock also covers sign-in records. In token mode, the server loads or creates `access-token`. In passkey mode, `passkeys/auth.sqlite` holds the public credential records and the hostname they belong to. Passkey-mode startup removes old one-time code files and writes a new one when setup or recovery calls for it. Pilot can remember several numbered ChatGPT connections in `chatgpt-auth.json`. Only one can be active. **Disconnect from Pilot** asks OpenAI to revoke access and clears the saved credential, even if the remote sign-out fails. You can reuse the connection to sign in again. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
 
-Module factories receive an `extensions/<name>/` directory. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) keeps the notebook in `extensions/eclipse/notes.sqlite`. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/test/eclipse.test.ts" />
+Module factories receive an `extensions/<name>/` directory. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) keeps the notebook in `extensions/eclipse/notes.sqlite`. With Logbook connected, notes go to Logbook instead. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/test/eclipse.test.ts" />
 
 The queue that orders message acceptance and the timers that enforce deadlines live in memory. So do browser sessions, a pending ChatGPT sign-in, and records of passkey enrollments in progress. Passkey flows also use a temporary HttpOnly cookie, `pilot_passkey`. At start, core reads saved deadlines and arms timers for pending work. Recent and archived chats have separate search indexes. Core opens a SQLite database in memory for each view when you first search it and builds the index from saved messages. <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/server/src/passkeys.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
 
@@ -245,7 +245,7 @@ The server marks the session cookie HttpOnly. The browser can send it on request
 
 ## The browser keeps the view and the draft
 
-Type a few words without sending them. The Svelte client keeps that draft in *session storage*, the browser’s storage for this tab. When storage is available, the draft survives a reload in the same tab. If the browser cannot save it, you’ll see a warning above the message box. Files already uploaded can be restored by ID. Local files that have yet to be uploaded need to be attached again. Your display preferences go in *local storage*, so they can follow you across tabs and visits. <Source file="packages/web/src/lib/drafts.ts" /> <Source file="packages/web/src/appearance-init.js" />
+Type a few words without sending them. The Svelte client keeps that draft in *session storage*, the browser’s storage for this tab. When storage is available, the draft survives a reload in the same tab. It also waits for you if your session ends by itself. **Sign out** clears it. If the browser cannot save it, you’ll see a warning above the message box. Files already uploaded can be restored by ID. Local files that have yet to be uploaded need to be attached again. Your display preferences go in *local storage*, so they can follow you across tabs and visits. <Source file="packages/web/src/lib/drafts.ts" /> <Source file="packages/web/src/appearance-init.js" />
 
 After sign-in, the browser holds a `pilot_session` cookie and the host keeps the matching <Term id="browser-session">browser session</Term> in memory. After a restart, sign in again to fetch saved chats. [The Svelte workspace](/handbook/the-svelte-workspace/) follows what the browser loads. <Source file="packages/server/src/auth.ts" />
 
@@ -273,7 +273,7 @@ Pilot can still look up public documentation in a Docker chat. A compatible mode
 
 </Aside>
 
-**Work in a <Term id="development-workspace">development workspace</Term>.** With **This machine**, Pilot uses a folder under the data directory’s `projects/`. Commands run as the Pilot service user and can read that account’s files, including `durable.sqlite` and the saved model login. With **SSH machine**, tools run in your selected Linux folder as the configured account. Dependencies installed on disk can still be there for the next call in either location. [The development workspace](/handbook/the-development-workspace/) follows both paths. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+**Work in a <Term id="development-workspace">development workspace</Term>.** With **This machine**, Pilot uses a folder under the data directory’s `projects/`. Commands run as the Pilot service user and can read that account’s files, including `durable.sqlite`, the saved model login, API keys and tokens. With **SSH machine**, tools run in your selected Linux folder as the configured account. Dependencies installed on disk can still be there for the next call in either location. [The development workspace](/handbook/the-development-workspace/) follows both paths. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <Callout type="key" title="Docker has two jobs">
 
@@ -285,7 +285,7 @@ In the Docker project, Pilot creates throwaway containers to do the work and the
 
 `loadConfig()` accepts SSH or Docker alongside **This machine**. Docker needs `pilot.bash` or `pilot.coding`. Both are defaults. `loadWorkspaceLocations()` routes tools to the pinned location. Failed startup probes leave it enabled with **Retry connection** available. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-Core checks the current binding. Only `read` and local job inspection skip approval. Other workspace calls need your decision or automatic approval. That includes `publish_file`, which saves a copy in the chat. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the gate. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+Core checks the current binding. Reading a visible file and inspecting local jobs skip approval. Other workspace calls, such as reading `.env`, need your decision or automatic approval. That includes `publish_file`, which saves a copy in the chat. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the gate. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
 For a development operation, `persistentTools()` starts the Node.js runner directly on the host or through an SSH client. Both check the project directory and start Bash for a command. The local runner loads `project-files.mjs` from disk for file work. The SSH runner starts a child process with the helper code supplied by the host. Pilot leaves the app’s lifecycle to the programs on that machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
 

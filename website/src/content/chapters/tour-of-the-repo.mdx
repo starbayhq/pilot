@@ -12,6 +12,7 @@ export const checkout = [
         {name: 'index.ts', note: 'Runtime and message rules', body: 'Start at `createRuntime()` for startup and `submit()` for a send.'},
         {name: 'contracts.ts', note: 'Shared shapes and helpers', body: 'Look here for `ConversationSnapshot` or `messageLimit`.'},
         {name: 'chat.ts', note: 'Defines the saved chat record'},
+        {name: 'unread.ts', note: 'Remembers which results you haven’t seen'},
         {name: 'view.ts', note: 'Turns saved state into views'}
       ]},
       {name: 'test/', kind: 'dir', note: 'Runtime and policy tests'}
@@ -56,6 +57,7 @@ export const checkout = [
   ]},
   {name: 'agents/', kind: 'dir', note: 'The shared chat.md instructions'},
   {name: 'patches/', kind: 'dir', note: 'Pi Durable runtime and Pi AI OpenAI patches'},
+  {name: 'assets/', kind: 'dir', note: 'Project logo and adaptive icon'},
   {name: 'branding/', kind: 'dir', note: 'Logo sources and the export script'},
   {name: 'docs/', kind: 'dir', note: 'Operator guides and decisions'},
   {name: 'deploy/', note: 'Deployment examples', children: [{name: 'linux/', kind: 'dir', note: 'Caddy and systemd files'}]},
@@ -66,6 +68,7 @@ export const checkout = [
     {name: 'recovery.test.ts', note: 'Process-death recovery'},
     {name: 'sse-delta.test.ts', note: 'Stream updates and reconnects'}
   ]},
+  {name: 'website/', kind: 'dir', note: 'The homepage and this handbook, built separately'},
   {name: 'config.example.toml', note: 'Example operator settings'},
   {name: 'package.json', note: 'Commands for the whole checkout'},
   {name: 'pnpm-workspace.yaml', note: 'Packages and dependency pins'},
@@ -118,6 +121,8 @@ Treat these files as entry points and follow their imports to find the implement
 
 Two files at the root are worth keeping open as you read. `pnpm-workspace.yaml` tells pnpm where the packages are. `package.json` tells you what commands run across them. For example, `pnpm build` bundles the server and builds the web client. `pnpm start` runs `packages/server/dist/server.mjs`. <Source file="package.json" />
 
+The homepage and this handbook live in `website/`. That folder has its own lockfile and checks, and `pnpm install`, `pnpm build` and `pnpm test` at the root leave it out. Release archives leave it out too. <Source file="CONTRIBUTING.md" />
+
 ## A send crosses two interfaces
 
 <Figure caption="Select a package to see how it talks to its neighbor. The browser speaks HTTP. Hono calls the runtime in the same process." wide>
@@ -166,6 +171,7 @@ The browser’s `apiPath()` prefixes routes with the build’s base URL and `api
 | A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `packages/core/src/direct-messages.ts` saves the receipt and reply task. |
 | The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
 | The chat screen | `packages/web/src/App.svelte` |
+| What **Needs attention** lists | `packages/core/src/unread.ts` keeps the results. `packages/web/src/lib/chat-workspace.svelte.ts` reports what you’ve seen. |
 | The Bash tool for a Docker project | `packages/server/src/project-shell.ts` |
 | Pilot’s optional Exa search and Jina Reader tools | `packages/server/src/public-web.ts` |
 | A server default | `packages/server/src/config.ts` |
