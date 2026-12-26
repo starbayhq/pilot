@@ -167,8 +167,11 @@ const serviceFields = {
 
 type LogRequest = { name: string; scope?: 'system' | 'user'; last?: '5m'; lines?: number };
 /** What a request covers, in full, for the approval card. */
-function logRequest({ scope, last: _fixed, lines = 30, ...rest }: LogRequest) {
-  if (platform() !== 'darwin') return { ...rest, scope: scope ?? 'system', lines };
+function logRequest({ scope, last, lines = 30, ...rest }: LogRequest) {
+  if (platform() !== 'darwin') {
+    if (last !== undefined) throw new Error('Only macOS logs have a time window. Leave it out to read the newest entries.');
+    return { ...rest, scope: scope ?? 'system', lines };
+  }
   // macOS keeps one log. A scope on the card would promise a limit that the request does not have.
   if (scope !== undefined) throw new Error('macOS logs have no scope. Leave it out to read the entries of every process with this executable name.');
   return { ...rest, last: '5m' as const, lines };

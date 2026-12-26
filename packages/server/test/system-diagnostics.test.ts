@@ -169,7 +169,7 @@ it('filters macOS unified logs by process name and returns the requested tail', 
 
 it.each([
   ['darwin', { name: 'demo', scope: 'user', lines: 30 }, 'macOS logs have no scope.'],
-  ['linux', { name: 'demo', last: '5m', lines: 30 }, 'made for another version of Pilot or another system'],
+  ['linux', { name: 'demo', last: '5m', lines: 30 }, 'Only macOS logs have a time window.'],
   ['linux', { name: 'demo' }, 'made for another version of Pilot or another system']
 ] as const)('refuses on %s a stored request whose card promised something else: %o', async (os, args, error) => {
   vi.mocked(platform).mockReturnValue(os);
