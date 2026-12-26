@@ -43,7 +43,7 @@ export function projectSearch(run: (request: SearchRequest, ctx: Context) => Pro
     }),
     defineTool({
       name: 'grep',
-      description: 'Search the lines of project files and return path:line:text. A directory search skips hidden, ignored and binary files and files over 2 MiB. Name an ignored file to search it.',
+      description: 'Search the lines of project files and return path:line:text. A directory search skips hidden, ignored and binary files and files over 2 MiB. Name an ignored file or directory to search it.',
       parameters: obj({
         pattern: str({ minLength: 1, maxLength: 4096, description: 'JavaScript regular expression.' }), path,
         glob: opt(str({ minLength: 1, maxLength: 256, description: 'Search only these files, for example *.ts.' })),

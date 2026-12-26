@@ -1,4 +1,4 @@
-import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,23 +117,23 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   for (const name of ['ignored.txt', 'build/out.txt', 'old.log.txt', '.env.txt']) await writeFile(join(project, name), 'test value 43\n');
   await writeFile(join(data, 'sentinel.txt'), 'test value 44\n');
   await mkdir(join(project, 'docs', 'nested'), { recursive: true });
-  await writeFile(join(project, 'docs', '.gitignore'), '!kept.log.txt\n');
-  await writeFile(join(project, 'docs', 'kept.log.txt'), 'Test Value 51\n');
+  await writeFile(join(project, 'docs', '.gitignore'), '!kept[[:digit:]].log.txt\n');
+  await writeFile(join(project, 'docs', 'kept1.log.txt'), 'Test Value 51\n');
   await writeFile(join(project, 'docs', 'readme.md'), 'test value 47\ntest value 48\n');
   await writeFile(join(project, 'docs', 'nested', 'readme.md'), 'test value 49\ntest value 50\n');
   await link(join(data, 'sentinel.txt'), join(project, 'linked.txt'));
   const { results } = await run([
     fauxToolCall('find', { pattern: '*.txt' }),
     fauxToolCall('grep', { pattern: 'value [0-9]+', glob: '*.txt' }),
-    fauxToolCall('find', { path: 'docs', pattern: 'nested/*.md' }),
+    fauxToolCall('find', { path: 'docs', pattern: '{**/*.md,nested/*.txt}' }),
     fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' }),
     fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true })
   ]);
   expect(results.map(result => result.failed)).toEqual([false, false, false, false, false]);
-  expect(results[4].text.trim()).toBe('docs/kept.log.txt:1:Test Value 51');
-  expect(results[2].text.trim()).toBe('docs/nested/readme.md');
+  expect(results[4].text.trim()).toBe('docs/kept1.log.txt:1:Test Value 51');
+  expect(results[2].text.trim()).toBe('docs/nested/readme.md\ndocs/readme.md');
   expect(results[3].text.trim().split('\n')).toEqual(['docs/readme.md:1:test value 47', 'docs/readme.md:2:test value 48']);
-  expect(results[0].text.trim()).toBe('docs/kept.log.txt\nvisible.txt');
+  expect(results[0].text.trim()).toBe('docs/kept1.log.txt\nvisible.txt');
   expect(results[1].text.trim().split('\n')).toEqual([
     'visible.txt:1:test value 42', 'visible.txt:2:' + long.slice(0, 300) + '…', 'visible.txt:3:test value 46'
   ]);
@@ -169,6 +169,18 @@ it('distinguishes a filtered directory search from an explicit file and a binary
   expect(results[1].text.trim()).toBe('ignored.ts:1:target ignored');
   expect(results[2].text.trim()).toBe('blob.bin: [Binary content omitted.]');
   expect(results[3].text.trim()).toBe('encoded.ts:1:target encoded\uFFFD');
+});
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when it could not read something and keeps a file name on one line', async () => {
+  await writeFile(join(project, 'a\nb.ts:1:fake'), 'target\n');
+  await writeFile(join(project, 'locked.ts'), 'target\n');
+  await chmod(join(project, 'locked.ts'), 0);
+  const { results } = await run([
+    fauxToolCall('grep', { pattern: 'target' }),
+    fauxToolCall('grep', { pattern: 'target', path: 'locked.ts' })
+  ]);
+  expect(results[0].text.trim()).toBe('a\\u000ab.ts:1:fake:1:target\n1 entry could not be read.');
+  expect(results[1]).toMatchObject({ failed: true, text: expect.stringContaining('This file could not be read.') });
 });
 
 it('keeps the overall search limit visible to the model', async () => {
