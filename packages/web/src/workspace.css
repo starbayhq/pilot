@@ -277,9 +277,9 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 }
 @container (max-width:36rem) {
   .stop-detail { display:none; }
-  .controls:has(.stop,.schedule) { flex-wrap:wrap; }
+  .controls:has(.stop,.schedule,.yolo,.offline) { flex-wrap:wrap; }
   /* Reserve room for the model and approval mode before wrapping the actions as a group. */
-  .controls:has(.stop,.schedule) .runtime-chip { flex:1 1 8rem; max-width:max-content; }
+  .controls:has(.stop,.schedule,.yolo,.offline) .runtime-chip { flex:1 1 8rem; max-width:max-content; }
   .send-controls:has(.stop,.schedule) { max-width:100%; justify-content:end; flex-wrap:wrap; }
 }
 .extension-actions:empty { display:none; }
