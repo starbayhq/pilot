@@ -14,6 +14,7 @@ button:where(:not(.scrim)):hover:not(:disabled,[aria-disabled=true]) { backgroun
 button:is(:disabled,[aria-disabled=true]) { cursor:default; }
 button:is(:disabled,[aria-disabled=true]):not(.primary) { opacity:.65; }
 :focus-visible { outline: 2px solid var(--pilot-accent); outline-offset: 3px; }
+@media (forced-colors:active) { [role=option][aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px; } }
 .primary { background: var(--pilot-accent); color: var(--palette-on); border:0; font-weight:600; }
 .primary:disabled { color:var(--muted); background:var(--inactive); }
 .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--pilot-accent) 90%, var(--pilot-foreground)); }

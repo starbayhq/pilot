@@ -189,7 +189,7 @@
   button[aria-selected="true"] { box-shadow:inset 2px 0 var(--pilot-accent); background:var(--tint); }
   .suggestions button:hover { background:var(--tint); }
   strong { flex:none; }
-  .suggestions span { color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .suggestions span { color:var(--muted); }
   .attach-files, .remove-file, .preview { display:inline-grid; place-items:center; flex:none; padding:0; color:var(--muted); background:transparent; border:0; }
   .attach-files { width:var(--composer-control); height:var(--composer-control); }
   .attach-files:hover:not([aria-disabled=true]) { color:var(--pilot-foreground); }
