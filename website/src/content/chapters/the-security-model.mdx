@@ -168,9 +168,9 @@ The model writes each search query, web address and tool argument. Text in a pag
 | MCP tools declared read-only, or a server with `"approval": "never"` | That server | Connect only servers you trust with what is in the chat. |
 | Bash on This machine or SSH machine | Any address its account can reach | Leave YOLO off and read each command. |
 
-The three middle rows close for one chat when you [turn its web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). <Source file="packages/core/src/index.ts" />
+[Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) closes the three middle rows for a chat, except for an MCP server you keep. <Source file="packages/core/src/index.ts" />
 
-The approvals for hidden files and service logs let you keep the secrets in them out of the chat in the first place. YOLO gives up the one for hidden files. Visible files have no such check, even if Git ignores them. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/mcp.ts" />
+The approvals for hidden files and service logs let you keep the secrets in them out of the chat. YOLO gives up the one for hidden files. Visible files have no such check, even if Git ignores them. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 ## The location decides where a command can act
 

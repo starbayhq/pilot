@@ -19,7 +19,7 @@ export const pilot = {
   checked: '2026-12-26',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: 'acc64487d4cd3b4dee1dd869d8a8f916f1982daf',
+  commit: '5b7c3d7b08ec6900b1c3648c3b32ead37e1fca47',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.10.0', repo: 'https://github.com/earendil-works/pi', commit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350' }
 } as const;

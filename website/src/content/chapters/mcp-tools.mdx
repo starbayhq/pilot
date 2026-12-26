@@ -143,7 +143,7 @@ Set `"exposure": "direct"` on a server entry to offer all its tools immediately.
 
 <DeepDive title="What counts toward 24 KiB">
 
-`discover()` measures the UTF-8 bytes of the JSON array of names, descriptions and parameter schemas **per server**. One long description can cross the threshold. Pilot marks the whole server’s tools `deferred: true`. If any servers qualify, `loadMcpExtensions()` adds one search extension and a prompt section naming those servers. If an installed extension already has the name `tool-search` or provides `tool_search`, Pilot offers all MCP tools directly. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/host.ts" />
+`discover()` measures the UTF-8 bytes of the JSON array of names, descriptions and parameter schemas **per server**. One long description can cross the threshold. Pilot marks the whole server’s tools `deferred: true`. If any servers qualify, `loadMcpExtensions()` adds one search extension, and each such server names itself in a prompt section. If an installed extension already has the name `tool-search` or provides `tool_search`, Pilot offers all MCP tools directly. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/host.ts" />
 
 Pi’s `tool_search` loads matches with `control.addTools`. They stay available on the same conversation branch through [compaction](/handbook/search-context-and-cost/). In the large-catalog test, two questions produce three tool results in order. The first is the search and the next two are lookups. <Source repo="pi" file="packages/durable/README.md" /> <Source file="tests/mcp.test.ts" />
 
@@ -153,7 +153,7 @@ Pi’s `tool_search` loads matches with `control.addTools`. They stay available 
 
 `loadConfig()` collects `mcp.` names from the resolved selection after additions and exclusions, or from the strict allowlist when `[mcp]` is configured. It opens the JSON file only if that selection is nonempty. `loadMcpConfig()` looks up those names in `mcpServers`. An unselected entry can describe a command-line server used by another application. Pilot skips it. A selected entry with `enabled: false` drops out of the enabled list as well. An enabled name missing from the file is a configuration error. A name mentioned only in `disabled` does not cause the MCP file to be read. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/mcp-config.ts" />
 
-Use letters, digits, underscores or hyphens in a server name. Selected servers use Streamable HTTP. Omit `exposure` for automatic selection. The only explicit value is `"direct"` on a server entry. In the same way, `approval` accepts only `"never"`. Stdio launch commands, OAuth settings, `toolExposure` and command-valued headers such as `!command` fail validation. The host expands environment references in header values and rejects them in URLs, along with embedded URL credentials and fragments. The client owns `Mcp-Session-Id`, `Mcp-Protocol-Version` and the routing headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*`. Configuring any of these headers, in any letter case, fails validation. <Source file="packages/server/src/mcp-config.ts" />
+Use letters, digits, underscores or hyphens in a server name. Selected servers use Streamable HTTP. Omit `exposure` for automatic selection. The only explicit value is `"direct"` on a server entry. In the same way, `approval` accepts only `"never"`. `offline` is `true` or `false`. Stdio launch commands, OAuth settings, `toolExposure` and command-valued headers such as `!command` fail validation. The host expands environment references in header values and rejects them in URLs, along with embedded URL credentials and fragments. The client owns `Mcp-Session-Id`, `Mcp-Protocol-Version` and the routing headers `Mcp-Method`, `Mcp-Name` and `Mcp-Param-*`. Configuring any of these headers, in any letter case, fails validation. <Source file="packages/server/src/mcp-config.ts" />
 
 With `[mcp]` present, local modules in `extensions.modules` cannot use the `mcp.` prefix. When at least one MCP server is active in the configuration, startup checks the other loaded tool definitions for the reserved `mcp__` prefix. An ordinary module named `mcp.custom` can still load under its explicitly configured path in a setup without `[mcp]`. <Source file="packages/server/src/host.ts" /> <Source file="tests/mcp.test.ts" />
 
@@ -224,13 +224,14 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 ```json title="docs/server.md" source
 "logbook": {
   "url": "https://notes.example.com/mcp",
-  "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" }
+  "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" },
+  "offline": true
 }
 ```
 
-The agent can then search and read your notes, with their pictures and PDFs, and asks before it changes them. The name `logbook` also [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). **Save to Logbook** sends a passage straight from the Pilot host, so it needs no approval and the model isn’t involved. The entry links back to the chat and ends with `#pilot`. A key that can only read can’t save. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
+The agent can then search and read your notes, with their pictures and PDFs, and asks before it changes them. With `"offline": true`, that also works in chats with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). The name `logbook` also [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). **Save to Logbook** sends a passage straight from the Pilot host, so it needs no approval and the model isn’t involved. The entry links back to the chat and ends with `#pilot`. A key that can only read can’t save. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
 
-An MCP lookup asks an external service to do a defined operation. Pilot can also give an independent child conversation an assignment using the same model and tools as its parent. [Delegation](/handbook/delegation/) follows that handoff.
+Pilot can also give an assignment to an independent child conversation with its parent’s model and tools. [Delegation](/handbook/delegation/) follows that handoff.
 
 <Recap>
 

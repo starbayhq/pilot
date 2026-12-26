@@ -198,7 +198,7 @@ Pilot loads Code Mode when it appears in the enabled list. It disables the extra
 
 <Callout type="try" title="Wire up the clock in a default setup">
 
-Pilot already supplies `current_time` through `pilot.clock`. To learn how a local module loads, replace that extension with `example.clock`, which defines the same tool name. `add` and `disabled` keep all the other defaults, including future ones. Do not enable both clock extensions in the host list. <Source file="packages/server/src/clock.ts" /> <Source file="config.example.toml" />
+Pilot already supplies `current_time` through `pilot.clock`. To learn how a local module loads, replace that extension with `example.clock`, which defines the same tool name. `add` and `disabled` keep the other defaults. Don’t enable both clock extensions. <Source file="packages/server/src/clock.ts" /> <Source file="config.example.toml" />
 
 ```toml title="Illustration: enable the bundled clock example"
 [extensions]
@@ -209,7 +209,7 @@ disabled = ["pilot.clock"]
 "example.clock" = "./examples/tools/clock.mjs"
 ```
 
-Restart Pilot and ask for a fresh UTC reading with a tool-capable model. The agent receives the enabled module automatically. Saved chats pick up the current instructions and tool selection on admission. <Source file="packages/core/src/index.ts" />
+Restart Pilot and ask for a fresh UTC reading with a tool-capable model. Saved chats get the module with their next message. <Source file="packages/core/src/index.ts" />
 
 </Callout>
 
@@ -277,6 +277,8 @@ For private work, click the model name to open **Runtime** and set **Web access*
 
 To start new chats in a project this way, choose **Turn off for new chats in** that project below the setting. Existing chats keep theirs, but a chat you switch to the project loses web access. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
+To keep an MCP server that you run yourself, set `"offline": true` on its entry in `mcp.json` and restart Pilot. It still receives what the model writes into a call, so its tools should reach no other service. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp-config.ts" />
+
 <Callout type="gotcha" title="Some text still leaves">
 
 The model provider receives the chat, and a model that searches by itself keeps doing so. If connected, Telegram gets alerts and a routine channel gets results. Outside Docker, shell commands can use the network once you approve them, or at once in YOLO mode. <Source file="docs/using-pilot.md" />
@@ -285,13 +287,13 @@ The model provider receives the chat, and a model that searches by itself keeps 
 
 <DeepDive title="What the setting removes, and when Pilot checks it">
 
-An extension or a single tool that sends the model’s words to another service carries `online: true`. That covers hosted search, `pilot.public-web`, each MCP server with its tool search, and `git_clone`. Pilot can’t tell where a custom module sends data. The loader marks each one that supplies tools or prompt sections, unless it exports `offline: true` as the example clock does. For a chat with web access off, `grants()` leaves out whatever is marked, including hooks and prompt sections. The wrapper checks again when a call executes, because the host can replace a tool during a run. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+An extension or a single tool that sends the model’s words to another service carries `online: true`. That covers hosted search, `pilot.public-web`, `git_clone` and each MCP server without `"offline": true`. `tool_search` carries the mark too, unless you keep a server. Pilot can’t tell where a custom module sends data. The loader marks each one that supplies tools or prompt sections, unless it exports `offline: true` as the example clock does. For a chat with web access off, `grants()` leaves out whatever is marked, including hooks and prompt sections. The wrapper checks again when a call executes, because the host can replace a tool during a run. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 You can change the setting while the chat is idle and has no active delegated task. A tab that shows web access off says so with each message, answer and Resume, and when you save, resume or run a routine. If another tab has turned it on since, Pilot refuses with HTTP 409 and you can look again before anything is sent. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/chat.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
 </DeepDive>
 
-The clock supplies its own function, and the public-web extension knows Exa’s tool name in advance. What if your documentation service already offers a lookup tool? [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot learns its name and arguments, and when the model uses `tool_search` to find it.
+What if your documentation service already offers a lookup tool? [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot learns its name and arguments, and when the model uses `tool_search` to find it.
 
 <Recap>
 
