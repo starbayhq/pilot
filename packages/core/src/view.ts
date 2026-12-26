@@ -212,7 +212,9 @@ export function snapshot(
   approvalRequest: (meta: Metadata, slot: ToolSlot) => WorkspaceApprovalRequest | undefined, requests?: SpecialistRequests,
   transcript = messages(view.entries), questionsEnabled = false,
   /** The entries before the window that routines which could not start have pushed out of it. */
-  earlier: readonly EntryRecord[] = []
+  earlier: readonly EntryRecord[] = [],
+  /** The entry of `meta.question` once the chat is idle. */
+  kept?: EntryRecord
 ): ConversationSnapshot {
   const live: LiveState = view.docs['pi.live'] ?? {};
   const input = meta.interactive && live.run?.inputs[0];
@@ -229,15 +231,16 @@ export function snapshot(
   const last = live.run ? undefined : recent.findLast(entry => !isAside(entry));
   const resumable = !view.conversation.owner && !meta.archived && resumableTask(meta, live, last);
   const lost = undelivered(meta, live);
-  const question = questionsEnabled && last && !failure && !meta.archived && !meta.switchedSinceRun
-    && !meta.closeoutRun && meta.interactive && !view.conversation.owner && last.model?.[0]?.role === 'toolResult'
-    && last.model[0].toolName === questionTool && messages([last]).find(message => message.questions);
+  const asked = kept ?? (!failure && !meta.closeoutRun && meta.interactive ? last : undefined);
+  const question = questionsEnabled && asked && !meta.archived && !meta.switchedSinceRun
+    && !view.conversation.owner && asked.model?.[0]?.role === 'toolResult'
+    && asked.model[0].toolName === questionTool && messages([asked]).find(message => message.questions);
   return {
     ...summary(view.conversation.id, meta, view.docs['pi.agent'] as AgentState, workspace),
     messages: transcript, before: view.before, contextWindow,
     status: live.run ? 'running' : error ? 'failed' : reason === 'aborted' ? 'stopped' : 'idle',
     ...(live.run && { runId: String(live.run.taskId), responseId: String(live.run.first ?? live.run.taskId) }),
-    ...(question && { pendingQuestionId: question.id, ...(earlier.includes(last) && { pendingQuestion: question }) }),
+    ...(question && { pendingQuestionId: question.id, ...(!view.entries.includes(asked) && { pendingQuestion: question }) }),
     ...(input && { steering: { inputId: String(input), queued: (inbox?.items ?? []).flatMap(item =>
       item.mode === 'steer' && typeof item.content === 'string' ? [{ id: String(item.id), text: item.content }] : []) } }),
     ...(generation?.retry && { retry: { attempt: generation.attempt, ...retrySchedule(generation.retry) } }),

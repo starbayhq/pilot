@@ -111,6 +111,43 @@ it('lists the question of an archived chat again when a Telegram command restore
   expect((await runtime.activity()).asking).toMatchObject([{ id, archived: false }]);
 });
 
+it('keeps a question open while routines and Telegram messages follow it, until the owner answers', async () => {
+  const release = Promise.withResolvers<void>();
+  const runtime = await open({ routinesEnabled: true, directMessenger: { destination: 'test', send: async () => {} }, mockResponse: async ({ messages }) => {
+    const text = JSON.stringify(messages.findLast(message => message.role === 'user')!.content);
+    if (text.includes('Order a shirt')) return calls(ask());
+    if (text.includes('Check')) {
+      await release.promise;
+      return fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+    }
+    return fauxAssistantMessage('OK');
+  } });
+  const asking = async () => (await runtime.activity()).asking.map(row => row.id);
+  await runtime.receiveDirectMessage(1, 'Hi');
+  const [{ id }] = await runtime.list();
+  await settled(runtime, id);
+  await runtime.submit(id, 'Order a shirt', 'one', web);
+  const questionId = (await settled(runtime, id)).pendingQuestionId!;
+  const schedule = { kind: 'cron' as const, expression: '0 7 1 1 *', timezone: 'UTC' };
+  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
+  await runtime.routines.run(id, routine.id);
+  expect(await runtime.get(id)).not.toHaveProperty('pendingQuestionId');
+  await expect(runtime.answer(id, { questionId, answers: [1, 'Finance'] })).rejects.toMatchObject({ status: 409 });
+  expect(await asking()).toEqual([id]);
+  release.resolve();
+  expect(await settled(runtime, id)).toMatchObject({ status: 'failed', pendingQuestionId: questionId });
+  // Enough messages to push the question out of the window.
+  for (let update = 2; update < 30; update++) {
+    await runtime.receiveDirectMessage(update, 'Hello');
+    await settled(runtime, id);
+  }
+  expect(await runtime.get(id)).toMatchObject({ pendingQuestionId: questionId, pendingQuestion: { id: questionId, questions } });
+  expect(await asking()).toEqual([id]);
+  await runtime.answer(id, { questionId, answers: [2, 'Finance'] });
+  expect(await settled(runtime, id)).not.toHaveProperty('pendingQuestionId');
+  expect(await asking()).toEqual([]);
+});
+
 it('removes the declaration when a plain client takes over a web chat', async () => {
   const requests: Message[][] = [];
   const runtime = await open({ mockResponse: ({ messages }) => {

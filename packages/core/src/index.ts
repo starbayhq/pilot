@@ -43,7 +43,7 @@ import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type Rou
 import { routineDeadline, type RoutineNotifier } from './routine-notifications.ts';
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
-import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
+import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
 import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
@@ -579,14 +579,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (!failures || before === undefined) return [];
     return conv.commit(tx => entriesWithoutFailures(tx, { conversationId: conv.id, maxEntryId: entries[0].id - 1 as EntryId }, failures), context);
   }
-  function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests,
+  async function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests,
     transcript?: ChatMessage[], earlier?: readonly EntryRecord[]) {
+    const { question } = meta;
+    const kept = question && !(view.docs['pi.live'] as LiveState | undefined)?.run
+      ? view.entries.find(entry => entry.id === question) ?? await harness.commit(tx => tx.entry(question), context) : undefined;
     const ref = (view.docs['pi.agent'] as AgentState).model;
     const limit = ref && providers.recordedModel(ref.provider, ref.modelId)?.contextWindow;
     return snapshot(meta, view, {
       used: measured?.used ?? 0, limit: limit && limit > 0 ? limit : null,
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
-    }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier);
+    }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier, kept);
   }
   const locationListeners = new Set<() => void>();
   function notifyLocations() {
@@ -655,7 +658,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               // A live watch can outlast the shared cache. Keep its counters with its entry window.
               measured = await contextMeasurement(conv, current, earlier);
             }
-            yield readSnapshot(metadata, current, measured, requests, transcript, earlier);
+            yield await readSnapshot(metadata, current, measured, requests, transcript, earlier);
           }
           await next.promise;
           next = Promise.withResolvers<void>();
@@ -677,7 +680,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const current = view.value;
       const requests = children.length ? await specialistRequests(children) : undefined;
       const earlier = await displacedEntries(conv, current);
-      return readSnapshot(meta, current, await contextMeasurement(conv, current, earlier), requests, undefined, earlier);
+      return await readSnapshot(meta, current, await contextMeasurement(conv, current, earlier), requests, undefined, earlier);
     } finally { await view.stop(); }
   }
 
@@ -1263,6 +1266,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
       if (lost.length) meta.steers = lost.map(({ id, text }) => ({ id, text, lost: true }));
       else delete meta.steers;
+      // They leave an open question too. What the owner writes here answers it or moves on.
+      const question = manual ? undefined : await openQuestion(tx, conv.id);
+      if (question) meta.question = question.id;
+      else delete meta.question;
       // This chat's summary can be older than the tool.
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
@@ -1404,13 +1411,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             throw submissionConflict('The chat changed. Review it before sending again.');
           }
         }
-        const previous = questionsEnabled && !meta.switchedSinceRun && !live.runFailure && !meta.closeoutRun && meta.interactive;
-        if (reply && !previous) {
+        const asked = questionsEnabled && await openQuestion(tx, conv.id);
+        if (reply && !asked) {
           throw submissionConflict('This question is no longer active. Send a new message instead.');
         }
-        const typed = !reply && !attachments.length && options.allowQuestions && previous && previous.asked
-          && questionsFrom(await latestEntry(tx, conv.id));
-        const response = reply ? reply.resolve(await latestEntry(tx, conv.id)) : typed ? questionResponse(typed, text) : undefined;
+        const typed = !reply && !attachments.length && options.allowQuestions && asked && !meta.question && questionsFrom(asked);
+        const response = reply && asked ? reply.resolve(asked) : typed ? questionResponse(typed, text) : undefined;
         const supportsImages = model.input.includes('image');
         if (attachmentIds.length && !files.length) {
           if (!prepare) throw new RuntimeError(400, 'Uploads are unavailable.');
@@ -1429,7 +1435,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         // Only a fresh accepted message updates the default. Replays and rejected sends
         // must not change the timezone of another request or create a duplicate message.
         if (zone) meta.timezone = zone;
-        const prompt = response && meta.interactive ? meta.interactive.titlePrompt ?? meta.title : text;
+        const prompt = response ? (meta.interactive && meta.interactive.titlePrompt) || meta.title : text;
         const id = await place({ content, entry, requestId }, undefined, options.allowQuestions);
         send.onAnswer = titles.forInput(conv, model, meta, prompt);
         return { id, fresh: true, deadline: meta.deadline };

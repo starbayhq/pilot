@@ -78,9 +78,12 @@ export function questionReply({ questionId, answers }: QuestionReply) {
 const OpenQuestions = defineDoc<{ chats: ConversationId[] }>({
   kind: 'pilot.open-questions', scope: 'session', version: 1, initial: () => ({ chats: [] }), checkpointWhen: () => true
 });
-async function openQuestion(tx: Tx, id: ConversationId) {
-  const { interactive, archived, switchedSinceRun, closeoutRun } = await tx.doc(Chat, id);
-  if (!interactive || !interactive.asked || archived || switchedSinceRun || closeoutRun || (await tx.doc(LiveDoc, id)).runFailure) return;
+export async function openQuestion(tx: Tx, id: ConversationId) {
+  const { interactive, archived, switchedSinceRun, closeoutRun, question } = await tx.doc(Chat, id);
+  if (archived || switchedSinceRun) return;
+  if (question) return tx.entry(question);
+  const { run, runFailure } = await tx.doc(LiveDoc, id);
+  if (!interactive || !interactive.asked || closeoutRun || run || runFailure) return;
   // A message that was queued behind the question has moved the chat on.
   const entry = await latestEntry(tx, id);
   return questionsFrom(entry) && entry;
@@ -90,10 +93,9 @@ export async function openQuestions(tx: Tx) {
   const open = await tx.doc(OpenQuestions);
   const waiting = new Map<ConversationId, EntryRecord>(), moved: ConversationId[] = [];
   for (const id of open.chats) {
-    if ((await tx.doc(LiveDoc, id)).run) continue;
     const question = await openQuestion(tx, id);
     if (question) waiting.set(id, question);
-    else moved.push(id);
+    else if (!(await tx.doc(LiveDoc, id)).run) moved.push(id);
   }
   if (moved.length) open.chats = open.chats.filter(id => !moved.includes(id));
   return waiting;

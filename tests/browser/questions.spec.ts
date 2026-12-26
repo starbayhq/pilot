@@ -83,11 +83,11 @@ test('asks above the composer, revisits choices and sends once without losing a 
   });
 });
 
-test('keeps a failed answer editable and lets a plain reply supersede it', async ({ page }) => {
+test('keeps an answer editable after a routine and a failed send, and lets a plain reply supersede it', async ({ page }) => {
   let calls = 0;
   await withBrowserHost({ mockResponse: () => ++calls === 1
     ? fauxAssistantMessage(fauxToolCall('ask_user', { questions: [format] }), { stopReason: 'toolUse' })
-    : fauxAssistantMessage('Plain reply received.') }, async host => {
+    : fauxAssistantMessage(calls === 2 ? 'Trains run.' : 'Plain reply received.') }, async host => {
     await openWorkspace(page, host);
     await send(page, 'Make a report');
     const panel = page.getByRole('form', { name: 'Questions from the assistant' });
@@ -95,6 +95,13 @@ test('keeps a failed answer editable and lets a plain reply supersede it', async
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('unrelated draft');
     await radio.check();
+    const routines = page.url().replace('/chats/', '/api/v1/conversations/') + '/routines', headers = { Origin: new URL(page.url()).origin };
+    const { id } = await (await page.request.post(routines, { headers, data: {
+      name: 'Morning', prompt: 'Check the trains.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' }
+    } })).json();
+    await expect(await page.request.post(`${routines}/${id}/run`, { headers, data: {} })).toBeOK();
+    await expect(page.getByText('Trains run.', { exact: true })).toBeVisible();
+    await expect(radio).toBeChecked();
     await page.route('**/answers', route => route.fulfill({ status: 429, json: { error: 'Please try later.' } }));
     await panel.getByRole('button', { name: 'Send answer' }).click();
     await expect(page.getByText('Please try later.')).toBeVisible();
@@ -105,7 +112,7 @@ test('keeps a failed answer editable and lets a plain reply supersede it', async
     await send(page, 'Use the default instead');
     await expect(page.getByText('Plain reply received.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: format.question })).toHaveCount(0);
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
   });
 });
 

@@ -75,6 +75,8 @@ export type Metadata = WorkspacePin & {
   /** An earlier workspace for a scheduled run, retained for recovery and resume. Never inherits YOLO. */
   routineWorkspace?: WorkspacePin;
   switchedSinceRun?: true;
+  /** A question that still waits for its answer, although a scheduled or Telegram prompt has followed it. */
+  question?: EntryId;
   /** Last browser timezone supplied with an accepted message. Absent until a message includes one. */
   timezone?: string;
   delegations?: Worker[];

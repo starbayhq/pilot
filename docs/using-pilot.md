@@ -44,7 +44,7 @@ To leave a task running and hear about it on your phone, choose **Set up Telegra
 
 ## Replies
 
-When the assistant needs a detail, choose an option or write your own answer above the message box. Use **Back** to review, then **Send answer**. **Skip** folds the questions without sending anything. Your message draft and files stay separate.
+When the assistant needs a detail, choose an option or write your own answer above the message box. Use **Back** to review, then **Send answer**. **Skip** folds the questions without sending anything. They stay open when a routine or a Telegram message follows them, until you answer or send another message in the chat. Your message draft and files stay separate.
 
 To steer a reply in progress, type a correction and press **Enter** or use **Steer**. Queued text appears above the composer. Use **Copy** to keep the full text or **×** to remove it from the queue. Pilot reads the remaining messages after the current round of tools or, if the final answer is streaming, starts a follow-up automatically. **Stop response** discards any guidance still queued. If the reply fails first, the guidance stays above the composer as **Not delivered**. **Resume response** sends it along, or you can copy or remove it.
 
