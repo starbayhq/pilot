@@ -8,7 +8,7 @@ import type {
   ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
   MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
-import { RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
+import { DelegationEnd, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { questionTool, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
@@ -116,6 +116,10 @@ export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
     if (RoutineFailure.is(entry)) {
       const { name, error, scheduledAt } = entry.data;
       result.push({ id: entry.id + '.0', role: 'system', failed: true, text: `Routine “${name}” could not start. ${error}`, timestamp: scheduledAt });
+    }
+    if (DelegationEnd.is(entry)) {
+      const { title, failed } = entry.data;
+      result.push({ id: entry.id + '.0', role: 'system', ...(failed ? { failed } : { notice: true }), text: `Delegated task “${title}” ${failed ? 'failed' : 'finished'}.` });
     }
     const artifact = artifactMetadata(entry);
     if (artifact) result.push({ id: `${entry.id}.0`, role: 'tool', text: '', artifact });

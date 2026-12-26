@@ -88,6 +88,10 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   hold.release('B');
   await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('completed'));
   expect(hold.completed.has('B')).toBe(true);
+  // The owner stopped the first task. The second one ended after the reply, and nothing else would tell them.
+  const { messages } = await runtime.get(parent.id);
+  expect(messages.slice(state.messages.length)).toMatchObject([{ role: 'system', notice: true, text: 'Delegated task “B” finished.' }]);
+  expect((await runtime.activity()).unread).toMatchObject([{ id: parent.id, replies: [state.messages.at(-1)!.id, messages.at(-1)!.id] }]);
   // The live search index must keep the child's answer out of top-level history.
   expect(await runtime.search('answer')).toEqual([]);
   expect((await runtime.sessionInfo(parent.id)).specialists?.count).toBe(2);

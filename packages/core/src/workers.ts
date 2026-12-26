@@ -5,11 +5,12 @@ import {
   type Conversation, type ConversationId, type SubmissionId, type TaskId, type ToolExecutionApi, type Tx
 } from '@earendil-works/pi-durable';
 import { int, obj, opt, str } from '@earendil-works/pi-schema';
-import { Chat, delegationTask, requireToolChat, type Metadata } from './chat.ts';
+import { Chat, DelegationEnd, delegationTask, requireToolChat, type Metadata } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { citationNote } from './search-metadata.ts';
 import { messageLimit, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
+import { addResult } from './unread.ts';
 import { awaitingApproval } from './workspace-approval.ts';
 
 export type Worker = {
@@ -40,7 +41,7 @@ export function createWorkers(options: {
     if (!worker) throw new Error('Delegated task record is missing.');
     return worker;
   }
-  async function finish(tx: Tx, w: Worker, status: Worker['status'], error?: string) {
+  async function finish(tx: Tx, parent: ConversationId, w: Worker, status: Worker['status'], error?: string) {
     w.status = status;
     delete w.prompt; delete w.stopping;
     if (error) w.error = error;
@@ -49,6 +50,11 @@ export function createWorkers(options: {
     if (published) w.artifacts = published;
     const slots = await tx.doc(Slots);
     slots.owners = slots.owners.filter(id => id !== w.owner);
+    // Once the reply is over, nobody collects the result. The chat says that there is one.
+    if (status !== 'stopped' && !(await tx.doc(LiveDoc, parent)).run && !(await tx.doc(Chat, parent)).archived) {
+      const failed = status === 'failed';
+      await addResult(tx, parent, failed, () => tx.appendEntry(DelegationEnd, parent, { data: { title: w.title, ...(failed && { failed }) } }));
+    }
     for (const waiter of w.waiters ?? []) await tx.signal(waiter, Changed, key(w), {});
     delete w.waiters;
     return { status: 'sleeping', signals: [Changed.key('next-' + key(w))], checkpoint: { phase: 'start' } } as const;
@@ -64,7 +70,7 @@ export function createWorkers(options: {
         await runtime.commit(async tx => {
           const parent = await tx.doc(Chat, task.conversationId);
           const w = record(parent, task.id);
-          if (w.stopping) return finish(tx, w, 'stopped');
+          if (w.stopping) return finish(tx, task.conversationId, w, 'stopped');
           try {
             await options.authorize(tx, task.conversationId);
             if (!child || !w.prompt) throw new Error('Delegated task assignment is unavailable.');
@@ -72,7 +78,7 @@ export function createWorkers(options: {
             w.submission = await child.admit(tx, { type: 'input', content: w.prompt, requestId: 'delegate:' + key(w),
               whenBusy: 'reject', notify: { taskId: task.id, key: key(w) } });
           } catch (error) {
-            return finish(tx, w, 'failed', error instanceof Error ? error.message : 'Delegated task admission failed.');
+            return finish(tx, task.conversationId, w, 'failed', error instanceof Error ? error.message : 'Delegated task admission failed.');
           }
           delete w.prompt;
           return { status: 'sleeping', signals: [SubmissionSettled.key(key(w)), Changed.key('cancel-' + key(w))], checkpoint: { phase: 'collect' } };
@@ -86,16 +92,16 @@ export function createWorkers(options: {
         return runtime.commit(async tx => {
           const w = record(await tx.doc(Chat, task.conversationId), task.id);
           const receipt = w.submission && await tx.submission(w.submission);
-          if (receipt?.answer && (await readAssistant(tx, receipt.answer)).cutoff) return finish(tx, w, 'failed');
+          if (receipt?.answer && (await readAssistant(tx, receipt.answer)).cutoff) return finish(tx, task.conversationId, w, 'failed');
           const reason = receipt?.status === 'unanswered' ? receipt.reason : undefined;
-          return finish(tx, w, receipt?.status === 'done' ? 'completed' : w.stopping ? 'stopped' : 'failed',
+          return finish(tx, task.conversationId, w, receipt?.status === 'done' ? 'completed' : w.stopping ? 'stopped' : 'failed',
             reason === 'aborted' && !w.stopping && (await tx.doc(Chat, w.child)).timeLimit ? timeLimitError : reason);
         }, ctx);
       }
     },
     abort: (task, runtime, ctx) => runtime.commit(async tx => {
       const w = record(await tx.doc(Chat, task.conversationId), task.id);
-      await finish(tx, w, 'stopped');
+      await finish(tx, task.conversationId, w, 'stopped');
       return { status: 'terminal', outcome: { status: 'aborted' } };
     }, ctx)
   });

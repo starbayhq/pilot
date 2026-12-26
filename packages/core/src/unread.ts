@@ -7,7 +7,7 @@ import { messages } from './view.ts';
  * How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that `failed`. `posted`
  * marks one that goes to the channel for routines, and `told` one that an alert has covered.
  */
-type Outcome = { to: EntryId; entry: EntryId; failed?: true; posted?: true; told?: true };
+type Outcome = { to: EntryId | 0; entry: EntryId; failed?: true; posted?: true; told?: true };
 /**
  * A chat with something that the owner has not seen.
  * - `run`: the newest prompt and what steered it, as long as nobody has asked how they went.
@@ -238,6 +238,15 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
     // An earlier failure can still be news.
     ...(posted && (unseen.at(-1) ?? 0) <= (news?.failed ?? 0) && { news: { ...news, failed: entry } }) });
   return entry;
+}
+
+/** Add a result that no prompt of this chat waits for. `append` writes the message that reports it. */
+export async function addResult(tx: Tx, id: ConversationId, failed: boolean, append: () => Promise<EntryRecord>) {
+  await closeResult(tx, id);
+  const state = await tx.doc(UnreadResults);
+  state.chats = list(state.chats, id, {});
+  // It has no prompt, so no device can have seen it half done.
+  add(row(state.chats, id)!, [{ to: 0, entry: (await append()).id, ...(failed && { failed }) }]);
 }
 
 /**

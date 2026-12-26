@@ -130,12 +130,14 @@ export async function delegateParentId(tx: Tx, id: ConversationId) {
  * before it that is not such a failure, or 0 if there is none. However many failures pile up, one read gets past them.
  */
 export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after: EntryId | 0 }>('pilot.routine-failure');
+/** A delegated task that ended after the reply that started it. The model never sees this, but can ask for the result. */
+export const DelegationEnd = defineEntry<{ title: string; failed?: true }>('pilot.delegation-end');
 /**
- * Whether an entry can land between a reply and what the owner does with it. A background summary can finish after a
- * reply, and a routine can fail to start while a question or a stopped reply waits.
+ * Whether an entry can land between a reply and what the owner does with it. A background summary or a delegated task can
+ * finish after a reply, and a routine can fail to start while a question or a stopped reply waits.
  */
 export function isAside(entry: EntryRecord) {
-  return CompactionEntry.is(entry) || RoutineFailure.is(entry);
+  return CompactionEntry.is(entry) || RoutineFailure.is(entry) || DelegationEnd.is(entry);
 }
 /** The chat's newest entry in a range that is not an aside, and that `wanted` accepts. It loads one at a time, since a prompt can hold images. */
 export async function latestEntry(tx: Tx, conversationId: ConversationId, { minEntryId, maxEntryId, wanted = () => true }:
