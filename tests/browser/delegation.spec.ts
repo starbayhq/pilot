@@ -29,6 +29,7 @@ test('runs two tasks without a workspace while the parent continues, and cancels
         return answered ? fauxAssistantMessage(task + ' is finished.')
           : fauxAssistantMessage(fauxToolCall('research', { topic: task }), { stopReason: 'toolUse' });
       }
+      if (task.startsWith('Also')) return fauxAssistantMessage('Noted.');
       return answered ? fauxAssistantMessage('I can keep working while both tasks run.')
         : fauxAssistantMessage([
           fauxToolCall('delegate', { task: 'Compare pricing' }),
@@ -52,11 +53,20 @@ test('runs two tasks without a workspace while the parent continues, and cancels
       await expect(first).toContainText('stopped');
       await expect(second).toContainText('running');
       await expect(page.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true })).toHaveCount(0);
+      // A finished task stays below its turn, and what follows goes below it.
+      const order = () => page.locator('.thread > *').evaluateAll(rows =>
+        rows.flatMap(row => /Compare pricing|Check availability|Research|Also \w+/.exec(row.textContent)?.[0] ?? []));
+      await send(page, 'Also flights.');
+      await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability']);
       release.resolve();
       await expect(second).toContainText('completed');
       await second.click();
       const transcript = page.getByRole('region', { name: 'Check availability transcript' });
       await expect(transcript.getByText('Check availability is finished.', { exact: true })).toBeVisible();
+      const opened = await transcript.elementHandle();
+      await send(page, 'Also trains.');
+      await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Check availability', 'Also trains']);
+      expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
       await expect(page.locator('.delegation')).toHaveCount(2);
     });
   } finally { release.resolve(); }

@@ -3,7 +3,7 @@ import {
   CompactionEntry, defineDoc, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
   type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
-import type { WebArtifactRef, WorkspaceChoice } from './contracts.ts';
+import type { Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import type { Worker } from './workers.ts';
 
@@ -130,8 +130,10 @@ export async function delegateParentId(tx: Tx, id: ConversationId) {
  * before it that is not such a failure, or 0 if there is none. However many failures pile up, one read gets past them.
  */
 export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after: EntryId | 0 }>('pilot.routine-failure');
+/** The delegated task that a report is about. */
+export type TaskRef = Pick<Delegation, 'conversationId' | 'title' | 'status'>;
 /** News that no reply tells: a delegated task has ended after the reply that started it, or Telegram did not get a message. The model never sees it. */
-export const Report = defineEntry<{ text: string; failed?: true }>('pilot.report');
+export const Report = defineEntry<{ text: string; failed?: true; delegation?: TaskRef }>('pilot.report');
 /**
  * Whether an entry can land between a reply and what the owner does with it. A background summary or a delegated task can
  * finish after a reply, and a routine can fail to start while a question or a stopped reply waits.

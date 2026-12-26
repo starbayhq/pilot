@@ -1,5 +1,5 @@
 import { defineDoc, LiveDoc, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
-import { Chat, Report, latestEntry } from './chat.ts';
+import { Chat, Report, latestEntry, type TaskRef } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
@@ -248,13 +248,13 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
 }
 
 /** Add a result that no prompt of this chat waits for, with a line in the chat that tells it. Its commit has called `closeResult` before. */
-export async function addResult(tx: Tx, id: ConversationId, text: string, isFailure: boolean) {
+export async function addResult(tx: Tx, id: ConversationId, text: string, isFailure: boolean, delegation?: TaskRef) {
   if ((await tx.doc(Chat, id)).archived) return;
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, {});
   const failure = isFailure && { failed: true as const };
   // Without a prompt, no device can have seen it half done.
-  add(row(state.chats, id)!, [{ to: 0, entry: (await tx.appendEntry(Report, id, { data: { text, ...failure } })).id, ...failure }]);
+  add(row(state.chats, id)!, [{ to: 0, entry: (await tx.appendEntry(Report, id, { data: { text, ...failure, ...(delegation && { delegation }) } })).id, ...failure }]);
 }
 
 /**

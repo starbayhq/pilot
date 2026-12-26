@@ -4,7 +4,7 @@ import { request } from './api';
 type Page = Pick<ConversationSnapshot, 'messages' | 'before'>;
 export type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
-type Row =
+export type Row =
   | ChatMessage
   | { role: 'tools'; id: string; calls: ToolCall[] }
   | { role: 'gap'; id: 'gap' };

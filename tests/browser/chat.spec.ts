@@ -1336,6 +1336,14 @@ test('opens a live delegated transcript and keeps it readable after completion a
   await toggle.click();
   await expect(transcript.getByText('Check the new cache.')).toBeVisible();
   await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
+  // A task that only earlier messages mention stays above the next turn.
+  parent.before = 12;
+  parent.messages = [{id:'12', role:'assistant', text:'Tests pass.'}, {id:'13', role:'user', text:'What next?'}, {id:'14', role:'assistant', text:'Ship it.'}];
+  await page.reload();
+  await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'Review the patch', 'What next?', 'Ship it.']);
+  // Until the chat says how it ended, it stays at the end.
+  parent.messages = [{id:'11', role:'tool', name:'delegate', text:'Started.', delegation}, ...parent.messages];
+  await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'What next?', 'Ship it.', 'Review the patch']);
 });
 
 test('opens mobile chats with a single message bar and expands on tap', async ({page,harness,message,isMobile}) => {

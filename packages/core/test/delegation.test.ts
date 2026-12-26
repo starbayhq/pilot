@@ -96,7 +96,7 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   hold.release('C');
   const { messages } = await finished(runtime, parent.id);
   const notice = messages.find(message => message.role === 'system');
-  expect(notice).toMatchObject({ workspaceChange: true, text: 'Delegated task “B” finished.' });
+  expect(notice).toMatchObject({ workspaceChange: true, text: 'Delegated task “B” finished.', delegation: { title: 'B', status: 'completed' } });
   expect((await runtime.activity()).unread).toMatchObject([{ id: parent.id, replies: [notice!.id, messages.at(-1)!.id] }]);
   // The live search index must keep the child's answer out of top-level history.
   expect(await runtime.search('answer')).toMatchObject([{ id: parent.id, snippet: 'C answer' }]);

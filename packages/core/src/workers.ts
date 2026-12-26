@@ -59,7 +59,8 @@ export function createWorkers(options: {
     delete w.waiters;
     // Once that reply is over, nobody collects the result unless a later one waits for it. The chat says that there is one.
     if (status !== 'stopped' && !waiters.includes('delivered') && !run?.inputs.includes(w.askedBy!)) {
-      await addResult(tx, parent, `Delegated task “${w.title}” ${status === 'failed' ? 'failed' : 'finished'}.`, status === 'failed');
+      await addResult(tx, parent, `Delegated task “${w.title}” ${status === 'failed' ? 'failed' : 'finished'}.`, status === 'failed',
+        { conversationId: String(w.child), title: w.title, status });
     }
     return { status: 'sleeping', signals: [Changed.key('next-' + key(w))], checkpoint: { phase: 'start' } } as const;
   }
