@@ -26,14 +26,17 @@
   const loadRoutines = lazyDialog(() => import('./lib/Routines.svelte'));
   const loadAccess = lazyDialog(() => import('./lib/Access.svelte'));
   const loadChatGPTLogin = lazyDialog(() => import('./lib/ChatGPTLogin.svelte'));
+  const loadTelegramSetup = lazyDialog(() => import('./lib/TelegramSetup.svelte'));
 
   let showLogin = $state(false);
+  let showTelegram = $state(false);
   let panel = $state<'settings' | 'workspace-settings' | 'session' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
   let appearancePicker = $state<ReturnType<typeof AppearancePicker>>();
   const openProvider = () => { showLogin = true; };
+  const openTelegram = () => { showTelegram = true; };
 
   let stage = $state<'loading'|'locked'|'ready'|'unavailable'>('loading');
   let error = $state('');
@@ -95,6 +98,7 @@
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftModelChanged, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
+    { label: 'Telegram', run: openTelegram },
     { label: 'Rename conversation', command: '/rename', available: hasConversation && !busy && title === undefined, run: startRename },
     { label: chatArchived ? 'Restore conversation' : 'Archive conversation', command: '/archive',
       available: hasConversation && !busy && !running, run: () => workspace.change({ archived: !chatArchived }) },
@@ -138,6 +142,7 @@
     if (changed) title = undefined;
     drawer = false;
     showLogin = false;
+    showTelegram = false;
     panel = null;
   }
 
@@ -196,7 +201,7 @@
     else menuButton?.focus();
   }
   function workspaceKeys(event: KeyboardEvent) {
-    if (stage !== 'ready' || showLogin || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
+    if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
     if (!panel && event.target instanceof Element && event.target.closest('dialog')) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -338,14 +343,14 @@
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin} onmissing={() => heading?.focus({ preventScroll: true })}>
+        <ConversationThread bind:this={thread} {workspace} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome">
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />
           </div>
         </ConversationThread>
       {/key}
-      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider}
+      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram}
         scrollToLatest={() => thread?.scrollToLatest()} openPanel={name => panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
       </Composer>
@@ -357,8 +362,8 @@
       <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : 'Account'}
         installedExtensions={extensions.installed} disabledAtLoad={extensions.disabled} extensionErrors={uiRegistry.errors} unsavedDrafts={drafts.unsaved.size > 0}
         reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
-        {workspaceChanged} {provider} busy={busy || workspace.sending} {passkeyMode}
-        {logout} {openProvider} close={() => panel = null}/>
+        {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
+        {logout} {openProvider} {openTelegram} close={() => panel = null}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}
     <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)}
@@ -383,6 +388,11 @@
   {#if showLogin}
     {#await loadChatGPTLogin() then ChatGPTLogin}
       <ChatGPTLogin initial={provider} updated={next => runtime.refreshCatalog(next)} close={() => showLogin = false}/>
+    {:catch}{@render dialogLoadError()}{/await}
+  {/if}
+  {#if showTelegram}
+    {#await loadTelegramSetup() then TelegramSetup}
+      <TelegramSetup {runtime} close={() => showTelegram = false}/>
     {:catch}{@render dialogLoadError()}{/await}
   {/if}
 {/if}

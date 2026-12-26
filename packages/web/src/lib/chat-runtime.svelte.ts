@@ -1,6 +1,7 @@
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { AgentInfo, ConversationPatch, ModelInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import type { ProviderStatus } from './ChatGPTLogin.svelte';
+import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError } from './api';
@@ -12,6 +13,8 @@ export class ChatRuntime {
   models = $state.raw<ModelInfo[]>([]);
   agent = $state.raw<AgentInfo>();
   provider = $state.raw<ProviderStatus>({ enabled: false, connected: false });
+  /** Unknown until something asks for it. */
+  telegram = $state.raw<TelegramStatus>();
   #settings = $state<DraftSettings>({ model: '', thinkingLevel: null });
   #pickedModel = false;
   #catalogRequest = 0;
@@ -100,6 +103,8 @@ export class ChatRuntime {
       this.updateDraft(this.draft);
     }
   }
+
+  async refreshTelegram() { this.telegram = await api<TelegramStatus>('telegram'); }
 
   invalidate(all = false) {
     if (all) ++this.#catalogRequest;

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../../package.json';
-  import type { ProviderStatus } from './ChatGPTLogin.svelte';
+  import type { ChatRuntime } from './chat-runtime.svelte';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import { readDisabledExtensions, setExtensionEnabled } from './extension-preferences';
   import { extensionDetails } from './load-ui-extensions';
@@ -12,7 +12,7 @@
 
   const sections = ['Account', 'Workspace', 'Extensions'] as const;
   type Section = typeof sections[number];
-  let { initialSection, installedExtensions, disabledAtLoad, extensionErrors, unsavedDrafts, reattachFiles, workspaceChanged, provider, busy, passkeyMode, openProvider, logout, close }: {
+  let { initialSection, installedExtensions, disabledAtLoad, extensionErrors, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, logout, close }: {
     initialSection: Section;
     installedExtensions: readonly string[];
     disabledAtLoad: ReadonlySet<string>;
@@ -20,14 +20,16 @@
     unsavedDrafts: boolean;
     reattachFiles: boolean;
     workspaceChanged: () => Promise<void>;
-    provider: ProviderStatus;
+    runtime: ChatRuntime;
     busy: boolean;
     passkeyMode: boolean;
     openProvider: () => void;
+    openTelegram: () => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
 
+  let { provider, telegram } = $derived(runtime);
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   let active = $derived(initialSection);
@@ -59,7 +61,13 @@
     select(sections[(index + sections.length) % sections.length]);
   }
 
-  onMount(() => { readPreferences(); dialog.showModal(); select(active); });
+  onMount(() => {
+    readPreferences();
+    dialog.showModal();
+    select(active);
+    // The row works without the status, and its dialog reports an error.
+    void runtime.refreshTelegram().catch(() => {});
+  });
 
   function toggleExtension(id: string, input: HTMLInputElement) {
     try {
@@ -107,6 +115,11 @@
               <button aria-haspopup="dialog" onclick={openProvider}>{provider.connected ? 'Manage connection' : 'Connect ChatGPT'}</button>
             </div>
           {/if}
+          <div class="setting-row">
+            <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
+              : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>
+            <button aria-haspopup="dialog" onclick={openTelegram}>{telegram?.connected ? 'Manage Telegram' : 'Set up Telegram'}</button>
+          </div>
           {#if passkeyMode}<Passkeys />{/if}
           <div class="setting-row">
             <div><h3>Workspace session</h3><span>Pilot v{version}</span></div>

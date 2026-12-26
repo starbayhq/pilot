@@ -16,13 +16,15 @@
   import Icon from './Icon.svelte';
   import MessageActions from './MessageActions.svelte';
   import RuntimePicker from './RuntimePicker.svelte';
+  import TelegramOffer from './TelegramOffer.svelte';
 
-  let { workspace, actions, scrollToLatest, openPanel, openProvider, workspacePicker, children }: {
+  let { workspace, actions, scrollToLatest, openPanel, openProvider, openTelegram, workspacePicker, children }: {
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
     openPanel: (name: 'session' | 'workspace-settings') => void;
     openProvider: () => void;
+    openTelegram: () => void;
     workspacePicker: Snippet;
     children: Snippet;
   } = $props();
@@ -252,6 +254,7 @@
       <button type="button" disabled={controlsDisabled || !activeModel} onclick={resume}>{resumeLabel(current.unanswered)}</button>
     {/if}
   </div>
+  {#if running}<TelegramOffer {runtime} connect={openTelegram}/>{/if}
   {#if !busy && draft.attempt && !draft.attempt.rejected && (!error || !selected)}
     <p role="status">Delivery is unconfirmed. Check {selected ? 'this chat' : 'recent chats'} before retrying.</p>
   {/if}
