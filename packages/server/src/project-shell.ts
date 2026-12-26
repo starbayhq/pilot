@@ -156,6 +156,8 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
       if (result.timedOut || ([124, 137].includes(result.exitCode) && performance.now() - started >= timeout * 1000)) {
         throw new Error(`Project command timed out after ${timeout}s.`);
       }
+      // The Docker client also exits with 125 when it loses the engine.
+      if (result.exitCode === 125) await docker(['info'], 'confirm how the command ended');
       return result;
     } finally {
       await docker(['rm', '--force', '--volumes', name], 'remove the project container').catch(() => { stale = true; });

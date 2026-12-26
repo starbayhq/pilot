@@ -287,6 +287,15 @@ it('reports why Docker could not create the container', async () => {
   ) }]);
 });
 
+it('does not take a lost connection to Docker for the exit code of the command', async () => {
+  attach(async () => ({ ok: true, value: { exitCode: 125 } }));
+  const session = await open({ check: [fauxToolCall('bash', { command: 'make' })] });
+  const exit = (text: string) => ({ failed: true, text: expect.stringContaining(text) });
+  expect(await session.results(await session.send('check'))).toMatchObject([exit('Project command exited with code 125.')]);
+  engine({ info: failure('Cannot connect to the Docker daemon') });
+  expect(await session.results(await session.send('check'))).toMatchObject([exit('Could not confirm how the command ended: Cannot connect to the Docker daemon')]);
+});
+
 it.each(['volume', 'create', 'command'])('keeps the Docker binding after an ordinary %s failure', async failing => {
   const unavailable = vi.fn();
   attach(async (_command, options, ctx) => {
