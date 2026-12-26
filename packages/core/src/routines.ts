@@ -27,6 +27,8 @@ type StoredRoutine = Omit<Routine, 'lastRun'> & {
   serviceState?: Exclude<RoutineCheck['status'], 'unavailable'>;
   /** `entry` shows the error in the chat. */
   lastRun: { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId } | null;
+  /** The last failure, also after a run that started. The owner may not have seen it yet. */
+  lastFailure?: { error: string; entry: EntryId };
 };
 type RoutineState = { items: StoredRoutine[]; alarm?: { id: TaskId; at: number } };
 type Occurrence = { routineId: string; revision: number; dueAt: number };
@@ -149,7 +151,7 @@ async function present(tx: Tx, id: ConversationId, item: StoredRoutine, complete
       completed.set(receipt.id, lastRun);
     }
   }
-  const { serviceState: _baseline, workspace, ...definition } = item;
+  const { serviceState: _baseline, lastFailure: _failure, workspace, ...definition } = item;
   return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun ? { ...lastRun } : null,
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
     ...(item.condition && { condition: { ...item.condition } }), ...(item.lastCheck && { lastCheck: { ...item.lastCheck } }) };
@@ -275,7 +277,11 @@ export function createRoutines(options: {
                 if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
               }
               if (lastRun) {
-                if (lastRun.error) lastRun.entry = await showFailure(tx, conv.id, item, lastRun.scheduledAt, lastRun.error);
+                const { error } = lastRun;
+                if (error) {
+                  lastRun.entry = await showFailure(tx, conv.id, item, lastRun.scheduledAt, error);
+                  item.lastFailure = { error, entry: lastRun.entry };
+                }
                 item.lastRun = lastRun;
                 await notify(tx, conv.id, item, lastRun, now);
               }
@@ -303,8 +309,8 @@ export function createRoutines(options: {
    * Say in the chat why a scheduled prompt did not start, and list the chat as failed. A routine that keeps failing for
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
-  async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async after => {
+  async function showFailure(tx: Tx, id: ConversationId, { name, lastFailure }: StoredRoutine, scheduledAt: number, error: string) {
+    return addFailure(tx, id, lastFailure?.error === error ? lastFailure.entry : undefined, async after => {
       await options.failed(tx, id);
       return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id;
     });

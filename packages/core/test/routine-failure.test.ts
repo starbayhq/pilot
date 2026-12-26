@@ -92,14 +92,14 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   expect(await unread(runtime)).toEqual([]);
 });
 
-it('keeps a failure unread through the replies to other routines, and counts it as read once the owner writes', async () => {
+it('keeps a failure unread through later replies, and counts it as read once the owner writes', async () => {
   const { runtime, machine } = await workspace({ mockResponse: () => fauxAssistantMessage('OK') });
   const { id } = await runtime.create({ location: 'local' });
   for (const polled of [false, true]) {
     machine.online = false;
     const failure = await due(runtime, id, 'Morning');
     machine.online = true;
-    expect(await due(runtime, id, 'Evening')).toMatchObject({ status: 'completed' });
+    expect(await due(runtime, id, 'Morning')).toMatchObject({ status: 'completed' });
     // The end of the chat was on screen, but not the failure further up.
     if (polled) await runtime.read([{ id, messageId: await tail(runtime, id) }]);
     machine.online = false;
