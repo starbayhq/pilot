@@ -13,9 +13,11 @@ vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof imp
 vi.mock('../src/diagnostics-command.ts', () => ({ runDiagnosticCommand: vi.fn() }));
 
 const signal = new AbortController().signal;
-async function invoke(name: string, args: object = {}) {
+async function invoke(name: string, args: object = {}, stored = false) {
   const tool = systemDiagnosticsExtension.tools?.find(tool => tool.name === name)!;
   type Args = Parameters<typeof tool.execute>;
+  // Pi prepares the arguments of a new call. A call that waited for approval runs with the ones it stored.
+  if (!stored) args = tool.prepareArguments?.(args) ?? args;
   const result = await tool.execute(args as Args[0], {} as Args[1], { abortSignal: signal } as Args[2]);
   expect(result.output).toEqual([{ type: 'text', text: expect.any(String) }]);
   const part = result.output?.[0];
@@ -165,10 +167,13 @@ it('filters macOS unified logs by process name and returns the requested tail', 
   expect(await invoke('service_logs', { name: 'demo' })).toEqual({ name: 'demo', log: '' });
 });
 
-it('refuses a macOS request that an older version parked with a scope', async () => {
-  vi.mocked(platform).mockReturnValue('darwin');
-  // Pi runs an approved call with its stored arguments, which are the ones that the card showed.
-  await expect(invoke('service_logs', { name: 'demo', scope: 'user', lines: 30 })).rejects.toThrow('macOS logs have no scope.');
+it.each([
+  ['darwin', { name: 'demo', scope: 'user', lines: 30 }, 'macOS logs have no scope.'],
+  ['linux', { name: 'demo', last: '5m', lines: 30 }, 'made for another version of Pilot or another system'],
+  ['linux', { name: 'demo' }, 'made for another version of Pilot or another system']
+] as const)('refuses on %s a stored request whose card promised something else: %o', async (os, args, error) => {
+  vi.mocked(platform).mockReturnValue(os);
+  await expect(invoke('service_logs', args, true)).rejects.toThrow(error);
   expect(runDiagnosticCommand).not.toHaveBeenCalled();
 });
 

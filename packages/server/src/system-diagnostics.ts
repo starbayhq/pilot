@@ -1,6 +1,7 @@
 import { statfs } from 'node:fs/promises';
 import { arch, cpus, freemem, loadavg, platform, release, totalmem, uptime } from 'node:os';
 import { posix, win32 } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable';
 import { int, lit, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
 import type { GuardedTool } from '@starbayhq/pilot-core';
@@ -187,8 +188,10 @@ const serviceLogs: GuardedTool = {
     // The approval card shows these arguments.
     prepareArguments: args => logRequest(args as LogRequest),
     async execute(args, _api, ctx) {
-      // Check again: a call that waited for approval through an update kept the arguments of the older version.
-      const { name, scope = 'system', lines = 30 }: LogRequest = logRequest(args as LogRequest);
+      // A call can wait for approval through an update or a move to another system. Its card then promised something else.
+      const request: LogRequest = logRequest(args as LogRequest);
+      if (!isDeepStrictEqual(request, args)) throw new Error('This request was made for another version of Pilot or another system. Ask again, so that the user can approve what it covers here.');
+      const { name, scope, lines = 30 } = request;
       let log: string;
       if (platform() === 'linux') {
         log = await runDiagnosticCommand('/usr/bin/journalctl', [
