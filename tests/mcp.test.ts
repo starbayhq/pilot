@@ -226,7 +226,7 @@ it('discovers a large catalog once per chat, honors explicit direct exposure and
       for await (const view of runtime.watch(chat.id, AbortSignal.timeout(5000))) {
         if (view.status === 'running') continue;
         expect(view.messages.filter(msg => msg.role === 'tool').map(msg => msg.name)).toEqual(['tool_search', wikiTool]);
-        expect(view.messages.at(-1)?.text).toBe('Finished.');
+        expect(view.messages.findLast(msg => msg.name === wikiTool)?.text).toBe('Documentation: guide');
         break;
       }
     } finally { await runtime.close(); }
@@ -253,7 +253,7 @@ it.each([
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const missing: MissingServer[] = [];
     const extensions = await loadMcpExtensions(config.mcpServers, [], missing);
-    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }]);
+    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }, { online: true, name: 'tool-search' }]);
     expect(missing.map(item => item.name)).toEqual(['mcp.docs']);
     const requests: string[][] = [];
     let prompt = '';

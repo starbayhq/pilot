@@ -258,5 +258,7 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
     }
   })));
   if (searchable) extensions.push(search);
+  // A reply that has started gets new tools only under a name that it had from the start.
+  else if (allowSearch && down.size) extensions.push({ ...search, tools: undefined });
   return extensions;
 }
