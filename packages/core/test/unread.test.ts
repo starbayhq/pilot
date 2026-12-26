@@ -152,7 +152,7 @@ it('keeps Telegram replies out, since the owner gets them there, and lists only 
     directMessenger.destination = destination;
     await vi.waitFor(async () => expect((await runtime.activity()).unread).toHaveLength(1));
     const report = await runtime.get(id);
-    expect(report.messages.slice(-2)).toMatchObject([{ text: 'Hello.' }, { role: 'system', failed: true, text: 'Telegram did not get one of Pilot’s messages.' }]);
+    expect(report.messages.slice(-2)).toMatchObject([{ text: 'Hello.' }, { role: 'system', failed: true, text: 'One of Pilot’s messages may not have reached Telegram.' }]);
     expect((await runtime.activity()).unread).toMatchObject([{ failures: [last(report).messageId] }]);
     await runtime.read([last(report)]);
   }

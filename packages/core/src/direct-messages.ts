@@ -27,7 +27,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
       return { messageId, text };
     }, async (tx, id) => {
       await closeResult(tx, id);
-      await addResult(tx, id, 'Telegram did not get one of Pilot’s messages.', true);
+      await addResult(tx, id, 'One of Pilot’s messages may not have reached Telegram.', true);
     });
   return {
     extension: defineExtension({ name: 'pilot.direct-messages', tasks: [Reply.task] }),
