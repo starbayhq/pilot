@@ -874,6 +874,7 @@ test('turns web access off for one chat, and by default for new chats in its pro
     sent = body(/\/routines$/);
     await editor.getByRole('button', { name: 'Create routine' }).click();
     expect(await sent).toMatchObject({ offline: true });
+    await expect(page.getByRole('heading', { name: 'Private' })).toBeVisible();
     await page.getByRole('button', { name: 'Close routines' }).click();
     await expect(runtime).toHaveAccessibleName(/web access off/);
 
