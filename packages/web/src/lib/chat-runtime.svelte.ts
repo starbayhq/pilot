@@ -52,7 +52,8 @@ export class ChatRuntime {
   offlineByDefault = $derived(!!this.location && !!this.agent?.offline?.includes(workspaceKey(this.location, this.project)));
   offline = $derived(this.#id ? !!this.row?.offline : this.#settings.offline ?? this.offlineByDefault);
 
-  creationSettings = $derived({ ...this.#settings, yolo: !!this.yolo, offline: this.offline });
+  // Without a choice for this chat, the server's default decides. Another device can have changed it since.
+  creationSettings = $derived({ ...this.#settings, yolo: !!this.yolo, offline: this.offline || this.#settings.offline });
 
   unsaved = $derived.by(() => this.#workspace.drafts.unsaved.has(this.#id));
   draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? { text: '', attachments: [] });
@@ -104,7 +105,7 @@ export class ChatRuntime {
       this.#settings.offline ||= undefined;
       if (this.#projects?.projects?.includes(patch.project)) rememberProject(patch.project, this.location);
     } else if (patch.yolo !== undefined) this.#settings.yolo = patch.yolo;
-    else if (patch.offline !== undefined) this.#settings.offline = patch.offline;
+    else if (patch.offline !== undefined) this.#settings.offline = patch.offline || (this.offlineByDefault ? false : undefined);
     if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
       this.updateDraft(this.draft);
     }

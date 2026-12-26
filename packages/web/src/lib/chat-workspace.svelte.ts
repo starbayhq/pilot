@@ -444,7 +444,7 @@ export class ChatWorkspace {
     if (patch.model !== undefined || patch.thinkingLevel !== undefined) {
       patch = { ...patch, expectedModel: this.runtime.model };
     }
-    if (patch.location !== undefined || (patch.yolo !== undefined && this.runtime.managed)) {
+    if (patch.location !== undefined || ((patch.yolo !== undefined || patch.offline !== undefined) && this.runtime.managed)) {
       patch = { ...patch, workspaceRevision: this.runtime.row?.workspaceRevision ?? 0 };
     }
     await this.saveConversation(this.active.id, patch);
@@ -521,6 +521,7 @@ export class ChatWorkspace {
     let draft = this.runtime.draft;
     const expectedModel = this.runtime.model;
     const workspaceRevision = this.runtime.managed ? this.runtime.row?.workspaceRevision ?? 0 : undefined;
+    let { offline } = this.runtime;
     const steerId = owner.current?.steering?.inputId;
     const input = { text: draft.text.trim(), files: draft.attachments.map(file => file.name), previousUser: owner.latestUser };
     const pending = new PendingSend();
@@ -542,6 +543,7 @@ export class ChatWorkspace {
         // A recovered receipt can belong to a chat with another send in flight.
         if (!this.#outbox.has(id)) this.#outbox.set(id, pending);
         if (created.draft) draft = created.draft;
+        offline ||= !!created.snapshot.offline;
         receipt = created.receipt;
         if (owner === this.active) {
           this.archived = created.snapshot.archived;
@@ -551,7 +553,7 @@ export class ChatWorkspace {
         } else this.remember(created.snapshot);
       }
       receipt ??= await postMessage(this.drafts, id, draft, {
-        expectedModel, workspaceRevision, steerId,
+        expectedModel, offline, workspaceRevision, steerId,
         onUpload(progress) { pending.uploading = progress; },
         onEditedRetry() { pending.preview = input; }
       });

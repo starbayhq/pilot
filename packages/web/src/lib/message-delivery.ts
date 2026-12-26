@@ -27,7 +27,7 @@ async function sendRequest<T>(ms: number, timeoutMessage: string, request: (sign
 export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply) {
   const receipt = await sendRequest(sendTimeout, 'Answer timed out. Check this chat before retrying.',
     signal => api<Receipt>('conversations/' + chat.id + '/answers', 'POST', {
-      ...reply, expectedModel: chat.model, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
+      ...reply, expectedModel: chat.model, offline: chat.offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
     }, signal));
   if (!confirmed(receipt, 'question:' + reply.questionId) || !receipt.messageId?.endsWith('.0')
       || !Number.isSafeInteger(Number(receipt.messageId)) || Number(receipt.messageId) <= Number(reply.questionId)) {
@@ -43,7 +43,7 @@ function needsNewRequest(error: ApiError, retry: boolean) {
 
 // A lost create reply must be retried with the original payload. A different
 // workspace needs a new request because its binding must be set at creation.
-export async function createConversation(drafts: Drafts, draft: Draft, settings: DraftSettings & { yolo: boolean; offline: boolean },
+export async function createConversation(drafts: Drafts, draft: Draft, settings: DraftSettings & { yolo: boolean },
   workspaceRevision?: number) {
   if (drafts.get('') !== draft) return;
   const text = draft.text.trim();
@@ -51,8 +51,10 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   const attempt = draft.creation;
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
   const creation = sameBinding ? attempt : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };
+  // Web access that was chosen since. Without a choice, the chat keeps what the server gave it.
+  const access = settings.offline === creation.offline ? undefined : settings.offline;
   const changed = creation.model !== settings.model || creation.thinkingLevel !== settings.thinkingLevel
-    || !!creation.yolo !== settings.yolo || !!creation.offline !== settings.offline;
+    || !!creation.yolo !== settings.yolo || access !== undefined;
   // Text-only first sends can start generation on the create round trip. Save the
   // same key, digest and timezone before dispatch so a lost response is replayable.
   const direct = !draft.attachments.length && !changed && creation.yolo !== undefined;
@@ -91,7 +93,8 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
     // Apply any model, approval or web access changes made before retrying to the recovered chat.
     const looser = snapshot.yolo && !settings.yolo || !snapshot.offline && settings.offline;
     if ((changed || looser) && !conflictWith(snapshot)) {
-      const { model, thinkingLevel, yolo, offline } = settings;
+      const { model, thinkingLevel, yolo } = settings;
+      const offline = settings.offline || access;
       const patch = changed ? { model, expectedModel: snapshot.model, thinkingLevel, yolo, offline }
         : { ...(!yolo && { yolo }), ...(offline && { offline }) };
       const path = 'conversations/' + snapshot.id;
@@ -186,10 +189,10 @@ async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: 
 }
 
 export async function postMessage(drafts: Drafts, id: string, draft: Draft, options: {
-  expectedModel: string; workspaceRevision?: number; steerId?: string;
+  expectedModel: string; offline?: boolean; workspaceRevision?: number; steerId?: string;
   onUpload: OnUpload; onEditedRetry: () => void;
 }) {
-  const { expectedModel, workspaceRevision, steerId } = options;
+  const { expectedModel, offline, workspaceRevision, steerId } = options;
   let pending = draft;
   try {
     const files = draft.attachments.length ? await prepareFiles(drafts, id, draft, options.onUpload) : undefined;
@@ -201,6 +204,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     let attempt = draft.attempt?.digest === digest ? draft.attempt
       : { digest, requestId: crypto.randomUUID(), expectedModel, workspaceRevision, timezone: browserTimezone(), steerId };
     attempt.expectedModel ??= expectedModel;
+    if (offline) attempt.offline = true;
     if (attempt.rejected) {
       attempt = { ...attempt, rejected: undefined, timezone: browserTimezone() };
       // Only a model confirmed for this draft can replace the rejected one. Keep the workspace and steer pinned.
@@ -211,7 +215,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     drafts.set(id, pending);
     // Without a known revision, admit a fresh managed send only before the first switch.
     const revision = attempt.workspaceRevision ?? (workspaceRevision === undefined ? undefined : 0);
-    const body = { ...message, allowQuestions: true, expectedModel: attempt.expectedModel, workspaceRevision: revision,
+    const body = { ...message, allowQuestions: true, expectedModel: attempt.expectedModel, offline: attempt.offline, workspaceRevision: revision,
       requestId: attempt.requestId, timezone: attempt.timezone, steerId: attempt.steerId };
     // Admission can process four PDFs sequentially, up to 20 seconds each.
     const receipt = await sendRequest(sendTimeout + (files?.count ?? 0) * 20_000, 'Send timed out. Check this chat before retrying.',

@@ -833,6 +833,11 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await send(page, 'Can you search?');
     await expect(page.getByText('I cannot search.', { exact: true })).toBeVisible();
     await expect(runtime).toHaveAccessibleName(/web access off/);
+    // The server refuses it if another tab has turned web access on.
+    const message = page.waitForRequest(/\/messages$/);
+    await send(page, 'Are you sure?');
+    expect((await message).postDataJSON()).toMatchObject({ offline: true });
+    await expect(page.getByText('I cannot search.', { exact: true })).toHaveCount(2);
 
     // The choice was for this chat alone, until the owner asks for more.
     await send(page, '/new');

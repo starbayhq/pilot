@@ -6,7 +6,7 @@ import { Drafts } from '../src/lib/drafts';
 import { createConversation, postMessage, type UploadProgress } from '../src/lib/message-delivery';
 
 const drafts = new Drafts();
-const settings = { model: 'test/first', thinkingLevel: null, yolo: false, offline: false };
+const settings = { model: 'test/first', thinkingLevel: null, yolo: false };
 const creation = { ...settings, requestId: 'lost', title: 'Original' };
 const draft = { text: 'Edited', attachments: [], creation };
 
@@ -158,10 +158,16 @@ it('keeps the original creation key when updating the recovered chat fails', asy
   expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ offline: true });
   expect(drafts.get('')?.creation).toEqual(creation);
   expect(drafts.has('chat')).toBe(false);
+
+  // The server can have started it without web access. Another change to the draft does not turn that back on.
+  const recovered = { id: 'chat', model: settings.model, messages: [], offline: true };
+  request.mockResolvedValueOnce(Response.json(recovered)).mockResolvedValueOnce(Response.json(recovered));
+  await createConversation(drafts, drafts.get('')!, { ...settings, thinkingLevel: 'high' });
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ model: settings.model, expectedModel: settings.model, thinkingLevel: 'high', yolo: false });
 });
 
-function send(source: Drafts, workspaceRevision?: number, expectedModel = 'first/model') {
-  return postMessage(source, 'chat', source.get('chat')!, { expectedModel, workspaceRevision, onUpload: vi.fn(), onEditedRetry: vi.fn() });
+function send(source: Drafts, workspaceRevision?: number, expectedModel = 'first/model', offline = false) {
+  return postMessage(source, 'chat', source.get('chat')!, { expectedModel, offline, workspaceRevision, onUpload: vi.fn(), onEditedRetry: vi.fn() });
 }
 
 function accepted(messageId?: string): typeof fetch {
@@ -214,20 +220,20 @@ function mockStorage() {
   });
 }
 
-it('recovers an accepted receipt with the original model and workspace after reloading a draft', async () => {
+it('recovers an accepted receipt with the original model, workspace and web access after reloading a draft', async () => {
   mockStorage();
   drafts.set('chat', { text: 'Run the tests', attachments: [] });
   const request = vi.fn<typeof fetch>()
     .mockRejectedValueOnce(new Error('Lost reply'))
     .mockImplementationOnce(accepted('2.0'));
   vi.stubGlobal('fetch', request);
-  await expect(send(drafts, 3)).rejects.toThrow('Could not reach Pilot.');
+  await expect(send(drafts, 3, undefined, true)).rejects.toThrow('Could not reach Pilot.');
   drafts.set('chat', { ...drafts.get('chat')!, settings: { model: 'other/model', thinkingLevel: null } });
   const restored = new Drafts();
   restored.restore();
   expect(request).toHaveBeenCalledOnce();
   expect(restored.get('chat')?.attempt?.workspaceRevision).toBe(3);
-  expect(restored.get('chat')?.attempt?.expectedModel).toBe('first/model');
+  expect(restored.get('chat')?.attempt).toMatchObject({ expectedModel: 'first/model', offline: true });
   await expect(send(restored, 4, 'other/model')).resolves.toMatchObject({ messageId: '2.0' });
   expect(request).toHaveBeenCalledTimes(2);
   const [url, init] = request.mock.calls[0];

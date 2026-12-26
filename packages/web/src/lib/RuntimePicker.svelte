@@ -229,7 +229,7 @@
       {#if !offline}
         Web search, page reading and connected tools can send text from this chat to other services.
       {:else}
-        No web search, page reading or connected tools here or in delegated tasks. The model’s provider still receives the chat.
+        Pilot offers no web search, page reading or connected tools here or in delegated tasks. The model’s provider still receives the chat, and a model that searches the web by itself still does.
         {#if hasWorkspace && location !== 'docker'}
           Shell commands can use the network{yolo ? ', and YOLO runs them without asking.' : ' once you approve them.'}
         {/if}
