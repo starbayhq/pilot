@@ -18,6 +18,7 @@ const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceR
 const revision = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const replaceRoutine = compileRequest(obj({ ...routine, revision }));
 const pause = compileRequest(obj({ paused: bool(), revision }));
+const runNow = compileRequest(obj({ revision }));
 
 function trimSchedule(input: RoutineSchedule): RoutineSchedule {
   const timezone = input.timezone.trim();
@@ -46,6 +47,10 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   routines.patch('/:routine', async c => {
     const { paused, revision } = await body(c, pause);
     return c.json(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision));
+  });
+  routines.post('/:routine/run', async c => {
+    const { revision } = await body(c, runNow);
+    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision), 202);
   });
   routines.delete('/:routine', async c => {
     const value = c.req.query('revision');

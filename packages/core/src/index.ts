@@ -1564,7 +1564,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       await workers.cancel(await writable(parentId), childId, assignmentId, context);
     },
     routines: { list: async (id: string) => routineLists.list((await find(id)).id), listAll: routineLists.listAll,
-      create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove },
+      create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove, run: routines.run },
     list, activity, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
     async configure(id: string, changes: ConversationPatch) {
       const conv = await writable(id);

@@ -270,20 +270,7 @@ export function createRoutines(options: {
                 if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
               }
               if (lastRun) item.lastRun = lastRun;
-              if (options.notifier && lastRun) {
-                // A fresh admission sets live.run here. Reusing a settled receipt after a clock change starts no run.
-                const { submissionId } = lastRun;
-                const run = submissionId && (await tx.doc(LiveDoc, conv.id)).run;
-                const occurrence = run && submissionId
-                  ? { submission: submissionId, ...(run.inputs.includes(submissionId) && { run: run.taskId }) }
-                  : lastRun.error ? { error: lastRun.error } : undefined;
-                if (occurrence) {
-                  await Notify.enqueue(tx, conv.id, {
-                    destination: options.notifier.destination, name: item.name, timezone: item.schedule.timezone,
-                    scheduledAt: lastRun.scheduledAt, dispatchedAt: now, ...occurrence
-                  });
-                }
-              }
+              if (lastRun) await notify(tx, conv.id, item, lastRun, now);
             }
             // Admission, its receipt, the next alarm and retiring this task are a single Pi commit.
             delete state.alarm;
@@ -304,6 +291,21 @@ export function createRoutines(options: {
     abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
   });
 
+  async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
+    if (!options.notifier) return;
+    // A fresh admission sets live.run here. Reusing a settled receipt after a clock change starts no run.
+    const { submissionId } = lastRun;
+    const run = submissionId && (await tx.doc(LiveDoc, id)).run;
+    const occurrence = run && submissionId
+      ? { submission: submissionId, ...(run.inputs.includes(submissionId) && { run: run.taskId }) }
+      : lastRun.error ? { error: lastRun.error } : undefined;
+    if (occurrence) {
+      await Notify.enqueue(tx, id, {
+        destination: options.notifier.destination, name: item.name, timezone: item.schedule.timezone,
+        scheduledAt: lastRun.scheduledAt, dispatchedAt: now, ...occurrence
+      });
+    }
+  }
   function arm(tx: Tx, conversationId: ConversationId, at: number, checkpoint?: AlarmCheckpoint) {
     return tx.createTask(Alarm, { at, ...(checkpoint && { checkpoint }) }, { conversationId, ownership: { kind: 'conversation' }, background: true });
   }
@@ -552,6 +554,21 @@ export function createRoutines(options: {
     },
     async remove(chat: string, id: string, revision?: number) {
       await change(chat, removeChange(id, revision));
+    },
+    /** Send the prompt now, as a scheduled run would, whatever the routine's state. Its schedule stays as it is. */
+    async run(chat: string, id: string, revision?: number) {
+      const conv = await options.writable(chat);
+      await options.exclusive(() => conv.commit(async tx => {
+        const admit = options.prepare(conv);
+        if (!admit) throw new RuntimeError(503, 'Pilot is shutting down.');
+        const item = find(await tx.doc(Routines, conv.id), id, revision);
+        const { condition, name, workspace } = item;
+        const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
+        const now = Date.now();
+        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace }, now) };
+        await notify(tx, conv.id, item, item.lastRun, now);
+      }, context));
+      return conv.commit(async tx => present(tx, conv.id, find(await tx.doc(Routines, conv.id), id)), context);
     }
   };
 }

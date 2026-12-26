@@ -805,6 +805,12 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   expect((await request('PATCH', '/conversations/' + other.id + '/routines/' + input.id, { paused: true })).status).toBe(404);
   expect(await (await request('PUT', route, { name: input.name, prompt: 'New prompt', schedule: input.schedule })).json())
     .toMatchObject({ name: definition.name, prompt: 'New prompt', schedule: definition.schedule });
+  expect((await request('POST', route + '/run', {}, { Origin: 'https://other.example' })).status).toBe(403);
+  expect((await request('POST', route + '/run', { revision: 0 })).status).toBe(400);
+  expect((await request('POST', route + '/run', { revision: 1 })).status).toBe(409);
+  const run = await request('POST', route + '/run', { revision: 2 });
+  expect([run.status, await run.json()]).toMatchObject([202, { state: 'active', revision: 2, lastRun: {} }]);
+  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
   expect(await (await request('PATCH', route, { paused: true })).json()).toMatchObject({ state: 'paused', nextRunAt: null });
   expect(await (await request('PATCH', route, { paused: false })).json()).toMatchObject({ state: 'active' });
   await request('PATCH', '/conversations/' + id, { archived: true });

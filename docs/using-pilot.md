@@ -78,6 +78,7 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 - **Repeat a prompt** daily, on weekdays or with five-field cron. Open **Chat options → Routines → New routine** or enter `/routines`. Choose **Weekly** to pick one or more days. Check the timezone and expand **More runs** to see upcoming dates.
 - **Find a result** under **Routines** in the sidebar, including for archived chats. Select **View in chat** to jump to the reply, **Open chat** to review a pending approval, or the chat title to manage its schedules.
 
+- **Try a routine** with **Run now** in its chat’s routines. Pilot sends the prompt at once and leaves the schedule as it is.
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
 Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed.

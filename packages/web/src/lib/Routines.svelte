@@ -136,7 +136,7 @@
       await tick();
       if (dialog?.open && !dialog.contains(document.activeElement)) {
         if (trigger instanceof HTMLElement && dialog.contains(trigger)) trigger.focus();
-        else focusRoutine(routine);
+        if (!dialog.contains(document.activeElement)) focusRoutine(routine);
       }
     }
   }
@@ -261,6 +261,8 @@
                         onclick={() => mutate(item.id, () => api(path + '/' + item.id + '?revision=' + item.revision, 'DELETE').then(() => undefined))}>Confirm delete</button>
                     {:else}
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
+                      <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
+                        aria-describedby={labelId} onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id + '/run', 'POST', { revision: item.revision }))}>Run now</button>
                       {#if item.state !== 'finished'}
                         <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
                           onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', { paused: item.state === 'active', revision: item.revision }))}>
