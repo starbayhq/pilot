@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { open, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, renameSync } from 'node:fs';
+import { open, rm, writeFile } from 'node:fs/promises';
 
 /** Read a file that only the owner of this process can use. */
 export async function readPrivateFile(path: string, maxBytes: number) {
@@ -12,12 +12,18 @@ export async function readPrivateFile(path: string, maxBytes: number) {
   return handle.readFile('utf8');
 }
 
-/** Replace the file as a whole, so that a crash leaves the old or the new contents. */
-export async function replacePrivateFile(path: string, contents: string) {
+/**
+ * Replace the file as a whole, so that a crash leaves the old or the new contents. `wanted` is asked last, and nothing
+ * comes between its answer and the change. Returns the answer.
+ */
+export async function replacePrivateFile(path: string, contents: string, wanted: () => boolean = () => true) {
   const temp = path + '.' + randomUUID() + '.tmp';
   try {
     await writeFile(temp, contents, { mode: 0o600, flag: 'wx', flush: true });
-    await rename(temp, path);
+    const go = wanted();
+    if (go) renameSync(temp, path);
+    else await rm(temp);
+    return go;
   } catch (error) {
     await rm(temp, { force: true });
     throw error;
