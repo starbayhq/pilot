@@ -105,7 +105,7 @@ Public URL reading and fallback search (`pilot.public-web`) are also enabled by 
 
 ### Keep a chat off the web
 
-Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat.
+Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), with `"offline": true` in its MCP entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat.
 
 To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
 

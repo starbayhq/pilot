@@ -245,7 +245,7 @@ Set `config = "mcp.json"` under `[mcp]` in `config.toml`. Pilot resolves the pat
 
 Set `DOCS_TOKEN` in the host environment. Headers and timeout are optional. Use literal header values or environment references. Pilot rejects `!command` values and manages the MCP protocol and routing headers, including `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*`. Timeout is in seconds and defaults to 30, including connection setup. Add `"mcp.docs"` to `extensions.add`, then restart Pilot. Pilot receives enabled MCP tools automatically. MCP grants are off by default; defining `[mcp]` alone does not contact any servers. In strict mode, add the server to `extensions.enabled` instead.
 
-Pilot asks for your approval before each call of a tool that its server does not declare read-only with the MCP annotation `readOnlyHint: true`. The card shows the arguments and works like the one for [project actions](#project-tools-and-shells). It appears in every chat, also without a workspace, in YOLO mode, and for delegated tasks. A scheduled run waits for the decision. To let a server’s tools run without asking, set `"approval": "never"` on its entry. Any text that reaches the model, such as a web page, can then lead to a change in that service, so use it only for a service where every change is harmless or easy to undo, or with a key that can only read. A server’s annotations are its own claims: enable only servers that you trust to state them correctly. A chat with [web access off](using-pilot.md#keep-a-chat-off-the-web) has no MCP tools, including those of a server on the same machine.
+Pilot asks for your approval before each call of a tool that its server does not declare read-only with the MCP annotation `readOnlyHint: true`. The card shows the arguments and works like the one for [project actions](#project-tools-and-shells). It appears in every chat, also without a workspace, in YOLO mode, and for delegated tasks. A scheduled run waits for the decision. To let a server’s tools run without asking, set `"approval": "never"` on its entry. Any text that reaches the model, such as a web page, can then lead to a change in that service, so use it only for a service where every change is harmless or easy to undo, or with a key that can only read. A server’s annotations are its own claims: enable only servers that you trust to state them correctly. A chat with [web access off](using-pilot.md#keep-a-chat-off-the-web) has no MCP tools, including those of a server on the same machine. To keep a server’s tools there, set `"offline": true` on its entry and restart Pilot. The server then still receives what the model writes into their arguments, so use it only for a server that you run yourself and whose tools reach no other service.
 
 Set `"protocol": "2026-07-28"` on a server entry to use only the stateless revision, starting with `server/discover`. With `"auto"` or the field omitted, Pilot starts with `initialize` and tries stateless discovery if the server rejects it in a way Pi recognizes. The setting applies at startup and to each fresh client used for a tool call. [Pi 1.10 MCP protocol versions](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/mcp.md#protocol-versions)
 
@@ -270,13 +270,14 @@ With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers
   "mcpServers": {
     "logbook": {
       "url": "https://notes.example.com/mcp",
-      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" }
+      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" },
+      "offline": true
     }
   }
 }
 ```
 
-Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it.
+Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it. With `"offline": true`, the agent can use your notes also in chats with [web access off](using-pilot.md#keep-a-chat-off-the-web). Leave it out if such chats should not reach Logbook.
 
 With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: the passage becomes a new entry in Logbook's logs, with a link back to the chat, and does not go through the model. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent [asks before it changes your notes](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
 
