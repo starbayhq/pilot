@@ -17,12 +17,15 @@ test('asks above the composer, revisits choices and sends once without losing a 
       : fauxAssistantMessage('Report prepared.');
   } }, async host => {
     await openWorkspace(page, host);
-    await send(page, 'Please prepare the release notes.');
+    await send(page, 'Please prepare the release notes.\n'.repeat(40));
     const panel = page.getByRole('form', { name: 'Questions from the assistant' });
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     const button = (name: string) => page.getByRole('button', { name, exact: true });
     const answer = page.getByRole('textbox', { name: 'Your answer' });
     await expect(panel).toBeVisible();
+    // The panel takes its space from the chat, which stays at its end.
+    await expect(page.getByText('has 2 questions for you')).toBeInViewport();
+    await expect(button('Latest message')).toHaveCount(0);
     await message.fill('Keep this for later');
     await page.reload();
     await expect(message).toHaveValue('Keep this for later');

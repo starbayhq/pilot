@@ -260,9 +260,10 @@
 
 <div class="thread-area">
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
-    bind:clientHeight={null, resizeTranscript} onscroll={event => {
-      // A queued scroll from the previous location must not resume following during a jump.
-      if (!owner.jump) owner.follow = followsTranscript(event.currentTarget);
+    bind:clientHeight={null, resizeTranscript} onscroll={() => {
+      // A queued scroll from the previous location must not resume following during a jump. After a change of height,
+      // the reader has not scrolled either.
+      if (!owner.jump && transcript.clientHeight === transcriptHeight) owner.follow = followsTranscript(transcript);
     }}>
     {#if !selected && !preview}
       {@render children()}
