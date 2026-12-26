@@ -122,7 +122,7 @@ it('marks every line of forwarded and inline bot text as untrusted', async () =>
   ].map((message, index) => ({ update_id: index + 1, message: { ...message, message_id: index + 1 } }));
   vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json({ ok: true, result: updates }))
-    .mockResolvedValueOnce(Response.json({ ok: false }, { status: 409 })));
+    .mockResolvedValueOnce(Response.json({ ok: false }, { status: 401 })));
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const received: string[] = [];
   try { await direct().poll(async (_id, value) => { received.push(value); }, signal); }
@@ -136,22 +136,24 @@ it('marks every line of forwarded and inline bot text as untrusted', async () =>
   expect(received[3]).toBe(text);
 });
 
-it('retries the first unsaved update and leaves an existing webhook alone on conflict', async () => {
+it('retries the first unsaved update and a conflict, and stops once Telegram refuses the token', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const batch = [{ update_id: 51, message: { ...owner, message_id: 10 } }, { update_id: 52, message: { ...owner, message_id: 11 } }];
   const fetch = vi.fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json({ ok: true, result: batch }))
     .mockResolvedValueOnce(Response.json({ ok: true, result: batch.slice(1) }))
-    .mockResolvedValueOnce(Response.json({ ok: false, description: 'fixture detail' }, { status: 409 }));
+    .mockResolvedValueOnce(Response.json({ ok: false, description: 'fixture detail' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ ok: false, description: 'fixture detail' }, { status: 401 }));
   vi.stubGlobal('fetch', fetch);
   const receive = vi.fn<(_id: number, _text: string) => Promise<void>>()
     .mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('temporary write failure')).mockResolvedValueOnce(undefined);
   try {
     await direct().poll(receive, signal);
     expect(receive.mock.calls.map(([id]) => id)).toEqual([10, 11, 11]);
-    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).offset)).toEqual([undefined, 52, 53]);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).offset)).toEqual([undefined, 52, 53, 53]);
     expect(fetch.mock.calls.every(([url]) => String(url).endsWith('/getUpdates'))).toBe(true);
-    expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ event: 'telegram_dm_poll_retry' }, { event: 'telegram_dm_poll_stopped', status: 409 }]);
+    expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ event: 'telegram_dm_poll_retry' }, { event: 'telegram_dm_poll_retry' },
+      { event: 'telegram_dm_poll_stopped', status: 401 }]);
   } finally { warn.mockRestore(); }
 });
 

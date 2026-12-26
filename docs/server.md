@@ -403,7 +403,7 @@ dm_user_id = 123456789
 
 To find your ID on a bot with no incoming receiver, send it `/start` in a private chat. From the repository root, with `PILOT_TELEGRAM_BOT_TOKEN` exported, run `node scripts/telegram-id.mjs`. Match the UTC time of your message before copying the `dm_user_id` line. If unsure, send `/start` again and check for the same ID at the new time. The lookup leaves updates pending and grants no access.
 
-If another receiver is active, skip the command and read `message.from.id` on your private `/start` there. Then stop that receiver or remove its webhook, because Pilot needs sole use of the bot’s incoming updates. A conflict stops the DM receiver and logs `telegram_dm_poll_stopped`. [Telegram update delivery](https://core.telegram.org/bots/api#getupdates)
+If another receiver is active, skip the command and read `message.from.id` on your private `/start` there. Then stop that receiver or remove its webhook, because Pilot needs sole use of the bot’s incoming updates. A conflict that lasts stops the DM receiver and logs `telegram_dm_poll_stopped`. [Telegram update delivery](https://core.telegram.org/bots/api#getupdates)
 
 ### Telegram routine notifications
 

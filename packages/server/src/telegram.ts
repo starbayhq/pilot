@@ -125,7 +125,7 @@ function privateText(message: any): Message | undefined {
 async function readMessages(bot: TelegramBot, handle: (message: Message) => Promise<boolean | void>, signal: AbortSignal, offset?: number)
   : Promise<{ offset?: number; refused?: number }> {
   let lastUpdate = offset === undefined ? 0 : Date.now();
-  let backoff = 1000;
+  let backoff = 1000, conflicts = 0;
   while (!signal.aborted) {
     let retryAfter = 0;
     try {
@@ -133,7 +133,8 @@ async function readMessages(bot: TelegramBot, handle: (message: Message) => Prom
       if (Date.now() - lastUpdate >= 86_400_000) offset = undefined;
       const response = await bot.post('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] }, signal, 45_000);
       const data = await response.json().catch(() => null);
-      if ([401, 403, 404, 409].includes(response.status)) return { refused: response.status };
+      // The request of an earlier connection to the same bot can take a moment to end.
+      if ([401, 403, 404].includes(response.status) || (response.status === 409 && ++conflicts > 3)) return { refused: response.status };
       if (!response.ok || data?.ok !== true || !Array.isArray(data.result)) {
         retryAfter = retryDelay(data);
         throw new Error('Telegram polling failed.');
@@ -141,6 +142,7 @@ async function readMessages(bot: TelegramBot, handle: (message: Message) => Prom
       // This response acknowledges the previous offset. The next one covers only updates handled below.
       offset = undefined;
       lastUpdate = Date.now();
+      conflicts = 0;
       for (const update of data.result) {
         signal.throwIfAborted();
         if (!Number.isSafeInteger(update?.update_id)) throw new Error('Invalid Telegram update.');
@@ -163,17 +165,12 @@ async function readMessages(bot: TelegramBot, handle: (message: Message) => Prom
 /** Wait for the account that opens the bot with this one-time code. */
 export async function waitForStart(bot: TelegramBot, code: string, signal: AbortSignal) {
   let from: Message['from'] | undefined;
-  for (let attempt = 0; ; attempt++) {
-    const { offset, refused } = await readMessages(bot, async message => {
-      if (message.text !== '/start ' + code) return;
-      from = message.from;
-      return true;
-    }, signal);
-    if (from) return { from, offset };
-    // The request of an earlier connection to the same bot can take a moment to end.
-    if (refused !== 409 || attempt === 3) return { refused };
-    await delay(2000, undefined, { signal }).catch(() => {});
-  }
+  const { offset, refused } = await readMessages(bot, async message => {
+    if (message.text !== '/start ' + code) return;
+    from = message.from;
+    return true;
+  }, signal);
+  return { from, offset, refused };
 }
 
 /** The private chat with the owner. Alerts go only there, never to the routine channel. */
