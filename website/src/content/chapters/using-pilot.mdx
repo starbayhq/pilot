@@ -37,7 +37,7 @@ Clear the search box and give the chat a name you’ll remember. Open **Chat opt
 
 | When you know… | Try this |
 | --- | --- |
-| The title | Press <Kbd>Ctrl K</Kbd> or <Kbd>⌘ K</Kbd> on a Mac. The quick switcher finds recent and archived chats by title, as well as actions. |
+| The title | Press <Kbd>Ctrl K</Kbd> or <Kbd>⌘ K</Kbd> on a Mac. The quick switcher finds recent and archived chats by title, as well as actions. If nothing matches, it offers to search your messages. |
 | The command | Type `/` in an empty message box. Use the arrow keys to highlight a command. <Kbd>Enter</Kbd> runs it, <Kbd>Tab</Kbd> fills it in and <Kbd>Escape</Kbd> closes the menu. |
 
 Halfway through a sentence, use the switcher. It keeps your draft. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/ComposerInput.svelte" />
@@ -132,9 +132,9 @@ If **Delivery is unconfirmed** appears, check the chat or recent chats before re
 
 ### Needs attention gathers what you missed
 
-At the top of the sidebar, **Needs attention** lists the chats that need an approval, have a question for you, failed or have a new reply. If you missed several replies in one chat, it says how many. The number at the start of the browser tab’s title counts the chats. On a phone, a dot on the menu button tells you that another chat is waiting. A dot beside a chat’s title means that Pilot is still working there. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/App.svelte" />
+At the top of the sidebar, **Needs attention** lists the chats that need an approval, have a question for you, failed or have a new reply. If you missed several replies in one chat, it says how many. The number at the start of the browser tab’s title counts the chats. On a phone, a dot on the menu button tells you that a chat is waiting. A dot beside a chat’s title means that Pilot is still working there. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/App.svelte" />
 
-A reply or failure counts as read once its own end has been on your screen. If it arrives in a background tab, or lies above or below the part of the chat you’re reading, it stays in the list. Choose the chat in the list to go to the first thing you missed. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
+A reply or failure counts as read once its own end has been on your screen. If it arrives in a background tab, or lies above or below the part of the chat you’re reading, it stays in the list. Choose the chat in the list to go to the first thing you missed. A long reply opens at its beginning. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
 
 **Mark all read** clears the replies and failures. Approvals and questions stay until you deal with them. The list is the same on each of your devices, because the host keeps it. Replies you stopped and answers to your [Telegram questions](/handbook/telegram/) stay out of it. [The data model](/handbook/the-data-model/) shows how the host saves what you haven’t seen, and [The Svelte workspace](/handbook/the-svelte-workspace/) how the page decides that you have. <Source file="packages/core/src/unread.ts" />
 

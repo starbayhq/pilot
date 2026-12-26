@@ -56,7 +56,7 @@ Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled
 
 <Callout type="key" title="The child has its own lifetime">
 
-**Stop response** ends the parent reply and reports any tasks still active. To stop an assignment, choose **Cancel** on its row. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
+**Stop response** ends the parent reply and reports any tasks still active. To stop an assignment, choose **Cancel** on its row. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. A finished task stays below the messages that it belongs to, and your next message goes below it. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
 
 </Callout>
 
@@ -123,7 +123,7 @@ The assignment accepts up to 32,768 UTF-16 code units and must contain nonblank 
 
 ## The parent keeps children within reach
 
-The parent snapshot has a `delegations` array with titles, states, approvals, and artifact references. `TranscriptView` renders that list and suppresses duplicate rows from historical launch or wait results. Expand a row to see the transcript. While the child works, the transcript updates live and the row offers **Cancel**. Child approvals remain visible while its transcript is collapsed. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/TranscriptView.svelte" />
+The parent snapshot has a `delegations` array with titles, states, approvals, and artifact references. `TranscriptView` puts each task below the turn that told how it ended, or at the end of the chat until then, and suppresses duplicate rows from historical launch or wait results. Expand a row to see the transcript. While the child works, the transcript updates live and the row offers **Cancel**. Child approvals remain visible while its transcript is collapsed. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/TranscriptView.svelte" />
 
 <Callout type="try" title="Watch two independent tasks">
 

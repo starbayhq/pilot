@@ -263,7 +263,7 @@ The page’s *Content Security Policy* tells the browser what the workspace can 
 
 <DeepDive title="How paging, live calls, and Markdown updates keep their place">
 
-`jumpToMessage()` waits for the first snapshot, then calls `readExcerpt()` if the target is missing. A newer link cancels the previous jump. The history request has a 30-second timeout. Once the formatter is ready, Pilot centers the message and outlines it for 1.9 seconds without stealing focus from a draft you’re typing. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+`jumpToMessage()` waits for the first snapshot, then calls `readExcerpt()` if the target is missing. A newer link cancels the previous jump. The history request has a 30-second timeout. Once the formatter is ready, Pilot centers the message, or shows a very long one from its beginning, and outlines it for 1.9 seconds without stealing focus from a draft you’re typing. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 `Transcript.apply()` gives a partial reply a temporary key. If the saved answer follows the same preceding message and starts with the partial text, it can inherit that key. This lets Svelte keep the same row and preserve a selection. Live searches and delegated tasks can prevent reuse. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
