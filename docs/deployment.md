@@ -20,7 +20,7 @@ Install [Node.js 26.13.1](https://nodejs.org/en/download) system-wide, then run 
 
 ## Build and configure Pilot
 
-Run these commands from an account with sudo and read access to the revision you want to deploy. Use a new checkout at `/opt/pilot` and substitute your repository URL if you use a fork or SSH access.
+Run these commands from an account with sudo and read access to the revision you want to deploy. Use a new checkout at `/opt/pilot` and substitute your repository URL if you use a fork or SSH access. If `umask` prints something stricter than `0022`, run `umask 022` first, also before each update, or the `pilot` user can’t read the files.
 
 ```sh
 sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 0755 /opt/pilot
