@@ -131,7 +131,7 @@ A tool result that says “Exa rate limit reached (HTTP 429). Try again later.�
 
 ## Retry delivery or continue the reply
 
-The browser repeats an unanswered send for about 45 seconds. If you see “Delivery is unconfirmed”, check the chat, or recent chats after a first Send. Retry with the same text and files so Pilot can return the original receipt. Confirmed uploads stay attached even if you cancel the rest. <Source file="packages/web/src/lib/message-delivery.ts" />
+The browser repeats an unanswered send for about 45 seconds. If you see “Delivery is unconfirmed”, check the chat, or recent chats after a first Send. Retry with the same text and files to recover the original receipt. Confirmed uploads stay attached even if you cancel the rest. <Source file="packages/web/src/lib/message-delivery.ts" />
 
 An unchanged retry in a saved chat keeps the request ID, model, workspace revision, time zone and the reply you were steering. If another tab switched models, look for “Confirm the model for this draft.” Check the name before you accept. If the model is unavailable, use **Choose a model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/message-delivery.ts" />
 
