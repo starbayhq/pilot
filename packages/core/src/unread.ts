@@ -53,13 +53,16 @@ async function settle(tx: Tx, item: Result) {
   }
   const found: Pick<Result, 'reply' | 'lost'> = {};
   const wanted = (entry: EntryRecord) => messages([entry]).length > 0;
-  let maxEntryId: EntryId | undefined;
+  let maxEntryId: EntryId | undefined, read: EntryId | undefined;
   // The newest first, since each kind keeps only that. What a prompt left ends where the next one begins.
   for (const { id, entry: to, answer, reason } of receipts.toSorted((a, b) => (b.entry ?? Infinity) - (a.entry ?? Infinity))) {
     const range = { minEntryId: to, maxEntryId, wanted };
     if (to) maxEntryId = to - 1 as EntryId;
     if (item.run.includes(id)) continue;
     if (to && answer) {
+      // Steering that a reply included has the same answer.
+      if (answer === read) continue;
+      read = answer;
       // Pi counts a cut-off reply as an answer. The routine's own status does not.
       const { assistant, cutoff } = await readAssistant(tx, answer);
       const kind = cutoff && !interactive ? 'lost' : 'reply';
