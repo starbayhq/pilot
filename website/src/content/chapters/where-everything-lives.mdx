@@ -222,7 +222,7 @@ curl -fsS http://127.0.0.1:1969/healthz
 
 <DeepDive title="What the lock protects and what the host re-creates">
 
-Startup sets `umask 077`, creates the data directory with mode `0700` if it is missing, and rejects a location inside the web build. It leaves existing permissions as they are. On Mac and Linux, startup fails if the group or other users have access. Core opens `durable.sqlite` through Pi Durable’s SQLite storage adapter. For a message with uploads, the admission commit writes the prepared parts into the model message and saves each upload’s identifying information alongside it. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/core/src/index.ts" />
+Startup sets `umask 077`, creates the data directory with mode `0700` if it is missing, and rejects a location inside the web build. It leaves existing permissions as they are. Startup fails if Pilot can’t write there or, on Mac and Linux, if the group or other users have access. Core opens `durable.sqlite` through Pi Durable’s SQLite storage adapter. For a message with uploads, the admission commit writes the prepared parts into the model message and saves each upload’s identifying information alongside it. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/core/src/index.ts" />
 
 `createRuntime()` takes the lock before it loads instructions and extensions and calls `loadWorkspaceLocations()` to probe enabled locations. The lock is a separate SQLite transaction held until the runtime closes, including while the credential and conversation stores are open. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" />
 

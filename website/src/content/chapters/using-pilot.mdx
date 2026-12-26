@@ -48,11 +48,11 @@ Here’s the line you were looking for. “Each of the 48 tests downloads the pr
 
 To keep a passage for later, choose **Save note** instead. Open **Notes** beside **Appearance** to find it from any chat. Signed-in browsers share this notebook. If Pilot is connected to Logbook, [your notes go there instead](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). Both selection tools come with [Eclipse](/handbook/extending-the-ui/) and need the notebook enabled or Logbook connected. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" />
 
-To go on with a long task in a new chat, type `/handoff`. Pilot fills the message box with a request for a short note on what you agreed, where the work is and what comes next. Send it. With Logbook connected, the request also asks the model to save the note there. Otherwise copy the reply over. <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+To continue a long task in a new chat, type `/handoff`. Pilot fills the message box with a request for a short note on what you agreed, where the work is and what comes next. Send it. With Logbook connected, the request also asks the model to save the note there. Otherwise copy the reply over. <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 <Aside>
 
-Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or pick **System** to follow your device. **Eclipse preferences** lets you enlarge the chat text or change its font independently of the controls. Under **Assistant name**, you can choose what stands above the replies in place of “Pilot”. These choices stay in this browser, and the model doesn’t learn the name. <Source file="packages/web/src/extensions/eclipse/README.md" />
+Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or pick **System** to follow your device. **Eclipse preferences** lets you enlarge the chat text or change its font independently of the controls. **Assistant name** replaces “Pilot” above the replies. These choices stay in this browser, and the model doesn’t learn the name. <Source file="packages/web/src/extensions/eclipse/README.md" />
 
 </Aside>
 
@@ -84,7 +84,7 @@ A reply can also fail while your correction is still in the queue. The correctio
 
 ## Answer a question or approve an action
 
-Suppose Pilot asks whether to keep the price list in memory or save a copy on disk. Choose an option or **Write my own**. Pilot can ask up to three questions together. Use **Next** and **Back** to review them, then **Send answer**. **Skip** or **Skip all** folds the form without sending anything. Select the folded question to open it again. A routine or Telegram message that comes in between leaves the question open. <Source file="packages/web/src/lib/QuestionPanel.svelte" />
+Suppose Pilot asks whether to keep the price list in memory or save a copy on disk. Choose an option or **Write my own**. Pilot can ask up to three questions together. Use **Next** and **Back** to review them, then **Send answer**. **Skip** or **Skip all** folds the form without sending anything. Select the folded question to open it again. A routine or Telegram message in between leaves the question open. <Source file="packages/web/src/lib/QuestionPanel.svelte" />
 
 <DeepDive title="Why your draft stays put when you answer">
 
@@ -132,7 +132,7 @@ If **Delivery is unconfirmed** appears, check the chat or recent chats before re
 
 ### Needs attention gathers what you missed
 
-At the top of the sidebar, **Needs attention** lists the chats that need an approval, have a question for you, failed or have a new reply. If you missed several replies in one chat, it says how many. The number at the start of the browser tab’s title counts the chats. On a phone, a dot on the menu button tells you that a chat is waiting. A dot beside a chat’s title means that Pilot is still working there. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/App.svelte" />
+At the top of the sidebar, **Needs attention** lists the chats that need an approval, have a question for you, failed or have a new reply. If you missed several replies in one chat, it says how many. The number in the browser tab’s title counts the chats. On a phone, a dot on the menu button tells you that a chat is waiting. A dot beside a chat’s title means that Pilot is still working there. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/App.svelte" />
 
 A reply or failure counts as read once its own end has been on your screen. If it arrives in a background tab, or lies above or below the part of the chat you’re reading, it stays in the list. Choose the chat in the list to go to the first thing you missed. A long reply opens at its beginning. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
 

@@ -93,7 +93,7 @@ The time zone is a name such as `Asia/Kolkata` or `Europe/London`. Names give Pi
 
 </Aside>
 
-Travel can change your chat’s default. The schedule keeps its own zone until you edit it. <Source file="packages/core/src/routines.ts" />
+Travel changes your chat’s default. The schedule keeps its zone, also for “today” in its prompt. <Source file="packages/core/src/turn-budget.ts" />
 
 Suppose you schedule Monday’s report on **This machine**, then change models and [switch the chat to Docker](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). Monday’s prompt uses the new model in the original project on **This machine**. Editing the schedule leaves its <Term id="workspace-location">location</Term> alone. To move the work, pause the old routine and create another in the desired workspace. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 

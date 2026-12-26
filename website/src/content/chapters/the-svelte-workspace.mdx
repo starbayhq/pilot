@@ -289,7 +289,7 @@ Each reply and each failure clears only when its own end comes into view, even i
 
 <DeepDive title="How the browser and the host agree on what you’ve read">
 
-`Transcript.ends` finds the last row of each ended reply and each message of Pilot’s own, such as a routine that couldn’t start. The element below it has an ID such as `end-21`. The chat’s row links to the first one you haven’t seen, and nothing counts as read on the way there. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/Sidebar.svelte" />
+`Transcript.ends` finds the last row of each ended reply and each message of Pilot’s own, such as a routine that couldn’t start. The element below it has an ID such as `end-21`. The chat’s row links to the first unseen one, and nothing counts as read on the way. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/Sidebar.svelte" />
 
 `ChatWorkspace.seen()` hides the mark at once and sends the place to `POST /conversations/read`. One request carries up to 300 places, and the next waits for it. If you look at a reply that is still running, the place includes its `responseId`, so its end stays unread. The next poll repeats a request that failed. Hiding the page or signing out sends unconfirmed places again. **Mark all read** sends every listed result. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 

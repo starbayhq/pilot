@@ -265,7 +265,7 @@ When `hostedSearchPayload()` selects hosted search, it removes `search_public_we
 
 `search_public_web` accepts a nonblank query of up to 400 UTF-16 code units. The host trims it and calls Exa’s `web_search_exa` tool with a JSON-RPC POST to `https://mcp.exa.ai/mcp`. Exa can reply with JSON or a stream of events. For a stream, `readExaReplyEvent()` passes the incoming bytes to Pi AI’s `SseDecoder` and selects the reply with the request’s ID. Pilot then checks the URLs in the first five hits and drops hits that fail validation. Each title is capped at 256 code units and each excerpt at 1,500. Results can include a publication date and mark a shortened excerpt as truncated. <Source file="packages/server/src/public-web.ts" />
 
-`read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends that URL to `https://r.jina.ai/` and sends a GET. The tool returns the normalized URL and up to 24,000 code units of page content. If the page goes on, `nextOffset` says where the model can read on with another call. <Source file="packages/server/src/public-web.ts" />
+`read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends it to `https://r.jina.ai/` and sends a GET. It returns the normalized URL and up to 24,000 code units of page content. `nextOffset` says where to read on. <Source file="packages/server/src/public-web.ts" />
 
 Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
 
@@ -281,7 +281,7 @@ To keep an MCP server that you run yourself, set `"offline": true` on its entry 
 
 <Callout type="gotcha" title="Some text still leaves">
 
-The model provider receives the chat, and a model that searches by itself keeps doing so. If connected, Telegram gets alerts and a routine channel gets results. Outside Docker, shell commands can use the network once you approve them, or at once in YOLO mode. A web artifact that you preview can send data over WebRTC. <Source file="docs/using-pilot.md" />
+The model provider receives the chat, and a model that searches by itself still does. If connected, Telegram gets alerts and routine results. Outside Docker, shell commands can use the network once approved, or at once in YOLO. A previewed web artifact can send data over WebRTC. <Source file="docs/using-pilot.md" />
 
 </Callout>
 

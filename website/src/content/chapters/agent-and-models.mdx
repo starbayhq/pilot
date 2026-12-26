@@ -106,7 +106,7 @@ Open a new chat and ask Pilot to investigate a bug, research a question, or revi
 
 The <Term id="agent-settings">agent settings</Term> begin with `agents/chat.md`. `loadAgent()` reads the file as plain text, trims it, and rejects an empty result. The host uses `[agent].instructions` to choose another file. Relative paths start beside the configuration file. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/config.ts" />
 
-The bundled instructions explain how to handle evidence, cite sources and treat untrusted material in a file or a web page. For code, they send the model to the `AGENTS.md` or `CLAUDE.md` in the chat’s workspace first. You can edit them to ask for a particular writing style. Giving the model a tool takes a separate step. <Source file="agents/chat.md" />
+The bundled instructions explain how to handle evidence, cite sources and treat untrusted material in a file or a web page. For code, they first send the model to each `AGENTS.md` or `CLAUDE.md` on the way from the top of the repository to the changed files. After an interrupted action, they ask it to check what was already done. You can edit them to ask for a particular writing style. Giving the model a tool takes a separate step. <Source file="agents/chat.md" />
 
 <Aside>
 
