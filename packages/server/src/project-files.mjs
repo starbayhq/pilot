@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 
 const limit = 512 * 1024;
@@ -158,6 +158,8 @@ async function perform(input) {
     if (original && !unchanged(original, previous)) throw new Error('The file changed during the edit. Read it and retry.');
     if (previous) {
       requireRegularFile(previous);
+      // The rename would replace even a file that Pilot may not write.
+      await access(target, constants.W_OK);
       if (!original) await chmod(file, previous.mode & 0o777);
     }
     await rename(file, target);

@@ -396,8 +396,12 @@ it('rejects linked directories and files when writing into a nested project', as
   await expect(write('src/nested/linked.txt')).rejects.toThrow('without symbolic or hard links');
 });
 
-it.skipIf(process.getuid?.() === 0)('says when it cannot write to the project', async () => {
+it.skipIf(process.getuid?.() === 0)('leaves a read-only file alone, and says when it cannot write to the project', async () => {
   const call = await tools();
+  await writeFile(join(root, 'fixed.txt'), 'old', { mode: 0o444 });
+  await expect(call('write', { path: 'fixed.txt', content: 'new' })).rejects.toThrow('permission denied');
+  await expect(call('edit', { path: 'fixed.txt', edits: [{ oldText: 'old', newText: 'new' }] })).rejects.toThrow('permission denied');
+  expect(await readFile(join(root, 'fixed.txt'), 'utf8')).toBe('old');
   await chmod(root, 0o500);
   try {
     for (const path of ['a.txt', 'new/a.txt']) {
