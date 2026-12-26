@@ -3320,6 +3320,12 @@ it('asks before a tool schedules, changes or resumes a prompt and shows the rout
   await decide(runtime, id, true);
   expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: true });
   expect(await runtime.routines.list(id)).toMatchObject([{ prompt: 'Mine.', revision: 4 }]);
+  // A routine channel gets the name as it is, so a new one needs a decision too.
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse: routineScript, routineNotifier: { destination: '@channel', send: vi.fn() } });
+  expect((await call('update_routine', change(4, { name: 'Private' }))).request?.routine).toMatchObject({ name: 'Private' });
+  await decide(runtime, id, false);
+  await settled(runtime, id);
   expect(await call('delete_routine', change(4, {}))).toMatchObject({ result: { failed: false } });
 }, 20_000);
 

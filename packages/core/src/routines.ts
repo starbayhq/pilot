@@ -458,7 +458,10 @@ export function createRoutines(options: {
       return output(receipt.text);
     }, ctx);
   }
-  /** What a tool call would schedule, for the user to approve. Undefined when it adds or changes no prompt that will run. */
+  /**
+   * What a tool call would schedule, for the user to approve. Undefined when it adds or changes no prompt that will run,
+   * and no name that is sent to the routine channel.
+   */
   async function review(api: ToolExecutionApi, ctx: Context, apply: Change): Promise<RoutineReview | undefined> {
     await requireToolChat(api, ctx);
     // Opening the document would create it in a chat without routines.
@@ -470,7 +473,7 @@ export function createRoutines(options: {
       const saved = exists ? (await tx.doc(Routines, api.conversationId)).items : [];
       const item = await applyTo({ items: saved.map(item => copyJson(item) as StoredRoutine) }, tx, api.conversationId, apply, true);
       const before = item && saved.find(({ id }) => id === item.id);
-      if (!item || (before && before.prompt === item.prompt && sameSchedule(before.schedule, item.schedule)
+      if (!item || (before && (before.name === item.name || !options.notifier?.destination) && before.prompt === item.prompt && sameSchedule(before.schedule, item.schedule)
           && sameRoutineCondition(before.condition, item.condition) && (before.state === 'active' || item.state !== 'active'))) {
         // Save the result of reusing a routine with the decision not to ask. If the owner pauses or removes that routine
         // before the call runs, the call must not add another one. Every other change names a revision.
