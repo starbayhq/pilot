@@ -468,7 +468,7 @@ export class ChatWorkspace {
   saveConversation = async (id: string, patch: ConversationPatch) => {
     const owner = this.active;
     const session = this.#session;
-    const before = this.byId.get(id);
+    const before = this.byId.get(id), written = this.drafts.get(id);
     owner.busy = true;
     this.error = '';
     try {
@@ -484,10 +484,11 @@ export class ChatWorkspace {
         for (const key of ['title', 'archived', 'pinnedAt'] as const) if (row[key] === before?.[key]) Object.assign(merged, { [key]: result[key] });
         this.remember(merged);
       }
-      if (patch.model) {
-        const draft = this.drafts.get(id);
+      const draft = this.drafts.get(id);
+      if (draft && (patch.model || (patch.offline !== undefined && draft === written))) {
+        const { model, thinkingLevel, offline } = { ...result, ...draft.settings, ...patch };
         // A concurrent switch can change the returned summary after this selection.
-        if (draft) this.drafts.set(id, { ...draft, settings: { model: patch.model, thinkingLevel: result.thinkingLevel } });
+        this.drafts.set(id, { ...draft, settings: { model, thinkingLevel: patch.model ? result.thinkingLevel : thinkingLevel, offline } });
       }
       if (patch.location !== undefined) this.runtime.rememberProject(result.project, result.location);
       if (patch.archived) {
@@ -537,7 +538,7 @@ export class ChatWorkspace {
   async send() {
     let owner = this.active;
     let id = owner.id;
-    if (this.busy || this.runtime.draftModelChanged) return;
+    if (this.busy || this.runtime.draftOutdated) return;
     let draft = this.runtime.draft;
     const expectedModel = this.runtime.model;
     const workspaceRevision = this.runtime.managed ? this.runtime.row?.workspaceRevision ?? 0 : undefined;

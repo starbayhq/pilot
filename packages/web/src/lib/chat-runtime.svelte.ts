@@ -58,11 +58,19 @@ export class ChatRuntime {
   unsaved = $derived.by(() => this.#workspace.drafts.unsaved.has(this.#id));
   draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? { text: '', attachments: [] });
 
-  draftModelChanged = $derived.by(() => !!this.#id && this.#workspace.drafts.has(this.#id) && this.draft.settings?.model !== this.model);
+  /** What another device may have changed since this draft was written. Sending waits until the user has seen it. */
+  draftOutdated = $derived.by(() => {
+    if (!this.#workspace.drafts.has(this.#id)) return;
+    const { settings } = this.draft;
+    if (this.#id && settings?.model !== this.model) return 'model';
+    return settings?.offline && !this.offline ? 'web' : undefined;
+  });
 
   updateDraft(next: Draft) {
     const id = this.#id;
-    const settings = id ? next.settings ?? { model: this.model, thinkingLevel: this.thinkingLevel } : { ...this.#settings };
+    const settings = id ? { model: this.model, thinkingLevel: this.thinkingLevel, ...next.settings } : { ...this.#settings };
+    // What was written without web access must not go out with it unnoticed.
+    if ((this.offline || next.settings?.offline) && (next.text || next.attachments.length)) settings.offline = true;
     this.#workspace.drafts.set(id, { ...next, settings });
   }
 
@@ -107,7 +115,7 @@ export class ChatRuntime {
     } else if (patch.yolo !== undefined) this.#settings.yolo = patch.yolo;
     else if (patch.offline !== undefined) this.#settings.offline = patch.offline || (this.offlineByDefault ? false : undefined);
     if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
-      this.updateDraft(this.draft);
+      this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
     }
   }
 

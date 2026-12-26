@@ -50,7 +50,7 @@
   let { active, runtime, pending, question, busy, composingDisabled, controlsDisabled, report, change, error } = $derived(workspace);
   let { id: selected, current, running, archived: chatArchived, connection, delegations, loadingFiles } = $derived(active);
   let { draft, agent, models: catalog, model, thinkingLevel, activeModel, provider, location: workspaceChoice,
-    locations, project, yolo, offline, offlineByDefault, unavailableReason, invalidProject, draftModelChanged } = $derived(runtime);
+    locations, project, yolo, offline, offlineByDefault, unavailableReason, invalidProject, draftOutdated } = $derived(runtime);
   let usingChatGPTPlan = $derived(provider.connected && activeModel?.provider === 'openai');
   let steering = $derived(current?.steering);
   let undelivered = $derived(current?.undelivered);
@@ -74,7 +74,7 @@
   // A run that reached its time limit failed with an error. A run the user stopped has none.
   let runError = $derived(current?.error ? describeRunError(current.error, current.failureReason) : '');
   let missingFiles = $derived(attachments.some(file => file.kind === 'missing'));
-  let canSend = $derived(!!activeModel && !draftModelChanged && !composingDisabled && (!running || (!!steering && !attachments.length)) && !chatArchived
+  let canSend = $derived(!!activeModel && !draftOutdated && !composingDisabled && (!running || (!!steering && !attachments.length)) && !chatArchived
     && !loadingFiles && !needsVision && !missingFiles && !invalidProject && (!!selected || !unavailableReason)
     && (messageLength > 0 || hasBinary) && !tooLong);
 
@@ -268,9 +268,14 @@
     <p role="status" class="error">{model} is unavailable.
       <button type="button" disabled={controlsDisabled} onclick={() => openRuntime('model')}>Choose a model</button>
     </p>
-  {:else if !chatArchived && !busy && draftModelChanged && activeModel}
+  {:else if !chatArchived && !busy && draftOutdated === 'model' && activeModel}
     <p role="status">Confirm the model for this draft.
-      <button type="button" disabled={controlsDisabled} onclick={() => runtime.updateDraft({ ...draft, settings: undefined })}>Use {activeModel.name}</button>
+      <button type="button" disabled={composingDisabled}
+        onclick={() => runtime.updateDraft({ ...draft, settings: { ...draft.settings, model, thinkingLevel } })}>Use {activeModel.name}</button>
+    </p>
+  {:else if !chatArchived && !busy && draftOutdated === 'web'}
+    <p role="status">Web access is on in this chat again.
+      <button type="button" disabled={composingDisabled} onclick={() => runtime.updateDraft({ ...draft, settings: undefined })}>Use web access</button>
     </p>
   {:else if needsVision}
     <p role="status" class="error">Choose an image-capable model or remove the image to send.</p>
@@ -335,7 +340,7 @@
           {#if current?.contextWindow}
             <ContextMeter window={current.contextWindow} model={current.model} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
           {/if}
-          {#if schedule && prompt && activeModel && !draftModelChanged && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
+          {#if schedule && prompt && activeModel && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
             <button class="send schedule" type="button" title={schedule.label} aria-label={schedule.label}
               aria-haspopup="dialog" onclick={schedule.run}><Icon name="calendar"/></button>
           {/if}

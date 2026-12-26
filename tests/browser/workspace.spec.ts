@@ -877,6 +877,17 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await expect(page.getByRole('heading', { name: 'Private' })).toBeVisible();
     await page.getByRole('button', { name: 'Close routines' }).click();
     await expect(runtime).toHaveAccessibleName(/web access off/);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+    await message.fill('Private');
+    await expect(sendButton).toBeEnabled();
+    await setOffline(false);
+    await expect(sendButton).toBeDisabled();
+    await page.getByRole('button', { name: 'Use web access' }).click();
+    await expect(sendButton).toBeEnabled();
+    await message.fill('');
+    await setOffline(true);
+    await expect(runtime).toHaveAccessibleName(/web access off/);
 
     // The choice was for this chat alone, until the owner asks for more.
     await send(page, '/new');
@@ -894,6 +905,21 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await close.click();
     await send(page, 'Can you search now?');
     await expect(page.getByText('I can search.', { exact: true })).toBeVisible();
+
+    // A draft waits after the default has changed elsewhere, also while the user goes on typing.
+    await send(page, '/new');
+    await message.fill('Private');
+    expect(await page.request.put(host.url + 'api/v1/settings/web-access', {
+      headers: { Origin: new URL(host.url).origin }, data: { location: 'local', project: 'pilot-scratch', offline: false }
+    })).toBeOK();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByRole('button', { name: 'Use web access' })).toBeVisible();
+    await message.press('End');
+    await message.pressSequentially(' notes');
+    await expect(sendButton).toBeDisabled();
+    await page.reload();
+    await expect(message).toHaveValue('Private notes');
+    await expect(runtime).toHaveAccessibleName(/web access off/);
   });
 });
 

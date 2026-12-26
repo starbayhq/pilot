@@ -23,7 +23,7 @@
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
   type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; offline: boolean; workspaceRevision?: number };
   function newRoutine(draft?: Draft): Editor {
-    return { id: crypto.randomUUID(), draft, expectedModel: draft?.settings?.model ?? activeModel?.id, offline, workspaceRevision: workspace?.revision };
+    return { id: crypto.randomUUID(), draft, expectedModel: draft?.settings?.model ?? activeModel?.id, offline: offline || !!draft?.settings?.offline, workspaceRevision: workspace?.revision };
   }
   let editor = $state.raw<Editor | undefined>(untrack(() => draft ? newRoutine(draft) : undefined));
   let groups = $state.raw<RoutineGroup[]>();
