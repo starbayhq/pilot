@@ -61,8 +61,9 @@
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
   let currentTitle = $derived(current?.title);
   let hasConversation = $derived(!!current);
-  // Phones show the list only in the drawer, so its button points out the chats behind it.
-  let elsewhere = $derived(workspace.attention.filter(row => row.id !== selected).length);
+  // Phones show the list only in the drawer, so its button points out the chats behind it. The open chat counts while it
+  // has results that were not on screen.
+  let elsewhere = $derived(workspace.attention.filter(row => row.id !== selected || workspace.unread(row.id)).length);
   let drawer = $state(false);
   let visibility = $state<DocumentVisibilityState>();
   let sidebarWidth = $state(260);
@@ -327,7 +328,7 @@
       <header data-pilot-region="header">
         <button class="menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={drawer} bind:this={menuButton}
           aria-describedby={elsewhere ? 'menu-attention' : undefined} onclick={() => setDrawer(true)}><Icon name="menu" />
-          {#if elsewhere}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 other chat needs' : elsewhere + ' other chats need'} attention</span></span>{/if}
+          {#if elsewhere}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 chat needs' : elsewhere + ' chats need'} attention</span></span>{/if}
         </button>
         {#if title !== undefined}
           <form class="rename" onsubmit={(e) => { e.preventDefault(); void finishRename(true); }}>

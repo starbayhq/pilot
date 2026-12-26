@@ -194,7 +194,8 @@
     const active = document.activeElement;
     const restoreFocus = active === document.body || (active === trigger && !typing());
     if (target) {
-      place!.scrollIntoView({ block: 'center' });
+      // Show a message that is taller than the page from its beginning.
+      target.scrollIntoView({ block: target.offsetHeight > transcript.clientHeight ? 'start' : 'center' });
       owner.follow = followsTranscript(transcript);
       target.tabIndex = -1;
       if (restoreFocus) target.focus({ preventScroll: true });

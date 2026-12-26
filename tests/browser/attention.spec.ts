@@ -90,7 +90,7 @@ test('gathers what happened while the owner was away, and clears it on every dev
     await page.unroute('**/conversations/activity');
     await page.goto(host.url);
     const badge = page.getByRole('button', { name: 'Open navigation' });
-    if (isMobile) await expect(badge).toHaveAccessibleDescription('3 other chats need attention');
+    if (isMobile) await expect(badge).toHaveAccessibleDescription('3 chats need attention');
     await openList(page, isMobile);
     // The page opened the latest chat, whose reply is now on screen.
     const away = ['# Needs attention', 'Plan: Has a question', 'Broken: Failed', 'Report: New reply', '# Today', 'Notes', 'Quiet'];
@@ -316,9 +316,14 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: 2 new replies', '# Today', 'Other']);
     await list(page).getByRole('link', { name: /^Trains/ }).click();
-    await expect(page.getByText('Line 80').nth(1)).toBeInViewport();
-    await expect(page.getByText('Line 80').nth(2)).not.toBeInViewport();
+    await expect(page.getByText('Line 1', { exact: true }).nth(1)).toBeInViewport();
+    expect((await activity()).unread[0].replies).toHaveLength(2);
+    if (isMobile) await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveAccessibleDescription('1 chat needs attention');
+    await page.getByText('Line 80').nth(1).scrollIntoViewIfNeeded();
     await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(1);
+    // A reload does not lead back to what has been read.
+    await page.reload();
+    await expect(page.getByText('Line 80').nth(2)).toBeInViewport();
   });
 });
 

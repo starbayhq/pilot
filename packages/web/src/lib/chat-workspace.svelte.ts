@@ -339,7 +339,8 @@ export class ChatWorkspace {
   #write(id: string, replace = false, hash = '') {
     let path = chatPath(id);
     if (this.archived !== !!this.byId.get(id)?.archived) path += this.archived ? '?view=archived' : '?view=recent';
-    path += hash;
+    // The way to an unread result must not lead there again after a reload.
+    if (!hash.startsWith('#end-')) path += hash;
     if (location.pathname + location.search + location.hash === path) return;
     window.history[replace ? 'replaceState' : 'pushState'](null, '', path);
   }
