@@ -116,7 +116,7 @@
       </li>
     </ol>
     {#if attempt?.error}<p class="error" role="alert">{attempt.error}</p>{/if}
-    <p class="note">Messages go through Telegram’s servers. They name the chat, and leave out what is in it. Answers to questions that you send there are complete.</p>
+    <p class="note">Messages go through Telegram’s servers. They name the chat, and leave out what is in it. If you ask a question there, the answer goes the same way, and Pilot has it in full.</p>
   {:else if !error}
     <p role="status">Loading…</p>
   {/if}

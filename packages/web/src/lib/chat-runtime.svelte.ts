@@ -104,7 +104,12 @@ export class ChatRuntime {
     }
   }
 
-  async refreshTelegram() { this.telegram = await api<TelegramStatus>('telegram'); }
+  async refreshTelegram() {
+    const known = this.telegram;
+    const status = await api<TelegramStatus>('telegram');
+    // The setup dialog can have learned more meanwhile.
+    if (this.telegram === known) this.telegram = status;
+  }
 
   invalidate(all = false) {
     if (all) ++this.#catalogRequest;

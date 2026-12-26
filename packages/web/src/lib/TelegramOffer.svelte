@@ -17,8 +17,8 @@
   onMount(() => {
     if (declined()) return;
     const timer = setTimeout(async () => {
-      // An offer is not worth an error message.
-      if (!runtime.telegram) await runtime.refreshTelegram().catch(() => {});
+      // Another device can have connected it. An offer is not worth an error message.
+      await runtime.refreshTelegram().catch(() => {});
       due = true;
     }, delayMs);
     return () => clearTimeout(timer);
