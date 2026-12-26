@@ -219,6 +219,9 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         }
         if (tools.includes('publish_file')) description += ' Attach requested project files with publish_file. Include new files in Git patches.';
         return description;
+      }),
+      section('pilot_web_access', async ({ read, conversationId }, ctx) => {
+        if ((await read.snapshot(Chat, conversationId, ctx))?.offline) return 'The user turned web access off in this chat. You have no web search, page reading or connected services. Do not reach the internet in another way, such as with a shell command, unless the user asks for that. If the work needs something from the web, say what is missing.';
       })
     ],
     hooks: [hook(CompactionTask, {

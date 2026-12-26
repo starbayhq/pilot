@@ -75,6 +75,8 @@ export type Metadata = WorkspacePin & {
   published?: WebArtifactRef[];
   delegationWait?: { tasks: { task: TaskId; until: number }[]; start: number; until: number };
   title: string; archived: boolean; createdAt: number; deadline: number; yoloScope?: string; timeLimit?: true;
+  /** The chat goes without the extensions and tools marked `online`. Delegated tasks take it over with each assignment. */
+  offline?: true;
   pinnedAt?: number;
   /** Completed interactive exchanges, capped at five. Absent for fixed titles. */
   autoTitleTurns?: number;

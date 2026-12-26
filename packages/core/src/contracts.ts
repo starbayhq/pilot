@@ -16,12 +16,18 @@ export function workspaceName(location: WorkspaceChoice, project?: string) {
   const name = location === 'none' ? 'No workspace' : workspaceLocationLabels[location];
   return project ? name + ' · ' + project : name;
 }
+/** How a default for new chats names the workspace that it belongs to. A location's ID has no slash. */
+export function workspaceKey(location: WorkspaceChoice, project?: string) {
+  return project ? location + '/' + project : location;
+}
 
 export interface WorkspacePreferences {
   revision: number;
   enabled: WorkspaceLocation[];
   defaultLocation: WorkspaceLocation | null;
   defaultYolo?: boolean;
+  /** The workspaces, by `workspaceKey`, whose new chats start without web access. */
+  offline?: string[];
 }
 export function sameWorkspaceSelection(saved: WorkspacePreferences, next: Omit<WorkspacePreferences, 'revision'>) {
   return saved.defaultLocation === next.defaultLocation && saved.enabled.length === next.enabled.length
@@ -143,6 +149,10 @@ export interface AgentInfo {
   locations?: WorkspaceLocationInfo[];
   defaultLocation?: WorkspaceLocation | null;
   defaultYolo?: true;
+  /** Search, page reading or a connected tool is installed, so a chat can go without them. */
+  web?: true;
+  /** The workspaces, by `workspaceKey`, whose new chats start without web access. */
+  offline?: string[];
   projects?: string[];
   canCreateProjects?: true;
 }
@@ -165,6 +175,8 @@ export interface ConversationSummary {
   workspaceRevision?: number;
   workspaceUnavailable?: true;
   yolo?: true;
+  /** No web search, page reading or connected tools in this chat and its delegated tasks. */
+  offline?: true;
 }
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {
@@ -364,6 +376,8 @@ export interface ConversationInput {
   project?: string;
   location?: WorkspaceChoice;
   yolo?: boolean;
+  /** Unset follows the default of the workspace. */
+  offline?: boolean;
 }
 export interface ConversationPatch extends Omit<ConversationInput, 'autoTitle'> {
   archived?: boolean;

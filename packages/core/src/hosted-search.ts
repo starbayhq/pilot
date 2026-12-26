@@ -1,11 +1,12 @@
 import type { Api, AssistantMessage, Model, StreamOptions } from '@earendil-works/pi-ai';
 import type { Provider } from '@earendil-works/pi-ai/models';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
-import { defineExtension, GenerationTask, hook, LiveDoc, type ConversationId, type Tx } from '@earendil-works/pi-durable';
+import { GenerationTask, hook, LiveDoc, type ConversationId, type Tx } from '@earendil-works/pi-durable';
 import { hostedSearchExtensionName, publicWebSearchTool } from './contracts.ts';
 import { hostedSearchAdapter } from './hosted-search-capabilities.ts';
 import { withSearchMetadata } from './search-metadata.ts';
 import { record } from './hosted-search-adapter.ts';
+import type { HostExtension } from './workspace-approval.ts';
 
 function isNotFallbackSearch(value: unknown) {
   const tool = record(value);
@@ -41,9 +42,9 @@ export function hostedSearchPayload(payload: unknown, model: Model<Api>) {
   };
 }
 
-export function createHostedSearchExtension(hasFallback = false) {
-  return defineExtension({
-    name: hostedSearchExtensionName,
+export function createHostedSearchExtension(hasFallback = false): HostExtension {
+  return {
+    online: true, name: hostedSearchExtensionName,
     hooks: [hook(GenerationTask, {
       async beforeProviderRequest({ payload, model }, api, ctx) {
         const next = hostedSearchPayload(payload, model);
@@ -53,7 +54,7 @@ export function createHostedSearchExtension(hasFallback = false) {
         return { payload: next };
       }
     })]
-  });
+  };
 }
 
 export async function checkSearchFallback(tx: Tx, id: ConversationId) {

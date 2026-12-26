@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 import { createContextKey, type Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import {
-  LiveDoc, defineSignal, type ConversationId, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
+  LiveDoc, defineSignal, type ConversationId, type Extension, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
 } from '@earendil-works/pi-durable';
 import { bool, obj } from '@earendil-works/pi-schema';
 import { Chat } from './chat.ts';
@@ -20,7 +20,10 @@ export type GuardedTool = ToolRegistration & {
     /** What to show with the request, or undefined for a call that needs no approval. Omit to ask for every call. */
     review?(args: never, api: ToolExecutionApi, ctx: Context): Promise<RoutineReview | undefined>;
   };
-};
+} & Online;
+/** Marks what sends the model's words to another service. A chat without web access goes without it. */
+type Online = { online?: true };
+export type HostExtension = Extension & Online;
 
 /** The state of the file that a write replaces, as it was when the user was asked. */
 export const requestedFile = createContextKey<JsonValue>('pilot.requested-file');

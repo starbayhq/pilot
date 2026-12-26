@@ -1,6 +1,6 @@
 import {
   approvalDetails, approvalKey, approvalPark, awaitingApproval, hiddenPath, requestedFile, waitingForUser, WorkspaceDecision,
-  type ApprovalPark, type GuardedTool
+  type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
 import { resolve } from 'node:path';
@@ -23,7 +23,7 @@ import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
-import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, messageLimit, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
+import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, messageLimit, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
@@ -57,7 +57,7 @@ export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
-export { requestedFile, type GuardedTool } from './workspace-approval.ts';
+export { requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
@@ -73,7 +73,7 @@ interface SubmitOptions {
 }
 
 // One indexed receipt per keyed creation, written in the same commit as the chat.
-const ChatCreation = defineDocFamily<{ id?: ConversationId; input?: string; location?: WorkspaceChoice; defaultYolo?: true }, null>({
+const ChatCreation = defineDocFamily<{ id?: ConversationId; input?: string; location?: WorkspaceChoice; defaultYolo?: true; offline?: true }, null>({
   kind: 'pilot.chat-creation', scope: 'session', family: true, version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });
@@ -100,7 +100,7 @@ export interface WorkspaceLocations {
 export interface RuntimeOptions extends ModelRegistryOptions {
   apiModels?: readonly string[];
   agent?: AgentConfig;
-  extensions?: readonly Extension[];
+  extensions?: readonly HostExtension[];
   delegationEnabled?: boolean;
   routinesEnabled?: boolean;
   questionsEnabled?: boolean;
@@ -202,7 +202,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const publicWeb = extensions.find(extension => extension.name === 'pilot.public-web');
   if (options.hostedSearchEnabled) extensions.push(createHostedSearchExtension(!!publicWeb));
   // Resolve capabilities once, after host modules have loaded. The readers share a tool name.
-  const enabled = extensions.some(ext => ext.name === 'pilot.coding')
+  const enabled: HostExtension[] = extensions.some(ext => ext.name === 'pilot.coding')
     ? extensions.filter(ext => ext.name !== 'pilot.project-read') : extensions;
   const agent = options.agent ?? defaultAgent;
   const workspace = options.workspaceApproval;
@@ -264,8 +264,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const meta = await tx.doc(Chat, id);
     return { id, meta, stopping: meta.delegations?.some(task => task.child === child && task.stopping) };
   }
-  function workerSettings(meta: WorkspacePin) {
-    return { ...grants(true, boundWorkspace(meta), meta.location),
+  function workerSettings(meta: WorkspacePin, offline?: boolean) {
+    return { ...grants(true, boundWorkspace(meta), meta.location, { offline }),
       maxTurns: Math.min(workerMaxTurns, agent.maxTurns ?? workerMaxTurns) };
   }
   async function prepareChild(tx: Tx, parentId: ConversationId, parent: Metadata, childId: ConversationId, title: string) {
@@ -275,10 +275,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     revealControls(childAgent, workerControls);
     revealControls(childAgent, routines.controls);
     const pin = executionWorkspace(parent);
-    await configure(tx, childId, workerSettings(pin));
+    await configure(tx, childId, workerSettings(pin, parent.offline));
     const child = await tx.doc(Chat, childId);
     Object.assign(child, workspacePin(pin), { title, createdAt: Date.now() });
     if (parent.timezone) child.timezone = parent.timezone;
+    if (parent.offline) child.offline = true;
     const scope = projectScope(pin);
     if (scope && pin.yoloScope === scope) child.yoloScope = scope;
   }
@@ -288,10 +289,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async beginBudget(tx, id, parent, parentId) {
       const meta = await tx.doc(Chat, id);
       meta.timezone = parent.timezone;
+      if (parent.offline) meta.offline = true;
+      else delete meta.offline;
       // Pi copies the parent's model at creation. A follow-up may be on a different provider.
       const owner = await tx.doc(AgentDoc, parentId);
       const changed = selectedModel(owner) !== selectedModel(await tx.doc(AgentDoc, id));
-      await configure(tx, id, { ...workerSettings(meta),
+      await configure(tx, id, { ...workerSettings(meta, meta.offline),
         ...(changed && { model: owner.model, thinkingLevel: owner.thinkingLevel ?? null }) });
       beginRun(meta, workerTimeoutMs);
     },
@@ -309,7 +312,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Pi calls execute again on a parked wake or a replay-safe recovery, without
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
   const externalScopes = new Map<string, string | undefined>();
-  function installExtension(extension: Extension) {
+  function installExtension(extension: HostExtension) {
     if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, alerts.extension.name, chatHistory.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
     for (const name of [questionTool, historyTool]) if (extension.tools?.some(tool => tool.name === name)) throw new Error(name + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
@@ -407,8 +410,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const thinkingLevel = requested === undefined && fallback && levels.includes(fallback) ? fallback : requested ?? null;
     return { model: { provider: model.provider, modelId: model.id }, thinkingLevel };
   }
-  function grants(isChild: boolean, backend?: WorkspaceBinding, location?: WorkspaceChoice, provider?: string) {
-    const selected = enabled.filter(ext => (!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name));
+  function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,
+    { provider, offline }: { provider?: string; offline?: boolean }) {
+    const selected: Extension[] = enabled.filter(ext => !(offline && ext.online)
+      && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name)));
     let instructions = agent.instructions;
     if (provider === 'opencode-go') {
       instructions += '\n\nWork directly in this chat. Scheduling and delegation are unavailable.';
@@ -429,17 +434,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
     }
     const names = backend?.toolNames;
-    const unsupported = names && selected.filter(ext => workspace?.extensions.includes(ext.name))
-      .flatMap(ext => (ext.tools ?? []).filter(tool => !names.includes(tool.name)));
-    return { instructions, extensions: [...selected, turnBudget, chatHistory], ...(locations && { tools: unsupported?.length ? { remove: unsupported } : null }) };
+    const removed = selected.filter(ext => workspace?.extensions.includes(ext.name))
+      .flatMap(ext => (ext.tools ?? []).filter((tool: GuardedTool) => (names && !names.includes(tool.name)) || (offline && tool.online)));
+    return { instructions, extensions: [...selected, turnBudget, chatHistory], ...(locations && { tools: removed.length ? { remove: removed } : null }) };
   }
-  function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice): AgentChange {
+  function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice, offline?: boolean): AgentChange {
     const turnLimit = options.maxTurns === undefined && workspaceAvailable() ? 50 : maxTurns;
     const selection = modelSettings(input.model ?? agent.model ?? providers.defaultModel(), input.thinkingLevel, agent.thinkingLevel);
     if (!input.model && requiresInteractiveSession(selection.model?.provider)) throw new RuntimeError(400, 'Select OpenCode Go in the chat’s Runtime settings.');
     return {
       ...selection,
-      ...grants(false, locations || location === 'none' ? backend : workspace, location, selection.model?.provider),
+      ...grants(false, locations || location === 'none' ? backend : workspace, location, { provider: selection.model?.provider, offline }),
       ...(initiallyHidden.length && { modelTools: { remove: initiallyHidden } }),
       maxTurns: Math.min(agent.maxTurns ?? turnLimit, turnLimit)
     };
@@ -685,6 +690,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     return { project };
   }
+  function startsOffline(location?: WorkspaceChoice, project?: string) {
+    return !!location && !!locations?.settings().offline?.includes(workspaceKey(location, project));
+  }
   function bindProject(meta: Metadata, location: WorkspaceChoice | undefined, backend?: WorkspaceBinding,
     project?: { id: string; scope: string }) {
     delete meta.project;
@@ -706,7 +714,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // With the default on, omission differs from an explicit choice.
       const signature = receipt && JSON.stringify({
         title: input.title, autoTitle: input.autoTitle || undefined, model: input.model, thinkingLevel: input.thinkingLevel,
-        yolo: input.yolo ?? (defaultYolo ? null : false), project: input.project, location: input.location
+        yolo: input.yolo ?? (defaultYolo ? null : false), project: input.project, location: input.location,
+        offline: input.offline || undefined
       });
       if (retry && receipt.input !== signature) {
         throw submissionConflict('Request ID was already used for another conversation.');
@@ -723,14 +732,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         throw new RuntimeError(409, name + ' is unavailable. Choose an enabled location or check Project workspace in Settings.');
       }
       if (input.yolo && !backend) throw new RuntimeError(400, 'This chat has no available workspace.');
-      const changes = settings(input, backend, location);
+      const result = resolveProject(backend, input.project, checked);
+      // A retry keeps the default of its first attempt.
+      const offline = input.offline ?? (retry ? receipt.offline === true : startsOffline(location, result.open ?? result.project?.id));
+      const changes = settings(input, backend, location, offline);
       const chatTitle = title(input.title ?? 'New conversation');
       if (receipt && !retry) {
         receipt.input = signature;
         if (location) receipt.location = location;
         if (defaultYolo) receipt.defaultYolo = true;
+        if (offline) receipt.offline = true;
       }
-      const result = resolveProject(backend, input.project, checked);
       if (result.open !== undefined) return result;
       const { id } = await tx.createConversation({ ownership: { kind: 'ownerless' } });
       await configure(tx, id, changes);
@@ -740,6 +752,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       meta.createdAt = Date.now();
       bindProject(meta, location, backend, result.project);
       if (backend && (input.yolo ?? defaultYolo)) meta.yoloScope = projectScope(meta);
+      if (offline) meta.offline = true;
       if (receipt) receipt.id = id;
       return id;
     }, context);
@@ -827,9 +840,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       places: places.map(({ messageId, responseId }) => ({ upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) })) }));
     await harness.commit(tx => markRead(tx, marks), context);
   }
+  async function chatGrants(tx: Tx, id: ConversationId, meta: Metadata) {
+    return grants(false, boundWorkspace(meta), meta.location, { provider: (await tx.doc(AgentDoc, id)).model?.provider, offline: meta.offline });
+  }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
-    if (patch.yolo || patch.model !== undefined || patch.thinkingLevel !== undefined || patch.archived !== undefined
+    if (patch.yolo || patch.offline !== undefined || patch.model !== undefined || patch.thinkingLevel !== undefined || patch.archived !== undefined
         || patch.pinned !== undefined || patch.title !== undefined) {
       throw new RuntimeError(400, 'Switch workspaces separately from other chat settings.');
     }
@@ -859,8 +875,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       meta.switchedSinceRun = true;
       delete meta.yoloScope;
       delete meta.routineWorkspace;
-      await configure(tx, conv.id, grants(false, backend, location, (await tx.doc(AgentDoc, conv.id)).model?.provider));
-      await tx.appendEntry(WorkspaceChange, conv.id, { data: { text: 'Workspace changed from ' + from + ' to ' + workspaceName(location, meta.project) + '.' } });
+      // The default protects what the chat reads from here on.
+      const goesOffline = !meta.offline && startsOffline(location, meta.project);
+      if (goesOffline) meta.offline = true;
+      await configure(tx, conv.id, await chatGrants(tx, conv.id, meta));
+      await tx.appendEntry(WorkspaceChange, conv.id, { data: { text: 'Workspace changed from ' + from + ' to ' + workspaceName(location, meta.project) + '.'
+        + (goesOffline ? ' Web access is now off, as in new chats there.' : '') } });
       return chatSummary(tx, conv.id, meta);
     }, context);
     // Do not hold a store transaction or block unrelated chats during a remote directory check.
@@ -899,7 +919,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         pins.last = Math.max(Date.now(), pins.last + 1);
         meta.pinnedAt = pins.last;
       } else if (patch.pinned === false && meta.pinnedAt !== undefined) delete meta.pinnedAt;
-      if (patch.model !== undefined || patch.thinkingLevel !== undefined || patch.yolo !== undefined) {
+      if (patch.model !== undefined || patch.thinkingLevel !== undefined || patch.yolo !== undefined || patch.offline !== undefined) {
         if ((await tx.doc(LiveDoc, conv.id)).run) throw new RuntimeError(409, 'Wait for this run to finish before changing settings.');
         if (patch.model !== undefined || patch.thinkingLevel !== undefined) {
           const agent = await tx.doc(AgentDoc, conv.id);
@@ -927,6 +947,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             if (!scope) throw new RuntimeError(400, 'This chat has no current workspace.');
             meta.yoloScope = scope;
           } else delete meta.yoloScope;
+        }
+        if (patch.offline !== undefined && patch.offline !== !!meta.offline) {
+          // A task works with the tools that it started with, and shares what it finds with this chat.
+          if (activeDelegations(meta).length) throw new RuntimeError(409, 'Finish or cancel all delegated tasks before changing web access.');
+          if (patch.offline) meta.offline = true;
+          else delete meta.offline;
+          await configure(tx, conv.id, await chatGrants(tx, conv.id, meta));
         }
       }
       if (scheduled) await pause(tx);
@@ -1259,7 +1286,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // A custom tool can reuse a built-in name after the extension is disabled.
       if (!routinesEnabled) revealControls(agent, routines.controls);
       if (!delegationEnabled) revealControls(agent, workerControls);
-      const access = grants(false, boundWorkspace(execution), execution.location, model.provider);
+      const access = grants(false, boundWorkspace(execution), execution.location, { provider: model.provider, offline: meta.offline });
       if (questionsEnabled && meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
       await configure(tx, conv.id, access);
       delete meta.delegationWait;
@@ -1342,7 +1369,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (!meta.interactive || !run?.inputs[0] || String(run.inputs[0]) !== steerId || (await tx.task(run.taskId))?.abortRequested) {
             throw submissionConflict('This response has ended or changed. Check the chat before sending again.');
           }
-          const model = submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
+          submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
           await dismissResult(tx, conv.id);
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
           // It joins the reply, or gets a run of its own if the model has just finished.
@@ -1352,7 +1379,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const inputs = meta.interactive.questionInputs;
           if (questionsEnabled && options.allowQuestions === true) {
             if (!inputs) {
-              const access = grants(false, boundWorkspace(meta), meta.location, model.provider);
+              const access = await chatGrants(tx, conv.id, meta);
               await configure(tx, conv.id, { extensions: [...access.extensions, questions] });
             }
             const { items } = await tx.doc(InboxDoc, conv.id);
@@ -1367,7 +1394,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           // A lost create reply may resolve to a chat another tab has already changed.
           const row = summary(conv.id, meta, agent, workspaceStatus(meta));
           if (meta.interactive !== undefined || row.workspaceUnavailable || target.model !== row.model
-            || target.thinkingLevel !== row.thinkingLevel || target.yolo !== !!row.yolo) {
+            || target.thinkingLevel !== row.thinkingLevel || target.yolo !== !!row.yolo
+            || (target.offline !== undefined && target.offline !== !!row.offline)) {
             throw submissionConflict('The chat changed. Review it before sending again.');
           }
         }
@@ -1498,19 +1526,24 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     for (const [id, task] of runs) await abortResponse(id, task);
   }
   let changingLocations = Promise.resolve();
-  function setWorkspaceSettings(input: WorkspacePreferences) {
-    // An SSH probe can take several seconds. Other chats can still submit messages or approve work.
-    const write = changingLocations.then(async () => {
+  function changeLocations<T>(change: (locations: WorkspaceLocations) => Promise<T>) {
+    const write = changingLocations.then(() => {
       if (!locations) throw new RuntimeError(404, 'Project workspace settings are unavailable.');
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
+      return change(locations);
+    });
+    changingLocations = write.then(() => {}, () => {});
+    return write;
+  }
+  function setWorkspaceSettings(input: WorkspacePreferences) {
+    // An SSH probe can take several seconds. Other chats can still submit messages or approve work.
+    return changeLocations(async locations => {
       const previous = locations.settings();
       const saved = await locations.save(input);
       await exclusive(() => interruptLocations(previous.enabled.filter(id => !saved.enabled.includes(id))));
       notifyLocations();
       return saved;
     });
-    changingLocations = write.then(() => {}, () => {});
-    return write;
   }
   try {
     unsubscribeLocations = locations?.subscribe?.(notifyLocations);
@@ -1601,7 +1634,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     /** Call it before the notifier has this destination. */
     connectAlerts: (destination: string) => harness.commit(tx => alerts.connect(tx, destination), context),
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
-    installExtension(extension: Extension) {
+    installExtension(extension: HostExtension) {
       installExtension(extension);
       const index = enabled.findIndex(item => item.name === extension.name);
       enabled.splice(index < 0 ? enabled.length : index, 1, extension);
@@ -1611,6 +1644,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return locations && !locations.settings().enabled.some(id => locations.binding(id)) ? workspace!.extensions : [];
     },
     setWorkspaceSettings,
+    /** Whether new chats in this workspace start without web access. */
+    async setOfflineDefault(location: WorkspaceChoice, project: string | undefined, offline: boolean) {
+      const key = workspaceKey(location, project);
+      await changeLocations(locations => {
+        const { revision, enabled, defaultLocation, offline: saved = [] } = locations.settings();
+        const others = saved.filter(workspace => workspace !== key);
+        return locations.save({ revision, enabled, defaultLocation, offline: offline ? [...others, key] : others });
+      });
+    },
     get agent() {
       const prefs = locations?.settings();
       const backend = prefs ? at(prefs.defaultLocation ?? 'none') : workspace;
@@ -1624,6 +1666,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       });
       return { model: agent.model ?? providers.defaultModel(), thinkingLevel: agent.thinkingLevel,
         ...(options.routineServiceCheck && { routineServiceChecks: true as const }),
+        ...(enabled.some(ext => ext.online || ext.tools?.some((tool: GuardedTool) => tool.online)) && { web: true as const }),
+        ...(prefs?.offline?.length && { offline: prefs.offline }),
         ...(workspaceAvailable() && {
           ...(choices && prefs && { locations: choices, defaultLocation: prefs.defaultLocation,
             ...(prefs.defaultYolo && { defaultYolo: true as const }) }),

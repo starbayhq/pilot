@@ -166,7 +166,7 @@ export function summary(id: ConversationId, meta: Metadata, agent: AgentState, w
   // Keep the wire order. Lists serialize faster on Node 26 without conditional spreads.
   const row = Object.assign({ id: String(id), title }, project ? { project } : null,
     { archived, thinkingLevel: thinkingLevel ?? null });
-  return Object.assign(row, workspace, workspaceRevision ? { workspaceRevision } : null,
+  return Object.assign(row, workspace, meta.offline ? { offline: true as const } : null, workspaceRevision ? { workspaceRevision } : null,
     { model: selectedModel(agent), createdAt }, pinnedAt === undefined ? null : { pinnedAt });
 }
 
