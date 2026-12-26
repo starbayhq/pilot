@@ -129,7 +129,7 @@ it('keeps a failure from the middle of a reply, also if the owner stops that rep
     using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
     const failure = await due(runtime, id, 'Morning');
     expect(failure).toMatchObject({ status: 'failed', reason: 'Pilot could not send this prompt.' });
-    expect(await unread(runtime)).toEqual([]);
+    expect(await unread(runtime)).toEqual([{ messageId: failure.messageId, failures: [failure.messageId] }]);
     if (stopped) await runtime.stop(id); else release.resolve();
     const { messages } = await settled(runtime, id);
     expect(messages.slice(-3).map(message => message.role)).toEqual(stopped ? ['assistant', 'user', 'system'] : ['user', 'system', 'assistant']);
