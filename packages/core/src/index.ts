@@ -840,6 +840,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (location !== 'none' && !backend) throw new RuntimeError(409, workspaceLocationLabels[location] + ' is unavailable. Check Settings → Workspace.');
       const result = resolveProject(backend, patch.project, checked);
       if (result.open !== undefined) return result;
+      await closeResult(tx, conv.id); // The change would hide where the last reply ended.
       const from = workspaceName(previous, meta.project);
       bindProject(meta, location, backend, result.project);
       meta.workspaceRevision = revision + 1;
@@ -1223,8 +1224,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // This chat's summary can be older than the tool.
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
-      // Telegram, which sends no request ID, delivers the reply there.
-      if (draft.requestId) await expectResult(tx, conv.id, id);
+      // Telegram, which sends no request ID, delivers the reply there. A routine whose time comes again after the clock
+      // went back gets its old receipt and starts no run.
+      if (draft.requestId && (await tx.doc(LiveDoc, conv.id)).run) await expectResult(tx, conv.id, id);
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];

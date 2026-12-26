@@ -17,7 +17,7 @@ import { readAssistant } from './message-delivery.ts';
 import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
-import { Chat, RoutineFailure, checkWorkspaceRevision, findEntry, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { addFailure } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
@@ -303,7 +303,10 @@ export function createRoutines(options: {
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
     return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async () => {
-      const after = (await findEntry(tx, id, entry => !RoutineFailure.is(entry)))?.id ?? 0;
+      const latest = await tx.latestEntryId(id);
+      const last = latest && await tx.entry(latest);
+      // A row of failures shares what came before it. Loading that again for each could mean its images.
+      const after = (RoutineFailure.is(last) ? last.data.after : undefined) ?? latest ?? 0;
       return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id;
     });
   }
