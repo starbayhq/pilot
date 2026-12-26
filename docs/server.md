@@ -371,7 +371,7 @@ Leave a task running and close the tab. Pilot tells you in Telegram when it has 
 3. Paste the token that BotFather answers with. You can paste the whole message.
 4. Choose **Open @your_bot** and press **Start** in Telegram. If you use Telegram on another device, send the bot the message that Pilot shows.
 
-The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
+The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. An account that you connect again also gets what it missed in the last 24 hours. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
 
 Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
