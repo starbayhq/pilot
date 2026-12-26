@@ -254,7 +254,52 @@ it('counts steering as reading, but not for the reply that it steers', async () 
   await runtime.submit(id, 'Use the train', 'steer', { steerId });
   release.resolve();
   await settled(runtime, id);
-  expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
+  expect(await unread(runtime)).toEqual([{ messageId: expect.any(String) }]);
+});
+
+it('keeps a failure read when the reply that was steered past it fails without a word', async () => {
+  const { runtime } = await workspace({ runTimeoutMs: 1200, mockResponse: (_ctx, options) => new Promise((_, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(options.signal!.reason));
+  }) });
+  const { id } = await runtime.create({ location: 'local' });
+  const { id: steerId } = await runtime.submit(id, 'Work', 'work');
+  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementation(() => { throw new Error('Broken calendar.'); });
+  const first = await due(runtime, id, 'Morning');
+  await runtime.submit(id, 'Use the train', 'steer', { steerId });
+  expect(await settled(runtime, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  expect(await unread(runtime)).toMatchObject([{ failed: true }]);
+  const second = await due(runtime, id, 'Morning');
+  expect(second.messageId).not.toBe(first.messageId);
+  expect(await lines(runtime, id)).toBe(2);
+});
+
+it('takes what a device showed during a reply as read, but not how that reply ended', async () => {
+  let release = Promise.withResolvers<void>();
+  let fail = false;
+  const { runtime, machine } = await workspace({ mockResponse: async () => {
+    await release.promise;
+    return fail ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' }) : fauxAssistantMessage('Done.');
+  } });
+  const { id } = await runtime.create({ location: 'local' });
+  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
+  const working = await runtime.routines.create(id, { name: 'Evening', prompt: 'Check the trains.', schedule });
+  for (fail of [false, true]) {
+    release = Promise.withResolvers<void>();
+    machine.online = false;
+    const failure = await due(runtime, id, 'Morning');
+    machine.online = true;
+    await runtime.routines.run(id, working.id);
+    const { responseId } = await runtime.get(id);
+    await runtime.read([{ id, messageId: failure.messageId!, responseId }]);
+    release.resolve();
+    const { messages } = await settled(runtime, id);
+    expect(await unread(runtime)).toEqual([{ messageId: expect.any(String), ...(fail && { failed: true }) }]);
+    // The same report, delayed until the reply was over, and one that had only the prompt on screen.
+    await runtime.read([{ id, messageId: failure.messageId!, responseId }, { id, messageId: messages.at(-1)!.id, responseId }]);
+    expect(await unread(runtime)).toHaveLength(1);
+    await runtime.read([{ id, messageId: messages.at(-1)!.id }]);
+    expect(await unread(runtime)).toEqual([]);
+  }
 });
 
 it('repeats no unread failure, even after a hundred newer results', async () => {

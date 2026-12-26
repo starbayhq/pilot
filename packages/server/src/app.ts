@@ -27,7 +27,7 @@ const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
 const cancelAssignment = compileRequest(obj({ assignmentId: taskId }));
 const readChats = compileRequest(obj({
-  chats: arr(obj({ id: taskId, messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.[0-9]{1,9}$' }) }), { minItems: 1, maxItems: 100 })
+  chats: arr(obj({ id: taskId, messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.[0-9]{1,9}$' }), responseId: opt(taskId) }), { minItems: 1, maxItems: 100 })
 }));
 // The sandbox gives the preview an opaque origin without storage, cookies, popups or top-level navigation.
 // default-src 'none' blocks fetches and external subresources. No directive stops WebRTC.

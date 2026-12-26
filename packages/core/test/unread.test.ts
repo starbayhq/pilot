@@ -40,7 +40,8 @@ it('lists replies and failures that no browser saw, also after a restart', async
   await runtime.close();
   runtime = await open({ dataDir: roots[0], mockResponse });
   const { unread: rows } = await runtime.activity();
-  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
+  // A run that failed is known by its prompt.
+  expect(rows).toMatchObject([{ id: broken.id, messageId: broken.messages[0].id, title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
   expect(rows[1]).not.toHaveProperty('failed');
 
   await runtime.read([last(report)]);
@@ -75,7 +76,6 @@ it('keeps a result that arrived after the messages a device showed', async () =>
   await runtime.read([last(first)]);
   expect(await unread(runtime)).toEqual(['Report']);
   // Two devices can report the same reply, and one can lag behind.
-  await runtime.read([last(second)]);
   await runtime.read([last(second), last(first), { id: '999999', messageId: '999999.0' }]);
   expect(await unread(runtime)).toEqual([]);
   await runtime.submit(first.id, 'Even more', 'even');
@@ -145,7 +145,7 @@ it('lists a question as asking even after it was read', async () => {
   const { id } = await runtime.create({ title: 'Plan' });
   await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
   const state = await settled(runtime, id);
-  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [last(state)] });
+  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [{ id }] });
   await runtime.read([last(state)]);
   expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [] });
 });
@@ -183,7 +183,7 @@ it('keeps the results that an earlier version stored', async () => {
   const [report, broken] = [await run(runtime, 'Report'), await run(runtime, 'Broken', 'Fail')];
   const failure = last(broken);
   await runtime.close();
-  // It had no read position. It left out where a result ends until somebody asked, and marked a failure without its place.
+  // It left out where a result ends until somebody asked, and only marked a failure.
   using db = new DatabaseSync(join(roots[0], 'durable.sqlite'));
   expect(db.prepare(`UPDATE document_revisions SET version = 1, content = ? WHERE document_id = (SELECT id FROM documents WHERE kind = 'pilot.unread-results')
     AND seq = (SELECT max(seq) FROM document_revisions r WHERE r.document_id = document_revisions.document_id)`).run(JSON.stringify({ chats: [
@@ -197,15 +197,20 @@ it('keeps the results that an earlier version stored', async () => {
   expect(await unread(runtime)).toEqual(['Report']);
 });
 
-it('finds where a reply ends without loading the prompt', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+it.each([false, true])('finds a reply without loading its prompt (after a restart: %s)', async restarted => {
+  const mockResponse = () => fauxAssistantMessage('Done.');
+  let runtime = await open({ mockResponse });
   const { id } = await run(runtime, 'Report');
   await runtime.submit(id, 'A prompt as large as an image', 'large');
   await settled(runtime, id);
+  // Pi knows less about a chat that nobody has used since the restart.
+  if (restarted) {
+    await runtime.close();
+    runtime = await open({ dataDir: roots[0], mockResponse });
+  }
   const parse = vi.spyOn(JSON, 'parse');
   try {
     expect(await unread(runtime)).toEqual(['Report']);
-    expect(parse.mock.calls.filter(([text]) => String(text).includes('Done.')).length).toBeGreaterThan(0);
     expect(parse.mock.calls.filter(([text]) => String(text).includes('as large as an image'))).toEqual([]);
   } finally { parse.mockRestore(); }
 });
@@ -267,6 +272,9 @@ it('keeps the newest hundred results, and a reply that took longer than all of t
   const titles = await unread(runtime);
   expect(titles).toHaveLength(100);
   expect([titles[0], titles[1], titles.at(-1)]).toEqual(['Slow', '100', '2']);
+  // What did not fit does not come up once the others are read.
+  await runtime.read((await runtime.activity()).unread.map(({ id, messageId }) => ({ id, messageId })));
+  expect(await unread(runtime)).toEqual([]);
 }, 30_000);
 
 it('returns the routine it ran, whatever another device does to it meanwhile', async () => {

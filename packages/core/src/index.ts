@@ -45,7 +45,7 @@ import { createDirectMessages, type DirectMessenger } from './direct-messages.ts
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createWaitingAlerts, type WaitingNotifier } from './waiting-alerts.ts';
-import { dismissResult, expectResult, markRead, settleResult, unreadResults } from './unread.ts';
+import { closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
@@ -802,10 +802,18 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running),
       unread: results.filter(item => item !== undefined) };
   }
-  /** The owner has had these messages on screen. A result that arrived after them stays unread. */
-  async function read(chats: readonly { id: string; messageId: string }[]) {
-    const seen = new Map(chats.map(({ id, messageId }) => [Number(id) as ConversationId, parseInt(messageId, 10) as EntryId]));
-    await harness.commit(tx => markRead(tx, seen), context);
+  /**
+   * The owner has had these messages on screen. A result that arrived after them stays unread, and so does the end of the
+   * reply `responseId`, which was still running then.
+   */
+  async function read(chats: readonly { id: string; messageId: string; responseId?: string }[]) {
+    const marks: ReadMark[] = [];
+    for (const { id: chat, messageId, responseId } of chats) {
+      const id = Number(chat) as ConversationId;
+      // A transaction would create the document of a chat that does not exist.
+      if (await harness.snapshot(Chat, id, context)) marks.push({ id, upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) });
+    }
+    if (marks.length) await harness.commit(tx => markRead(tx, marks), context);
   }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
@@ -869,7 +877,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         delete meta.autoTitleTurns;
       }
       // What ended in the archive stays dealt with, whether or not anybody asked for the list since.
-      if (patch.archived === false && meta.archived) await settleResult(tx, conv.id);
+      if (patch.archived === false && meta.archived) await closeResult(tx, conv.id);
       if (patch.archived !== undefined) meta.archived = patch.archived;
       if (patch.archived === false) await restoreQuestion(tx, conv.id);
       else if (patch.archived) await dismissResult(tx, conv.id);
@@ -1206,10 +1214,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
       if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs);
-      // Close the books on the chat's previous result before this prompt changes the state that tells how it ended.
-      // Telegram, which sends no request ID, delivers the reply there.
-      if (draft.requestId) await expectResult(tx, conv.id, !draft.requestId.startsWith('routine:'));
-      else await settleResult(tx, conv.id);
+      await closeResult(tx, conv.id, !!draft.requestId && !draft.requestId.startsWith('routine:'));
       // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
       // and Resume sends only what its own run has missed.
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
@@ -1218,6 +1223,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // This chat's summary can be older than the tool.
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
+      // Telegram, which sends no request ID, delivers the reply there.
+      if (draft.requestId) await expectResult(tx, conv.id, id);
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];

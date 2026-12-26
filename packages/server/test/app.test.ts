@@ -1124,11 +1124,15 @@ it('marks results as read up to the message a browser showed', async () => {
   const unread = async () => (await (await request('GET', '/conversations/activity')).json()).unread;
   const row = { id, messageId };
   for (const chats of [undefined, [], [{ id }], [{ ...row, messageId: '0.0' }], [{ ...row, messageId: 7 }], [{ ...row, id: 'x' }],
-    [{ ...row, failed: true }], Array.from({ length: 101 }, () => row)]) {
+    [{ ...row, responseId: '0' }], [{ ...row, failed: true }], Array.from({ length: 101 }, () => row)]) {
     expect([chats, (await request('POST', '/conversations/read', { chats })).status]).toEqual([chats, 400]);
   }
   expect((await request('POST', '/conversations/read', { chats: [row] }, { Origin: 'https://other.example' })).status).toBe(403);
   expect((await request('POST', '/conversations/read', { chats: [{ id, messageId: '1.0' }] })).status).toBe(200);
+  expect(await unread()).toMatchObject([row]);
+  // The page showed the end of the chat while that reply was still running.
+  const [{ id: responseId }] = (await runtime.get(id)).messages;
+  expect((await request('POST', '/conversations/read', { chats: [{ ...row, responseId: String(parseInt(responseId, 10)) }] })).status).toBe(200);
   expect(await unread()).toMatchObject([row]);
   const read = await request('POST', '/conversations/read', { chats: [row, { id: '999999', messageId: '999999.0' }] });
   expect([read.status, await read.json()]).toEqual([200, { ok: true }]);
