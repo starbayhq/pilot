@@ -54,6 +54,7 @@ pnpm dev
 2. Unlock Pilot with the token from `data/access-token`.
 3. Open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or [add an API key](docs/server.md#api-models).
 4. Say hello.
+5. Choose **Set up Telegram** in **Settings**. Pilot then tells you on your phone when a task that you left has ended or needs you.
 
 No account at hand? Skip step 3. Pilot starts with **Local echo** as the
 model. It repeats what you send, so you can look around without one.
@@ -95,7 +96,7 @@ search to a code change. To work on your projects, create the folder
 
 | You | Pilot |
 | --- | --- |
-| Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again. |
+| Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again, and your Telegram bot tells you when it is done. |
 | Restart the server | Resumes unfinished work from its database. Sign in again to see it. |
 | Think of something while it is working | Reads your message after the current round of tools. |
 | Stop a reply, or let it reach its 20-minute limit | Continues from there when you choose **Resume response**. |

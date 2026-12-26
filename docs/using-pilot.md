@@ -40,7 +40,7 @@ Drafts survive a reload in the same tab, including text in **New chat**. Look fo
 
 Click the context meter beside Send to see how much of the selected model’s window the conversation occupies. Choose **Session stats** or enter `/session` in the composer for the full report. It shows the shared SQLite file and conversation ID, lifetime message and tool counts, per-model token usage, and estimated cost at API prices. Token counts and estimated costs exclude automatic chat titles. The cache re-billing estimate shows how much of that cost Pilot attributes to repeated input after a cache miss.
 
-You can also ask Pilot a question by sending a private text message to your Telegram bot. Pilot replies in the DM and keeps the conversation in a regular web chat named **Telegram**. The bot also tells you when a chat has waited a minute for your approval or answer. [Set up Telegram DMs](server.md#telegram-direct-messages)
+To leave a task running and hear about it on your phone, choose **Set up Telegram** in **Settings**. Your bot writes to you when a reply that you left has finished or failed, and when a chat has waited a minute for your approval or answer. You can also send it a question. Pilot replies there and keeps the conversation in a regular web chat named **Telegram**. [Connect Telegram](server.md#connect-telegram)
 
 ## Replies
 

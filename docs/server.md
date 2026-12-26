@@ -357,6 +357,49 @@ The service manager reports whether the service is active. The first stable read
 
 For a conditional routine, `nextRunAt` is the next check. `lastCheck` gives its `checkedAt` timestamp and `status` (`active`, `inactive`, or `unavailable`). `lastRun` describes the last prompt sent or a scheduling failure. Replacing the service name or scope establishes a fresh baseline on the next check. Include the `condition` on a PUT to keep it, or omit it to run the prompt at each scheduled time.
 
+### Connect Telegram
+
+Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart.
+
+1. Open **Settings** and choose **Set up Telegram**. During a long reply, the chat offers the same.
+2. Choose **Open BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.
+3. Paste the token that BotFather answers with. You can paste the whole message.
+4. Choose **Open @your_bot** and press **Start** in Telegram. If you use Telegram on another device, send the bot the message that Pilot shows.
+
+The bot confirms the connection. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
+
+Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, and when Telegram no longer accepts the token. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
+
+Pilot keeps the token in `telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
+
+### Telegram direct messages
+
+Send your bot a text question in its private chat. Only the connected account can use the bot this way. Whoever holds that account can have Pilot do everything that a chat does without asking you. Send `/help` for a quick reminder without calling the model. Text that you forward, or send through an inline bot, reaches the model quoted and marked as untrusted text from someone else. If you reply to a message, Pilot sees only what you write. The bot replies to the original message. If a response is already running, it asks you to send your question again when the response finishes.
+
+In the web sidebar, open **Telegram** to see your questions and full answers, choose a model, or approve an action, such as a routine that you asked for. The first question creates this chat in the default workspace. If that workspace is unavailable, the chat starts without one so you still get an answer. You can switch it to a workspace later. The chat keeps its history after a rename or restart. If you archive it, your next new DM (including `/start`) restores it. Refresh the page if the chat is missing from an open sidebar. Messages you send from the web receive their answers there.
+
+### Telegram alerts
+
+The bot messages you about any chat in two cases:
+
+- **It needs you.** The chat has waited a minute for you to approve an action or answer a question. The alert names the tool and its workspace. Each request sends at most one.
+- **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. Replies that you stop send none.
+
+An alert names the chat and links to it at `server.origin`. It leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If you have set a routine channel, the results of scheduled runs go there and send no alert. Alerts use the same retries as routine posts.
+
+### Telegram in the configuration file
+
+You can set the account on the host instead. Settings then shows it and cannot change it. Set `PILOT_TELEGRAM_BOT_TOKEN` in the server environment, add your numeric Telegram user ID to the active Pilot TOML and restart Pilot. If you use the bot for routine posts, add `dm_user_id` to the existing `[telegram]` section.
+
+```toml
+[telegram]
+dm_user_id = 123456789
+```
+
+To find your ID on a bot with no incoming receiver, send it `/start` in a private chat. From the repository root, with `PILOT_TELEGRAM_BOT_TOKEN` exported, run `node scripts/telegram-id.mjs`. Match the UTC time of your message before copying the `dm_user_id` line. If unsure, send `/start` again and check for the same ID at the new time. The lookup leaves updates pending and grants no access.
+
+If another receiver is active, skip the command and read `message.from.id` on your private `/start` there. Then stop that receiver or remove its webhook, because Pilot needs sole use of the bot’s incoming updates. A conflict stops the DM receiver and logs `telegram_dm_poll_stopped`. [Telegram update delivery](https://core.telegram.org/bots/api#getupdates)
+
 ### Telegram routine notifications
 
 To publish the outcome of every routine that runs on this host, create a bot through BotFather and add it to the destination channel as an administrator with **Post Messages**. Set `PILOT_TELEGRAM_BOT_TOKEN` in the server environment. With the bundled systemd service, put the variable in `/etc/pilot/environment`. Add the following to the active Pilot TOML and restart the server. [Telegram bot setup](https://core.telegram.org/bots/faq#how-do-i-create-a-bot)
@@ -371,25 +414,6 @@ A private channel can use its quoted numeric ID, such as `"-1001234567890"`. Omi
 When a run completes, fails, or stops, the bot posts its name, scheduled time, actual start (if it ran), and end time in the routine's timezone. A completed run includes its final answer up to Telegram’s message limit. A failed run includes its reason. An approval wait keeps the run open. When Pilot catches up after an outage, the occurrence it actually runs generates the notification.
 
 Pilot saves delivery alongside each dispatch, so a restart or a later edit to the routine preserves the pending outcome. A pending post goes out only if the configured destination still matches at delivery time. A connection failure before sending, a confirmed rate limit, or an explicit temporary Telegram rejection gets up to six retries, honoring Telegram's retry delay. If a send may already have reached Telegram, Pilot records an unconfirmed delivery in the server log and skips resending it to avoid a duplicate. Delivery failures leave the routine's result and next run intact. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
-
-### Telegram direct messages
-
-Set `PILOT_TELEGRAM_BOT_TOKEN` in the server environment and add your personal numeric Telegram user ID to the active Pilot TOML. If you already use the bot for routine posts, add `dm_user_id` to the existing `[telegram]` section. Each feature can be enabled independently.
-
-```toml
-[telegram]
-dm_user_id = 123456789
-```
-
-To find your ID on a bot with no incoming receiver, send it `/start` in a private chat. From the repository root, with `PILOT_TELEGRAM_BOT_TOKEN` exported, run `node scripts/telegram-id.mjs`. Match the UTC time of your message before copying the `dm_user_id` line. If unsure, send `/start` again and check for the same ID at the new time. The lookup leaves updates pending and grants no access.
-
-If another receiver is active, skip the command and read `message.from.id` on your private `/start` there. Pilot needs sole use of the bot’s incoming updates. Stop the previous poller or remove its webhook before enabling DMs. A conflict stops the DM receiver and logs `telegram_dm_poll_stopped`. [Telegram update delivery](https://core.telegram.org/bots/api#getupdates)
-
-Restart Pilot, open the bot’s private chat, and send a text question. Only the configured account can use the bot this way. Send `/help` for a quick reminder without calling the model. Text that you forward, or send through an inline bot, reaches the model quoted and marked as untrusted text from someone else. If you reply to a message, Pilot sees only what you write. The bot replies to the original message. If a response is already running, it asks you to send your question again when the response finishes.
-
-In the web sidebar, open **Telegram** to see your questions and full answers, choose a model, or approve an action, such as a routine that you asked for. The first question creates this chat in the default workspace. If that workspace is unavailable, the chat starts without one so you still get an answer. You can switch it to a workspace later. The chat keeps its history after a rename or restart. If you archive it, your next new DM (including `/start`) restores it. Refresh the page if the chat is missing from an open sidebar. Messages you send from the web receive their answers there.
-
-The bot also messages you when any chat has waited a minute for you to approve an action or answer a question. The alert names the chat, the tool and its workspace, and links to the chat at `server.origin`. It leaves out the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Each request sends at most one alert, only to `dm_user_id` and never to the routine channel. Alerts use the same retries as routine posts.
 
 ## HTTP interface
 
@@ -411,6 +435,10 @@ The bot also messages you when any chat has waited a minute for you to approve a
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
+| GET | `/telegram` | Telegram connection, and the pending setup of the current session with its link |
+| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Poll `/telegram` until it is connected |
+| DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
+| DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages` and `thinkingLevels`. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
