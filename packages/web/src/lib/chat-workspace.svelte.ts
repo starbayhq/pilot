@@ -14,26 +14,23 @@ type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
 export type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
 const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
-/**
- * How far a chat was on screen. `failure`: a message further up that was too, and says what went wrong. `responseId`: a
- * reply that was still running then, so that its end has yet to be seen.
- */
-type ReadMark = { id: string; messageId: string; failure?: string; responseId?: string };
-/** The newest result in a chat, and the first message about a failure in it. */
-type Listed = [id: string, result: { messageId: string; failed?: string }];
+/** The end of this message was on screen. `responseId`: a reply that was still running then, so that its end has yet to be seen. */
+type ReadMark = { id: string; messageId: string; responseId?: string };
+/** The newest result in a chat, and the messages about failures in it. */
+type Listed = [id: string, result: { messageId: string; failures: string[] }];
 
 /** Pi numbers entries across all chats, so a later message always has a larger number. */
 export const entryOf = (messageId: string) => parseInt(messageId, 10);
-/** What these marks leave of the list. A later place says nothing about a failure further up. */
-const unseen = (listed: Listed[], marks: ReadMark[]) => listed.flatMap(([id, { messageId, failed }]): Listed[] => {
-  for (const mark of marks) {
-    if (mark.id !== id) continue;
-    const upTo = entryOf(mark.messageId), failure = mark.failure ? entryOf(mark.failure) : 0;
-    if (failed && (entryOf(failed) === upTo || entryOf(failed) <= failure)) failed = undefined;
-    if (!failed && entryOf(messageId) <= Math.max(upTo, failure)) return [];
-  }
-  return [[id, { messageId, failed }]];
+/** What these marks leave of the list. A place says that the reader has seen the replies above it, but not the failures. */
+const unseen = (listed: Listed[], marks: ReadMark[]) => listed.flatMap(([id, result]): Listed[] => {
+  const places = marks.filter(mark => mark.id === id).map(mark => entryOf(mark.messageId));
+  const failures = result.failures.filter(failure => !places.includes(entryOf(failure)));
+  const read = places.some(place => place >= entryOf(result.messageId));
+  const messageId = read ? failures.at(-1) : result.messageId;
+  return messageId ? [[id, { messageId, failures }]] : [];
 });
+// The server takes up to 300 at a time, which is the most that Mark all read can need.
+const markLimit = 300;
 // The page can close at any moment, and the request then still goes out. One that hangs must not hold up the next.
 const reportRead = (chats: ReadMark[]) => request('conversations/read', {
   method: 'POST', keepalive: true, signal: AbortSignal.timeout(30_000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chats })
@@ -123,9 +120,9 @@ export class ChatWorkspace {
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
   #listed = $state.raw<Listed[]>([]);
-  // How far each chat was on screen here, the places in it that the server has not confirmed, and what to tell it.
-  #seen = new Map<string, ReadMark>();
-  #shown = new Map<string, Set<number>>();
+  // The places in each chat that were on screen here, with whether their reply was still running, and which of them the
+  // server has yet to confirm.
+  #seen = new Map<string, Map<number, boolean>>();
   #unconfirmed = $state.raw<ReadMark[]>([]);
   #reportTimer?: number;
   #reporting = false;
@@ -194,10 +191,10 @@ export class ChatWorkspace {
   mark(id: string) {
     const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
     const unread = this.#unread.get(id);
-    return mark ?? (unread && (unread.failed ? 'failed' : 'new'));
+    return mark ?? (unread && (unread.failures.length ? 'failed' : 'new'));
   }
   /** The first message about a failure in this chat that the owner has not seen. */
-  failure(id: string) { return this.#unread.get(id)?.failed; }
+  failure(id: string) { return this.#unread.get(id)?.failures[0]; }
   /** `asked` is when the poll left, by the page's clock. Returns false for one that is out of date and changes nothing. */
   updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
     if (asked < this.#confirmedAt) return false;
@@ -212,49 +209,32 @@ export class ChatWorkspace {
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
     for (const row of unread) if (!this.byId.has(row.id)) this.remember(row);
-    this.#listed = unread.map(({ id, messageId, failed }) => [id, { messageId, failed }]);
-    // Its message can have been on screen before the list named it.
-    for (const { id } of unread) this.#mark(id);
+    this.#listed = unread.map(({ id, messageId, failures = [] }) => [id, { messageId, failures }]);
     void this.#report();
     return true;
   }
 
   /**
-   * The end of a chat, or of what came before the reply `responseId` that is still running, is on screen. Every device can
-   * drop the mark of a result up to there. The last poll need not have listed it: the result may be newer.
+   * The end of this message is on screen, possibly while the reply `responseId` is still running. Every device can drop the
+   * mark of a result there. The last poll need not have listed it: the result may be newer.
    */
   seen(id: string, messageId: string, responseId?: string) {
-    // What the running reply has shown does not tell how it ends.
-    if (!responseId || entryOf(messageId) < Number(responseId)) {
-      this.#shown.set(id, (this.#shown.get(id) ?? new Set()).add(entryOf(messageId)));
-    }
-    const known = this.#seen.get(id);
-    const further = known ? entryOf(messageId) - entryOf(known.messageId) : 1;
-    // The same place says something new once the reply that was running has ended.
-    const news = further > 0 || (further === 0 && !!known!.responseId && !responseId);
-    if (!this.#mark(id, news ? { id, messageId, ...(responseId && { responseId }) } : undefined)) return;
-    // Several messages can come into view at once. One request reports the last of them.
+    const place = entryOf(messageId);
+    // What came before that reply is complete.
+    const running = !!responseId && place >= Number(responseId);
+    const places = this.#seen.get(id) ?? new Map<number, boolean>();
+    // The same place says something new once its reply has ended, or if something else went wrong there.
+    if (places.has(place) && (running || !places.get(place)) && !this.#unread.get(id)?.failures.some(failure => entryOf(failure) === place)) return;
+    this.#seen.set(id, places.set(place, running));
+    this.#unconfirmed = [...this.#unconfirmed, { id, messageId, ...(running && { responseId }) }];
+    // Several messages can come into view at once. One request reports them.
     this.#reportTimer ??= window.setTimeout(() => {
       this.#reportTimer = undefined;
       void this.#report();
     });
   }
-  /** Add a new place to what the server should hear, or the listed failure once that was on screen. Returns false if neither is news. */
-  #mark(id: string, place?: ReadMark) {
-    const known = this.#seen.get(id);
-    const waiting = this.#unconfirmed.find(mark => mark.id === id);
-    const failed = this.#listed.find(([chat]) => chat === id)?.[1].failed;
-    const failure = failed && this.#shown.get(id)?.has(entryOf(failed)) ? failed : waiting?.failure;
-    const upTo = place ?? known;
-    if (!upTo || (!place && failure === waiting?.failure)) return false;
-    this.#seen.set(id, upTo);
-    const mark = { ...upTo, ...(failure && { failure }) };
-    // It says all that an earlier mark of this chat does, even if a request with that one is on its way.
-    this.#unconfirmed = [...this.#unconfirmed.filter(old => old !== waiting), mark];
-    return true;
-  }
   /**
-   * Tell the server how far the owner has seen each chat, one request at a time. Each poll tries again what did not get
+   * Tell the server what the owner has seen in each chat, one request at a time. Each poll tries again what did not get
    * there, for example after a lost connection.
    */
   async #report() {
@@ -262,7 +242,7 @@ export class ChatWorkspace {
     const session = this.#session;
     this.#reporting = true;
     while (this.#unconfirmed.length) {
-      const marks = this.#unconfirmed.slice(0, 100);
+      const marks = this.#unconfirmed.slice(0, markLimit);
       try {
         await reportRead(marks);
         if (session !== this.#session) return;
@@ -271,10 +251,7 @@ export class ChatWorkspace {
         if (session !== this.#session) return;
         if (!(cause instanceof ApiError) || cause.status >= 500) break;
         // The server would refuse them again. Seeing these results once more counts again.
-        for (const { id } of marks) {
-          this.#seen.delete(id);
-          this.#shown.delete(id);
-        }
+        for (const { id } of marks) this.#seen.delete(id);
       }
       this.#unconfirmed = this.#unconfirmed.filter(mark => !marks.includes(mark));
     }
@@ -282,15 +259,12 @@ export class ChatWorkspace {
   }
   #confirm(marks: ReadMark[]) {
     this.#listed = unseen(this.#listed, marks);
-    // If the list names such a place again, something else went wrong there.
-    for (const { id, messageId, failure } of marks) {
-      for (const place of [messageId, failure]) if (place) this.#shown.get(id)?.delete(entryOf(place));
-    }
     this.#confirmedAt = performance.now();
   }
   async markAllRead() {
     const session = this.#session;
-    const marks: ReadMark[] = [...this.#unread].map(([id, { messageId }]) => ({ id, messageId, failure: messageId }));
+    const marks = [...this.#unread].flatMap(([id, { messageId, failures }]) =>
+      [...new Set([...failures, messageId])].map(place => ({ id, messageId: place })));
     this.#clearing = [...this.#clearing, ...marks];
     try {
       await reportRead(marks);
@@ -324,7 +298,6 @@ export class ChatWorkspace {
     this.#marks.clear();
     this.#listed = [];
     this.#seen.clear();
-    this.#shown.clear();
     this.#unconfirmed = [];
     this.#reporting = false;
     this.#clearing = [];

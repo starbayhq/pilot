@@ -21,7 +21,7 @@ async function run(runtime: PilotRuntime, title: string, text = title) {
   return settled(runtime, id);
 }
 async function unread(runtime: PilotRuntime) {
-  return (await runtime.activity()).unread.map(({ title, failed }) => failed ? title + ' failed' : title);
+  return (await runtime.activity()).unread.map(({ title, failures }) => failures ? title + ' failed' : title);
 }
 const last = ({ id, messages }: Awaited<ReturnType<typeof settled>>) => ({ id, messageId: messages.at(-1)!.id });
 
@@ -39,8 +39,8 @@ it('lists replies and failures that no browser saw, also after a restart', async
   await runtime.close();
   runtime = await open({ dataDir: roots[0], mockResponse });
   const { unread: rows } = await runtime.activity();
-  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: last(broken).messageId, archived: false }, { ...last(report), title: 'Report' }]);
-  expect(rows[1]).not.toHaveProperty('failed');
+  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failures: [last(broken).messageId], archived: false }, { ...last(report), title: 'Report' }]);
+  expect(rows[1]).not.toHaveProperty('failures');
 
   // What the reply did before it failed does not say how it went.
   await runtime.read([last(report), { id: broken.id, messageId: broken.messages.at(-2)!.id }]);

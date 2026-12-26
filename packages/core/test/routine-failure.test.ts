@@ -58,7 +58,7 @@ it('says in the chat why a routine could not start, without telling the model', 
 });
 
 const unread = async (runtime: PilotRuntime) =>
-  (await runtime.activity()).unread.map(({ messageId, failed }) => ({ messageId, ...(failed && { failed }) }));
+  (await runtime.activity()).unread.map(({ messageId, failures }) => ({ messageId, ...(failures && { failures }) }));
 const tail = async (runtime: PilotRuntime, id: string) => (await runtime.get(id)).messages.at(-1)!.id;
 const lines = async (runtime: PilotRuntime, id: string) => (await runtime.get(id)).messages.filter(message => message.role === 'system').length;
 
@@ -67,7 +67,7 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   const { id } = await runtime.create({ title: 'Trains', location: 'local' });
   machine.online = false;
   const first = await due(runtime, id, 'Morning');
-  expect(await runtime.activity()).toMatchObject({ unread: [{ id, title: 'Trains', messageId: first.messageId, failed: first.messageId }] });
+  expect(await runtime.activity()).toMatchObject({ unread: [{ id, title: 'Trains', messageId: first.messageId, failures: [first.messageId] }] });
 
   const again = await due(runtime, id, 'Morning');
   expect(again.scheduledAt).toBeGreaterThan(first.scheduledAt);
@@ -80,10 +80,10 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   expect((await due(runtime, id, 'Evening')).messageId).toBe(evening.messageId);
   const second = await due(runtime, id, 'Morning');
   expect(await lines(runtime, id)).toBe(3);
-  expect(await unread(runtime)).toEqual([{ messageId: second.messageId, failed: second.messageId }]);
+  expect(await unread(runtime)).toEqual([{ messageId: second.messageId, failures: [second.messageId] }]);
 
-  // A failure that was read stays read when another routine fails. A position beyond the end hides none that follow.
-  await runtime.read([{ id, messageId: '999999.0', failure: '999999.0' }]);
+  // A failure that was read stays read when another routine fails.
+  await runtime.read([{ id, messageId: second.messageId! }]);
   expect(await unread(runtime)).toEqual([]);
   await due(runtime, id, 'Evening');
   expect((await due(runtime, id, 'Morning')).messageId).toBe(await tail(runtime, id));
@@ -104,7 +104,7 @@ it('keeps a failure unread through the replies to other routines, and counts it 
     if (polled) await runtime.read([{ id, messageId: await tail(runtime, id) }]);
     machine.online = false;
     expect((await due(runtime, id, 'Morning')).messageId).toBe(failure.messageId);
-    expect(await unread(runtime)).toEqual([{ messageId: polled ? failure.messageId : await tail(runtime, id), failed: failure.messageId }]);
+    expect(await unread(runtime)).toEqual([{ messageId: polled ? failure.messageId : await tail(runtime, id), failures: [failure.messageId] }]);
 
     machine.online = true;
     await runtime.submit(id, 'Hello', 'hello-' + polled);
@@ -133,7 +133,7 @@ it('keeps a failure from the middle of a reply, also if the owner stops that rep
     if (stopped) await runtime.stop(id); else release.resolve();
     const { messages } = await settled(runtime, id);
     expect(messages.slice(-3).map(message => message.role)).toEqual(stopped ? ['assistant', 'user', 'system'] : ['user', 'system', 'assistant']);
-    expect(await unread(runtime)).toEqual([{ messageId: stopped ? failure.messageId : messages.at(-1)!.id, failed: failure.messageId }]);
+    expect(await unread(runtime)).toEqual([{ messageId: stopped ? failure.messageId : messages.at(-1)!.id, failures: [failure.messageId] }]);
   }
 });
 
@@ -269,7 +269,7 @@ it('counts steering as reading, but not for the reply to it', async () => {
     }
     release.resolve();
     await settled(runtime, id);
-    await runtime.read([{ id, messageId: seen, failure: failure.messageId!, responseId }]);
+    await runtime.read([{ id, messageId: seen, responseId }, { id, messageId: failure.messageId! }]);
     expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
     expect((await due(runtime, id, 'Morning')).messageId).not.toBe(failure.messageId);
   }
@@ -295,7 +295,7 @@ it('takes what a device showed during a reply as read, but not how that reply en
     await runtime.read([{ id, messageId: failure.messageId!, responseId }]);
     release.resolve();
     const { messages } = await settled(runtime, id);
-    expect(await unread(runtime)).toEqual([{ messageId: expect.any(String), ...(fail && { failed: expect.any(String) }) }]);
+    expect(await unread(runtime)).toEqual([{ messageId: expect.any(String), ...(fail && { failures: [expect.any(String)] }) }]);
     // The same report, delayed until the reply was over, and devices that had only the prompt on screen.
     await runtime.read([{ id, messageId: failure.messageId!, responseId }, { id, messageId: messages.at(-1)!.id, responseId },
       ...fail ? [] : [{ id, messageId: responseId + '.0' }]]);

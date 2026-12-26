@@ -178,12 +178,12 @@ export interface ConversationActivity {
   unread: UnreadResult[];
 }
 /**
- * `messageId` is the newest reply, or what failed: a prompt or a routine that could not start. `failed` is the first message
- * about a failure that the owner has not seen, which can be further up.
+ * `messageId` is the newest reply, or what failed: a prompt or a routine that could not start. `failures` are the messages
+ * about failures that the owner has not seen, first one first. They can be further up.
  */
 export interface UnreadResult extends ConversationSummary {
   messageId: string;
-  failed?: string;
+  failures?: string[];
 }
 export interface ConversationSearchResult extends ConversationSummary {
   snippet: string | null;

@@ -287,7 +287,7 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${trains}`)).json()).messages.at(-1).text).toContain('Line 80');
     await page.goto(host.url + 'chats/' + trains);
     await expect(page.getByText('Line 80')).toBeInViewport();
-    await expect.poll(async () => (await activity()).unread.map(row => row.failed !== row.messageId)).toEqual([true]);
+    await expect.poll(async () => (await activity()).unread.map(row => row.failures?.at(-1) === row.messageId)).toEqual([true]);
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
     await list(page).getByRole('link', { name: /^Trains/ }).click();
@@ -295,8 +295,7 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect(line).toBeInViewport();
     await expect(line.locator('time')).toHaveText(/\d/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    // The list names one failure at a time.
-    await expect.poll(async () => { await refresh(page); return (await activity()).unread; }).toEqual([]);
+    await expect.poll(async () => (await activity()).unread).toEqual([]);
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Other', 'Trains']);
   });
@@ -315,7 +314,7 @@ test('takes a routine that could not start as read while another reply is still 
         { headers, data: { name, prompt, schedule: soon() } })).toBeOK();
       machine.online = false;
       await routine('Morning', 'Check the trains.');
-      await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failed: expect.any(String) }]);
+      await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failures: [expect.any(String)] }]);
       // The machine is back, and the next routine is at work when the owner looks.
       machine.online = true;
       await routine('Evening', 'Work, then Fail');
@@ -325,7 +324,7 @@ test('takes a routine that could not start as read while another reply is still 
       await expect(page.getByText(/^Routine “Morning” could not start/)).toBeInViewport();
       await expect(page.getByText('Waiting for response…')).toBeVisible();
       const { chats: [report] } = (await read).request().postDataJSON();
-      expect(report).toMatchObject({ id, messageId: expect.any(String), responseId: expect.any(String) });
+      expect(report).toEqual({ id, messageId: expect.any(String) });
       // The marker that watches for the end of the message takes no space.
       const above = await page.locator('.transcript-flow > :not(:first-child)').evaluateAll(items =>
         items.filter(item => item.getBoundingClientRect().height).map(item => getComputedStyle(item).marginBlockStart));
@@ -335,7 +334,7 @@ test('takes a routine that could not start as read while another reply is still 
       await page.goto(host.url + 'chats/new');
       release.resolve();
       await expect.poll(async () => (await other.activity()).running.length).toBe(0);
-      expect((await other.activity()).unread).toMatchObject([{ id, failed: expect.any(String) }]);
+      expect((await other.activity()).unread).toMatchObject([{ id, failures: [expect.any(String)] }]);
       await openList(page, isMobile);
       await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Trains: Failed');
       await list(page).getByRole('link', { name: /^Trains/ }).click();
