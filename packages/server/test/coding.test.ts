@@ -174,7 +174,7 @@ it('distinguishes a filtered directory search from an explicit file and a binary
   const { results } = await run([
     fauxToolCall('grep', { pattern: 'target ignored' }),
     fauxToolCall('grep', { pattern: 'target ignored', path: 'ignored.ts' }),
-    fauxToolCall('grep', { pattern: 'target', path: 'blob.bin' }),
+    fauxToolCall('grep', { pattern: 'nowhere', path: 'blob.bin' }),
     fauxToolCall('grep', { pattern: 'target', path: 'encoded.ts' })
   ]);
   expect(results.map(result => result.failed)).toEqual([false, false, false, false]);
@@ -215,7 +215,8 @@ it('keeps the overall search limit visible to the model', async () => {
   const { results } = await run([
     fauxToolCall('find', { pattern: '*.ts' }),
     fauxToolCall('find', { pattern: '*' }),
-    fauxToolCall('grep', { pattern: 'value' })
+    fauxToolCall('grep', { pattern: 'value' }),
+    fauxToolCall('ls', {})
   ]);
   expect(results[0].text.trimEnd().split('\n').filter(file => file.endsWith('.ts'))).toHaveLength(200);
   for (const result of results.slice(1)) {
@@ -223,4 +224,6 @@ it('keeps the overall search limit visible to the model', async () => {
     expect(lines).toHaveLength(200);
     expect(lines.at(-1)).toContain('Results truncated after 199 lines.');
   }
+  // A listing has no pattern to narrow.
+  expect(results[3].text).toContain('Use find with a pattern.');
 });

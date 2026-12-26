@@ -244,7 +244,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
       return;
     }
     const { data } = found;
-    if (literal && !data.includes(literal)) return;
+    if (literal && !named && !data.includes(literal)) return;
     if (data.includes(0)) {
       if (named) add(shown(file) + ': [Binary content omitted.]');
       return;
@@ -314,7 +314,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
     const cut = full() || (lines.length === maxLines && (stopped || unread));
     while (cut && (lines.length >= maxLines || size > maxBytes)) size -= Buffer.byteLength(lines.pop()) + 1;
     const notices = [
-      cut && `Results truncated after ${lines.length} lines. Narrow the path or pattern.`,
+      cut && `Results truncated after ${lines.length} lines. ${mode === 'ls' ? 'Use find with a pattern' : 'Narrow the path or pattern'}.`,
       stopped && !cut && `Stopped after ${seconds} seconds, before the end of the search. Narrow the path.`,
       unread && `${unread} ${unread === 1 ? 'entry' : 'entries'} could not be read.`
     ].filter(Boolean).join(' ');
