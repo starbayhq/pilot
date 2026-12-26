@@ -13,7 +13,7 @@ export const projectReadParameters = obj({
 });
 
 const bashArguments = {
-  command: str({ minLength: 1 }),
+  command: str({ minLength: 1, description: 'Long output is cut. Save that of a long build or test run to a file. Start with `set -o pipefail` if you pipe a command whose failure matters.' }),
   description: opt(str({ description: 'Short purpose for the transcript.' })),
   working_dir: opt(str({ description: 'Relative to the selected project, or an absolute directory inside it.' }))
 };
@@ -66,7 +66,7 @@ export function projectShell(run: RunBash, extra: readonly ToolRegistration[] = 
 
 export const bashBackgroundDefinition = {
   name: 'bash_background',
-  description: 'Start a long Bash command in this local project and return its job ID. Use background_jobs to check progress or read the output tail, and stop_background_job to stop it.',
+  description: 'Start a long Bash command in this local project and return its job ID. Use background_jobs to check progress or read the last 16 KiB of output, and stop_background_job to stop it.',
   parameters: obj({
     ...bashArguments,
     timeout: opt(int({ minimum: 1, maximum: 3600, description: 'Job lifetime in seconds. Defaults to 3600.' }))
