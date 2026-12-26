@@ -159,7 +159,7 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
   const name = mcpExtensionPrefix + server.name;
   try {
     const extension: HostExtension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), abort, async (client, signal) => {
-      if (!client.serverCapabilities?.tools) return { name };
+      if (!client.serverCapabilities?.tools) return { online: true, name };
       const catalog = await listCatalog(client, signal);
       const remoteNames = new Set<string>();
       // A request that waited while the operator moved the server to another address asks again.
@@ -214,7 +214,8 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
     if (isDown) down.add(server);
     // Later attempts pass a signal. They have nothing new to report while the server stays down.
     if (!abort || !(isDown || abort.aborted)) console.warn(error instanceof Error ? error.message : `MCP ${name}: discovery failed.`);
-    return { name };
+    // A chat without web access must not hold the name, or it gets the tools once the server answers.
+    return { online: true, name };
   }
 }
 

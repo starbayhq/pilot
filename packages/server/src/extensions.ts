@@ -41,14 +41,14 @@ const extension = compile(obj({
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
   fetch: opt(unknown()),
-  // Its tools send nothing to another service, so a chat without web access keeps them.
+  // It sends nothing to another service, so a chat without web access keeps it.
   offline: opt(bool())
 }));
 
-/** What chats get from the loaded modules. A module can call any service, so its tools go online unless it says otherwise. */
+/** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
 export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
   return modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, offline, ...extension }) =>
-    ({ ...extension, ...(extension.tools?.length && !offline && { online: true as const }) }));
+    ({ ...extension, ...(!offline && { online: true as const }) }));
 }
 
 export async function loadExtensionModules(modules: readonly { name: string; file: string }[], dataDir: string): Promise<HostModule[]> {

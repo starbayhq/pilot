@@ -365,8 +365,9 @@ it('rejects unknown module fields and checks callable tool fields while keeping 
     const loaded = loadExtensionModules([{ name, file }], root);
     if (index === fields.length - 1) {
       await expect(loaded).resolves.toMatchObject([{ tools: [{ replay: 'safe' }] }]);
-      // Pilot cannot tell what a module's tools send, so a chat without web access keeps only a module that vouches for them.
+      // Pilot cannot tell what a module sends, so a chat without web access keeps only one that vouches for itself.
       expect(chatExtensions(await loaded)[0].online).toBe(true);
+      expect(chatExtensions([{ name: 'text', sections: [{ key: 'text', render: () => 'Text' }] }])[0].online).toBe(true);
       expect(chatExtensions([{ ...(await loaded)[0], offline: true }])[0]).not.toHaveProperty('online');
     } else await expect(loaded).rejects.toThrow(/Could not load extension example\.fields/);
   }

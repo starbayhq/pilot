@@ -238,7 +238,7 @@ it.each([
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const missing: MissingServer[] = [];
     const extensions = await loadMcpExtensions(config.mcpServers, [], missing);
-    expect(extensions).toEqual([{ name: 'mcp.docs' }]);
+    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }]);
     expect(missing.map(item => item.name)).toEqual(['mcp.docs']);
     const requests: string[][] = [];
     let prompt = '';
