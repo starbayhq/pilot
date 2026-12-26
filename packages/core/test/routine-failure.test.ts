@@ -154,7 +154,8 @@ it('changes nothing in the chat when the time of a routine comes again after the
 /** Let `count` one-off routines fail at once, so that they fill the end of the chat. */
 async function pileUp(runtime: PilotRuntime, machine: { online: boolean }, id: string, count = transcriptPageSize + 1) {
   machine.online = false;
-  const schedule = onceIn(400);
+  // All of them have to be saved before the first is due, also on a busy machine.
+  const schedule = onceIn(2000);
   const known = await runtime.routines.list(id);
   await Promise.all(Array.from({ length: count }, (_, i) => known[i] ? runtime.routines.edit(id, known[i].id, { name: known[i].name, prompt: 'Check.', schedule })
     : runtime.routines.create(id, { name: 'Routine ' + i, prompt: 'Check.', schedule })));
