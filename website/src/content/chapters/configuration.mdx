@@ -190,7 +190,7 @@ The operator describes the **SSH machine** or **Docker** destination in TOML. Th
 
 <Source file="packages/server/src/config.ts" />
 
-Pilot saves the enabled locations, default location and **Start new chats in YOLO mode** preference in `workspace-settings.json` in the data directory. Without this file all locations start disabled, even with an existing database. New workspace chats ask for approval by default. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Pilot saves the enabled locations, default location, web access defaults and **Start new chats in YOLO mode** preference in `workspace-settings.json` in the data directory. Without this file all locations start disabled, even with an existing database. New workspace chats ask for approval by default. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="The accepted names and paths inside each backend">
 
@@ -220,7 +220,7 @@ Canonical here means the Linux path already has its normalized spelling, with no
 
 The loader trims extension names and rejects duplicates. Use the exact name, such as `pilot.bash`, in every list. An unknown name stops startup, and a name cannot be both added and disabled. <Source file="packages/server/src/config.ts" />
 
-A disabled custom module must have a registered path. A disabled `mcp.<server>` name needs `[mcp]` and a valid name. Disabling alone neither imports the module nor opens the MCP file. Module keys must be unique after trimming. The loader reserves built-in names such as `pilot.clock`. <Source file="packages/server/src/config.ts" />
+A disabled custom module must have a registered path. A disabled `mcp.<server>` name needs `[mcp]` and a valid name. Disabling alone neither imports the module nor opens the MCP file. Module keys must be unique after trimming. The loader reserves built-in names such as `pilot.clock`. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
 
 An `eclipse` path in `[extensions.modules]` there tells `loadConfig()` to skip the bundled module. To use that file, select `"eclipse"` in `add` or in your strict `enabled` list. A path alone leaves Notes off. To switch to the bundled module, remove the path, keep `"eclipse"` in any strict allowlist and restart Pilot. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
 

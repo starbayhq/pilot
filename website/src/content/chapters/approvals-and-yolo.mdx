@@ -106,7 +106,7 @@ A decision covers the workspace identity Pilot used when the tool asked. Pilot r
 
 Workspace approval also covers `edit`, `write`, `bash`, `publish_file` and the optional Docker tool `git_clone`. On **This machine**, it also covers `bash_background` and `stop_background_job`. For `publish_file`, you approve copying the named project file into the chat as a download. [Files in, artifacts out](/handbook/files-and-artifacts/) follows that copy. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
-Public web lookups run outside the project. With the relevant grants, Pilot can use provider-hosted search, ask Exa to search, or ask Jina Reader for a page. Those calls open no approval card, and what the model writes into a query or an address leaves your machine. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) lists the ways out. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
+Public web lookups run outside the project. With the relevant grants, Pilot can use provider-hosted search, ask Exa to search, or ask Jina Reader for a page. Those calls open no approval card, and what the model writes into a query or an address leaves your machine. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) lists the ways out and how to limit them. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 Look for the destination in the question, for example “Approve bash in This machine · pantry?” A [routine](/handbook/routines/) may be working in a different location from the one in your composer. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
 
@@ -219,14 +219,14 @@ A project scope can’t describe what happens outside the project. Three kinds o
 | Action | When it asks | What the card shows |
 | --- | --- | --- |
 | Call a tool of an [MCP server](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) | Unless the server declares the tool read-only, or you set `"approval": "never"` for the server | The tool and its arguments |
-| Schedule a prompt with a [routine](/handbook/routines/) tool | For a routine it adds or resumes, and for a changed prompt, schedule or service check | The name, schedule, workspace and whole prompt |
+| Schedule a prompt with a [routine](/handbook/routines/) tool | When it adds or resumes a routine, or changes a prompt, schedule, service check or, with a channel, the name | The name, schedule, workspace and whole prompt |
 | Read service logs | Each call | The service, its scope and the number of lines. On macOS, the program and the last five minutes instead of a scope |
 
 An MCP tool can change data that Pilot can’t restore. A scheduled prompt runs later, when nobody is watching. A log can hold secrets, and what Pilot reads goes to the model provider. Routines that you create or edit yourself don’t ask. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
 <Callout type="gotcha" title="Tools of your own modules don’t ask">
 
-Pilot asks before a tool of a [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) only if the module gives it an `approval`. Otherwise the model can call it at once, in any chat. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot asks before a tool of a [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) only if the module gives it an `approval`. Otherwise the model can call it at once where [web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) is on. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Callout>
 

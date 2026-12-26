@@ -173,8 +173,9 @@ export const Chat = defineDoc<Metadata>({
 | `workspaceRevision`, `switchedSinceRun` | Switching advances the revision and blocks Resume until the next admission. Children inherit the run’s revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
 | `routineWorkspace` | `place()` saves an earlier binding for scheduled work, including recovery and resume. A fresh manual message or location switch clears it. <Source file="packages/core/src/index.ts" /> |
 | `yoloScope` | Creation or PATCH can grant YOLO. Switching or opting out clears it. Children can inherit matching grants. <Source file="packages/core/src/index.ts" /> |
+| `offline` | Creation, PATCH or a switch. Children follow parents. <Source file="packages/core/src/index.ts" /> |
 | `deadline` | Admission sets the epoch-millisecond deadline. Each delegated child has its own deadline. Approvals, tool time, reply grace, and settled delegation waits can extend it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> |
-| `timeLimit` | Expiry marks this conversation before aborting its run. Admission or a new worker budget clears the marker on that chat. <Source file="packages/core/src/index.ts" /> |
+| `timeLimit` | Expiry marks this conversation before aborting its run. Admission or a new worker budget clears the marker. <Source file="packages/core/src/index.ts" /> |
 | `toolTime` | Bounded tools reserve `{startedAt, limitMs}`. A tool exiting with an active context, or startup recovering a pending submission, adds capped elapsed time and clears the reservation. New budgets clear it. <Source file="packages/core/src/index.ts" /> |
 | `replyGraceMs` | Admission sets a finishing window. Expiry uses it once if text is streaming and the window has time left. Recovery skips it. <Source file="packages/core/src/index.ts" /> |
 | `delegations`, `published` | Parents track children and assignments. Workers retain artifact references for their supervisor. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/chat.ts" /> |
@@ -219,7 +220,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.unread-results` | Session document | Per chat: prompts still to settle, the newest reply, the newest failed prompt and up to 50 failed starts. At most 100 ended results stay, and replies leave before failures. <Source file="packages/core/src/unread.ts" /> |
 | `pilot.owner-alerts` | Session document | Who gets Telegram alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
 | `pilot.open-questions` | Session document | Chats that asked a question. A chat leaves the list once it moves on. <Source file="packages/core/src/questions.ts" /> |
-| `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID to the occupied slots. The supervisor removes it when the assignment ends, including on admission failure or abort. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID. The supervisor removes it when the assignment ends, including on admission failure or abort. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.delegation-assignment` | Task document | Saves the assigned child ID so replay returns the original assignment without consuming another slot. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.attachment-message` | Entry, message admission | Text and ordered attachments for display, with prepared input for the model. <Source file="packages/core/src/view.ts" /> |
 | `pilot.question-answer` | Entry, answer | Display text for the user’s answer. The model receives its earlier suggestions separately. <Source file="packages/core/src/questions.ts" /> |
@@ -298,7 +299,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 | Snapshot fields | Meaning |
 | --- | --- |
 | `id`, `title`, `archived`, `createdAt`, `pinnedAt`, `model`, `thinkingLevel` | The conversation summary’s basic fields. An unset model becomes an empty string and Auto thinking is null. <Source file="packages/core/src/view.ts" /> |
-| `location`, `project`, `workspaceRevision`, `workspaceUnavailable`, `yolo` | Zero revision is omitted. `workspaceStatus()` flags selected locations without a matching binding. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `location`, `project`, `workspaceRevision`, `workspaceUnavailable`, `yolo`, `offline` | Zero revision is omitted. `workspaceStatus()` flags selected locations without a matching binding. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `messages`, `before` | Projected committed transcript window and the entry immediately before it, when present. <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" /> |
 | `status`, `runId`, `responseId`, `error`, `failureReason`, `steering` | Running, idle, stopped or failed. An interactive run can have queued guidance. <Source file="packages/core/src/view.ts" /> |
 | `resumableRunId`, `unanswered`, `undelivered` | `unanswered` means the failed run left no text or tool result, so the button says **Try again**. `undelivered` lists guidance the run never received. <Source file="packages/core/src/contracts.ts" /> |

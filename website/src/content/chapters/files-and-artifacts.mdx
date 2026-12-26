@@ -136,7 +136,7 @@ The original is what you can open again from the transcript. The prepared parts 
 
 <DeepDive title="How preparation stays outside the admission lock">
 
-Even if the client omits `expectedModel`, Core saves the model from the first check for the second. Switching between two image-capable models also interrupts a fresh send. The upload service allows two batches at once and returns HTTP 429 if both slots are in use. It prepares each batch’s files in order. The 12 MiB limit counts the UTF-8 bytes of every text part, including each `File: ` label and filename, plus the length of each base64 image. Crossing the limit returns HTTP 413. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" />
+Even if the client omits `expectedModel`, Core saves the model from the first check for the second. Switching between two image-capable models also interrupts a fresh send. So does turning web access on if the first check found it off. The upload service allows two batches at once and returns HTTP 429 if both slots are in use. It prepares each batch’s files in order. The 12 MiB limit counts the UTF-8 bytes of every text part, including each `File: ` label and filename, plus the length of each base64 image. Crossing the limit returns HTTP 413. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" />
 
 For a standalone image, `uploads.ts` asks the shared `pi-images` processor for at most 2,000 pixels per side and 2 MiB of base64. Orientation information counts for PNG and JPEG images. Animated GIF, WebP and PNG uploads reach the model as still images. The transcript link opens the original animation. Images are decoded one at a time in a worker thread, because a small crafted file can keep a decoder busy for hours. After 20 seconds Pilot ends the thread and refuses the message with HTTP 400 and the name of the file. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
 
@@ -150,6 +150,7 @@ for (;;) {
   }
   // …
   expectedModel = result.model;
+  offline ||= result.offline;
   files = await result.prepare();
   if (files.length !== attachmentIds.length ||
       files.some((file, i) => file.id !== attachmentIds[i])) {

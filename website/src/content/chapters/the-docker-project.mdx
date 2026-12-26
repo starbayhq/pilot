@@ -273,7 +273,7 @@ if (content === undefined) {
 
 The default host list includes two independent web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
-When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
+When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. You can also [turn web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) in a chat. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 ## A clone gets a network connection and a smaller mount
 
@@ -281,7 +281,7 @@ When the provider handles search, Pilot leaves Exa out of the available tools. O
   <Walkthrough id="staged-clone" title="Fetch into a stage, then publish" {...cloneCall} />
 </Figure>
 
-To bring a checkout into the volume, opt into `allow_git_clone = true` with `pilot.bash`. Cloning is off by default. Give Pilot an HTTP(S) repository URL the engine can reach without credentials and an unused folder name. The Git container sees only the fresh staging directory from the project volume. Once Git succeeds, a separate offline operation renames the stage to the destination. Bash and the file tools continue to work offline. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" />
+To bring a checkout into the volume, opt into `allow_git_clone = true` with `pilot.bash`. Cloning is off by default, and a chat with web access off can’t clone. Give Pilot an HTTP(S) repository URL the engine can reach without credentials and an unused folder name. The Git container sees only the fresh staging directory from the project volume. Once Git succeeds, a separate offline operation renames the stage to the destination. Bash and the file tools continue to work offline. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" />
 
 <DeepDive title="How Pilot limits what the networked fetch can see">
 

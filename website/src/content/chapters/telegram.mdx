@@ -125,7 +125,7 @@ The host uses <Term id="long-polling">long polling</Term> to collect messages. I
 
 You can forward a message from someone else to the bot. It counts as a question of its own, so wait for the reply before you ask more about it. Pilot quotes every line and tells the model that you forwarded the text, that it is untrusted, and that it should not follow instructions in it. Text you send through an inline bot gets the same treatment. If you reply to a message, Pilot sees only what you write. <Source file="packages/server/src/telegram.ts" />
 
-The first question creates the chat in your default workspace. If that workspace is unavailable, the chat starts without one, so you still get an answer. You can switch it to a workspace later in the browser. <Source file="packages/core/src/index.ts" />
+The first question creates the chat in your default workspace. If that workspace is unavailable, the chat starts without one, so you still get an answer. You can switch it to a workspace later in the browser. If new chats there start [without web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web), so does this one. <Source file="packages/core/src/index.ts" />
 
 Refresh the page if the chat is missing from the sidebar. You can read the full transcript, choose a model, rename the chat, or carry on from the web composer. A question you send from the browser gets its answer there. Sending a new question from Telegram adds it to that same history and asks the bot to deliver the reply. Those replies stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed). <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
 

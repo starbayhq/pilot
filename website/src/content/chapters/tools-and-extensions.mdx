@@ -73,11 +73,13 @@ Ask Pilot how much memory the Pilot host has free. With a tool-capable model and
 
 A *tool* gives the model a named operation to request. It has a description, a JSON Schema that describes valid arguments, and the function `execute()` that does the work. The model gets the declaration. When it replies with a call, Pi coerces and validates the arguments, then runs the handler through Pilot’s check. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" />
 
-A <Term id="host-extension">host extension</Term> is how the host bundles these operations. It can also supply sections of the model’s prompt. The clock example is one extension with one tool. Its whole handler fits on screen, which makes it a good place to see what the host owns. <Source file="packages/server/src/extensions.ts" /> <Source file="examples/tools/clock.mjs" />
+A <Term id="host-extension">host extension</Term> is how the host bundles these operations. It can also supply sections of the model’s prompt. The clock example is one extension with one tool. <Source file="packages/server/src/extensions.ts" /> <Source file="examples/tools/clock.mjs" />
 
 ```js title="examples/tools/clock.mjs" source
 export default {
   name: 'example.clock',
+  // It sends nothing to another service, so chats without web access keep it.
+  offline: true,
   tools: [{
     name: 'current_time',
     description: 'Get the current UTC date and time.',
@@ -103,7 +105,7 @@ Start at `[extensions]` in `config.toml`. Use `add` to extend the defaults and `
 
 Core selects the loaded host capabilities for the shared agent. `grants()` adds enabled delegation and routine tools to top-level chats except those using OpenCode Go. Children receive the same ordinary capabilities but cannot delegate or manage routines. The server rejects a host list that includes both `pilot.project-read` and `pilot.coding`, because both supply `read`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-Pilot’s project tools also need an open <Term id="workspace-location">location</Term> and a matching workspace binding. Core’s `grants()` selects tools for the run’s workspace. A [routine](/handbook/routines/) can still use the project it was scheduled in after a switch. The host registers one bundle per enabled project extension, even when multiple locations are open. The host routes each call to the run’s location. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) follows the tools to the directory where they run. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+Pilot’s project tools also need an open <Term id="workspace-location">location</Term> and a matching workspace binding. Core’s `grants()` selects tools for the run’s workspace. A [routine](/handbook/routines/) can still use the project it was scheduled in after a switch. The host routes each call to the run’s location. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) follows the tools to the directory where they run. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 <Callout type="key" title="Workspace checks run at execution too">
 
@@ -148,7 +150,7 @@ When the process dies in the middle of a tool invocation, Pi reruns it on recove
 
 On a fresh installation the host starts with ten built-in extensions and the Eclipse notebook module. It then applies `add` and `disabled`. A strict `enabled` list replaces the defaults and logs a warning. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how to keep a separately installed Eclipse module. <Source file="packages/server/test/extension-config.test.ts" />
 
-`pilot.workspace` needs `workspace_root`. To use `pilot.project-read`, set `coding_root` and disable `pilot.coding`. Disable `pilot.bash` as well to remove shell access. Docker works with the default project tools and a backend table. Locations stay off until enabled in Settings. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+`pilot.workspace` needs `workspace_root`. To use `pilot.project-read`, set `coding_root` and disable `pilot.coding`. Disable `pilot.bash` as well to remove shell access. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 <Aside>
 
@@ -158,9 +160,9 @@ With **This machine**, project commands run as the Pilot service user and can re
 
 </Aside>
 
-`publish_file` passes through the workspace approval gate and attaches a copy of a project file to the chat. [Files in, artifacts out](/handbook/files-and-artifacts/) follows project file downloads and web artifacts. [Routines](/handbook/routines/) follows a schedule saved through chat or the editor, then dispatched by the alarm. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+[Files in, artifacts out](/handbook/files-and-artifacts/) follows project file downloads and web artifacts. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
-**Questions.** When the model needs a decision about the work, it can end the reply with one to three questions. Choose an option or type an answer. **Skip** hides the form without sending anything. An answer states a preference. Project commands still go through [workspace approval](/handbook/approvals-and-yolo/). <Source file="packages/web/src/lib/QuestionPanel.svelte" />
+**Questions.** When the model needs a decision about the work, it can end the reply with one to three questions. Choose an option or type an answer. **Skip** hides the form without sending anything. <Source file="packages/web/src/lib/QuestionPanel.svelte" />
 
 <DeepDive title="When a tool becomes available">
 
@@ -213,7 +215,7 @@ Restart Pilot and ask for a fresh UTC reading with a tool-capable model. The age
 
 <Callout type="gotcha" title="Importing a module runs its code">
 
-Use code you trust with the service account’s privileges. The module runs on the host at startup as well as when its tools are called. The host grant controls invocation through the model. Startup imports the module before any chat asks to use it. Its tools run without an approval unless they declare one. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" />
+Use code you trust with the service account’s privileges. The module runs on the host at startup as well as when its tools are called. Its tools run without an approval unless they declare one. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Callout>
 
@@ -255,7 +257,7 @@ Ask Pilot to check `https://nodejs.org/api/fs.html`. A link alone does not trigg
 
 Both web extensions are on by default, and neither asks for approval. When hosted search is unavailable or disabled, `search_public_web` lets the host send a query to Exa for titles, URLs and excerpts. Keep private details out of both queries and URLs. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/config.ts" />
 
-Either web extension can work in a Docker chat. Bash and ordinary file calls still run offline. Both **Settings → Workspace** and **Runtime** show “Shell commands run without network access.” The separately gated `git_clone` uses its own networked stage to bring a repository into the [Docker project](/handbook/the-docker-project/). <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+Either web extension can work in a Docker chat, where Bash and ordinary file calls still run offline. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 <DeepDive title="What Exa and Jina Reader receive">
 
@@ -269,6 +271,26 @@ Both requests omit credentials, reject redirects and use a 30-second deadline. T
 
 </DeepDive>
 
+## A chat can go without the web
+
+For private work, click the model name to open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, MCP tools or repository clones. A **Web off** mark appears beside the model name. Delegated tasks and the chat’s routines follow the setting. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+
+To start new chats in a project this way, choose **Turn off for new chats in** that project below the setting. Existing chats keep theirs, but a chat you switch to the project loses web access. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+
+<Callout type="gotcha" title="Some text still leaves">
+
+The model provider receives the chat, and a model that searches by itself keeps doing so. If connected, Telegram gets alerts and a routine channel gets results. Outside Docker, shell commands can use the network once you approve them, or at once in YOLO mode. <Source file="docs/using-pilot.md" />
+
+</Callout>
+
+<DeepDive title="What the setting removes, and when Pilot checks it">
+
+An extension or a single tool that sends the model’s words to another service carries `online: true`. That covers hosted search, `pilot.public-web`, each MCP server with its tool search, and `git_clone`. Pilot can’t tell where a custom module sends data. The loader marks each one that supplies tools or prompt sections, unless it exports `offline: true` as the example clock does. For a chat with web access off, `grants()` leaves out whatever is marked, including hooks and prompt sections. The wrapper checks again when a call executes, because the host can replace a tool during a run. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+You can change the setting while the chat is idle and has no active delegated task. A tab that shows web access off says so with each message, answer and Resume, and when you save, resume or run a routine. If another tab has turned it on since, Pilot refuses with HTTP 409 and you can look again before anything is sent. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/chat.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/Routines.svelte" />
+
+</DeepDive>
+
 The clock supplies its own function, and the public-web extension knows Exa’s tool name in advance. What if your documentation service already offers a lookup tool? [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot learns its name and arguments, and when the model uses `tool_search` to find it.
 
 <Recap>
@@ -276,7 +298,7 @@ The clock supplies its own function, and the public-web extension knows Exa’s 
 - The host selects capabilities for the agent. A question can settle a preference, but a project action still needs its own permission.
 - The run’s workspace binding determines which project tools it gets and where their calls run.
 - A custom module supplies host code. Code Mode scripts can call tools made available to them.
-- Hosted search can leave activity and sources on the answer. Exa search and Jina Reader return ordinary tool results through the host.
+- Hosted search can leave activity and sources on the answer. Exa search and Jina Reader return ordinary tool results through the host. A chat with web access off has none of them.
 
 </Recap>
 

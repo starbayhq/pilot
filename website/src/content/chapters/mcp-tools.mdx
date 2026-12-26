@@ -47,7 +47,7 @@ The **MCP server** is the service that owns the tool. The **MCP client** is part
 
 At startup the host checks which capabilities each selected server offers. If the server advertises tools, Pilot asks for its catalog. A catalog entry describes an operation and the arguments it accepts. In the test, `lookup-page` takes an object with one required text field, `topic`. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp-fixture.ts" />
 
-Later, in a chat with the right [host grant](/handbook/tools-and-extensions/#the-host-selects-the-agents-capabilities), the model can supply a topic. The Pilot host sends the request, even for a chat with no project workspace. The docs service receives the tool name and arguments, including any information the model puts in `topic`. Its reply goes back to the harness and into the next model turn. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+Later, in a chat with the right [host grant](/handbook/tools-and-extensions/#the-host-selects-the-agents-capabilities) and [web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) on, the model can supply a topic. The Pilot host sends the request, even for a chat with no project workspace. The docs service receives the tool name and arguments, including any information the model puts in `topic`. Its reply goes back to the harness and into the next model turn. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
 
 <Aside>
 

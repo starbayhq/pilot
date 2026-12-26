@@ -13,7 +13,7 @@ export const admissionPath = [
   { from: 'core', to: 'core', kind: 'self', label: 'Queue', title: 'Take a turn', body: 'In `exclusive()`, a stopping runtime returns 503. Otherwise Core looks up the chat, returns 404 if it cannot find it or 409 if it is task-owned.' },
   { from: 'core', to: 'pi', label: 'conv.commit()', title: 'Check the request ID first', body: 'Core looks for a prior submission. A matching retry returns its old receipt. Reusing the ID for different input returns 409.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Chat setup', title: 'Check whether this chat can take new work', body: 'Core reads the archive flag and then the live run. An archived or already-running chat returns 409, even if the saved model is now unavailable.' },
-  { from: 'core', to: 'core', kind: 'self', label: 'Capacity', title: 'Check the model and the host limit', body: 'Core checks `expectedModel` and resolves the saved model. It waits for prior commits to be published, then counts distinct active top-level chats. A full host returns 429.' },
+  { from: 'core', to: 'core', kind: 'self', label: 'Capacity', title: 'Check the model and the host limit', body: 'Core checks `expectedModel`, resolves the saved model and checks any `offline: true`. It waits for prior commits to be published, then counts distinct active top-level chats. A full host returns 429.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Workspace', title: 'Check the workspace the sender saw', body: 'If supplied, `workspaceRevision` must match the chat’s counter. A stale value returns 409 before any new work is placed.' },
   { from: 'core', to: 'pi', label: 'conv.admit()', title: 'Place the input with a reject-if-busy policy', body: 'In the same commit Core reapplies instructions, extension grants and tool filters, including turn-budget hooks. It keeps the saved turn cap and records a fresh deadline.' },
   { from: 'pi', to: 'store', kind: 'store', label: 'Commit', title: 'Make the placement and deadline durable', body: 'The entry, generation task, submission record, and deadline commit together.' },
@@ -153,9 +153,9 @@ The caller receives the original result. The next caller waits on a promise that
 | Validate request ID, time zone, attachments and formatted text | 400 for malformed input or a reserved `routine:`, `resume:` or `question:` prefix. The HTTP route only allows 1–128 ASCII letters, digits, underscores and hyphens. |
 | Check shutdown, find the chat and reject owned children | 503 for shutdown, 404 for an invalid ID or a missing conversation or chat document, 409 for a task-owned conversation |
 | Look up the receipt and compare the input | 409 for different input under the existing ID. A match returns the old receipt. |
-| Check archive and activity, match `expectedModel`, resolve the model and check capacity | 409 for an archived, busy or stopping chat, a stale model or missing confirmation for OpenCode Go. An unavailable model gives 400 and a full host gives 429. |
+| Check archive and activity, match `expectedModel`, resolve the model, match `offline` and check capacity | 409 for an archived, busy or stopping chat, a stale model, missing confirmation for OpenCode Go or web access that is on although the sender saw it off. An unavailable model gives 400 and a full host gives 429. |
 | `checkWorkspaceRevision()` compares the supplied value on each pass | 409 if it differs from `meta.workspaceRevision ?? 0`. Omission skips the check. |
-| Prepare uploads outside this pass and rejoin the queue | The first pass fixes the model. A switch during preparation gives 409 even if the caller omitted `expectedModel`. |
+| Prepare uploads outside this pass and rejoin the queue | The first pass fixes the model, and web access if it is off. A change during preparation gives 409 even if the caller omitted `expectedModel` or `offline`. |
 | Check prepared image content, then call `conv.admit()` | 400 if prepared content contains images and the model cannot accept them. Core passes `whenBusy: 'reject'` to Pi. |
 
 <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/errors.ts" /> <Source file="packages/server/src/app.ts" />
@@ -251,7 +251,7 @@ Each tool round starts another task, so `runId` changes within a reply. `respons
 
 In a top-level, unarchived chat with no live run, `resumableRunId` can name any stopped or failed run, or a reserved final answer. A reply that has no text or was cut short by the model’s output limit also qualifies. With `unanswered`, the run ended before any text or tool result, and the button reads **Try again**. Switching workspaces removes the button for that run. <Source file="packages/core/src/view.ts" />
 
-**Resume response** sends `{runId, expectedModel}` to `POST /api/v1/conversations/:id/resume`. The server returns a submission receipt with 202. Core admits a new input and starts the tool round count at zero against the chat’s saved cap. The continuation prompt points the model to the saved conversation and tool results. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+**Resume response** sends `{runId, expectedModel, offline}` to `POST /api/v1/conversations/:id/resume`. The server returns a submission receipt with 202. Core admits a new input and starts the tool round count at zero against the chat’s saved cap. The continuation prompt points the model to the saved conversation and tool results. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
 Suppose the server restarts at 9:15 AM with a 9:20 AM deadline on disk. Recovery leaves five minutes on the clock. If the reply times out and you choose **Resume response**, the new run gets a full 20 minutes by default. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 

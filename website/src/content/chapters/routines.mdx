@@ -52,9 +52,9 @@ You decide on Friday that you want a short project update on Monday morning. You
 
 A <Term id="routine">routine</Term> is a named prompt that Pilot sends to the same chat for you. You can ask, “Every weekday at 9 AM in Asia/Kolkata, summarize the open questions in this chat.” Core tells the model to call `create_routine` with a self-contained prompt. Only after the call succeeds should it confirm the schedule, time zone, and next run. <Source file="packages/core/src/index.ts" />
 
-Before the routine is saved, a card shows you its name, schedule, workspace, and whole prompt. Choose **Approve** or **Deny**. The agent also needs your approval to change a prompt, schedule, or service check, or to resume a routine. [YOLO](/handbook/approvals-and-yolo/) doesn’t cover these requests, because the prompt runs later while nobody is watching. Renaming, pausing, and deleting need no approval, and neither does your own work in the routine editor. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+Before the routine is saved, a card shows you its name, schedule, workspace, and whole prompt. Choose **Approve** or **Deny**. The agent needs your approval to change a prompt, schedule, or service check, or to resume a routine. [YOLO](/handbook/approvals-and-yolo/) doesn’t cover these requests, because the prompt runs later while nobody is watching. Pausing and deleting need no approval, and neither does your work in the routine editor. A rename asks if a [channel](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) gets the results. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
-You can also say “every morning at 9 AM.” When Pilot accepts an ordinary message from the web composer, it saves your browser’s time zone as the chat’s default. A zone you name takes precedence. If the browser can’t identify your zone, name it in the request. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
+You can say “every morning at 9 AM.” When Pilot accepts an ordinary message from the web composer, it saves your browser’s time zone as the chat’s default. A zone you name takes precedence. If the browser can’t identify your zone, name it in the request. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
 
 Routine tools are on by default, even without a project. OpenCode Go works only for requests you start yourself. Pause this chat’s routines before switching to it, and choose another model to schedule or resume them. <Source file="packages/core/src/routines.ts" />
 
@@ -224,7 +224,7 @@ In either list, **View in chat** opens the answer or, if there is none, the save
 
 <Callout type="gotcha" title="Restoring a chat leaves its routines paused">
 
-Archiving a chat pauses its active routines. Restore the chat and explicitly resume the schedules you want. <Source file="packages/core/src/routines.ts" />
+Archiving a chat pauses its active routines. Restore the chat and resume the schedules you want. <Source file="packages/core/src/routines.ts" />
 
 </Callout>
 
@@ -234,7 +234,7 @@ When admission succeeds, the stored last run points at its submission receipt. A
 
 A routine’s *revision* is its version number, which lets Pilot detect a change made since the editor or model read it. It starts at 1 and increases for definition changes, pause, resume, and when dispatch finishes a one-off or pauses a faulty schedule. Updates to `nextRunAt`, `lastCheck` and `lastRun` leave it unchanged. The browser sends the revision with PUT and PATCH and in the DELETE query. A stale value gets HTTP 409 with `routine_revision_conflict`. For an edit, the form keeps your input and offers **Reload routine**. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 
-For creation, the editor sends `expectedModel` and the current workspace revision when available. If another tab changed either, review the new model or destination before trying again. <Source file="packages/web/src/lib/Routines.svelte" />
+For creation, the editor sends `expectedModel` and the current workspace revision when available. If another tab changed either, review the new model or destination before trying again. **Use web access** appears if another tab turned it on. <Source file="packages/web/src/lib/Routines.svelte" />
 
 </DeepDive>
 

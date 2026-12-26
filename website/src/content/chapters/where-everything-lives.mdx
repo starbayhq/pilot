@@ -172,7 +172,7 @@ The host project reader starts `rg` (ripgrep) for `find` and `grep`. Diagnostics
         { name: 'telegram.json', layer: 'store', note: 'Bot and account connected in Settings',
           body: 'The bot’s token, its name and the ID and name of your Telegram account. **Disconnect** deletes the file.' },
         { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations and new-chat defaults',
-          body: 'The server saves the workspace settings by renaming a temporary file created with mode `0600`.' },
+          body: 'It also lists the workspaces whose new chats start without web access. The server saves the settings by renaming a temporary file created with mode `0600`.' },
         { name: 'workspace-jobs/', kind: 'dir', layer: 'store', note: 'Local background jobs by project',
           body: 'A job’s `status.json` holds its state and latest output. Another chat with the same project binding can check it.' },
         { name: 'projects/', kind: 'dir', layer: 'store', note: 'Folders for local projects', children: [

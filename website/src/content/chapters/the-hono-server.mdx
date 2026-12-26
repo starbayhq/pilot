@@ -141,6 +141,7 @@ For a text-only first Send, Hono passes the chat settings and `firstMessage` to 
 | --- | --- |
 | `GET /api/v1/settings/workspace` | Read the revision, enabled locations, connection details and new-chat defaults. |
 | `PUT /api/v1/settings/workspace` | Save the location and approval preferences using the revision the owner loaded, or retry the current selection. |
+| `PUT /api/v1/settings/web-access` | Save whether new chats in one workspace or project start without web access. |
 | `GET /api/v1/agent` | Report enabled locations, the default location and any YOLO default when workspace capabilities are enabled. |
 | `GET /api/v1/extensions` | List enabled extensions, omitting project tool extensions while no enabled location is open. |
 | `PATCH /api/v1/conversations/:id` | [Switch an idle chat](/handbook/http-api/#switching-a-chats-workspace) by sending `location`, any destination `project` and the chat’s `workspaceRevision`. |
