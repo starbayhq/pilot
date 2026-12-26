@@ -4,7 +4,8 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, read
 import { posix, relative, resolve, sep } from 'node:path';
 
 const root = process.cwd();
-const maxLines = 200, perFile = 50;
+// Pi cuts a result at 50 KiB, which must not cost it a notice at its end.
+const maxLines = 200, perFile = 50, maxBytes = 48 * 1024;
 const maxFile = 2 * 1024 * 1024, maxNamedFile = 16 * 1024 * 1024;
 
 const characterClasses = {
@@ -28,44 +29,55 @@ function bracket(glob, start) {
   }
 }
 
-/** `*` and `?` stay within one path segment. Gitignore patterns have no `{a,b}`. */
-function globSource(glob, braces) {
+/** `*` and `?` stay within one path segment. */
+function globSource(glob) {
   let source = '';
-  // For each open brace, whether its alternatives begin a path segment.
-  const open = [];
   for (let i = 0; i < glob.length; i++) {
     const char = glob[i];
     if (char === '*') {
-      const start = i, segment = segmentAt(i);
+      const start = i, segment = i === 0 || glob[i - 1] === '/';
       while (glob[i + 1] === '*') i++;
-      const last = i + 1 === glob.length || (open.length > 0 && /[,}]/.test(glob[i + 1]));
       if (i === start + 1 && segment && glob[i + 1] === '/') { source += '(?:.*/)?'; i++; }
-      else source += i === start + 1 && segment && last ? '.*' : '[^/]*';
+      else source += i === start + 1 && segment && i + 1 === glob.length ? '.*' : '[^/]*';
     } else if (char === '?') source += '[^/]';
     else if (char === '[') {
       const found = bracket(glob, i);
-      // Git never matches a pattern with an open bracket.
-      if (!found && !braces) throw new Error('Unclosed bracket.');
-      source += found?.source ?? '\\[';
-      i = found?.end ?? i;
-    } else if (braces && char === '{' && glob.indexOf('}', i) > 0) { open.push(segmentAt(i)); source += '(?:'; }
-    else if (open.length && char === '}') { open.pop(); source += ')'; }
-    else if (open.length && char === ',') source += '|';
-    else source += (char === '\\' && i + 1 < glob.length ? glob[++i] : char).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+      if (!found) throw new Error('This glob has a [ without its ].');
+      source += found.source;
+      i = found.end;
+    } else source += (char === '\\' && i + 1 < glob.length ? glob[++i] : char).replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
   }
   return source;
-
-  function segmentAt(i) {
-    return i === 0 || glob[i - 1] === '/' || (open.length > 0 && /[{,]/.test(glob[i - 1]) && open.at(-1));
+}
+/** Every glob that one with `{a,b}` stands for. Gitignore patterns have no braces. */
+function alternatives(glob) {
+  let depth = 0, start = 0;
+  const parts = [];
+  for (let i = 0; i < glob.length; i++) {
+    const char = glob[i];
+    if (char === '\\') i++;
+    else if (char === '{' && depth++ === 0) { parts.push(glob.slice(0, i)); start = i + 1; }
+    else if (depth === 1 && (char === ',' || char === '}')) {
+      parts.push(glob.slice(start, i));
+      start = i + 1;
+      if (char === '}') {
+        const [before, ...options] = parts, after = alternatives(glob.slice(start)), choices = options.flatMap(alternatives);
+        if (choices.length * after.length > 1000) throw new Error('This glob has too many alternatives.');
+        return choices.flatMap(choice => after.map(rest => before + choice + rest));
+      }
+    } else if (char === '}' && depth) depth--;
   }
+  return [glob];
 }
 
 /** Rules of the .gitignore and .ignore files in the current directory, last rule first. `directory` is its path in the project. */
-function ignoreRules(directory, entries) {
+function ignoreRules(directory, entries, failed) {
   const rules = [];
   for (const name of ['.gitignore', '.ignore']) {
     if (entries && !entries.some(entry => entry.name === name)) continue;
-    const text = readText(name, maxFile)?.text ?? '';
+    const found = readText(name, maxFile);
+    if (found?.failed) failed();
+    const text = found?.text ?? '';
     for (let line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
       // A longer pattern cannot name a path, and could be too large to compile.
       if (line.startsWith('#') || line.length > 4096) continue;
@@ -76,7 +88,7 @@ function ignoreRules(directory, entries) {
       const directoryOnly = line.endsWith('/');
       if (directoryOnly) line = line.slice(0, -1);
       const anchored = line.includes('/');
-      try { rules.unshift({ negated, directoryOnly, anchored, match: new RegExp('^' + globSource(line.replace(/^\//, ''), false) + '$', 's') }); }
+      try { rules.unshift({ negated, directoryOnly, anchored, match: new RegExp('^' + globSource(line.replace(/^\//, '')) + '$', 's') }); }
       catch { /* Git also skips a pattern that it cannot read. */ }
     }
   }
@@ -153,20 +165,22 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   }
   // A search below the project root still follows the rules above it.
   const above = [];
-  let named = false;
+  let named = false, stopped = false, unread = 0;
+  const failed = () => { unread++; };
   for (const [depth, part] of parts.entries()) {
     if (depth === parts.length - 1) {
       const info = lstatSync(part);
       named = info.isFile() && info.nlink === 1;
       if (named) break;
     }
-    if (mode !== 'ls') above.push(ignoreRules(parts.slice(0, depth).join('/')));
+    if (mode !== 'ls') above.push(ignoreRules(parts.slice(0, depth).join('/'), undefined, failed));
     enterAll([part]);
   }
   const lines = [];
-  const full = () => lines.length > maxLines;
+  let size = 0;
+  const full = () => lines.length > maxLines || size > maxBytes;
+  const add = line => { size += Buffer.byteLength(line) + 1; lines.push(line); };
   const deadline = Date.now() + seconds * 1000;
-  let stopped = false, skipped = 0;
 
   if (mode === 'ls') {
     if (named) throw new Error('Choose a directory.');
@@ -174,7 +188,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
       if (full()) break;
       const { name } = entry;
       if (name.toLowerCase() === '.git' || posix.join(base, name) === skip || (visibleOnly && name.startsWith('.') && name !== '.gitignore')) continue;
-      if (entry.isDirectory() || entry.isFile()) lines.push(shown(name) + (entry.isDirectory() ? '/' : ''));
+      if (entry.isDirectory() || entry.isFile()) add(shown(name) + (entry.isDirectory() ? '/' : ''));
     }
     return finish('This directory is empty.');
   }
@@ -182,7 +196,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   const inverted = glob.startsWith('!');
   const wanted = glob.replace(/^!/, '').replace(/^\.\//, '');
   const byPath = glob.includes('/');
-  const globs = wanted && new RegExp('^' + globSource(wanted, true) + '$', 's');
+  const globs = wanted && new RegExp('^(?:' + alternatives(wanted).map(globSource).join('|') + ')$', 's');
   const from = (named ? parts.slice(0, -1) : parts).map(part => part + '/').join('').length;
   const selected = (file, name) => !globs || globs.test(byPath ? file.slice(from) : name) !== inverted;
 
@@ -201,7 +215,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
     if (!found) return;
     if (found.failed) {
       if (named) throw new Error('This file could not be read.');
-      skipped++;
+      failed();
       return;
     }
     if (found.large) {
@@ -211,7 +225,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
     const { data } = found;
     if (literal && !data.includes(literal)) return;
     if (data.includes(0)) {
-      if (named) lines.push(shown(file) + ': [Binary content omitted.]');
+      if (named) add(shown(file) + ': [Binary content omitted.]');
       return;
     }
     const { text } = found;
@@ -224,15 +238,15 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
       start = end + 1;
       const at = line.search(regex);
       if (at < 0) continue;
-      if (++count > perFile) { lines.push(`${shown(file)}: [More than ${perFile} matching lines. Narrow the pattern.]`); return; }
-      lines.push(`${shown(file)}:${number}:${excerpt(line, at)}`);
+      if (++count > perFile) { add(`${shown(file)}: [More than ${perFile} matching lines. Narrow the pattern.]`); return; }
+      add(`${shown(file)}:${number}:${excerpt(line, at)}`);
       if (full()) return;
     }
   }
 
   function walk(directory, stack) {
     const here = lstatSync('.'), list = entries();
-    const rules = ignoreRules(directory, list);
+    const rules = ignoreRules(directory, list, failed);
     if (rules) stack = [...stack, rules];
     for (const entry of list) {
       if (full() || (stopped ||= Date.now() > deadline)) return;
@@ -246,15 +260,15 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
           if (entered) walk(file, stack);
         } catch (error) {
           if (!error.code) throw error;
-          if (unreadable(error, name)) skipped++;
+          if (unreadable(error, name)) failed();
         }
         if (entered) back(directory, here);
       } else if (!selected(file, name)) continue;
       else if (mode === 'grep') grep(file, name);
       else {
         const found = lstatSync(name, { throwIfNoEntry: false });
-        if (found?.nlink === 1) lines.push(shown(file));
-        else if (!found && name.includes('\uFFFD')) skipped++;
+        if (found?.nlink === 1) add(shown(file));
+        else if (!found && name.includes('\uFFFD')) failed();
       }
     }
   }
@@ -270,18 +284,18 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   }
   if (named) {
     if (mode === 'grep') grep(base, parts.at(-1));
-    else if (selected(base, parts.at(-1))) lines.push(shown(base));
+    else if (selected(base, parts.at(-1))) add(shown(base));
   } else walk(base, above.filter(Boolean));
   return finish(named ? 'No matches.' : 'No matches. Hidden, ignored and large files were skipped.');
 
   /** Every notice fits on the last line, so that the limit on the output cannot cut one off. */
   function finish(empty) {
-    const cut = lines.length > maxLines - (stopped || skipped ? 1 : 0);
-    if (cut) lines.length = maxLines - 1;
+    const cut = full() || (lines.length === maxLines && (stopped || unread));
+    while (cut && (lines.length >= maxLines || size > maxBytes)) size -= Buffer.byteLength(lines.pop()) + 1;
     const notices = [
-      cut && `Results truncated after ${maxLines - 1} lines. Narrow the path or pattern.`,
+      cut && `Results truncated after ${lines.length} lines. Narrow the path or pattern.`,
       stopped && !cut && `Stopped after ${seconds} seconds, before the end of the search. Narrow the path.`,
-      skipped && `${skipped} ${skipped === 1 ? 'entry' : 'entries'} could not be read.`
+      unread && `${unread} ${unread === 1 ? 'entry' : 'entries'} could not be read.`
     ].filter(Boolean).join(' ');
     return [lines.join('\n') || empty, notices].filter(Boolean).join('\n');
   }
