@@ -186,7 +186,9 @@ const serviceLogs: GuardedTool = {
     }), replay: 'safe',
     // The approval card shows these arguments.
     prepareArguments: args => logRequest(args as LogRequest),
-    async execute({ name, scope = 'system', lines = 30 }, _api, ctx) {
+    async execute(args, _api, ctx) {
+      // Check again: a call that waited for approval through an update kept the arguments of the older version.
+      const { name, scope = 'system', lines = 30 }: LogRequest = logRequest(args as LogRequest);
       let log: string;
       if (platform() === 'linux') {
         log = await runDiagnosticCommand('/usr/bin/journalctl', [

@@ -165,6 +165,13 @@ it('filters macOS unified logs by process name and returns the requested tail', 
   expect(await invoke('service_logs', { name: 'demo' })).toEqual({ name: 'demo', log: '' });
 });
 
+it('refuses a macOS request that an older version parked with a scope', async () => {
+  vi.mocked(platform).mockReturnValue('darwin');
+  // Pi runs an approved call with its stored arguments, which are the ones that the card showed.
+  await expect(invoke('service_logs', { name: 'demo', scope: 'user', lines: 30 })).rejects.toThrow('macOS logs have no scope.');
+  expect(runDiagnosticCommand).not.toHaveBeenCalled();
+});
+
 it('keeps the newest service log text in valid JSON within Pi’s byte limit', async () => {
   vi.mocked(platform).mockReturnValue('linux');
   const name = 'x'.repeat(255);
