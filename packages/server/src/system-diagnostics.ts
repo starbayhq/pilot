@@ -164,6 +164,11 @@ const serviceFields = {
   scope: opt(oneOf(['system', 'user']))
 };
 
+type LogRange = { scope?: 'system' | 'user'; lines?: number };
+function logRange({ scope = 'system', lines = 30 }: LogRange) {
+  return { scope, lines };
+}
+
 // A log can hold secrets that a service wrote to it. Text that steers the model must not get them read unseen.
 const serviceLogs: GuardedTool = {
   ...defineTool({
@@ -173,7 +178,10 @@ const serviceLogs: GuardedTool = {
       ...serviceFields,
       lines: opt(int({ minimum: 1, maximum: 100 }))
     }), replay: 'safe',
-    async execute({ name, scope = 'system', lines = 30 }, _api, ctx) {
+    // The approval card shows these arguments, so they name the scope and length of every request.
+    prepareArguments: args => ({ ...args as { name: string }, ...logRange(args as LogRange) }),
+    async execute({ name, ...range }, _api, ctx) {
+      const { scope, lines } = logRange(range);
       let log: string;
       if (platform() === 'linux') {
         log = await runDiagnosticCommand('/usr/bin/journalctl', [

@@ -204,7 +204,7 @@ it('reads service logs only after the user approves the call', async () => {
       await runtime.submit(id, 'Check the logs.', 'logs-' + allow);
       const waiting = await until(state => state.liveTools?.some(tool => tool.approval));
       const request = waiting.liveTools!.find(tool => tool.approval)!.approval!;
-      expect(request).toMatchObject({ external: true, arguments: JSON.stringify({ name: 'demo' }, null, 2) });
+      expect(request).toMatchObject({ external: true, arguments: JSON.stringify({ name: 'demo', scope: 'system', lines: 30 }, null, 2) });
       expect(runDiagnosticCommand).not.toHaveBeenCalled();
       await runtime.approveWorkspace(id, request.taskId, allow, request.park);
       const { messages } = await until(state => state.status !== 'running');
