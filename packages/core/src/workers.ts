@@ -136,7 +136,7 @@ export function createWorkers(options: {
         }
       }
     }
-    if (w.artifacts?.length) detail += '\nPublished artifacts: ' + w.artifacts.map(ref => `${ref.id} (${ref.title})`).join(', ');
+    if (w.artifacts?.length) detail = 'Published artifacts: ' + w.artifacts.map(ref => `${ref.id} (${ref.title})`).join(', ') + '\n' + detail;
     return { output: [{ type: 'text' as const, text: `Task ${w.child} ${status}.${detail ? '\n' + detail : ''}` }],
       details: { conversationId: w.child, title: w.title, status, ...(w.artifacts?.length && { artifacts: w.artifacts.map(ref => ({ ...ref })) }) } };
   }

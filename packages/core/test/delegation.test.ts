@@ -150,7 +150,8 @@ it('collects child artifacts and keeps their access within the owning conversati
   const artifact = result.delegations?.[0].artifacts?.[0];
   expect(artifact).toMatchObject({ title: 'Child artifact', conversationId: id });
   expect(result.messages.find(m => m.name === 'wait_delegate')?.delegation?.artifacts).toEqual([artifact]);
-  expect(result.messages.at(-1)?.text).toContain('Created the artifact.');
+  // Pi keeps the beginning of a long result.
+  expect(result.messages.at(-1)?.text).toMatch(new RegExp(`Published artifacts: ${artifact!.id} \\(Child artifact\\)\nCreated the artifact.$`));
   expect(await runtime.webArtifact(parent.id, artifact!.id)).toEqual({ title: 'Child artifact', html: '<p>Child</p>' });
   const other = await runtime.create();
   await expect(runtime.webArtifact(other.id, artifact!.id)).rejects.toMatchObject({ status: 404 });
