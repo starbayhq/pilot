@@ -32,16 +32,12 @@ function match(query: string, value: string) {
 
 // Many chats tie for the same score. Sort the distinct scores and preserve the order of ties.
 function rank(needle: string, items: SwitcherItem[]) {
-  const scores = new Map<number, SwitcherItem[]>();
-  for (const item of items) {
-    let score = match(needle, item.label);
+  const scores = Map.groupBy(items, item => {
+    const score = match(needle, item.label);
     // Even an exact detail match only scores two.
-    if (score < 2 && item.detail) score = Math.max(score, match(needle, item.detail) / 2);
-    if (!score) continue;
-    const tied = scores.get(score);
-    if (tied) tied.push(item);
-    else scores.set(score, [item]);
-  }
+    return score < 2 && item.detail ? Math.max(score, match(needle, item.detail) / 2) : score;
+  });
+  scores.delete(0);
   return Array.from(scores, ([score, items]) => ({ score, items })).sort((a, b) => b.score - a.score);
 }
 

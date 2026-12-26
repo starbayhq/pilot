@@ -63,19 +63,8 @@ function progressLine(line: string) {
 export function toolText(body: string) {
   if (!body.includes('\r')) return body;
   if (!body.includes('\n')) return progressLine(body);
-  // Normalize Windows line endings, then visit only lines with progress updates.
   const text = body.replace(/\r\n/g, '\n');
-  let shown = '';
-  let start = 0;
-  for (let cr = text.indexOf('\r'); cr >= 0; cr = text.indexOf('\r', start)) {
-    const line = text.lastIndexOf('\n', cr) + 1;
-    const newline = text.indexOf('\n', cr);
-    const end = newline < 0 ? text.length : newline;
-    shown += text.slice(start, line);
-    shown += progressLine(text.slice(line, end));
-    start = end;
-  }
-  return shown + text.slice(start);
+  return text.includes('\r') ? text.replace(/[^\n]+/g, progressLine) : text;
 }
 
 /** Show actual output when an exit code is the only diagnostic. Pi appends other
