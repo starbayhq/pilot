@@ -109,7 +109,7 @@ Searches, page addresses and the arguments of connected tools go to other servic
 
 To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
 
-Two things stay as they are. The provider of your model still receives the chat, and a model that searches the web by itself keeps doing so. Shell commands on **This machine** or an **SSH machine** can still use the network after you approve them, or at once in YOLO mode. In Docker they have no network.
+Some things stay as they are. The provider of your model still receives the chat, and a model that searches the web by itself keeps doing so. If you connect Telegram, its alerts still carry the chat’s title, and a routine channel still gets the results. Shell commands on **This machine** or an **SSH machine** can still use the network after you approve them, or at once in YOLO mode. In Docker they have no network.
 
 ## Project access
 

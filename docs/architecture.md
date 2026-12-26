@@ -777,9 +777,9 @@ Every admission applies the grants again, for messages, routines and direct mess
 
 `workspace-settings.json` lists the workspaces whose new chats start without web access, as `location` or `location/project`. Pilot reads the list when it creates the chat, also on a retry. The web client sends `offline` at creation only if the composer shows web access as off or the owner turned it on for this chat, so a page with an old list cannot override a new default. A chat that switches to a listed workspace loses web access, and its `pilot.workspace-change` entry says so. A switch never turns web access on.
 
-A client that shows web access as off sends `offline: true` with a message, an answer or Resume. Admission refuses it with `submission_conflict` if another client has turned web access on since, also while attachments were being prepared.
+A client that shows web access as off sends `offline: true` with a message, an answer, Resume, and when the owner adds, changes, resumes or runs a routine. Pilot refuses it with `submission_conflict` if another client has turned web access on since, also while attachments were being prepared. A repeat of a request that Pilot has accepted still returns its result.
 
-The setting covers Pilot’s tools. It does not cover the request to the model provider, a search that a model runs by itself, or the network of a shell outside Docker. [Grants](../packages/core/src/index.ts) · [Marks](../packages/core/src/workspace-approval.ts)
+The setting covers Pilot’s tools. It does not cover the request to the model provider, a search that a model runs by itself, the network of a shell outside Docker, or Telegram, which gets alerts with the chat’s title and the results of routines. [Grants](../packages/core/src/index.ts) · [Marks](../packages/core/src/workspace-approval.ts)
 
 ## Reading and extending the workspace
 
