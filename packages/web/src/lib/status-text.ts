@@ -52,9 +52,10 @@ export function describeToolStatus(status: string) {
 }
 
 /** What a screen reader hears when the open chat changes state. */
-export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 'messages'>) {
+export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 'messages' | 'pendingQuestionId'>) {
   if (!chat) return 'Opening chat…';
   if (chat.status === 'running') return 'Replying…';
+  if (chat.pendingQuestionId) return 'Waiting for your answer';
   if (chat.status === 'failed') return 'Response failed';
   return chat.messages.at(-1)?.role === 'assistant' ? 'Reply finished' : 'Ready';
 }

@@ -35,6 +35,7 @@ describe('status text', () => {
     expect(describeChatStatus({ status: 'running', messages: [] })).toBe('Replying…');
     expect(describeChatStatus({ status: 'idle', messages: [] })).toBe('Ready');
     expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'user' }, { ...message, role: 'assistant' }] })).toBe('Reply finished');
+    expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'assistant' }], pendingQuestionId: message.id })).toBe('Waiting for your answer');
     expect(describeChatStatus({ status: 'failed', messages: [{ ...message, role: 'user' }] })).toBe('Response failed');
   });
 
