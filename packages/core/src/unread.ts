@@ -1,5 +1,5 @@
 import { defineDoc, LiveDoc, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
-import { Chat, latestEntry } from './chat.ts';
+import { Chat, Report, latestEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
@@ -42,9 +42,7 @@ const newest = ({ ended, failed }: Result) => Math.max(ended.at(-1)?.entry ?? 0,
 const oldest = ({ ended, failed }: Result) => Math.min(ended[0]?.entry ?? Infinity, failed[0] ?? Infinity);
 const hasFailed = ({ ended, failed }: Result) => failed.length > 0 || ended.some(outcome => outcome.failed);
 function add(item: Result, found: Outcome[]) {
-  // Steering shares its answer with the prompt that it joined, whose own can come back from Telegram later.
-  const fresh = found.filter(({ entry, failed }) => !item.ended.some(outcome => outcome.entry === entry && outcome.failed === failed));
-  item.ended = [...item.ended, ...fresh].sort((a, b) => a.entry - b.entry);
+  item.ended = [...item.ended, ...found].sort((a, b) => a.entry - b.entry);
   while (item.ended.length > chatLimit) item.ended.splice(Math.max(0, item.ended.findIndex(outcome => !outcome.failed)), 1);
 }
 
@@ -112,10 +110,11 @@ async function settleAll(tx: Tx) {
   const state = await tx.doc(UnreadResults);
   for (const item of state.chats) await settle(tx, item);
   const kept = state.chats.filter(item => item.run.length || newest(item));
-  const ended = kept.filter(item => !item.run.length).sort((a, b) => newest(b) - newest(a));
-  const dropped = new Set(ended.toSorted((a, b) => Number(hasFailed(b)) - Number(hasFailed(a))).slice(unreadLimit));
+  const listed = kept.filter(newest).sort((a, b) => newest(b) - newest(a));
+  // How a run ends has yet to be told, so its chat stays.
+  const dropped = new Set(listed.filter(item => !item.run.length).sort((a, b) => Number(hasFailed(b)) - Number(hasFailed(a))).slice(unreadLimit));
   if (kept.length < state.chats.length || dropped.size) state.chats = kept.filter(item => !dropped.has(item));
-  return ended.filter(item => !dropped.has(item));
+  return listed.filter(item => !dropped.has(item));
 }
 
 /** The results the owner has not seen yet, newest first. In each chat, `failures` say what went wrong. Both lists are in order. */
@@ -248,18 +247,15 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   return entry;
 }
 
-/** Add a result that no prompt here waits for. `write` can append the message that reports it. */
-export async function addResult(tx: Tx, id: ConversationId, write: () => Promise<Outcome>) {
+/** Add a result that no prompt of this chat waits for, with a line in the chat that tells it. */
+export async function addResult(tx: Tx, id: ConversationId, text: string, isFailure: boolean) {
   if ((await tx.doc(Chat, id)).archived) return;
   await closeResult(tx, id);
   const state = await tx.doc(UnreadResults);
   state.chats = list(state.chats, id, {});
-  add(row(state.chats, id)!, [await write()]);
-}
-/** A reply to Telegram that did not get there. The chat can have gone on since, so only the receipt tells how it went. */
-export async function addUndelivered(tx: Tx, id: ConversationId, { entry: to, answer }: SubmissionRecord) {
-  // Stop can withdraw a prompt before the chat shows it.
-  if (to) await addResult(tx, id, async () => answer ? { to, entry: answer } : { to, entry: to, failed: true });
+  const failure = isFailure && { failed: true as const };
+  // Without a prompt, no device can have seen it half done.
+  add(row(state.chats, id)!, [{ to: 0, entry: (await tx.appendEntry(Report, id, { data: { text, ...failure } })).id, ...failure }]);
 }
 
 /**

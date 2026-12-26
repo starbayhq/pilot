@@ -5,7 +5,7 @@ import {
   type Conversation, type ConversationId, type SubmissionId, type TaskId, type ToolExecutionApi, type Tx
 } from '@earendil-works/pi-durable';
 import { int, obj, opt, str } from '@earendil-works/pi-schema';
-import { Chat, DelegationEnd, delegationTask, requireToolChat, type Metadata } from './chat.ts';
+import { Chat, delegationTask, requireToolChat, type Metadata } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { citationNote } from './search-metadata.ts';
@@ -57,8 +57,7 @@ export function createWorkers(options: {
     delete w.waiters;
     // Once that reply is over, nobody collects the result unless a later one waits for it. The chat says that there is one.
     if (status !== 'stopped' && !waiters.includes('delivered') && !(await tx.doc(LiveDoc, parent)).run?.inputs.includes(w.askedBy!)) {
-      const failure = status === 'failed' && { failed: true as const };
-      await addResult(tx, parent, async () => ({ to: 0, entry: (await tx.appendEntry(DelegationEnd, parent, { data: { title: w.title, ...failure } })).id, ...failure }));
+      await addResult(tx, parent, `Delegated task “${w.title}” ${status === 'failed' ? 'failed' : 'finished'}.`, status === 'failed');
     }
     return { status: 'sleeping', signals: [Changed.key('next-' + key(w))], checkpoint: { phase: 'start' } } as const;
   }

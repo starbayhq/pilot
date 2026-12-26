@@ -59,14 +59,14 @@ export class Transcript {
     const round = new Map<string, ToolCall>();
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
     const rows: Row[] = [];
-    // The rows that end a reply, or say why a routine could not start, with the last message that they show.
+    // The rows that end a reply or are news of their own, such as a routine that could not start, with the last message that they show.
     const ends = new Map<Row, string>();
     let group: Row | undefined, shownIn: Row | undefined;
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
     for (let i = 0; i <= messages.length; i++) {
       const message = messages[i], previous = messages[i - 1];
       const ended = message === undefined ? !this.#running : !message || message.role === 'user' || message.role === 'system';
-      if (previous && shownIn && (ended || (previous.role === 'system' && previous.failed))) ends.set(shownIn, previous.id);
+      if (previous && shownIn && (ended || previous.role === 'system')) ends.set(shownIn, previous.id);
       if (message === undefined) break;
       if (!message) {
         round.clear(); // Never associate calls and results across a gap.

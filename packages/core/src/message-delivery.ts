@@ -36,18 +36,14 @@ export function deliveryTask<Input extends { destination: string }, Message exte
   name: string, target: DeliveryTarget<Message> | undefined, submissionOf: (input: Input) => SubmissionId | undefined,
   prepare: (tx: Tx, input: Input, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number) => Promise<Message>,
   /** The message did not get through, or nobody knows whether it did. */
-  lost: (tx: Tx, conversationId: ConversationId, receipt: SubmissionRecord) => Promise<void> = async () => {}
+  lost: (tx: Tx, conversationId: ConversationId) => Promise<void> = async () => {}
 ) {
   const Delivery = defineTask<Input, Phase, null>({
     name, version: 1, initial: () => first,
     phases: {
       send: async (task, runtime, ctx) => {
-        const giveUp = async (tx: Tx): Promise<undefined> => {
-          const submission = submissionOf(task.input);
-          const receipt = submission !== undefined && await tx.submission(submission);
-          if (receipt) await lost(tx, task.conversationId, receipt);
-        };
-        const cancel = async (tx: Tx) => { await giveUp(tx); return done; };
+        const giveUp = async (tx: Tx): Promise<undefined> => { await lost(tx, task.conversationId); };
+        const cancel = async (tx: Tx) => { await lost(tx, task.conversationId); return done; };
         const checkpoint = task.state.checkpoint;
         const key = 'send-' + checkpoint.attempt;
         if (task.memos?.[key]) {

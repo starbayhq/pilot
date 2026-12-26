@@ -335,8 +335,14 @@ test('leads to the first of many results, and takes none of those that it passes
     const all = await replies();
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Has a question']);
+    // The connection can break on the way, and the next try is slow.
+    await page.route('**/history?**', route => route.abort());
+    await list(page).getByRole('link', { name: /^Trains/ }).click();
+    await expect(page.getByText('Could not reach Pilot.')).toBeVisible();
+    await page.unroute('**/history?**');
     const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     await page.route('**/history?**', async route => { arrived.resolve(); await release.promise; await route.continue(); });
+    await openList(page, isMobile);
     await list(page).getByRole('link', { name: /^Trains/ }).click();
     await arrived.promise;
     await expect(page.getByText('All done.', { exact: true }).first()).toBeVisible();

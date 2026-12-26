@@ -91,6 +91,8 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   hold.release('B');
   await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[1].status).toBe('completed'));
   expect(hold.completed.has('B')).toBe(true);
+  // The list has it at once, although the chat is at work.
+  expect(await runtime.activity()).toMatchObject({ running: [{ id: parent.id }], unread: [{ id: parent.id, replies: [expect.any(String)] }] });
   hold.release('C');
   const { messages } = await finished(runtime, parent.id);
   const notice = messages.find(message => message.role === 'system');
