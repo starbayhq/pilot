@@ -42,8 +42,8 @@ export function createDirectMessages(sender?: DirectMessenger) {
           await restoreQuestion(tx, conv.id);
         }
         let answer: Answer;
-        if (/^\/(?:start(?: \S+)?|help)$/.test(text.trim())) {
-          answer = { notice: 'Send a text question here. Open this chat in Pilot to read full replies, choose a model or approve workspace actions.' };
+        if (/^\/(?:start \S+|[\w-]+(?:@\w+)?)$/.test(text.trim())) {
+          answer = { notice: 'Send your question as text. Pilot does not see photos, files or edits. Open this chat in Pilot to stop a reply, read a long one, choose a model or approve an action.' };
         } else {
           try {
             answer = { submission: await admit(tx) };

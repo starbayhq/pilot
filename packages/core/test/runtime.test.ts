@@ -241,7 +241,7 @@ it('uses web approvals and busy replies for DMs and restores an archived chat on
   const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript, directMessenger: { destination: 'telegram:dm:123:321', send } };
   let runtime = await open(options);
   await runtime.receiveDirectMessage(10, '/start');
-  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toMatchObject({ messageId: 10, text: expect.stringContaining('Send a text question') }));
+  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toMatchObject({ messageId: 10, text: expect.stringContaining('Send your question as text') }));
   const [{ id }] = await runtime.list();
   expect((await runtime.get(id)).messages).toEqual([]);
   await runtime.receiveDirectMessage(11, 'check');
@@ -256,9 +256,9 @@ it('uses web approvals and busy replies for DMs and restores an archived chat on
   await vi.waitFor(() => expect(send.mock.calls[2]?.[0]).toEqual({ messageId: 11, text: 'Done.' }));
   expect(calls).toEqual(['check']);
   await runtime.configure(id, { archived: true });
-  await runtime.receiveDirectMessage(13, '/start');
-  await vi.waitFor(() => expect(send.mock.calls[3]?.[0]).toMatchObject({ messageId: 13, text: expect.stringContaining('Send a text question') }));
-  await runtime.receiveDirectMessage(14, '/help');
+  await runtime.receiveDirectMessage(13, '/new-note');
+  await vi.waitFor(() => expect(send.mock.calls[3]?.[0]).toMatchObject({ messageId: 13, text: expect.stringContaining('Send your question as text') }));
+  await runtime.receiveDirectMessage(14, '/stop@my_pilot_bot');
   await vi.waitFor(() => expect(send.mock.calls[4]?.[0]).toEqual({ messageId: 14, text: send.mock.calls[3][0].text }));
   const chat = await runtime.get(id);
   expect(chat.archived).toBe(false);
