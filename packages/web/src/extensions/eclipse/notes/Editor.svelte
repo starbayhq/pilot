@@ -38,7 +38,8 @@
     else if (!mod && key === 'tab' && (isListLine(value, start) || value.slice(start, end).includes('\n'))) {
       edit = shiftLines(value, start, end, event.shiftKey);
     }
-    if (!edit) return;
+    // Shift+Tab leaves the editor once there is nothing to outdent.
+    if (!edit || edit.insert === value.slice(edit.from, edit.to)) return;
     event.preventDefault();
     textarea.setSelectionRange(edit.from, edit.to);
     const expected = value.slice(0, edit.from) + edit.insert + value.slice(edit.to);

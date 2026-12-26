@@ -310,7 +310,8 @@
     window.addEventListener('pagehide', flush, options);
     document.addEventListener('visibilitychange', hidden, options);
     media.addEventListener('change', responsive, options);
-    if (read('open') === '1') void enter('resume', { focus:false });
+    // On a phone, the notes would cover the chat, such as a message that a link opens.
+    if (read('open') === '1' && (!narrow || readUnsaved())) void enter('resume', { focus:false });
     return () => {
       disposed = true;
       if (draft?.dirty) {

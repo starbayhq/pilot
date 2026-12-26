@@ -110,8 +110,14 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   await expect(saved).toBeVisible();
   expect(await read()).toMatchObject({ version: 2, body: 'Changed offline' });
   expect(await kept()).toBe(0);
-  // On a phone the open note covers Settings.
-  if (isMobile) return;
+  // On a phone the open note covers Settings, and must not cover the message that a link opens.
+  if (isMobile) {
+    const chat = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: {} });
+    await page.goto(harness.url + '/chats/' + (await chat.json()).id + '#message-1.0');
+    await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+    await expect(notes).toBeHidden();
+    return;
+  }
 
   await page.route(url, route => route.abort());
   await editor.fill('Changed in private');

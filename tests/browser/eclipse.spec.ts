@@ -301,7 +301,7 @@ test('opening Notes leaves room for chat and preserves the preferred sidebar wid
   await expect(sidebar).toHaveAttribute('aria-valuenow', preferred);
 });
 
-test('Notes preview wraps long code by default and remembers the choice without editing the note', async ({ page, harness, message }) => {
+test('Notes preview wraps long code by default and remembers the choice without editing the note', async ({ page, harness, message, isMobile }) => {
   await openWorkspace(page, harness);
   await message.fill('/new-note');
   await page.getByRole('option', { name: /\/new-note/ }).click();
@@ -319,6 +319,8 @@ test('Notes preview wraps long code by default and remembers the choice without 
   await expect.poll(overflows).toBe(true);
   await expect(notes.getByText('Saved', { exact: true })).toBeVisible();
   await page.reload();
+  // On a phone, notes would cover the chat, so they stay closed.
+  if (isMobile) await page.getByRole('button', { name: 'Notes', exact: true }).click();
   await expect(wrap).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(overflows).toBe(true);
   await wrap.press('Space');
