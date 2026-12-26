@@ -278,21 +278,25 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
       name: 'Morning', prompt: 'Check the trains.', schedule: soon() } })).toBeOK();
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
-    // Below it are a reply that was cut off and a long one. The link to the failure leaves the long one out of sight.
+    // Below it come a reply that was cut off and a long one, which fills the page. The list then leads to what is above.
     const { activity } = device(page, host);
-    const [failure] = (await activity()).unread;
     machine.online = true;
     for (const [name, prompt, schedule] of [['Noon', 'Cut', soon()], ['Evening', 'Long', soon(900)]] as const) {
       await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: { name, prompt, schedule } })).toBeOK();
     }
     await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${trains}`)).json()).messages.at(-1).text).toContain('Line 80');
-    await page.goto(`${host.url}chats/${trains}#message-${failure.messageId}`);
+    await page.goto(host.url + 'chats/' + trains);
+    await expect(page.getByText('Line 80')).toBeInViewport();
+    await expect.poll(async () => (await activity()).unread.map(row => row.failed !== row.messageId)).toEqual([true]);
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
+    await list(page).getByRole('link', { name: /^Trains/ }).click();
     const line = page.locator('.transcript article').filter({ hasText: 'Routine “Morning” could not start. The original routine workspace is unavailable.' });
-    await expect(line).toBeVisible();
+    await expect(line).toBeInViewport();
     await expect(line.locator('time')).toHaveText(/\d/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await expect.poll(async () => (await activity()).unread.map(row => !!row.failed)).toEqual([false]);
-    await page.getByRole('button', { name: 'Latest message' }).click();
+    // The list names one failure at a time.
+    await expect.poll(async () => { await refresh(page); return (await activity()).unread; }).toEqual([]);
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Other', 'Trains']);
   });
@@ -311,7 +315,7 @@ test('takes a routine that could not start as read while another reply is still 
         { headers, data: { name, prompt, schedule: soon() } })).toBeOK();
       machine.online = false;
       await routine('Morning', 'Check the trains.');
-      await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failed: true }]);
+      await expect.poll(async () => (await other.activity()).unread).toMatchObject([{ id, failed: expect.any(String) }]);
       // The machine is back, and the next routine is at work when the owner looks.
       machine.online = true;
       await routine('Evening', 'Work, then Fail');
@@ -321,7 +325,7 @@ test('takes a routine that could not start as read while another reply is still 
       await expect(page.getByText(/^Routine “Morning” could not start/)).toBeInViewport();
       await expect(page.getByText('Waiting for response…')).toBeVisible();
       const { chats: [report] } = (await read).request().postDataJSON();
-      expect(report).toEqual({ id, messageId: expect.any(String), responseId: expect.any(String) });
+      expect(report).toMatchObject({ id, messageId: expect.any(String), responseId: expect.any(String) });
       // The marker that watches for the end of the message takes no space.
       const above = await page.locator('.transcript-flow > :not(:first-child)').evaluateAll(items =>
         items.filter(item => item.getBoundingClientRect().height).map(item => getComputedStyle(item).marginBlockStart));
@@ -331,7 +335,7 @@ test('takes a routine that could not start as read while another reply is still 
       await page.goto(host.url + 'chats/new');
       release.resolve();
       await expect.poll(async () => (await other.activity()).running.length).toBe(0);
-      expect((await other.activity()).unread).toMatchObject([{ id, failed: true }]);
+      expect((await other.activity()).unread).toMatchObject([{ id, failed: expect.any(String) }]);
       await openList(page, isMobile);
       await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Trains: Failed');
       await list(page).getByRole('link', { name: /^Trains/ }).click();

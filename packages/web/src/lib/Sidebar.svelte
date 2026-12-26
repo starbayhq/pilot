@@ -5,7 +5,7 @@
   import { conversationHeartbeatMs, searchQueryLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
-  import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
+  import { chatPath, entryOf, type ChatWorkspace } from './chat-workspace.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -251,7 +251,8 @@
       {const format = $derived(duplicateFormat(row))}
       {const created = $derived(format && { label: format.format(row.createdAt), full: chatTimestamp.format(row.createdAt) })}
       {const mark = $derived(workspace.mark(row.id))}
-      {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : '')}
+      {const failure = $derived(mark === 'failed' ? workspace.failure(row.id) : undefined)}
+      {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : failure ? '#end-' + entryOf(failure) : '')}
       <div class="chat-row">
         <a href={chatPath(row.id) + hash} title={created ? row.title + '\n' + created.full : row.title} aria-current={row.id === selected ? 'page' : undefined}
           aria-disabled={busy || undefined} tabindex={busy ? -1 : undefined} onclick={event => openChatLink(event, row, hash)}>

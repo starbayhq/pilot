@@ -162,13 +162,15 @@
     else void jumpToMessage(owner.jump, getAbortSignal());
   });
 
-  async function jumpToMessage({ messageId: id, top }: { messageId: string; top?: number }, signal: AbortSignal) {
+  async function jumpToMessage({ messageId: id, top, end }: { messageId: string; top?: number; end?: boolean }, signal: AbortSignal) {
     const trigger = document.activeElement;
     await tick();
     if (history) await history.done;
-    const anchor = () => document.getElementById('message-' + id);
+    // A result can end in a tool call, which has no ID of its own. Its end has one, unless it is the end of the chat.
+    const anchor = () => document.getElementById((end ? 'end-' : 'message-') + id);
+    if (!signal.aborted && end && Number(id) === entryOf(chat.snapshot?.messages.at(-1)?.id ?? '')) return scrollToLatest();
     if (!signal.aborted && !anchor()) {
-      await loadHistory('link', request => chat.readExcerpt(selected, request, id), signal);
+      await loadHistory('link', request => chat.readExcerpt(selected, request, id, end), signal);
       await tick();
     }
     // Page while the formatter loads. Position the link once the layout settles.
@@ -178,7 +180,8 @@
     }
     if (signal.aborted) return;
     owner.jump = undefined;
-    const target = anchor();
+    const place = anchor();
+    const target = end ? place?.previousElementSibling as HTMLElement | null | undefined : place;
     // Back and Forward return to the reading position. Only a link points out its message.
     if (top !== undefined) {
       if (!target) return scrollToLatest();
@@ -189,7 +192,7 @@
     const active = document.activeElement;
     const restoreFocus = active === document.body || (active === trigger && !(active instanceof HTMLTextAreaElement && active.value));
     if (target) {
-      target.scrollIntoView({ block: 'center' });
+      place!.scrollIntoView({ block: 'center' });
       owner.follow = followsTranscript(transcript);
       target.tabIndex = -1;
       if (restoreFocus) target.focus({ preventScroll: true });
@@ -269,7 +272,7 @@
         <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor
           seamAfter={replying === undefined ? undefined : result}>
           {#snippet seam(seen: string)}
-            <div style:margin="0" {@attach watchEnd(seen)}></div>
+            <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}
           {#snippet gap()}
             <div class="history-gap">

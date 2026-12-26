@@ -18,11 +18,11 @@ afterEach(() => vi.unstubAllGlobals());
 const sent = (count: number) => vi.waitUntil(() => requests.length === count);
 const answer = (index: number, status = 200) => requests[index].resolve(Response.json(status === 200 ? { ok: true } : { error: 'Not now.' }, { status }));
 
-/** `poll` lists results in two chats, the first of them at `messageId`. It returns whether the page takes them over. */
+/** `poll` lists results in two chats, the first of them at `messageId` and perhaps with a failure. It returns whether the page takes them over. */
 function open() {
   const workspace = new ChatWorkspace(() => {}, () => false);
-  return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = []) =>
-    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', messageId }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked) };
+  return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = [], failed?: string) =>
+    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', messageId, failed }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked) };
 }
 
 it('hides a result once it was seen, until a server that has heard of it lists it again', async () => {
@@ -62,6 +62,30 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   expect(workspace.error).toBe('');
   poll('5.0');
   expect(marks()).toEqual(['new', undefined]);
+});
+
+it('keeps a failure until its own message was on screen, whether the list or the message comes first', async () => {
+  const { workspace, marks, poll } = open();
+  const fail = (failed: string) => poll('7.0', performance.now(), [], failed);
+  fail('5.0');
+  workspace.seen('1', '7.0');
+  expect([marks()[0], workspace.failure('1')]).toEqual(['failed', '5.0']);
+  workspace.seen('1', '5.0');
+  workspace.seen('1', '6.0');
+  expect(marks()[0]).toBeUndefined();
+  await sent(1);
+  expect(requests[0].chats).toEqual([{ id: '1', messageId: '7.0', failure: '5.0' }]);
+  fail('6.0');
+  expect(marks()[0]).toBeUndefined();
+  answer(0);
+  await sent(2);
+  expect(requests[1].chats).toEqual([{ id: '1', messageId: '7.0', failure: '6.0' }]);
+  answer(1);
+  // A prompt that ran out of time in the queue has no message, so it can fail at a place that was read.
+  await vi.waitUntil(() => fail('6.0') && marks()[0] === 'failed');
+  void workspace.markAllRead();
+  expect(marks()).toEqual([undefined, undefined]);
+  expect(requests[2].chats).toEqual([{ id: '1', messageId: '7.0', failure: '7.0' }, { id: '2', messageId: '8.0', failure: '8.0' }]);
 });
 
 it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {

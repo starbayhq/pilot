@@ -1413,7 +1413,7 @@ it.each(['live', 'recovered'])('expires a %s routine queued behind a retained Pi
   const reopened = await open({ clock, routineNotifier, dataDir: roots[0] });
   expect(await settled(reopened, id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
   expect.soft((await reopened.routines.list(id))[0].lastRun).toMatchObject({ status: 'failed', reason: 'time limit reached' });
-  expect.soft((await reopened.activity()).unread).toMatchObject([{ id, failed: true }]);
+  expect.soft((await reopened.activity()).unread).toMatchObject([{ id, failed: expect.any(String) }]);
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
   const [notice] = routineNotifier.send.mock.calls[0];
   expect(notice).toMatchObject({ name: 'Due', status: 'failed', detail: 'time limit reached' });

@@ -39,7 +39,7 @@ it('lists replies and failures that no browser saw, also after a restart', async
   await runtime.close();
   runtime = await open({ dataDir: roots[0], mockResponse });
   const { unread: rows } = await runtime.activity();
-  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
+  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: last(broken).messageId, archived: false }, { ...last(report), title: 'Report' }]);
   expect(rows[1]).not.toHaveProperty('failed');
 
   // What the reply did before it failed does not say how it went.

@@ -84,18 +84,21 @@ async function settleAll(tx: Tx) {
   return ended.filter(item => !dropped.has(item));
 }
 
-/** The results the owner has not seen yet, newest first. */
+/** The results the owner has not seen yet, newest first. `failed` is the first message that says what went wrong. */
 export async function unreadResults(tx: Tx) {
   // The document is only valid within its transaction.
-  return (await settleAll(tx)).map(item => ({ id: item.id, entry: newest(item), failed: hasFailed(item) }));
+  return (await settleAll(tx)).map(item => ({ id: item.id, entry: newest(item),
+    ...(hasFailed(item) && { failed: Math.min(item.lost?.entry ?? Infinity, item.failed ?? Infinity) }) }));
 }
 
-/** Move the place that the owner has seen the chat up to, if a routine's failure to start needs it. */
-async function moveRead(tx: Tx, id: ConversationId, upTo = Infinity) {
+/** The owner has seen these places in the chat, or has dealt with all of it. A routine may then repeat its message. */
+async function moveRead(tx: Tx, id: ConversationId, upTo = 0, failure = Infinity) {
   const { startFailure } = await tx.doc(Chat, id);
-  if (!startFailure || upTo <= startFailure.read) return;
-  // A place beyond the end would hide the next failure.
-  startFailure.read = Math.max(startFailure.read, Math.min(upTo, await tx.latestEntryId(id) ?? 0));
+  if (!startFailure) return;
+  const { read, entry } = startFailure;
+  // A place below the newest failure does not tell whether that one was on screen.
+  const place = Math.max(upTo <= entry ? upTo : 0, Math.min(failure, entry));
+  if (place > read) startFailure.read = place;
 }
 
 /**
@@ -146,24 +149,24 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
 }
 
 /**
- * `upTo` is the last entry that a device had on screen. `replying` is where a reply began that was still running then, so
- * the owner has not seen how that one ended.
+ * `upTo` is the last entry that a device had on screen, and `failure` one above it that says what went wrong. `replying` is
+ * where a reply began that was still running then, so the owner has not seen how that one ended.
  */
-export type ReadMark = { id: ConversationId; upTo: number; replying?: number };
-/** The owner has seen these chats. Newer results stay. */
+export type ReadMark = { id: ConversationId; upTo: number; failure?: number; replying?: number };
+/** The owner has seen these chats. Newer results stay, and so does a failure whose own message was not on screen. */
 export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
   const state = await tx.doc(UnreadResults);
-  for (const { id, upTo, replying = Infinity } of marks) {
+  for (const { id, upTo, failure = 0, replying = Infinity } of marks) {
     const item = row(state.chats, id);
     if (item) {
       await settle(tx, item);
-      const seen = (outcome?: Outcome) => outcome && outcome.entry <= upTo && outcome.to < replying;
-      if (seen(item.reply)) delete item.reply;
-      if (seen(item.lost)) delete item.lost;
-      if (item.failed && item.failed <= upTo) delete item.failed;
+      const { reply, lost, failed } = item;
+      if (reply && reply.entry <= upTo && reply.to < replying) delete item.reply;
+      if (lost && (lost.entry <= failure || (lost.entry === upTo && lost.to < replying))) delete item.lost;
+      if (failed && (failed <= failure || failed === upTo)) delete item.failed;
       if (!item.run.length && !newest(item)) state.chats = state.chats.filter(other => other.id !== id);
     }
-    await moveRead(tx, id, upTo);
+    await moveRead(tx, id, upTo, failure);
   }
 }
 

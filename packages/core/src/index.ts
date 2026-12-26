@@ -797,21 +797,22 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
     const results = await Promise.all(unread.map(async ({ id, entry, failed }) => {
       const row = await storedSummary(id);
-      return row && { ...row, messageId: entry + '.0', ...(failed && { failed }) };
+      return row && { ...row, messageId: entry + '.0', ...(failed && { failed: failed + '.0' }) };
     }));
     return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running),
       unread: results.filter(item => item !== undefined) };
   }
   /**
    * The owner has had these messages on screen. A result that arrived after them stays unread, and so does the end of the
-   * reply `responseId`, which was still running then.
+   * reply `responseId`, which was still running then. A failure further up counts only if `failure` names its message.
    */
-  async function read(chats: readonly { id: string; messageId: string; responseId?: string }[]) {
+  async function read(chats: readonly { id: string; messageId: string; failure?: string; responseId?: string }[]) {
     const marks: ReadMark[] = [];
-    for (const { id: chat, messageId, responseId } of chats) {
+    for (const { id: chat, messageId, failure, responseId } of chats) {
       const id = Number(chat) as ConversationId;
       // A transaction would create the document of a chat that does not exist.
-      if (await harness.snapshot(Chat, id, context)) marks.push({ id, upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) });
+      if (await harness.snapshot(Chat, id, context)) marks.push({ id, upTo: parseInt(messageId, 10),
+        ...(failure && { failure: parseInt(failure, 10) }), ...(responseId && { replying: Number(responseId) }) });
     }
     if (marks.length) await harness.commit(tx => markRead(tx, marks), context);
   }
