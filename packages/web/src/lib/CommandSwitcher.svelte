@@ -57,6 +57,7 @@
     return new Set([...chats.values()].filter(rows => rows.length > 1).flat());
   });
   async function loadOnApproach() {
+    if (!list) return; // A queued scroll can arrive after the switcher has closed.
     if (start && list.scrollTop < 200) {
       const bottom = list.scrollHeight - list.scrollTop;
       start = Math.max(0, start - batchSize);
