@@ -483,7 +483,7 @@ PDF processing runs locally. Pilot extracts text in page order and, for image-ca
 
 On every SSE connection the server sends a `snapshot` event containing `{version:1,snapshot}`. By default, each later event replaces the displayed window. With `?compact=1`, an unchanged committed window produces an `update` event with the same envelope and all snapshot fields except `messages`. Reuse the messages from the latest full snapshot on this connection. An event whose snapshot has `pendingQuestion` has `version` 2. The field holds the open question when it is no longer in `messages`, and a client that does not show it can treat both versions alike.
 
-With `?delta=1`, subsequent changes send a `delta` event containing `{version:1,revision,edits}`. Delta mode takes precedence if both flags are set. Each revision advances by one from the full snapshot at revision zero. The edits apply in order to the previous public JSON snapshot. A revision is sent only when the snapshot changes.
+With `?delta=1`, subsequent changes send a `delta` event containing `{version:1,revision,edits}`. As above, `version` is 2 while the resulting snapshot has `pendingQuestion`, and 1 again afterwards. Delta mode takes precedence if both flags are set. Each revision advances by one from the full snapshot at revision zero. The edits apply in order to the previous public JSON snapshot. A revision is sent only when the snapshot changes.
 
 | Edit | Effect |
 | --- | --- |
