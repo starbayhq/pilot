@@ -18,6 +18,7 @@ import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
 import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
+import { addFailure, isUnread } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 
@@ -271,7 +272,7 @@ export function createRoutines(options: {
                 if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
               }
               if (lastRun) {
-                if (lastRun.error) lastRun.entry = await showFailure(tx, conv.id, item.name, lastRun.scheduledAt, lastRun.error);
+                if (lastRun.error) lastRun.entry = await showFailure(tx, conv.id, item, lastRun.scheduledAt, lastRun.error);
                 item.lastRun = lastRun;
                 await notify(tx, conv.id, item, lastRun, now);
               }
@@ -295,9 +296,17 @@ export function createRoutines(options: {
     abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
   });
 
-  /** Say in the chat why a scheduled prompt did not start. Nothing else there would show it. */
-  async function showFailure(tx: Tx, id: ConversationId, name: string, scheduledAt: number, error: string) {
-    return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt } })).id;
+  /**
+   * Say in the chat why a scheduled prompt did not start, and list the chat as failed. A routine that keeps failing for
+   * the same reason adds one message, and the next one only after the owner has seen it.
+   */
+  async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
+    let entry = lastRun?.error === error ? lastRun.entry : undefined;
+    if (entry === undefined || !await isUnread(tx, id, entry)) {
+      entry = (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt } })).id;
+    }
+    await addFailure(tx, id, entry);
+    return entry;
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
     if (!options.notifier) return;

@@ -81,7 +81,7 @@
   }
 
   const needsAttention = 'Needs attention';
-  const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Reply failed', new: 'New reply' };
+  const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Failed', new: 'New reply' };
   async function markAllRead({ currentTarget: button }: { currentTarget: HTMLElement }) {
     const list = button.closest('nav')!;
     void workspace.markAllRead();

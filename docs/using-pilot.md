@@ -24,7 +24,7 @@ New web chats start with the first line of your message or an attachment name. A
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
-**Needs attention** at the top of the sidebar gathers what happened while you were away: chats that **need approval**, **have a question** for you, **failed** or have a **new reply**, including replies to routines. The number in the browser tab’s title counts them, and on a phone a dot on the menu button points them out. A dot beside a chat’s title marks one that is still working.
+**Needs attention** at the top of the sidebar gathers what happened while you were away: chats that **need approval**, **have a question** for you, **failed** or have a **new reply**, including replies to routines and routines that could not start. The number in the browser tab’s title counts them, and on a phone a dot on the menu button points them out. A dot beside a chat’s title marks one that is still working.
 
 Pilot keeps this list on the server, so it is the same on every device. A reply counts as read once its end has been on your screen. One that arrives in a background tab, or below the part of the chat you are reading, stays in the list. Choose **Mark all read** to clear the replies and failures without opening them. Approvals and questions stay until you deal with them. Replies you get in Telegram and replies you stop yourself never enter the list.
 
@@ -83,7 +83,7 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
-Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why.
+Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why and appears under **Needs attention**.
 
 Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 

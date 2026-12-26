@@ -3,6 +3,7 @@ import type { Context } from '@earendil-works/pi-ai';
 import { defineExtension } from '@earendil-works/pi-durable';
 import { expect, it, vi } from 'vitest';
 import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import * as routineSchedule from '../src/routine-schedule.ts';
 import { onceIn, runtimeFixture } from './runtime-fixture.ts';
 
 const { open } = runtimeFixture({ delegationEnabled: false });
@@ -75,4 +76,54 @@ it('keeps an open question and an unfinished reply when a routine cannot start',
   expect((await settled(runtime, id)).messages.at(-1)).toMatchObject({ text: 'Whole.' });
   // Resume quotes the text that the failed reply had reached.
   expect(JSON.stringify(mockResponse.mock.calls.at(-1)![0].messages)).toContain('Half');
+});
+
+it('lists the chat as failed, and repeats a failure only after the owner has seen it', async () => {
+  const { runtime, machine } = await workspace({ mockResponse: () => fauxAssistantMessage('OK') });
+  const { id } = await runtime.create({ title: 'Trains', location: 'local' });
+  const unread = async () => (await runtime.activity()).unread.map(({ messageId, failed }) => ({ messageId, failed }));
+  const lines = async () => (await runtime.get(id)).messages.filter(message => message.role === 'system').length;
+  machine.online = false;
+  const first = await due(runtime, id, 'Morning');
+  expect(await runtime.activity()).toMatchObject({ unread: [{ id, title: 'Trains', messageId: first.messageId, failed: true }] });
+
+  const again = await due(runtime, id, 'Morning');
+  expect(again.scheduledAt).toBeGreaterThan(first.scheduledAt);
+  expect(again.messageId).toBe(first.messageId);
+  await due(runtime, id, 'Evening');
+  expect(await lines()).toBe(2);
+  // Another routine's failure came later, so this one is still unread.
+  expect((await due(runtime, id, 'Morning')).messageId).toBe(first.messageId);
+  expect(await lines()).toBe(2);
+
+  await runtime.read([{ id, messageId: (await runtime.get(id)).messages.at(-1)!.id }]);
+  expect(await unread()).toEqual([]);
+  const next = await due(runtime, id, 'Morning');
+  expect(await lines()).toBe(3);
+  expect(await unread()).toEqual([{ messageId: next.messageId, failed: true }]);
+
+  // A reply replaces the failure. The next failure then stands on its own.
+  await runtime.submit(id, 'Hello', 'hello');
+  const reply = (await settled(runtime, id)).messages.at(-1)!;
+  expect(await unread()).toEqual([{ messageId: reply.id }]);
+  expect((await due(runtime, id, 'Morning')).messageId).toBe(next.messageId);
+  expect(await unread()).toEqual([{ messageId: reply.id, failed: true }]);
+  await runtime.configureSummary(id, { archived: true });
+  expect(await unread()).toEqual([]);
+});
+
+it('leaves a reply that is still running to report its own result', async () => {
+  const release = Promise.withResolvers<void>();
+  const { runtime } = await workspace({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Done.'); } });
+  const { id } = await runtime.create({ title: 'Trains', location: 'local' });
+  await runtime.submit(id, 'Work', 'work');
+  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
+  expect(await due(runtime, id, 'Morning')).toMatchObject({ status: 'failed', reason: 'Pilot could not send this prompt.' });
+  expect((await runtime.activity()).unread).toEqual([]);
+  release.resolve();
+  const { messages } = await settled(runtime, id);
+  expect(messages.map(message => message.role)).toEqual(['user', 'system', 'assistant']);
+  const { unread } = await runtime.activity();
+  expect(unread).toMatchObject([{ id, messageId: messages.at(-1)!.id }]);
+  expect(unread[0]).not.toHaveProperty('failed');
 });

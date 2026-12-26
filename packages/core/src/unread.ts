@@ -19,6 +19,21 @@ export async function expectResult(tx: Tx, id: ConversationId) {
   state.chats = [...state.chats.filter(item => item.id !== id).slice(1 - unreadLimit), { id }];
 }
 
+/** Whether the owner has yet to see an entry that was part of a result. */
+export async function isUnread(tx: Tx, id: ConversationId, entry: EntryId) {
+  return (await tx.doc(UnreadResults)).chats.some(item => item.id === id && item.entry !== undefined && item.entry >= entry);
+}
+
+/** Add a failure that has no run to report it. */
+export async function addFailure(tx: Tx, id: ConversationId, entry: EntryId) {
+  const state = await tx.doc(UnreadResults);
+  const item = state.chats.find(item => item.id === id);
+  // The result of a run that is still going ends after this entry, so it covers the failure.
+  if (item && item.entry === undefined && (await tx.doc(LiveDoc, id)).run) return;
+  if (item?.entry !== undefined && item.entry >= entry) item.failed = true;
+  else state.chats = [...state.chats.filter(item => item.id !== id).slice(1 - unreadLimit), { id, entry, failed: true }];
+}
+
 async function lastMessage(tx: Tx, conversationId: ConversationId) {
   let cursor: Cursor | undefined;
   do {

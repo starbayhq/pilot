@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
+import { defineExtension } from '@earendil-works/pi-durable';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace, send } from './actions.ts';
@@ -79,7 +80,7 @@ test('gathers what happened while the owner was away, and clears it on every dev
     if (isMobile) await expect(badge).toHaveAccessibleDescription('3 other chats need attention');
     await openList(page, isMobile);
     // The page opened the latest chat, whose reply is now on screen.
-    const away = ['# Needs attention', 'Plan: Has a question', 'Broken: Reply failed', 'Report: New reply', '# Today', 'Notes', 'Quiet'];
+    const away = ['# Needs attention', 'Plan: Has a question', 'Broken: Failed', 'Report: New reply', '# Today', 'Notes', 'Quiet'];
     await expect.poll(() => outline(page)).toEqual(away);
     await expect(page).toHaveTitle('(3) Notes · Pilot');
 
@@ -93,7 +94,7 @@ test('gathers what happened while the owner was away, and clears it on every dev
     await expect(page.getByText('All done.', { exact: true })).toBeVisible();
     await expect(page).toHaveTitle('(2) Report · Pilot');
     await openList(page, isMobile);
-    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', 'Broken: Reply failed', '# Today', 'Notes', 'Report', 'Quiet']);
+    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', 'Broken: Failed', '# Today', 'Notes', 'Report', 'Quiet']);
     await expect.poll(async () => { await refresh(second); return outline(second); }).toEqual(await outline(page));
 
     // A failure is read once it was on screen. A question stays until it has an answer.
@@ -197,5 +198,37 @@ test('runs a routine now from its list', async ({ page, isMobile }) => {
       await dialog.getByRole('button', { name: 'View in chat' }).click();
       await expect(page.getByText('Two trains are late.', { exact: true })).toBeVisible();
     } finally { release.resolve(); }
+  });
+});
+
+test('lists a routine that could not start, and says why in its chat', async ({ page, isMobile }) => {
+  const machine = { online: true };
+  const tools = defineExtension({ name: 'test.workspace', tools: [] });
+  await withBrowserHost({ mockResponse: reply, extensions: [tools], workspaceApproval: { scope: 'machine', extensions: [tools.name], locations: {
+    settings: () => ({ revision: 1, enabled: ['ssh'], defaultLocation: 'ssh', defaultYolo: false, locations: [{ id: 'ssh' }] }),
+    binding: id => id === 'ssh' && machine.online ? { scope: 'machine' } : undefined,
+    save: async () => { throw new Error('Unexpected settings write.'); }
+  } } }, async host => {
+    await openWorkspace(page, host);
+    const headers = { Origin: new URL(host.url).origin };
+    const create = async (title: string) => (await (await page.request.post(host.url + 'api/v1/conversations',
+      { headers, data: { title, location: 'ssh' } })).json()).id as string;
+    const trains = await create('Trains');
+    const other = await create('Other');
+    machine.online = false;
+    await page.goto(host.url + 'chats/' + other);
+    await expect(page.getByRole('heading', { level: 1, name: 'Other' })).toBeVisible();
+    await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: {
+      name: 'Morning', prompt: 'Check the trains.',
+      schedule: { kind: 'once', timezone: 'UTC', localTime: new Date(Date.now() + 500).toISOString().slice(0, -1) } } })).toBeOK();
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
+    await list(page).getByRole('link', { name: /^Trains/ }).click();
+    const line = page.locator('.transcript article').filter({ hasText: 'Routine “Morning” could not start. The original routine workspace is unavailable.' });
+    await expect(line).toBeVisible();
+    await expect(line.locator('time')).toHaveText(/\d/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await openList(page, isMobile);
+    await expect.poll(() => outline(page)).toEqual(['# Today', 'Other', 'Trains']);
   });
 });
