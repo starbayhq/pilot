@@ -86,11 +86,8 @@ export type Metadata = WorkspacePin & {
   closeoutRun?: TaskId;
   /** A failed summary that is worth repeating, because the model or its thinking level has changed since. */
   retrySummary?: TaskId;
-  /**
-   * The newest message about a routine that could not start, and the last entry before it that is not one. The owner has
-   * seen such messages up to `read`. A routine repeats its message only after that.
-   */
-  startFailure?: { read: number; entry: EntryId; after: EntryId | 0 };
+  /** The newest message about a routine that could not start, and the last entry before it that is not one. */
+  startFailure?: { entry: EntryId; after: EntryId | 0 };
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since. */
   steers?: Steer[];
 };

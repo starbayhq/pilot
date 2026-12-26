@@ -73,17 +73,17 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   expect(again.scheduledAt).toBeGreaterThan(first.scheduledAt);
   expect(again.messageId).toBe(first.messageId);
   const evening = await due(runtime, id, 'Evening');
+  // Another device had a place between the two on screen, and one below them.
+  await runtime.read([{ id, messageId: parseInt(first.messageId!, 10) + 1 + '.0' }, { id, messageId: '999999.0' }]);
   expect((await due(runtime, id, 'Morning')).messageId).toBe(first.messageId);
   expect(await lines(runtime, id)).toBe(2);
-  // Another device had only the first failure on screen, and then a place below both.
-  await runtime.read([{ id, messageId: first.messageId! }, { id, messageId: '999999.0' }]);
+  await runtime.read([{ id, messageId: first.messageId! }]);
   expect((await due(runtime, id, 'Evening')).messageId).toBe(evening.messageId);
   const second = await due(runtime, id, 'Morning');
   expect(await lines(runtime, id)).toBe(3);
-  expect(await unread(runtime)).toEqual([{ messageId: second.messageId, failures: [second.messageId] }]);
+  expect(await unread(runtime)).toEqual([{ messageId: second.messageId, failures: [evening.messageId, second.messageId] }]);
 
-  // A failure that was read stays read when another routine fails.
-  await runtime.read([{ id, messageId: second.messageId! }]);
+  await runtime.read([evening, second].map(({ messageId }) => ({ id, messageId: messageId! })));
   expect(await unread(runtime)).toEqual([]);
   await due(runtime, id, 'Evening');
   expect((await due(runtime, id, 'Morning')).messageId).toBe(await tail(runtime, id));

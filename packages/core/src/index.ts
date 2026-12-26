@@ -807,14 +807,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
    * reply `responseId`, which was still running then. A failure counts only if its own message is among them.
    */
   async function read(chats: readonly { id: string; messageId: string; responseId?: string }[]) {
-    const marks: ReadMark[] = [];
-    for (const [chat, places] of Map.groupBy(chats, item => item.id)) {
-      const id = Number(chat) as ConversationId;
-      // A transaction would create the document of a chat that does not exist.
-      if (await harness.snapshot(Chat, id, context)) marks.push({ id, places: places.map(({ messageId, responseId }) =>
-        ({ upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) })) });
-    }
-    if (marks.length) await harness.commit(tx => markRead(tx, marks), context);
+    const marks = [...Map.groupBy(chats, item => item.id)].map(([id, places]): ReadMark => ({ id: Number(id) as ConversationId,
+      places: places.map(({ messageId, responseId }) => ({ upTo: parseInt(messageId, 10), ...(responseId && { replying: Number(responseId) }) })) }));
+    await harness.commit(tx => markRead(tx, marks), context);
   }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
