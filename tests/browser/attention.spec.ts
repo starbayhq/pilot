@@ -17,6 +17,7 @@ async function reply(ctx: Context) {
     return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' });
   }
   if (text.endsWith('Fail')) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+  if (text.endsWith('Cut')) return fauxAssistantMessage('Two trains', { stopReason: 'length' });
   return fauxAssistantMessage(text.endsWith('Long') ? long : 'All done.');
 }
 
@@ -282,9 +283,10 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     const { activity } = device(page, host);
     const [failure] = (await activity()).unread;
     machine.online = true;
-    await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: {
-      name: 'Evening', prompt: 'Long', schedule: soon() } })).toBeOK();
-    await expect.poll(async () => (await activity()).unread.some(row => row.messageId !== failure.messageId)).toBe(true);
+    for (const [name, prompt, schedule] of [['Noon', 'Cut', soon()], ['Evening', 'Long', soon(900)]] as const) {
+      await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: { name, prompt, schedule } })).toBeOK();
+    }
+    await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${trains}`)).json()).messages.at(-1).text).toContain('Line 80');
     await page.goto(`${host.url}chats/${trains}#message-${failure.messageId}`);
     const line = page.locator('.transcript article').filter({ hasText: 'Routine “Morning” could not start. The original routine workspace is unavailable.' });
     await expect(line).toBeVisible();

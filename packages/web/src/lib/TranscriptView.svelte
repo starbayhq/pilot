@@ -13,7 +13,7 @@
   let { transcript, assistantName = 'Pilot', userName = 'You', anchor = false,
     waitingFor = 'response', connected, delegateActivity, gap, seam, seamAfter }: {
     transcript: Transcript; gap?: Snippet;
-    /** Rendered below the row that shows the message `seamAfter`, and below each routine that could not start. */
+    /** Rendered below the row that shows the message `seamAfter`, and below each other one that says what went wrong. */
     seam?: Snippet<[string]>; seamAfter?: string;
     assistantName?: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
     delegateActivity?: Snippet<[Delegation, boolean, string?]>;
@@ -70,7 +70,7 @@
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
   {/if}
-  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if row.role === 'system' && row.failed}{@render seam?.(row.id)}{/if}
+  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if (row.role === 'system' || row.role === 'assistant') && row.id && (row.failed || row.outputLimited)}{@render seam?.(row.id)}{/if}
 {/each}
 {#if snapshot}
   {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
