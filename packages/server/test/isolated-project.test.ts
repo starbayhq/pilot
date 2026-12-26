@@ -22,7 +22,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-it('installs the enabled Docker tools behind the approval gate, which exempts read', async () => {
+it('installs the enabled Docker tools behind the approval gate, which exempts reading and searching', async () => {
   const project = await loadWorkspaceLocations({ dataDir: root, enabledExtensions, projectShell: { ...projectShell, allow_git_clone: true } });
   expect(project.workspaceApproval.locations.settings()).toMatchObject({ enabled: [], defaultLocation: null });
   expect(docker).not.toHaveBeenCalled();
@@ -36,6 +36,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
   const shell = vi.spyOn(NodeExecutionEnv.prototype, 'exec').mockResolvedValue({ ok: true, value: { exitCode: 0 } });
   const calls = [
     fauxToolCall('read', { path: 'notes.txt' }),
+    fauxToolCall('grep', { pattern: 'hello' }),
     fauxToolCall('bash', { command: 'npm test' }),
     fauxToolCall('edit', { path: 'notes.txt', edits: [{ oldText: 'hello', newText: 'bye' }] }),
     fauxToolCall('write', { path: 'notes.txt', content: 'bye\n' }),
@@ -64,8 +65,8 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
         asked.push(tool.name);
         const approve = tool.name === 'git_clone' && JSON.parse(tool.approval.arguments).directory === 'requested';
         if (approve) {
-          // Only the ungated read, and the look at the file that the write would replace, reached Docker before this approval.
-          expect(creates()).toHaveLength(2);
+          // Only the ungated read and search, and the look at the file that the write would replace, reached Docker before this approval.
+          expect(creates()).toHaveLength(3);
           expect(shell).not.toHaveBeenCalled();
         }
         await runtime.approveWorkspace(id, tool.approval.taskId, approve, tool.approval.park);
@@ -74,9 +75,9 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       const results = view.messages.filter(message => message.role === 'tool');
       expect(asked).toEqual(['bash', 'edit', 'write', 'git_clone', 'git_clone']);
       expect(results.map(({ name, failed }) => [name, failed]), results.map(result => result.text).join('\n'))
-        .toEqual([['read', false], ['bash', true], ['edit', true], ['write', true], ['git_clone', true], ['git_clone', false]]);
+        .toEqual([['read', false], ['grep', false], ['bash', true], ['edit', true], ['write', true], ['git_clone', true], ['git_clone', false]]);
       expect(results[0].text).toContain('hello');
-      expect(results.slice(1, -1).every(result => result.text.includes('denied'))).toBe(true);
+      expect(results.slice(2, -1).every(result => result.text.includes('denied'))).toBe(true);
       expect(results.at(-1)?.text).toContain('Cloned into /workspace/requested');
       expect(shell).toHaveBeenCalledTimes(1);
       expect(offered).toContain('git_clone');
