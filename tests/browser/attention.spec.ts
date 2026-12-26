@@ -127,7 +127,13 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     await other.say(id, 'Work');
     await expect(page.getByText('All done.', { exact: true })).toBeAttached();
     expect(await unread()).toBe(1);
-    await page.getByRole('button', { name: 'Latest message' }).click();
+    // Close to the end the chat follows new messages again, but the last lines are still out of sight. On a phone the
+    // button had a row of its own, and the chat moves to its end as it takes over that space.
+    await transcript.evaluate(element => { element.scrollTop = element.scrollHeight - element.clientHeight - 60; });
+    await expect(page.getByRole('button', { name: 'Latest message' })).toHaveCount(0);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    if (!isMobile) expect(await unread()).toBe(1);
+    await transcript.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await expect.poll(unread).toBe(0);
 
     // The same goes for a tab in the background and for a panel over the chat.
@@ -141,8 +147,53 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     expect(await unread()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(unread).toBe(0);
+    // Some dialogs, such as a file preview, belong to a part of the page and not to the app.
+    await page.evaluate(() => { document.body.append(document.createElement('dialog')); document.body.querySelector<HTMLDialogElement>(':scope > dialog')!.showModal(); });
+    await other.say(id, 'Work');
+    await expect(page.getByText('All done.', { exact: true })).toHaveCount(3);
+    await expect(page.getByText('All done.', { exact: true }).last()).toBeInViewport();
+    await refresh(page);
+    expect(await unread()).toBe(1);
+    await page.evaluate(() => { document.body.querySelector<HTMLDialogElement>(':scope > dialog')!.close(); });
+    await expect.poll(unread).toBe(0);
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Long']);
+  });
+});
+
+test('remembers a reply that was read before any poll listed it', async ({ page, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openWorkspace(page, host);
+    const other = device(page, host);
+    const report = await other.start('Report', 'Work');
+    await other.start('Notes', 'Work');
+    await page.goto(host.url + 'chats/' + report);
+    await expect.poll(async () => (await other.activity()).unread.length).toBe(1);
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Notes: New reply', '# Today', 'Report']);
+
+    // The page asks for nothing while another device finishes a reply here, and the reader only looks in for a moment.
+    await page.route('**/conversations/activity', route => route.abort());
+    await list(page).getByRole('link', { name: /^Notes/ }).click();
+    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+    await other.say(report, 'Work');
+    await openList(page, isMobile);
+    await list(page).getByRole('link', { name: /^Report/ }).click();
+    await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
+    await openList(page, isMobile);
+    await list(page).getByRole('link', { name: /^Notes/ }).click();
+    await expect(page.getByText('All done.', { exact: true })).toHaveCount(1);
+    await page.unroute('**/conversations/activity');
+    await refresh(page);
+    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+    await openList(page, isMobile);
+    await expect.poll(() => outline(page)).toEqual(['# Today', 'Notes', 'Report']);
+
+    // A server from before this list existed answers without it.
+    await other.say(report, 'Work');
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Report: New reply', '# Today', 'Notes']);
+    await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [] } }));
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Notes', 'Report']);
   });
 });
 

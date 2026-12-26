@@ -107,6 +107,8 @@ export class ChatWorkspace {
   #unread = $state.raw<ReadonlyMap<string, { messageId: string; mark: ChatMark }>>(new Map());
   // The last entry reported as read per chat. A poll that left before the report still lists it.
   #read = new Map<string, number>();
+  // The last entry per chat that was on screen here, whether or not a poll had listed a result by then.
+  #seen = new Map<string, number>();
   #places = new Map<string, MessageTarget>();
   hasUnread = $derived(this.#unread.size > 0);
   /** The chats that need the owner, most urgent first and then by the newest result. */
@@ -167,7 +169,7 @@ export class ChatWorkspace {
     const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
     return mark ?? this.#unread.get(id)?.mark;
   }
-  updateActivity({ waiting, asking, running, unread }: ConversationActivity) {
+  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity) {
     this.#polled = document.hidden;
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
@@ -178,7 +180,10 @@ export class ChatWorkspace {
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    const results = unread.filter(row => entryOf(row.messageId) > (this.#read.get(row.id) ?? 0));
+    const seenHere = (row: ReadMark) => entryOf(row.messageId) <= (this.#seen.get(row.id) ?? 0);
+    const late = unread.filter(seenHere).map(row => row.id);
+    if (late.length) this.#reportSeen(late);
+    const results = unread.filter(row => !seenHere(row) && entryOf(row.messageId) > (this.#read.get(row.id) ?? 0));
     for (const row of results) if (!this.byId.has(row.id)) this.remember(row);
     this.#unread = new Map(results.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]));
   }
@@ -186,11 +191,15 @@ export class ChatWorkspace {
   /** The end of the open chat is on screen. Report a result that ends there as read, so every device drops its mark. */
   seen(messageId: string) {
     const { active } = this;
+    this.#seen.set(active.id, Math.max(entryOf(messageId), this.#seen.get(active.id) ?? 0));
     const result = this.#unread.get(active.id);
     if (!active.replied && !(result && active.reached(result.messageId))) return;
     active.replied = false;
-    // Without a connection, the next poll lists the result again.
-    void this.#markRead([{ id: active.id, messageId }]).catch(() => {});
+    this.#reportSeen([active.id]);
+  }
+  /** The next poll that still lists a result seen here reports it again, for example after a lost connection. */
+  #reportSeen(ids: string[]) {
+    void this.#markRead(ids.map(id => ({ id, messageId: this.#seen.get(id) + '.0' }))).catch(() => {});
   }
   markAllRead() {
     return this.#markRead([...this.#unread].map(([id, { messageId }]) => ({ id, messageId }))).catch(this.report);

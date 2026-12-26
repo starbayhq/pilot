@@ -49,12 +49,21 @@
     });
   });
 
-  // A result counts as read once the reader is at its end. A reply that ends in a hidden page, or while the reader is
-  // further up, stays unread.
+  // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or
+  // below the part of the chat that the reader is at stays unread.
   let result = $derived(chat.snapshot && chat.snapshot.status !== 'running' ? chat.snapshot.messages.at(-1)?.id : undefined);
-  $effect(() => {
-    if (onScreen && owner.follow && result) workspace.seen(result);
-  });
+  let dialogsClosed = $state(0);
+  function watchEnd(end: HTMLElement) {
+    void dialogsClosed;
+    if (!onScreen || !result) return;
+    const seen = result;
+    // Each result gets a new observer, which first reports after layout. The margin is the space below the last message.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal')) workspace.seen(seen);
+    }, { root: end.parentElement, rootMargin: '0px 0px 15px' });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }
 
   owner.place = () => {
     if (owner.follow || !transcript) return;
@@ -235,6 +244,8 @@
   {#each child.artifacts ?? [] as artifact (artifact.id)}<WebArtifact {artifact}/>{/each}
 {/snippet}
 
+<svelte:document onclosecapture={() => dialogsClosed++}/>
+
 <div class="thread-area">
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
     bind:clientHeight={null, resizeTranscript} onscroll={event => {
@@ -264,6 +275,7 @@
           </article>
         {/if}
       </div>
+      <div {@attach watchEnd}></div>
     {/if}
   </div>
   {#if ready && !owner.follow}
