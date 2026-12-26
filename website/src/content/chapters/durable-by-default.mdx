@@ -133,7 +133,7 @@ If the host stays up and the *provider connection* drops, what the provider has 
 
 **OpenCode Go** needs a person at the controls. At startup, Pilot stops a recovered generation for that provider to avoid automatically repeating a request you may already have paid for. You can choose **Resume response** yourself. <Source file="packages/core/src/index.ts" />
 
-You can also resume after a stop, a time or turn limit, another failed run, or a reply that has no text or was cut short by the model’s output limit. When a run ended before any text or tool result, the button reads **Try again**. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+You can also resume after a stop, a time or turn limit, another failed run, or a reply that has no answer or was cut short by the model’s output limit. When a run ended before any text or tool result, the button reads **Try again**. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
 <Callout type="gotcha" title="Words on screen can be ahead of SQLite">
 

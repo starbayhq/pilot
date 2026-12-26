@@ -144,7 +144,7 @@ Look beside the model name for **reported** or **estimated**. After a straightfo
 
 Pi can make room by summarizing earlier messages. For that summary, Pilot keeps the beginning and end of long tool results, marks failures and includes citation links. If the history is longer than the selected model can take, Pilot shortens it first. <Source file="packages/core/src/turn-budget.ts" /> The transcript tells you when a summary runs in the background and when the reply is waiting for one. If the summary fails, open the context meter and look for **Last compaction failure**. That entry can outlast the task, including when a background summary failed and the answer finished successfully. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="tests/browser/run-status.spec.ts" />
 
-A summary replaces the older messages only in what the model receives. You can still read them in the chat and find them with a search. The model can look them up too. After the first summary it gets the `chat_history` tool, which finds the exact text of an earlier message in the same chat, such as a path or an error. <Source file="packages/core/src/chat-history.ts" />
+A summary replaces the older messages only in what the model receives. You can still read them in the chat and find them with a search. The model can look them up too. After the first summary it gets the `chat_history` tool, which finds the exact text of an earlier message in the same chat, such as a path or an error. If your request itself is too long to repeat beside the summary, the model learns where to look it up. <Source file="packages/core/src/chat-history.ts" />
 
 <Callout type="key" title="The meter measures space, and session stats measure work">
 
@@ -164,7 +164,7 @@ If the backward scan encounters a head change, edits, or an entry the fast path 
 
 `beforeSummarize()` shortens the history to fit the selected model, because the chat may have grown in a model with a larger window. If the last summary still hit an output or context limit, the same request would fail again. `beforeCompact()` then declines background summaries. When a reply is waiting for one, `historyExcerpt()` builds the summary from excerpts of the saved messages, without a model call. Changing the model or its thinking level lets Pilot ask a model again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/history-excerpt.ts" />
 
-`chat_history` takes a literal `query` or the ID of one entry. A search reads up to 2,000 entries from newest to oldest and returns up to five excerpts. Reading an entry returns up to 8,000 characters at a time. The tool sees only its own chat. <Source file="packages/core/src/chat-history.ts" />
+`chat_history` takes a literal `query` or the ID of one entry. A search reads up to 2,000 entries from newest to oldest and returns up to five excerpts. Reading an entry returns up to 8,000 characters at a time. An excerpt from a reply that was cut off or failed says that none of its tool calls ran. The tool sees only its own chat. <Source file="packages/core/src/chat-history.ts" />
 
 </DeepDive>
 

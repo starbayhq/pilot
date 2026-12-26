@@ -56,7 +56,7 @@ Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled
 
 <Callout type="key" title="The child has its own lifetime">
 
-**Stop response** ends the parent reply and reports any tasks still active. To stop an assignment, choose **Cancel** on its row. Completed work stays in place and background jobs keep running. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
+**Stop response** ends the parent reply and reports any tasks still active. To stop an assignment, choose **Cancel** on its row. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
 
 </Callout>
 
@@ -137,7 +137,7 @@ The button posts to `POST /api/v1/conversations/:id/delegations/:child/cancel`. 
 
 As the child publishes each artifact, Pilot saves a reference in the child’s `pilot.chat` record. The supervisor copies those references to the parent’s task record when the job ends, including after a failure or cancellation. The bytes stay in the publishing conversation. A later assignment can include earlier downloads again. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/core/src/workers.ts" />
 
-A status or wait result reads the child’s saved `AssistantEntry` when its input completed. It puts any missing citation links before the answer. If the model hit its output limit, the task is marked `failed` and the result includes a warning and the partial text. A last reply without text marks it `failed` too. The parent’s stream watches active children for approval changes even when no `wait_delegate` call is sleeping. This keeps a child’s approval reachable after the parent finishes its response. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
+A status or wait result reads the child’s saved `AssistantEntry` when its input completed. It puts the child’s artifacts and any missing citation links before the answer. If the model hit its output limit, the task is marked `failed` and the result includes a warning and the partial text. A last reply without an answer marks it `failed` too. The parent’s stream watches active children for approval changes even when no `wait_delegate` call is sleeping. This keeps a child’s approval reachable after the parent finishes its response. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 
