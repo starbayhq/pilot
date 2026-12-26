@@ -12,7 +12,7 @@ import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
-import { body, boundedText, compileRequest, expectedModel, uuid, workspaceRevision } from './request.ts';
+import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import type { Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
@@ -56,8 +56,6 @@ const startLogin = compileRequest(obj({ profile: opt(nullable(int({ minimum: 1, 
 const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
 const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
 const name = boundedText(1, 160, true);
-// Sent by a client that shows web access as off, so that a message never reaches a chat that has it on by then.
-const offline = opt(bool());
 const resumeRun = compileRequest(obj({ runId: taskId, expectedModel, offline }));
 const timezone = boundedText(1, 128, true);
 const answer = compileRequest(obj({

@@ -17,7 +17,7 @@ import { readAssistant } from './message-delivery.ts';
 import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
-import { Chat, RoutineFailure, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { addFailure, postResult } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
@@ -64,6 +64,8 @@ const serviceCondition = obj({
 const reference = { id: str({ format: 'uuid' }), revision: num({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 }) };
 const patchFields = { ...reference, name: opt(definitionFields.name), prompt: opt(definitionFields.prompt), schedule: opt(definitionFields.schedule) };
 const withCondition = obj({ ...patchFields, condition: opt(union([serviceCondition, lit(false)])) });
+/** What the client showed when the owner made a change. */
+type Expected = { expectedModel?: string; offline?: boolean };
 type Change = (state: RoutineState, archived: boolean, workspace: WorkspacePin, fromTool: boolean) => StoredRoutine | undefined;
 const output = (text: string) => ({ output: [{ type: 'text' as const, text }] });
 
@@ -341,30 +343,31 @@ export function createRoutines(options: {
     else state.alarm = { id: await arm(tx, conversationId, at), at };
   }
   /** Apply a change to the chat's routines, or to a copy that shows its result without saving it. */
-  async function applyTo(state: RoutineState, tx: Tx, id: ConversationId, apply: Change, fromTool: boolean, expectedModel?: string) {
+  async function applyTo(state: RoutineState, tx: Tx, id: ConversationId, apply: Change, fromTool: boolean, expected: Expected = {}) {
     const chat = await tx.doc(Chat, id);
-    const count = state.items.length;
+    const revisions = new Map(state.items.map(item => [item.id, item.revision]));
     const item = apply(state, chat.archived, fromTool && chat.routineWorkspace ? chat.routineWorkspace : chat, fromTool);
-    // A replay returns the original routine even after a model or workspace change.
+    // A replay returns the original routine even after a model, workspace or web access change.
+    if (item && revisions.get(item.id) !== item.revision) checkOffline(chat, expected.offline);
     if (item?.state === 'active') {
       const agent = await tx.doc(AgentDoc, id);
-      if (state.items.length > count) selectedModel(agent, expectedModel);
+      if (!revisions.has(item.id)) selectedModel(agent, expected.expectedModel);
       if (requiresInteractiveSession(agent.model?.provider)) throw new RuntimeError(409, 'Choose another model to schedule prompts.');
     }
     return item;
   }
-  async function changeIn(tx: Tx, id: ConversationId, apply: Change, fromTool = false, expectedModel?: string) {
+  async function changeIn(tx: Tx, id: ConversationId, apply: Change, fromTool = false, expected?: Expected) {
     const state = await tx.doc(Routines, id);
     const count = state.items.length;
-    const item = await applyTo(state, tx, id, apply, fromTool, expectedModel);
+    const item = await applyTo(state, tx, id, apply, fromTool, expected);
     if (!count && item?.state === 'active') revealControls(await tx.doc(AgentDoc, id), controls);
     const result = item && await present(tx, id, item);
     await rearm(tx, id, state);
     return result;
   }
-  async function change(chat: string, apply: Change, expectedModel?: string) {
+  async function change(chat: string, apply: Change, expected?: Expected) {
     const conv = await options.writable(chat);
-    return conv.commit(tx => changeIn(tx, conv.id, apply, false, expectedModel), context);
+    return conv.commit(tx => changeIn(tx, conv.id, apply, false, expected), context);
   }
   function checkActive(archived: boolean) {
     if (archived) throw new RuntimeError(409, 'Restore this chat before scheduling a prompt.');
@@ -569,26 +572,27 @@ export function createRoutines(options: {
       for (const item of state.items) pause(item);
       await rearm(tx, id, state);
     },
-    async create(chat: string, input: RoutineInput, id?: string, workspaceRevision?: number, expectedModel?: string) {
-      return (await change(chat, createChange(input, id, workspaceRevision), expectedModel))!;
+    async create(chat: string, input: RoutineInput, id?: string, workspaceRevision?: number, expected?: Expected) {
+      return (await change(chat, createChange(input, id, workspaceRevision), expected))!;
     },
     /** Replace a routine's definition. With `revision`, only the routine at that revision: an editor's copy that is not current is refused. */
-    async edit(chat: string, id: string, input: RoutineInput, revision?: number) {
-      return (await change(chat, editChange(id, revision, () => input)))!;
+    async edit(chat: string, id: string, input: RoutineInput, revision?: number, expected?: Expected) {
+      return (await change(chat, editChange(id, revision, () => input), expected))!;
     },
-    async setPaused(chat: string, id: string, paused: boolean, revision?: number) {
-      return (await change(chat, pauseChange(id, paused, revision)))!;
+    async setPaused(chat: string, id: string, paused: boolean, revision?: number, expected?: Expected) {
+      return (await change(chat, pauseChange(id, paused, revision), expected))!;
     },
     async remove(chat: string, id: string, revision?: number) {
       await change(chat, removeChange(id, revision));
     },
     /** Send the prompt now, as a scheduled run would, whatever the routine's state. Its schedule stays as it is. */
-    async run(chat: string, id: string, revision?: number) {
+    async run(chat: string, id: string, revision?: number, expected?: Expected) {
       const conv = await options.writable(chat);
       const ran = await options.exclusive(() => conv.commit(async tx => {
         const admit = options.prepare(conv);
         if (!admit) throw new RuntimeError(503, 'Pilot is shutting down.');
         const item = find(await tx.doc(Routines, conv.id), id, revision);
+        checkOffline(await tx.doc(Chat, conv.id), expected?.offline);
         const { condition, name, workspace } = item;
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();

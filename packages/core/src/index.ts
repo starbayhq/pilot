@@ -27,7 +27,7 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
-import { Chat, RoutineFailure, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
@@ -719,7 +719,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const signature = receipt && JSON.stringify({
         title: input.title, autoTitle: input.autoTitle || undefined, model: input.model, thinkingLevel: input.thinkingLevel,
         yolo: input.yolo ?? (defaultYolo ? null : false), project: input.project, location: input.location,
-        offline: input.offline || undefined
+        offline: input.offline
       });
       if (retry && receipt.input !== signature) {
         throw submissionConflict('Request ID was already used for another conversation.');
@@ -1222,10 +1222,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return model;
   }
   // Both manual and scheduled inputs use this admission transaction and the host's exclusive line.
-  // Another tab can have turned web access on since the sender wrote for a chat without it.
-  function checkOffline(meta: Metadata, offline?: boolean) {
-    if (offline && !meta.offline) throw submissionConflict('Web access is on in this chat again. Review it before sending.');
-  }
   async function admission(tx: Tx, conv: ConversationHandle, { expectedModel, offline }: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
     const meta = await tx.doc(Chat, conv.id);
     if (meta.archived) throw new RuntimeError(409, 'Restore this conversation before sending.');

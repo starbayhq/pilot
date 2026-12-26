@@ -25,6 +25,13 @@ export function checkWorkspaceRevision(meta: WorkspacePin, expected?: number) {
   }
 }
 
+/** Refuses what the owner sent while a client showed web access off, if another client has turned it on since. */
+export function checkOffline(meta: Metadata, expected?: boolean) {
+  if (expected && !meta.offline) {
+    throw new RuntimeError(409, 'Web access is on in this chat again. Review it and try again.', 'submission_conflict');
+  }
+}
+
 // Only the binding crosses a workspace change. Approval grants belong to the interactive chat.
 export function workspacePin({ location, project, projectScope, workspaceRevision }: WorkspacePin): WorkspacePin {
   return { ...(location && { location }), ...(project && { project }),

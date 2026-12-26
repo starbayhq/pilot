@@ -1,4 +1,4 @@
-import { compile, int, obj, opt, str, type JsonSchema, type Validator } from '@earendil-works/pi-schema';
+import { bool, compile, int, obj, opt, str, type JsonSchema, type Validator } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -27,6 +27,8 @@ export function boundedText(min: number, max: number, trim = false) {
 }
 
 export const expectedModel = opt(boundedText(1, 160, true));
+// Sent by a client that shows web access as off, so that nothing the owner writes there reaches a chat that has it on by then.
+export const offline = opt(bool());
 
 export function compileRequest<S extends JsonSchema>(schema: S) {
   return compile(schema, { formats: requestFormats });

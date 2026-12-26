@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { nextOccurrence, RuntimeError, type PilotRuntime } from '@starbayhq/pilot-core';
 import { messageLimit, serviceNamePattern, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
 import { bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
-import { body, boundedText, compileRequest, expectedModel, uuid, workspaceRevision } from './request.ts';
+import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 
 const timezone = boundedText(1, 128, true);
 const scheduleFields = union([
@@ -14,11 +14,11 @@ const routine = {
   name: boundedText(1, 160, true), prompt: boundedText(1, messageLimit), schedule: scheduleFields,
   condition: opt(obj({ kind: lit('service'), name: str({ pattern: serviceNamePattern.source }), scope: opt(oneOf(['system', 'user'])) }))
 };
-const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceRevision, expectedModel }));
+const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceRevision, expectedModel, offline }));
 const revision = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
-const replaceRoutine = compileRequest(obj({ ...routine, revision }));
-const pause = compileRequest(obj({ paused: bool(), revision }));
-const runNow = compileRequest(obj({ revision }));
+const replaceRoutine = compileRequest(obj({ ...routine, revision, offline }));
+const pause = compileRequest(obj({ paused: bool(), revision, offline }));
+const runNow = compileRequest(obj({ revision, offline }));
 
 function trimSchedule(input: RoutineSchedule): RoutineSchedule {
   const timezone = input.timezone.trim();
@@ -37,20 +37,20 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   const routines = api.basePath('/conversations/:id/routines');
   routines.get('/', async c => c.json(await runtime.routines.list(c.req.param('id'))));
   routines.post('/', async c => {
-    const { id, schedule, workspaceRevision, expectedModel, ...input } = await body(c, createRoutine);
-    return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision, expectedModel), 201);
+    const { id, schedule, workspaceRevision, expectedModel, offline, ...input } = await body(c, createRoutine);
+    return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision, { expectedModel, offline }), 201);
   });
   routines.put('/:routine', async c => {
-    const { revision, schedule, ...input } = await body(c, replaceRoutine);
-    return c.json(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) }, revision));
+    const { revision, offline, schedule, ...input } = await body(c, replaceRoutine);
+    return c.json(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) }, revision, { offline }));
   });
   routines.patch('/:routine', async c => {
-    const { paused, revision } = await body(c, pause);
-    return c.json(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision));
+    const { paused, revision, offline } = await body(c, pause);
+    return c.json(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision, { offline }));
   });
   routines.post('/:routine/run', async c => {
-    const { revision } = await body(c, runNow);
-    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision), 202);
+    const { revision, offline } = await body(c, runNow);
+    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision, { offline }), 202);
   });
   routines.delete('/:routine', async c => {
     const value = c.req.query('revision');

@@ -124,6 +124,16 @@ it('changes web access only between replies and delegated tasks, and keeps it ac
   await expect(runtime.submit(id, 'private', 'private', { offline: true })).rejects.toMatchObject(refused);
   await expect(runtime.resume(id, resumableRunId!, { offline: true })).rejects.toMatchObject(refused);
   await runtime.configure(id, { offline: true });
+  const input = { name: 'Later', prompt: 'private', schedule: onceIn(3600_000) }, key = crypto.randomUUID(), offline = { offline: true };
+  const routine = await runtime.routines.create(id, input, key, undefined, offline);
+  await runtime.configure(id, { offline: false });
+  const { routines } = runtime;
+  expect(await routines.create(id, input, key, undefined, offline)).toEqual(routine);
+  for (const change of [
+    () => routines.create(id, input, undefined, undefined, offline), () => routines.edit(id, key, { ...input, prompt: 'More' }, 1, offline),
+    () => routines.run(id, key, 1, offline)
+  ]) await expect(change()).rejects.toMatchObject(refused);
+  await runtime.configure(id, { offline: true });
   await expect(runtime.submit(id, '', 'file', { attachments: ['pdf'], async prepare() {
     await runtime.configure(id, { offline: false });
     return [{ id: 'pdf', name: 'Private.pdf', mimeType: 'application/pdf', parts: [{ type: 'text', text: 'Private' }] }];
