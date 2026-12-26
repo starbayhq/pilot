@@ -24,6 +24,8 @@ New web chats start with the first line of your message or an attachment name. A
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
+The sidebar marks chats that **need approval**, **have a question** for you or have a **new reply**. A dot marks a chat that is still working. The number in the browser tab’s title counts the chats waiting for an approval or an answer.
+
 When two chats share a title, a short date or time appears beside each one. Hover over the title, focus the link with the keyboard or open **Chat options** to see the full creation time.
 
 Drag the sidebar’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
@@ -32,27 +34,27 @@ The browser supports streaming Markdown, stop, token usage, and conversation ren
 
 To return to a message, select its timestamp and choose **Copy message link**. Opening the link highlights the message and loads nearby replies. In a long chat, choose **Load messages in between** to keep reading toward the latest reply. Anyone opening the link needs access to the same Pilot instance.
 
-Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send reply is lost, check the chat and press **Send** to retry. Signing out clears the tab’s drafts.
+Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send reply is lost, check the chat and press **Send** to retry. **Sign out** clears the tab’s drafts. If your session ends by itself, sign in again in the same tab to find them.
 
 Click the context meter beside Send to see how much of the selected model’s window the conversation occupies. Choose **Session stats** or enter `/session` in the composer for the full report. It shows the shared SQLite file and conversation ID, lifetime message and tool counts, per-model token usage, and estimated cost at API prices. Token counts and estimated costs exclude automatic chat titles. The cache re-billing estimate shows how much of that cost Pilot attributes to repeated input after a cache miss.
 
-You can also ask Pilot a question by sending a private text message to your Telegram bot. Pilot replies in the DM and keeps the conversation in a regular web chat named **Telegram**. [Set up Telegram DMs](server.md#telegram-direct-messages)
+You can also ask Pilot a question by sending a private text message to your Telegram bot. Pilot replies in the DM and keeps the conversation in a regular web chat named **Telegram**. The bot also tells you when a chat has waited a minute for your approval or answer. [Set up Telegram DMs](server.md#telegram-direct-messages)
 
 ## Replies
 
 When the assistant needs a detail, choose an option or write your own answer above the message box. Use **Back** to review, then **Send answer**. **Skip** folds the questions without sending anything. Your message draft and files stay separate.
 
-To steer a reply in progress, type a correction and press **Enter** or use **Steer**. Queued text appears above the composer. Use **Copy** to keep the full text or **×** to remove it from the queue. Pilot reads the remaining messages after the current round of tools or, if the final answer is streaming, starts a follow-up automatically. **Stop response** discards any guidance still queued.
+To steer a reply in progress, type a correction and press **Enter** or use **Steer**. Queued text appears above the composer. Use **Copy** to keep the full text or **×** to remove it from the queue. Pilot reads the remaining messages after the current round of tools or, if the final answer is streaming, starts a follow-up automatically. **Stop response** discards any guidance still queued. If the reply fails first, the guidance stays above the composer as **Not delivered**. **Resume response** sends it along, or you can copy or remove it.
 
 Use delegation for small independent tasks: Pilot can start several child agents, continue its own work, and collect their results. Children receive an explicit assignment and inherit the parent’s model, thinking level, allowed tools, and selected workspace. Their status and approval requests appear in the parent chat. **Stop response** ends the parent reply and shows how many delegated tasks remain active. Choose **Cancel** on a task to stop its current assignment. This leaves background jobs running and preserves completed actions.
 
 Successful commands collapse to a single line with a check mark. Expand the row to read the full output and inspect **Arguments**. In a code block, **Wrap long lines** changes how the code fits on screen. **Copy** keeps the original line breaks.
 
-Choose **Resume response** above the composer if you stop a reply, it hits a time, turn or output limit, or the provider disconnects after sending text. Pilot continues in the same chat using saved results and the end of the reply. Tool requests cut short by the model’s output limit are marked **not run**. Your unsent draft stays in the composer.
+Choose **Resume response** above the composer if you stop a reply, it hits a time, turn or output limit, or the provider fails. Pilot continues in the same chat using saved results and the end of the reply. If the model had not started to answer, the button reads **Try again** and repeats your message with its files. Tool requests cut short by the model’s output limit are marked **not run**. Your unsent draft stays in the composer.
 
 ## Files and images
 
-Use **Attach files**, drop a file on the composer, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. A text-only model receives selectable text labeled by page. An image-capable model also sees a rendering of each page, including scans, charts, and diagrams. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
+Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. A text-only model receives selectable text labeled by page. An image-capable model also sees a rendering of each page, including scans, charts, and diagrams. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
 Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Each PDF can have up to 12 pages and 32,768 characters of selectable text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
 
@@ -70,7 +72,7 @@ Pilot enables [Prompt Starters](../packages/web/src/extensions/prompt-starters/i
 
 ## Routines
 
-Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hacker News stories from the past 24 hours in this chat.” Pilot confirms the schedule and next run. It uses your browser’s timezone unless you specify another. You can also ask it to list, edit, pause, resume or delete routines in the current chat without a project workspace.
+Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hacker News stories from the past 24 hours in this chat.” A card shows the schedule and the whole prompt. Choose **Approve** to save the routine, and Pilot confirms the next run. It uses your browser’s timezone unless you specify another. You can also ask it to list, edit, pause, resume or delete routines in the current chat without a project workspace. Pilot asks again before it changes a prompt or schedule or resumes a routine, also in YOLO mode, because such a prompt runs later while nobody is watching. Listing, renaming, pausing and deleting need no approval. Routines that you create or edit yourself under **Routines** never ask.
 
 - **Schedule a message** by typing in an existing chat and selecting the calendar beside Send. Edit the suggested name and pick a date and time. Only text is scheduled. If you attach files, the original draft stays in the composer. The quick switcher also offers **Schedule message**. Enter `/schedule` for a blank prompt.
 - **Repeat a prompt** daily, on weekdays or with five-field cron. Open **Chat options → Routines → New routine** or enter `/routines`. Choose **Weekly** to pick one or more days. Check the timezone and expand **More runs** to see upcoming dates.
@@ -78,9 +80,9 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
-Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. Runs that reach their time limit show as failed.
+Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed.
 
-If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
+Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 
 To receive routine results in a Telegram channel, configure a bot and channel on the host. Each post includes the routine name, times in its saved timezone, and the final answer or failure reason. [Set up Telegram routine notifications](server.md#telegram-routine-notifications)
 
@@ -100,7 +102,7 @@ Public URL reading and fallback search (`pilot.public-web`) are also enabled by 
 
 ## Project access
 
-To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can then use projects under `<storage.data_dir>/projects/`. Commands run as the Pilot service user and can read that account’s files, including chats and the saved model login. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
+To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can then use projects under `<storage.data_dir>/projects/`. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
@@ -110,7 +112,9 @@ To switch during a conversation, finish or stop the reply and any delegated task
 
 Location settings persist across restarts. Every location stays off until you enable it in Settings. Changing the default leaves existing chats and their workers on their selected projects. Disabling the location cancels outstanding workspace actions. A detached Docker service keeps running on the machine that started it. [Deployment guide](deployment.md#configure-a-developer-workspace) · [Project tools and shells](server.md#project-tools-and-shells)
 
-File edits and shell commands ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
+File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
+
+YOLO covers the selected project workspace. Three kinds of action still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, and a read of service logs, which can contain secrets. Pilot can read the project’s visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 
@@ -137,4 +141,4 @@ Every conversation uses **Pilot**, one agent for research, writing, planning, co
 
 Pilot’s instructions live in the plain Markdown file `agents/chat.md`, configured by `[agent] instructions`. It receives the host’s enabled tools, including custom modules and MCP servers. Editing the file takes effect after restart; existing chats adopt the instructions and tools on their next message. Host configuration controls capabilities, workspace access requires setup, and command approvals still apply. Actions in another app require that app’s configured tool extension or MCP connection.
 
-Read-only host diagnostics are enabled by default. Ask “What’s taking the most RAM?” or check a service, local TCP listener, or recent service logs. Use `extensions.add` for extra tools and `extensions.disabled` for opt-outs without replacing the defaults. [Host diagnostics](server.md#configuration)
+Read-only host diagnostics are enabled by default. Ask “What’s taking the most RAM?” or check a service, local TCP listener, or recent service logs. Pilot asks for approval before it reads logs. Use `extensions.add` for extra tools and `extensions.disabled` for opt-outs without replacing the defaults. [Host diagnostics](server.md#configuration)

@@ -10,7 +10,7 @@ Choose locations in **Settings → Workspace**. All locations are off by default
 | --- | --- | --- |
 | Who runs a command? | Pilot starts Bash directly as the OS user running the chat service. | Pilot logs in as the configured development user and starts Bash there. That account can be on the same server or a separate machine. |
 | Where do I find my code and containers? | The project is an ordinary folder on the Pilot machine. For Docker projects, use that account’s Docker engine to see the containers and volumes. | The project folder, dependency caches, containers and volumes belong to the development account. Sign in there to inspect them. |
-| What can an approved command reach? | Files accessible to the Pilot service user, including its chat database and saved model login. Selecting a project sets the starting folder. | Files accessible to the development user, including its other projects. Keeping Pilot’s private files outside that account’s permissions separates chat data from builds. |
+| What can an approved command reach? | Files accessible to the Pilot service user, including its chat database, saved model login, API keys and tokens. Selecting a project sets the starting folder. | Files accessible to the development user, including its other projects. Keeping Pilot’s private files outside that account’s permissions separates chat data from builds. |
 | What does the operator maintain? | A writable projects folder and the tools needed for the work, such as Git and rootless Docker. Builds share the chat host’s CPU, memory and disk. | The same project tools, plus an SSH account, client key and verified host key. A separate account on the same host still shares its hardware. A second machine gives builds their own capacity. |
 
 ## A web app that keeps running
@@ -40,7 +40,7 @@ Default for new chats    [ This machine ▾ ]
                          [ Save changes ]
 ```
 
-- **This machine** shows the actual hostname, OS user and projects folder. The panel explains the consequence before enabling it. For the account in the example, it says “Commands run as pilot and can read this account’s files, including chats and the saved model login.”
+- **This machine** shows the actual hostname, OS user and projects folder. The panel explains the consequence before enabling it. For the account in the example, it says “Commands run as pilot and can read this account’s files, including chats, the saved model login, API keys and tokens.”
 - For first-time SSH setup, expand **Advanced**. Once configured, **SSH machine** appears in the main list with its login and remote projects folder. Enabling it checks the connection, pinned host key and folder before saving. An unsuccessful check keeps the previous selection and shows the reason.
 
 ### Starting a chat

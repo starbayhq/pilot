@@ -4,13 +4,13 @@
 
 The signed-in owner can enable persistent development locations once in **Settings → Workspace**. **This machine** runs commands directly as the Pilot service user. **SSH machine** runs commands under a configured development login. Either can download dependencies and start detached services on its own machine. All locations are off by default. [Local and SSH comparison](development-workspace-comparison.md)
 
-On this machine the project is an ordinary directory under `<storage.data_dir>/projects`. Bash has the service account’s access to files, including its chat database and saved model login. For SSH, the operator sets up a key, verified host and writable projects directory. Each machine provides its own toolchains, dependency caches and Docker engine. The working directory establishes where commands start. The OS account determines what they can access.
+On this machine the project is an ordinary directory under `<storage.data_dir>/projects`. Bash has the service account’s access to files, including its chat database, saved model login, API keys and tokens. For SSH, the operator sets up a key, verified host and writable projects directory. Each machine provides its own toolchains, dependency caches and Docker engine. The working directory establishes where commands start. The OS account determines what they can access.
 
 ## What belongs to a chat
 
 A new chat suggests `pilot-scratch` on first use and remembers the last selected project for each location in that browser. Before sending, the user can type a name or select an existing project. The first send creates the directory if needed and pins the chat to its identity. A delegated developer inherits that binding. Pilot refuses a replacement directory or account under the existing binding. A new chat or an explicit switch to another location establishes a fresh binding. Existing approvals apply only to the workspace identity and chat in which they were granted. Changing the default affects future chats. Disabling a location revokes workspace calls there and cancels pending approvals. Re-enabling it restores access for chats whose directory identity still matches. Selecting a project and granting automatic approval are separate decisions.
 
-An idle chat can change its location by explicit confirmation. Every switch advances the chat’s workspace revision and clears automatic approvals. A prior task cannot resume or accept follow-up work across that change. Existing routines retain the original binding and require manual approval for commands and edits. Project files remain in place.
+An idle chat can change its location by explicit confirmation. Every switch advances the chat’s workspace revision and clears automatic approvals. A prior task cannot resume or accept follow-up work across that change. Existing routines retain the original binding and require manual approval for commands, edits and hidden files. Project files remain in place.
 
 ## What keeps running
 

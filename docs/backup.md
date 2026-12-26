@@ -1,6 +1,6 @@
 # Back up and restore a local Pilot store
 
-Stop the Pilot host with Ctrl+C in its terminal or send SIGTERM to its process. Wait for the process to exit. Keep all hosts using the directory stopped for the entire backup. SQLite can store committed data in sidecar files.
+Stop the Pilot host with Ctrl+C in its terminal or send SIGTERM to its process. Wait for the process to exit, which can take up to 30 seconds while running work finishes. Keep all hosts using the directory stopped for the entire backup. SQLite can store committed data in sidecar files.
 
 From the project root, the following backs up the default data directory to a new private directory. Substitute your configured `storage.data_dir` if you changed it.
 

@@ -81,7 +81,7 @@ again at the next start. There is nothing to set up. On a Mac, set
 | Say this | What Pilot does |
 | --- | --- |
 | “What’s taking the most RAM?” | Looks at the machine it runs on. These checks only read. |
-| “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Confirms the schedule, then runs it on the server while your browser is closed. |
+| “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Shows you the schedule and prompt to approve, then runs it on the server while your browser is closed. |
 | “Check Caddy every five minutes and tell me when it goes down or comes back.” | Watches the service and calls the model only when something changes. |
 | “Where is this function called?” | Searches your project. It asks before every command, even a search, and before it edits a file. |
 | “Make me a tip calculator.” | Builds a small web page. Open it in a sandboxed preview, or download the HTML. |

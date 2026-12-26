@@ -42,7 +42,7 @@ For API-key models, set the model in `/etc/pilot/config.toml` and put the matchi
 
 ## Enable HTTPS and sign in
 
-On a fresh Caddy installation, install the supplied site configuration. If Caddy already serves `home.example.com`, add the `@pilot` matcher and its `handle` block to that site and keep the existing fallback. Serve only mutually trusted apps on the same origin. Browser code at other paths on `home.example.com` can make same-origin requests to Pilot.
+On a fresh Caddy installation, install the supplied site configuration. If Caddy already serves `home.example.com`, add the `@pilot` matcher and its `handle` block to that site and keep the existing fallback. Serve only mutually trusted apps on the same origin. Browser code at other paths on `home.example.com` can make same-origin requests to Pilot. A different port does not separate a service from Pilot either. Browsers ignore the port when they send a cookie, so a service on any port of `home.example.com` can receive Pilot’s session cookie. If you do not trust every service on that hostname with your Pilot session, give Pilot a hostname of its own.
 
 ```sh
 sudo install -m 0644 deploy/linux/Caddyfile /etc/caddy/Caddyfile
@@ -74,7 +74,7 @@ Open **Settings → Workspace** to choose the allowed locations and the default 
 
 ### Run projects on the Pilot host
 
-Sign in and enable **This machine**, then choose **Save changes**. Pilot starts Bash directly as its service account on Linux or macOS. The panel shows the actual user, host and projects directory. Approved commands, including package install scripts, have this account’s access to the chat database and saved model login. The bundled service writes local projects under `/var/lib/pilot/projects/`. With the default source checkout configuration the path is `data/projects/`. The default tools include `pilot.bash` and `pilot.coding`; if you use a strict `extensions.enabled` allowlist, include both there.
+Sign in and enable **This machine**, then choose **Save changes**. Pilot starts Bash directly as its service account on Linux or macOS. The panel shows the actual user, host and projects directory. Approved commands, including package install scripts, have this account’s access to the chat database, saved model login, and the API keys and tokens in Pilot’s configuration and environment, such as `/etc/pilot/environment` values that the service loads. The bundled service writes local projects under `/var/lib/pilot/projects/`. With the default source checkout configuration the path is `data/projects/`. The default tools include `pilot.bash` and `pilot.coding`; if you use a strict `extensions.enabled` allowlist, include both there.
 
 Pilot passes a limited set of service environment variables to both foreground commands and local background jobs. These include `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES`, `TZ`, `XDG_RUNTIME_DIR`, `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. Keep credentials out of those values. Set other build variables in the project or command. This limits accidental sharing of provider and connector keys. Commands still have the service account’s file access. Use a separate development account for untrusted builds.
 
@@ -190,7 +190,7 @@ allow_git_clone = true
 2. Open a new chat. The composer should show **Docker** as the workspace. If it shows anything else, click the workspace name, choose **Docker** and click **Use workspace**. Ask Pilot to run `pwd` and approve the command. The result should be `/workspace`.
 3. If the check fails, Settings shows the error. Restore the engine, image or volume, then retry there. If Docker is enabled but unavailable when Pilot starts, the service journal shows the reason too. If the packaged unit’s socket bind mount points to an obsolete socket after Docker restarts, restart the Pilot service to refresh that mount.
 
-When you want a repository, ask Pilot to clone the repository URL into a folder you name. With `allow_git_clone = true`, Pilot calls `git_clone` and the default approval card shows the URL and destination. Supply an HTTP(S) URL that the engine can reach without credentials. The tool returns `/workspace/<folder>` on success. Each checkout needs a new folder name. Only the Git fetch container gets network access and it mounts just a fresh staging directory. Bash and file tools remain offline. This requires Git in the image and Docker CLI and Engine 26 or newer for volume subpaths. [Docker volume subpaths](https://docs.docker.com/engine/storage/volumes/#mount-a-volume-subdirectory)
+When you want a repository, ask Pilot to clone the repository URL into a folder you name. With `allow_git_clone = true`, Pilot calls `git_clone` and the default approval card shows the URL and destination. Supply an HTTP(S) URL in plain ASCII that the engine can reach without credentials. The tool returns `/workspace/<folder>` on success. Each checkout needs a new folder name. Only the Git fetch container gets network access and it mounts just a fresh staging directory. Bash and file tools remain offline. This requires Git in the image and Docker CLI and Engine 26 or newer for volume subpaths. [Docker volume subpaths](https://docs.docker.com/engine/storage/volumes/#mount-a-volume-subdirectory)
 
 ## Update and back up
 
