@@ -98,6 +98,8 @@ export class QuestionDraft {
   index = $state(0);
   error = $state('');
   choices = $state<{ pick: number; text: string }[]>([]);
+  /** Web access was off while this form was open. If it is on by the time of the answer, that needs a second Send. */
+  offline = false;
   constructor(readonly id: string, readonly questions: UserQuestion[], readonly text: string) {
     this.choices = questions.map(() => ({ pick: -1, text: '' }));
   }
@@ -415,6 +417,8 @@ export class ChatWorkspace {
         // A routine hides the form only while it runs.
         else if (snapshot.status !== 'running') this.#questions.delete(id);
       }
+      const asked = this.#questions.get(id);
+      if (asked && snapshot.offline) asked.offline = true;
       this.remember(snapshot);
     };
     const bound = initial ?? this.byId.get(id);
@@ -511,6 +515,11 @@ export class ChatWorkspace {
   async answer(answers: QuestionReply['answers']) {
     const { question, active: { current } } = this;
     if (!question || !current || this.controlsDisabled) return;
+    if (question.offline && !this.runtime.offline) {
+      question.offline = false;
+      question.error = 'Web access is on in this chat again. Send again to use it.';
+      return;
+    }
     const { id } = current;
     const pending = new PendingSend(question.id);
     this.#outbox.set(id, pending);

@@ -840,14 +840,24 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await expect(page.getByText('I cannot search.', { exact: true })).toBeVisible();
     await expect(runtime).toHaveAccessibleName(/web access off/);
 
+    const chat = host.url + 'api/v1/' + new URL(page.url()).pathname.replace(/^\/chats/, 'conversations');
+    const setOffline = async (offline: boolean) =>
+      expect(await page.request.patch(chat, { headers: { Origin: new URL(host.url).origin }, data: { offline } })).toBeOK();
     // The server refuses each of these if another tab has turned web access on.
     const body = async (path: RegExp) => (await page.waitForRequest(path)).postDataJSON();
     let sent = body(/\/messages$/);
     await send(page, 'Ask me first.');
     expect(await sent).toMatchObject({ offline: true });
-    sent = body(/\/answers$/);
+    const answer = page.getByRole('button', { name: 'Send answer' });
     await page.getByRole('textbox', { name: 'Your answer' }).fill('Yes');
-    await page.getByRole('button', { name: 'Send answer' }).click();
+    await setOffline(false);
+    await expect(runtime).not.toHaveAccessibleName(/web access off/);
+    await answer.click();
+    await expect(page.getByText('Web access is on in this chat again.')).toBeVisible();
+    await setOffline(true);
+    await expect(runtime).toHaveAccessibleName(/web access off/);
+    sent = body(/\/answers$/);
+    await answer.click();
     expect(await sent).toMatchObject({ offline: true });
     await expect(page.getByText('I cannot search.', { exact: true })).toHaveCount(2);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Later');
@@ -855,9 +865,6 @@ test('turns web access off for one chat, and by default for new chats in its pro
     const dialog = page.getByRole('dialog', { name: 'Schedule message' });
     const save = dialog.getByRole('button', { name: 'Schedule message' });
     await expect(save).toBeVisible();
-    const chat = host.url + 'api/v1/' + new URL(page.url()).pathname.replace(/^\/chats/, 'conversations');
-    const setOffline = async (offline: boolean) =>
-      expect(await page.request.patch(chat, { headers: { Origin: new URL(host.url).origin }, data: { offline } })).toBeOK();
     await setOffline(false);
     await save.click();
     await expect(dialog.getByRole('alert')).toContainText('Web access is on in this chat again.');
