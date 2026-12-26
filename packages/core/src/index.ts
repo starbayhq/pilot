@@ -27,7 +27,7 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
-import { Chat, RoutineFailure, checkWorkspaceRevision, delegateParentId, isAside, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
@@ -551,7 +551,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   type Measurement = Awaited<ReturnType<typeof measureContext>>;
   const measurements = new Map<EntryId, Measurement>();
   async function contextMeasurement(conv: Conversation, { entries, before }: ConversationView, earlier: readonly EntryRecord[]) {
-    // A routine that could not start adds nothing to the context.
     const counted = [...earlier, ...entries].filter(entry => !RoutineFailure.is(entry));
     const tail = counted.at(-1);
     let measured = tail && measurements.get(tail.id);
@@ -562,13 +561,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     return measured;
   }
-  /** The page before a window that holds nothing but asides, oldest first. Every other window has what a snapshot needs. */
-  async function entriesBefore(conv: Conversation, entries: readonly EntryRecord[], known: readonly EntryRecord[] = []) {
-    const after = entries.every(isAside) && entries.findLast(entry => RoutineFailure.is(entry))?.data.after;
-    if (!after) return [];
-    if (known.at(-1)?.id === after) return known;
-    const page = await conv.commit(tx => tx.scanEntries({ conversationId: conv.id, maxEntryId: after }, transcriptPageSize), context);
-    return page.items.toReversed();
+  /**
+   * The entries that routines which could not start have pushed out of a window, oldest first. With them a snapshot tells
+   * the same about the chat as if those routines had left no message.
+   */
+  async function displacedEntries(conv: Conversation, { entries, before }: ConversationView) {
+    const failures = entries.filter(entry => RoutineFailure.is(entry)).length;
+    if (!failures || before === undefined) return [];
+    return conv.commit(tx => entriesWithoutFailures(tx, { conversationId: conv.id, maxEntryId: entries[0].id - 1 as EntryId }, failures), context);
   }
   function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests,
     transcript?: ChatMessage[], earlier?: readonly EntryRecord[]) {
@@ -640,9 +640,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               if (transcript && previousEntries?.every((entry, i) => entries[i] === entry)) {
                 transcript = transcript.concat(messages(entries.slice(previousEntries.length)));
               } else transcript = messages(entries);
+              // A window grows at its end. What lies before it changes only when it drops its oldest entries.
+              if (entries[0] !== previousEntries?.[0]) earlier = await displacedEntries(conv, current);
               previousEntries = entries;
               // A live watch can outlast the shared cache. Keep its counters with its entry window.
-              earlier = await entriesBefore(conv, entries, earlier);
               measured = await contextMeasurement(conv, current, earlier);
             }
             yield readSnapshot(metadata, current, measured, requests, transcript, earlier);
@@ -666,7 +667,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const children = activeDelegations(meta);
       const current = view.value;
       const requests = children.length ? await specialistRequests(children) : undefined;
-      const earlier = await entriesBefore(conv, current.entries);
+      const earlier = await displacedEntries(conv, current);
       return readSnapshot(meta, current, await contextMeasurement(conv, current, earlier), requests, undefined, earlier);
     } finally { await view.stop(); }
   }
@@ -1405,8 +1406,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');
         }
-        const minEntryId = live.runFailure?.first;
-        const { items } = await tx.scanEntries({ conversationId: conv.id, minEntryId, maxEntryId: (await latestEntry(tx, conv.id, minEntryId))?.id }, transcriptPageSize);
+        const items = await entriesWithoutFailures(tx, { conversationId: conv.id, minEntryId: live.runFailure?.first }, transcriptPageSize);
         const steers = undelivered(meta, live).filter(steer => !steer.lost).map(steer => steer.text);
         const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }) };
         const receipt = await place({ requestId, content: resumeInput(attempt.partial, steers), entry: { kind: ResumeMessage.kind, data } }, meta.routineWorkspace);

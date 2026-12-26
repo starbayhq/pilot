@@ -116,6 +116,16 @@ it('reconstructs every distinct JSON snapshot and preserves the exact full and c
   }
 });
 
+it('marks the frames that carry a question from before the page, which an older tab cannot show', async () => {
+  const pendingQuestion = { id: '1.0', role: 'tool' as const, text: '', questions: [{ question: 'Which format?', options: [] }] };
+  const steps: ConversationSnapshot[] = [first, { ...first, pendingQuestionId: '1.0', pendingQuestion }, { ...first, partial: 'Next' }];
+  const { request } = await host(async function* () { yield* steps; });
+  const result = frames(await (await request('/conversations/1/events?delta=1')).text());
+  expect(result.map(({ data }) => JSON.parse(data).version)).toEqual([1, 2, 1]);
+  const replica = conversationReplica(first.id);
+  expect(result.map(({ type, data }) => replica.receive(type, data))).toEqual(steps);
+});
+
 it('compresses only the first frame of a stream', async () => {
   const secret = 'private text '.repeat(400);
   const steps = Array.from({ length: 6 }, (_, i) => ({
@@ -350,7 +360,7 @@ it('reconnects the browser after invalid edits or resync and keeps unsupported v
     third.send('snapshot', { version: 1, snapshot: first });
     third.send('delta', { version: 1, revision: 1, edits: [['set', ['partial'], 'Resumed']] });
     expect(views.at(-1)?.partial).toBe('Resumed');
-    third.send('snapshot', { version: 2, snapshot: first });
+    third.send('snapshot', { version: 3, snapshot: first });
     expect(third.readyState).toBe(Source.CLOSED);
     expect(incompatible).toHaveBeenCalledOnce();
     stop.resync();

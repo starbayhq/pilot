@@ -162,7 +162,7 @@ export function conversationReplica(id: string) {
       try { frame = JSON.parse(data); }
       catch { return invalidShape(); }
       if (!object(frame) || !index(frame.version)) return invalidShape();
-      if (frame.version !== 1) return 'incompatible';
+      if (frame.version !== 1 && frame.version !== 2) return 'incompatible';
       if (type === 'resync') {
         snapshot = undefined;
         return 'resync';

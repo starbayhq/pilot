@@ -1,6 +1,8 @@
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import type { Context } from '@earendil-works/pi-ai';
-import { defineExtension } from '@earendil-works/pi-durable';
+import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { Harness, configure, defineExtension, type ConversationId } from '@earendil-works/pi-durable';
 import { expect, it, vi } from 'vitest';
 import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
@@ -158,6 +160,20 @@ it('keeps a failure from the middle of a reply, also if the owner stops that rep
   }
 });
 
+/** Let `count` one-off routines fail at once, so that they fill the end of the chat. */
+async function pileUp(runtime: PilotRuntime, machine: { online: boolean }, id: string, count = transcriptPageSize + 1) {
+  machine.online = false;
+  const schedule = onceIn(400);
+  const known = await runtime.routines.list(id);
+  await Promise.all(Array.from({ length: count }, (_, i) => known[i] ? runtime.routines.edit(id, known[i].id, { name: known[i].name, prompt: 'Check.', schedule })
+    : runtime.routines.create(id, { name: 'Routine ' + i, prompt: 'Check.', schedule })));
+  await vi.waitUntil(async () => (await runtime.routines.list(id)).every(item => item.state === 'finished'), { timeout: 8000 });
+  machine.online = true;
+  const state = await runtime.get(id);
+  expect(state.messages.slice(-count).every(message => message.role === 'system')).toBe(true);
+  return state;
+}
+
 it('keeps questions and Resume behind more failures than a page of the chat holds', async () => {
   const mockResponse = vi.fn()
     .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }))
@@ -165,23 +181,10 @@ it('keeps questions and Resume behind more failures than a page of the chat hold
     .mockReturnValueOnce(fauxAssistantMessage('Cut', { stopReason: 'length' }));
   const { runtime, machine } = await workspace({ mockResponse });
   const { id } = await runtime.create({ location: 'local' });
-  const names = Array.from({ length: transcriptPageSize + 1 }, (_, i) => 'Routine ' + i);
-  async function fail() {
-    machine.online = false;
-    const schedule = onceIn(400);
-    const known = await runtime.routines.list(id);
-    await Promise.all(names.map((name, i) => known.length ? runtime.routines.edit(id, known[i].id, { name: known[i].name, prompt: 'Check.', schedule })
-      : runtime.routines.create(id, { name, prompt: 'Check.', schedule })));
-    await vi.waitUntil(async () => (await runtime.routines.list(id)).every(item => item.state === 'finished'), { timeout: 8000 });
-    machine.online = true;
-    const state = await runtime.get(id);
-    expect(state.messages.every(message => message.role === 'system')).toBe(true);
-    return state;
-  }
   await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
   const asked = await settled(runtime, id);
   expect(asked).not.toHaveProperty('pendingQuestion');
-  expect(await fail()).toMatchObject({ pendingQuestionId: asked.pendingQuestionId,
+  expect(await pileUp(runtime, machine, id)).toMatchObject({ pendingQuestionId: asked.pendingQuestionId,
     pendingQuestion: { id: asked.pendingQuestionId, questions: [{ question: 'Which format?' }] } });
   expect((await runtime.activity()).asking).toMatchObject([{ id }]);
 
@@ -189,12 +192,53 @@ it('keeps questions and Resume behind more failures than a page of the chat hold
   const failed = await settled(runtime, id);
   expect(failed).toMatchObject({ status: 'failed', resumableRunId: expect.any(String) });
   expect(failed).not.toHaveProperty('unanswered');
-  const later = await fail();
+  const later = await pileUp(runtime, machine, id);
   expect(later).toMatchObject({ status: 'failed', resumableRunId: failed.resumableRunId });
   expect(later).not.toHaveProperty('unanswered');
 
   await runtime.resume(id, failed.resumableRunId!);
   const cut = await settled(runtime, id);
   expect(cut.messages.find(message => message.text.startsWith('Try again'))).toBeUndefined();
-  expect(await fail()).toMatchObject({ status: 'idle', resumableRunId: cut.resumableRunId });
+  expect(await pileUp(runtime, machine, id)).toMatchObject({ status: 'idle', resumableRunId: cut.resumableRunId });
+}, 30_000);
+
+it('tells the same about a failed reply when failures have pushed a part of it out of the page', async () => {
+  const mockResponse = vi.fn()
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('clock', {}), { stopReason: 'toolUse' }))
+    .mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' }))
+    .mockReturnValueOnce(fauxAssistantMessage('Whole.'));
+  const { runtime, machine } = await workspace({ mockResponse });
+  const { id } = await runtime.create({ location: 'local' });
+  await runtime.submit(id, 'What time is it?', 'time');
+  const failed = await settled(runtime, id);
+  expect(failed.messages.map(message => message.role)).toContain('tool');
+  expect(failed).toMatchObject({ status: 'failed', resumableRunId: expect.any(String) });
+  expect(failed).not.toHaveProperty('unanswered');
+  // One entry of the reply stays on the page, and it alone looks as if the model had done nothing.
+  const state = await pileUp(runtime, machine, id, transcriptPageSize - 1);
+  expect(state).toMatchObject({ resumableRunId: failed.resumableRunId, contextWindow: failed.contextWindow });
+  expect(state).not.toHaveProperty('unanswered');
+  await runtime.resume(id, failed.resumableRunId!);
+  const { messages } = await settled(runtime, id);
+  expect(messages.at(-1)).toMatchObject({ text: 'Whole.' });
+  expect(messages.at(-2)!.text).toMatch(/^Resume/);
+}, 30_000);
+
+it('keeps the size of the context after a summary, however many routines fail', async () => {
+  const opened = vi.spyOn(Harness, 'open');
+  const { runtime, machine } = await workspace({ mockResponse: ({ messages }) => fauxAssistantMessage(
+    getCurrentSystemPrompt(messages).includes('context summarization assistant') ? 'Short.' : 'A long answer. '.repeat(40)) });
+  const harness: Harness = await opened.mock.results.at(-1)!.value;
+  opened.mockRestore();
+  const { id } = await runtime.create({ location: 'local' });
+  await runtime.submit(id, 'First', 'first');
+  await settled(runtime, id);
+  await harness.commit(tx => configure(tx, Number(id) as ConversationId, { compaction: { keepRecentTokens: 1, reserveTokens: 16384, backgroundTokens: 128000 } }), BACKGROUND_CONTEXT);
+  await runtime.submit(id, 'Second', 'second');
+  await settled(runtime, id);
+  const summarized = await vi.waitUntil(async () => {
+    const state = await runtime.get(id);
+    return !state.compactions && state.contextWindow.source === 'estimated' && state;
+  }, { timeout: 4000 });
+  expect((await pileUp(runtime, machine, id)).contextWindow).toEqual(summarized.contextWindow);
 }, 30_000);

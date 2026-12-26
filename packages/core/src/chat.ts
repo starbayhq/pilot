@@ -113,10 +113,10 @@ export async function delegateParentId(tx: Tx, id: ConversationId) {
 }
 
 /**
- * A scheduled prompt that could not start. The chat shows it, but the model never sees it. `after` is the entry that the
- * chat had reached before, past any earlier failures, so that however many of them pile up, one read finds it.
+ * A scheduled prompt that could not start. The chat shows it, but the model never sees it. `after` is the last entry
+ * before it that is not such a failure, or 0 if there is none. However many failures pile up, one read gets past them.
  */
-export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after?: EntryId }>('pilot.routine-failure');
+export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after?: EntryId | 0 }>('pilot.routine-failure');
 /**
  * Whether an entry can land between a reply and what the owner does with it. A background summary can finish after a
  * reply, and a routine can fail to start while a question or a stopped reply waits.
@@ -124,12 +124,32 @@ export const RoutineFailure = defineEntry<{ name: string; error: string; schedul
 export function isAside(entry: EntryRecord) {
   return CompactionEntry.is(entry) || RoutineFailure.is(entry);
 }
-export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId): Promise<EntryRecord | undefined> {
-  const query = { conversationId, minEntryId };
-  let page = await tx.scanEntries(query, 1);
-  while (page.next && CompactionEntry.is(page.items[0])) page = await tx.scanEntries(query, 1, page.next);
-  const [entry] = page.items;
-  if (!entry || !RoutineFailure.is(entry)) return entry;
-  const { after } = entry.data;
-  return after === undefined || after < (minEntryId ?? 0) ? undefined : tx.entry(after);
+/** The chat's newest entry that `wanted` accepts. It loads one entry at a time, since a prompt can hold images. */
+export async function findEntry(tx: Tx, conversationId: ConversationId, wanted: (entry: EntryRecord) => boolean, minEntryId?: EntryId) {
+  const latest = await tx.latestEntryId(conversationId);
+  let entry = latest === undefined ? undefined : await tx.entry(latest);
+  while (entry && entry.id >= (minEntryId ?? 0) && !wanted(entry)) {
+    const after = RoutineFailure.is(entry) ? entry.data.after : undefined;
+    if (after === 0) return;
+    entry = after ? await tx.entry(after)
+      : (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: entry.id - 1 as EntryId }, 1)).items[0];
+  }
+  return entry && entry.id >= (minEntryId ?? 0) ? entry : undefined;
+}
+export function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
+  return findEntry(tx, conversationId, entry => !isAside(entry), minEntryId);
+}
+/** The newest `count` entries in a range, oldest first, as if every routine had started. */
+export async function entriesWithoutFailures(tx: Tx, query: { conversationId: ConversationId; minEntryId?: EntryId; maxEntryId?: EntryId }, count: number) {
+  const found: EntryRecord[] = [];
+  let { maxEntryId } = query;
+  while (found.length < count) {
+    const { items, next } = await tx.scanEntries({ ...query, maxEntryId }, count - found.length);
+    const failure = items.find(entry => RoutineFailure.is(entry));
+    found.push(...failure ? items.slice(0, items.indexOf(failure)) : items);
+    if (!failure && !next) break;
+    maxEntryId = (failure ? failure.data.after ?? failure.id - 1 : items.at(-1)!.id - 1) as EntryId;
+    if (maxEntryId < (query.minEntryId ?? 1)) break;
+  }
+  return found.reverse();
 }

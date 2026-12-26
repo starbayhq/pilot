@@ -211,7 +211,7 @@ export function snapshot(
   meta: Metadata, view: ConversationView, contextWindow: ConversationSnapshot['contextWindow'], workspace: WorkspaceStatus,
   approvalRequest: (meta: Metadata, slot: ToolSlot) => WorkspaceApprovalRequest | undefined, requests?: SpecialistRequests,
   transcript = messages(view.entries), questionsEnabled = false,
-  /** The entries before the window if it holds nothing but asides. A question or a stopped reply can still wait there. */
+  /** The entries before the window that routines which could not start have pushed out of it. */
   earlier: readonly EntryRecord[] = []
 ): ConversationSnapshot {
   const live: LiveState = view.docs['pi.live'] ?? {};

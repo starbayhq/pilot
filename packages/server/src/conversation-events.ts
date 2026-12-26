@@ -68,6 +68,9 @@ function diff(before: unknown, after: unknown, edits: Edit[], path: Path = []) {
   edits.push(['set', path, after]);
 }
 
+/** A tab from before `pendingQuestion` would show no question at all. It asks for a reload when it meets version 2. */
+const version = ({ pendingQuestion }: ConversationSnapshot) => pendingQuestion ? 2 : 1;
+
 export function conversationEvents(
   runtime: PilotRuntime, session: (c: Context) => AbortSignal, shutdown?: AbortSignal
 ): Handler<{}, '/conversations/:id/events', {}, Promise<Response>> {
@@ -130,12 +133,12 @@ export function conversationEvents(
             diff(previous, current, edits);
             if (edits.length) {
               event = 'delta';
-              data = JSON.stringify({ version: 1, revision: ++revision, edits });
+              data = JSON.stringify({ version: version(current), revision: ++revision, edits });
             }
           } else {
             if (compact && previous?.messages === current.messages) event = 'update';
             const snapshot = event === 'update' ? { ...current, messages: undefined } : current;
-            data = JSON.stringify({ version: 1, snapshot });
+            data = JSON.stringify({ version: version(current), snapshot });
           }
           // JSON escapes CR and LF, so the frame fits on one SSE data line.
           if (data !== undefined) await send('event: ' + event + '\ndata: ' + data + '\n\n');
