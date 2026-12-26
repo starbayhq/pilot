@@ -47,7 +47,7 @@
   });
 </script>
 
-{#each rows as row, index (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
+{#each rows as row (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
   {#if row.role === 'live'}
     {#if delegateActivity}
       {#each delegations ?? [] as child (child.conversationId)}
@@ -70,7 +70,8 @@
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
   {/if}
-  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if (row.role === 'system' || row.role === 'assistant') && row.id && (row.role === 'system' ? row.failed : ['user', 'system', 'gap'].includes(rows[index + 1]?.role))}{@render seam?.(row.id)}{/if}
+  {const end = $derived(row === seamRow ? seamAfter : transcript.ends.get(row))}
+  {#if end}{@render seam?.(end)}{/if}
 {/each}
 {#if snapshot}
   {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}

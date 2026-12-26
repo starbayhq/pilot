@@ -21,6 +21,8 @@ it('keeps a tool round together when a routine fails to start in the middle of i
   show([...messages, { id: '5.0', role: 'tool', callId: 'b', name: 'read', text: 'contents' }]);
   expect(calls.map(call => transcript.activity(call))).toEqual([{ status: 'completed', output: 'up' }, { status: 'completed', output: 'contents' }]);
   expect(transcript.rows.map(row => row.role)).toEqual(['user', 'tools', 'system']);
+  // Whoever sees the group has seen the results in it.
+  expect([...transcript.ends.values()]).toEqual(['3.0', '4.0']);
 
   // A later round can use the same call IDs.
   show([...messages, { id: '6.0', role: 'user', text: 'Go on.' }, { id: '7.0', role: 'tool', callId: 'b', name: 'read', text: 'late' }]);

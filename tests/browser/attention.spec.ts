@@ -17,7 +17,8 @@ async function reply(ctx: Context) {
     return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' });
   }
   if (text.endsWith('Fail')) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
-  if (text.endsWith('Cut')) return fauxAssistantMessage('Two trains', { stopReason: 'length' });
+  // Pilot asks once for a shorter call.
+  if (/(Cut|in several steps if needed\.)$/.test(text)) return fauxAssistantMessage(fauxToolCall('clock', {}), { stopReason: 'length' });
   return fauxAssistantMessage(text.endsWith('Long') ? long : 'All done.');
 }
 

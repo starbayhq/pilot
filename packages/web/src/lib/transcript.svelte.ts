@@ -58,8 +58,12 @@ export class Transcript {
     const round = new Map<string, ToolCall>();
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
     const rows: Row[] = [];
+    // The rows that end a reply, or say why a routine could not start, with the last message that the reader has seen there.
+    const ends = new Map<Row, string>();
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
     for (const [i, message] of messages.entries()) {
+      const previous = messages[i - 1], last = rows.at(-1);
+      if (previous && last && (previous.role === 'system' ? previous.failed : !message || message.role === 'user' || message.role === 'system')) ends.set(last, previous.id);
       if (!message) {
         round.clear(); // Never associate calls and results across a gap.
         rows.push({ role: 'gap', id: 'gap' });
@@ -83,14 +87,15 @@ export class Transcript {
       const calls = message.role === 'assistant' && !message.artifact ? message.calls : undefined;
       if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
-        const previous = rows.at(-1);
-        if (previous?.role === 'tools') previous.calls.push(...calls);
+        const group = rows.at(-1);
+        if (group?.role === 'tools') group.calls.push(...calls);
         else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: [...calls] });
       }
     }
-    return { rows, results, round };
+    return { rows, results, round, ends };
   });
   get rows() { return this.#toolHistory.rows; }
+  get ends(): ReadonlyMap<unknown, string> { return this.#toolHistory.ends; }
   /** The newest loaded message that `wanted` accepts. The live window can start in the middle of a long run. */
   findLast(wanted: (message: ChatMessage) => boolean) {
     return this.#tail.findLast(wanted) ?? this.#excerpt?.messages.findLast(wanted);
