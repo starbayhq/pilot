@@ -25,6 +25,9 @@ it('keeps a tool round together when a routine fails to start in the middle of i
   expect([...transcript.ends.values()]).toEqual(['5.0', '4.0']);
 
   // A later round can use the same call IDs.
-  show([...messages, { id: '6.0', role: 'user', text: 'Go on.' }, { id: '7.0', role: 'tool', callId: 'b', name: 'read', text: 'late' }]);
+  show([...messages, { id: '6.0', role: 'assistant', text: '' }, { id: '7.0', role: 'system', notice: true, text: 'Finish.' },
+    { id: '8.0', role: 'user', text: 'Go on.' }, { id: '9.0', role: 'tool', callId: 'b', name: 'read', text: 'late' }]);
   expect(transcript.activity(calls[1])).toBeUndefined();
+  // Nor does the empty reply, which has no row.
+  expect([...transcript.ends.values()]).toEqual(['3.0', '4.0', '7.0', '9.0']);
 });

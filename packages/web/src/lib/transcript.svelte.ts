@@ -74,7 +74,10 @@ export class Transcript {
         shownIn = undefined;
         continue;
       }
-      if (superseded(message, messages[i + 1])) continue;
+      if (superseded(message, messages[i + 1])) {
+        shownIn = undefined;
+        continue;
+      }
       if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
         for (const call of message.calls ?? []) {
