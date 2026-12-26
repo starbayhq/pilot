@@ -181,7 +181,8 @@ export function routineReader(harness: Harness) {
   return { list, listAll };
 }
 
-export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'>, scheduledAt: number) => Promise<SubmissionId>;
+/** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */
+export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'>, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
 export function createRoutines(options: {
   enabled?: boolean;
   notifier?: RoutineNotifier;
@@ -575,17 +576,19 @@ export function createRoutines(options: {
     /** Send the prompt now, as a scheduled run would, whatever the routine's state. Its schedule stays as it is. */
     async run(chat: string, id: string, revision?: number) {
       const conv = await options.writable(chat);
-      await options.exclusive(() => conv.commit(async tx => {
+      const ran = await options.exclusive(() => conv.commit(async tx => {
         const admit = options.prepare(conv);
         if (!admit) throw new RuntimeError(503, 'Pilot is shutting down.');
         const item = find(await tx.doc(Routines, conv.id), id, revision);
         const { condition, name, workspace } = item;
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();
-        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace }, now) };
+        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace }, now, true) };
         await notify(tx, conv.id, item, item.lastRun, now);
+        return copyJson(item) as StoredRoutine;
       }, context));
-      return conv.commit(async tx => present(tx, conv.id, find(await tx.doc(Routines, conv.id), id)), context);
+      // Pi can read the new submission only in a later commit. Another device may have changed or deleted the routine by then.
+      return conv.commit(tx => present(tx, conv.id, ran), context);
     }
   };
 }

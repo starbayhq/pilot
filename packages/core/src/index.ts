@@ -1232,7 +1232,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   function prepareRoutineAdmission(conv: ConversationHandle): AdmitRoutine | null {
     if (closed || drain.stopping) return null;
-    return async (tx, item, scheduledAt) => {
+    return async (tx, item, scheduledAt, byOwner) => {
       const { place, meta } = await admission(tx, conv);
       const pin = item.workspace;
       // An unpinned standalone routine must never inherit a later workspace or its approvals.
@@ -1241,7 +1241,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
       const previousWorkspace = pin?.workspaceRevision === meta.workspaceRevision ? undefined : pin;
       return place({ content: item.prompt,
-        requestId: `routine:${item.id}:${scheduledAt}`,
+        requestId: `routine:${item.id}:${scheduledAt}${byOwner ? ':now' : ''}`,
         entry: { kind: RoutineMessage.kind, data: { routineId: item.id, name: item.name, scheduledAt,
           ...(previousWorkspace?.location && { workspaceName: workspaceName(previousWorkspace.location, previousWorkspace.project) }) } }
       }, previousWorkspace);

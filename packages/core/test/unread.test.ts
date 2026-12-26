@@ -156,6 +156,31 @@ it('keeps the newest hundred results', async () => {
   expect([titles[0], titles.at(-1)]).toEqual(['100', '1']);
 }, 30_000);
 
+it('returns the routine it ran, whatever another device does to it meanwhile', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
+  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
+  const [ran] = await Promise.all([runtime.routines.run(id, routine.id), runtime.routines.remove(id, routine.id)]);
+  expect(ran).toMatchObject({ id: routine.id, name: 'Morning', lastRun: { scheduledAt: expect.any(Number) } });
+  expect((await settled(runtime, id)).messages.map(message => message.text)).toEqual(['Check the trains.', 'Done.']);
+});
+
+it('runs a routine now in the very millisecond it is due, and once more on schedule', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  const at = Date.now() + 600;
+  const routine = await runtime.routines.create(id, { name: 'Once', prompt: 'Check the trains.',
+    schedule: { kind: 'once', timezone: 'UTC', localTime: new Date(at).toISOString().slice(0, -1) } });
+  const { now } = Date;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
+  const running = runtime.routines.run(id, routine.id);
+  await running.finally(() => clock.mockImplementation(now));
+  await vi.waitUntil(async () => (await runtime.routines.list(id))[0].state === 'finished', { timeout: 4000 });
+  expect((await settled(runtime, id)).messages.filter(message => message.role === 'user')).toHaveLength(2);
+  clock.mockRestore();
+});
+
 it('runs a routine now, in any state, without touching its schedule', async () => {
   const prompts: string[] = [];
   const release = Promise.withResolvers<void>();
