@@ -115,7 +115,7 @@ test('offers another try when a request fails before any text and names an empty
     // The attempt that Pilot repeated leaves no row of its own.
     await expect(page.getByText('Response incomplete.')).toHaveCount(1);
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByText('The model replied without text. Pilot asked it to finish.')).toBeVisible();
+    await expect(page.getByText('The model stopped before its answer. Pilot asked it to finish.')).toBeVisible();
     await expect(page.getByText('The model finished without a reply.')).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
     await expect(page.locator('article.user')).toHaveCount(2);

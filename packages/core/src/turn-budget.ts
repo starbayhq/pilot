@@ -186,8 +186,8 @@ function unfinishedNotice(reply: AssistantMessage): Notice | undefined {
   const [problem, notice] = cut
     ? ['Your last reply reached the output limit inside a tool call, so the call did not run. Make the call again with less content, in several steps if needed.',
       'The model’s tool call was cut off. Pilot asked it to send a shorter one.']
-    : ['Your last reply had no text. Finish the request and report the result, or say what stops you.',
-      'The model replied without text. Pilot asked it to finish.'];
+    : ['Your last reply had no answer. Finish the request and report the result, or say what stops you.',
+      'The model stopped before its answer. Pilot asked it to finish.'];
   return { type: 'text', notice, text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n' + problem };
 }
 

@@ -171,9 +171,13 @@ export function summary(id: ConversationId, meta: Metadata, agent: AgentState, w
     { model: selectedModel(agent), createdAt }, pinnedAt === undefined ? null : { pinnedAt });
 }
 
-/** A reply with nothing to read and no tool call, as some models send after their last tool result. */
+/**
+ * A reply without an answer and without a tool call, as some models send after their last tool result. OpenAI’s models
+ * mark a progress update, such as “I’ll check the totals”, as commentary.
+ */
 export function isEmptyReply({ content }: AssistantMessage) {
-  return !contentText(content).trim() && !content.some(block => block.type === 'toolCall');
+  return !content.some(block => block.type === 'toolCall'
+    || (block.type === 'text' && block.text.trim() && !block.textSignature?.includes('"phase":"commentary"')));
 }
 
 export function resumableTask(meta: Metadata, live: LiveState, last?: EntryRecord): { taskId: TaskId; partial?: AssistantMessage } | undefined {

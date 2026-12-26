@@ -15,7 +15,7 @@ export async function readAssistant(tx: Tx, answer: EntryId) {
   const assistant = entry?.model?.find(message => message.role === 'assistant');
   const cutoff = assistant?.stopReason === 'length' ? 'Response cut short at the model’s output limit.'
     + (assistant.content.some(block => block.type === 'toolCall') ? ' Pilot skipped the tool calls in this message.' : '')
-    : assistant && isEmptyReply(assistant) ? 'The response finished without text.' : undefined;
+    : assistant && isEmptyReply(assistant) ? 'The response finished without an answer.' : undefined;
   return { assistant, task: entry?.byTaskId, cutoff };
 }
 

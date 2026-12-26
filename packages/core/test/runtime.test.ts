@@ -530,10 +530,11 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
   expect((await runtime.history(id, Number.MAX_SAFE_INTEGER)).messages.slice(0, 4)).toEqual(limited.messages);
 });
 
-it.each(['empty', 'cut'])('asks the model once to finish a reply that is %s, without posing as the user', async kind => {
+it.each(['empty', 'cut', 'progress'])('asks the model once to finish a reply that is %s, without posing as the user', async kind => {
   const { extension, agent, calls } = workspaceTool();
   const requests: (readonly Message[])[] = [];
   const unfinished = kind === 'empty' ? fauxAssistantMessage([{ type: 'thinking', thinking: 'Everything is checked.' }])
+    : kind === 'progress' ? fauxAssistantMessage([{ type: 'text', text: 'I’ll check it.', textSignature: '{"v":1,"id":"msg_1","phase":"commentary"}' }])
     : fauxAssistantMessage(fauxToolCall('read', { path: 'huge' }), { stopReason: 'length' });
   const runtime = await open({ extensions: [extension], agent, mockResponse: ({ messages }) => {
     requests.push(messages);
@@ -550,8 +551,8 @@ it.each(['empty', 'cut'])('asks the model once to finish a reply that is %s, wit
   expect(state.resumableRunId).toBeUndefined();
   expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['Check the log.']);
   expect(state.messages.slice(-2)).toMatchObject([
-    { role: 'system', notice: true, text: kind === 'empty' ? 'The model replied without text. Pilot asked it to finish.'
-      : 'The model’s tool call was cut off. Pilot asked it to send a shorter one.' },
+    { role: 'system', notice: true, text: kind === 'cut' ? 'The model’s tool call was cut off. Pilot asked it to send a shorter one.'
+      : 'The model stopped before its answer. Pilot asked it to finish.' },
     { role: 'assistant', text: 'The log is clean.' }
   ]);
   expect(await runtime.search('automatic notice')).toEqual([]);
@@ -662,7 +663,7 @@ it('offers Resume and reports a failure when the model stays silent', async () =
   mockResponse.mockReturnValueOnce(fauxAssistantMessage('The log is clean.'));
   await runtime.resume(id, silent.resumableRunId!);
   expect((await settled(runtime, id)).resumableRunId).toBeUndefined();
-  const reason = 'The response finished without text.';
+  const reason = 'The response finished without an answer.';
   await runtime.routines.create(id, { name: 'Report', prompt: 'Check the log.', schedule: onceIn(100) });
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalled());
   expect(routineNotifier.send.mock.calls[0][0]).toMatchObject({ status: 'failed', detail: reason });
