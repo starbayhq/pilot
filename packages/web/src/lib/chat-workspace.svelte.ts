@@ -198,8 +198,8 @@ export class ChatWorkspace {
   /** Drop the marks of these results at once. */
   #handle(chats: ReadMark[]) {
     const handled = chats.map(({ messageId }) => ({ upTo: entryOf(messageId), until: Infinity }));
-    // The reader can look at the start of what Mark all read has covered.
-    chats.forEach(({ id, messageId }, i) => { if (!this.#isHandled(id, messageId, 0)) this.#handled.set(id, handled[i]); });
+    // The reader can look at the start of what Mark all read has covered. A report that is sent again replaces its first try.
+    chats.forEach(({ id }, i) => { if (handled[i].upTo >= (this.#handled.get(id)?.upTo ?? 0)) this.#handled.set(id, handled[i]); });
     if (chats.some(({ id }) => this.#unread.has(id))) {
       this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => !this.#isHandled(id, messageId, 0)));
     }

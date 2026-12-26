@@ -1,17 +1,8 @@
-import { fileURLToPath } from 'node:url';
 import type { ChatMessage, ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
+import { loadSvelteModule } from './svelte-module.ts';
 
-let server: ViteDevServer;
-let Transcript: typeof import('../src/lib/transcript.svelte.ts').Transcript;
-beforeAll(async () => {
-  server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), configFile: false, plugins: [svelte()],
-    logLevel: 'error', appType: 'custom', server: { middlewareMode: true, ws: false, watch: null } });
-  ({ Transcript } = await server.ssrLoadModule('/src/lib/transcript.svelte.ts') as typeof import('../src/lib/transcript.svelte.ts'));
-});
-afterAll(() => server.close());
+const { Transcript } = await loadSvelteModule<typeof import('../src/lib/transcript.svelte.ts')>('/src/lib/transcript.svelte.ts');
 
 it('keeps a tool round together when a routine fails to start in the middle of it', () => {
   const transcript = new Transcript();

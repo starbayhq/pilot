@@ -53,8 +53,8 @@
   // open panel, or below the part of the chat that the reader is at stays unread.
   // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile.
   let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
-  let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.snapshot!.messages.findLast(message =>
-    entryOf(message.id) < Number(replying) || (message.role === 'system' && message.failed))?.id);
+  let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.findLast(message =>
+    entryOf(message.id) < Number(replying) || (message.role === 'system' && !!message.failed))?.id);
   let overlaysChanged = $state(0);
   function watchEnd(end: HTMLElement) {
     void overlaysChanged;

@@ -91,6 +91,10 @@ export class Transcript {
     return { rows, results, round };
   });
   get rows() { return this.#toolHistory.rows; }
+  /** The newest loaded message that `wanted` accepts. The live window can start in the middle of a long run. */
+  findLast(wanted: (message: ChatMessage) => boolean) {
+    return this.#tail.findLast(wanted) ?? this.#excerpt?.messages.findLast(wanted);
+  }
 
   liveCall(tool: LiveTool) {
     if (!tool.callId) return;
