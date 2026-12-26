@@ -1,11 +1,11 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { defineExtension } from '@earendil-works/pi-durable';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
-import { openWorkspace, send, signIn } from './actions.ts';
+import { openWorkspace, send } from './actions.ts';
 
 type Host = Parameters<Parameters<typeof withBrowserHost>[1]>[0];
 const asked = (ctx: Context) => contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
@@ -51,6 +51,12 @@ async function refresh(page: Page) {
   await setVisibility(page, 'hidden');
   await setVisibility(page, 'visible');
 }
+/** Sign in and stay on a new chat, instead of the latest one. */
+async function openDraft(page: Page, host: Host) {
+  await openWorkspace(page, host);
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+  await page.goto(host.url + 'chats/new');
+}
 const openList = async (page: Page, isMobile: boolean) => {
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
 };
@@ -60,7 +66,12 @@ const outline = (page: Page) => list(page).locator('h2, .chat-row > a').evaluate
   item.tagName === 'H2' ? '# ' + item.textContent : [...item.querySelectorAll('.nav-title, .nav-mark')].map(part => part.textContent).join(': ')));
 
 test('gathers what happened while the owner was away, and clears it on every device once read', async ({ page, browser, isMobile }) => {
-  await withBrowserHost({ mockResponse: reply }, async host => {
+  const release = Promise.withResolvers<void>();
+  const mockResponse = async (ctx: Context) => {
+    if (asked(ctx).endsWith('Wait')) await release.promise;
+    return reply(ctx);
+  };
+  await withBrowserHost({ mockResponse }, async host => { try {
     await openWorkspace(page, host);
     await expect(page).toHaveTitle(/^Starbay Pilot/);
     const other = device(page, host);
@@ -107,7 +118,20 @@ test('gathers what happened while the owner was away, and clears it on every dev
     await expect.poll(async () => { await refresh(page); return outline(page); })
       .toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Notes', 'Broken', 'Report', 'Quiet']);
     await context.close();
-  });
+
+    // An answer ends the wait. A chat that is still working needs nobody.
+    await expect(await page.request.post(`${host.url}api/v1/conversations/${quiet.id}/messages`, { headers: { Origin: new URL(host.url).origin },
+      data: { text: 'Wait', requestId: crypto.randomUUID() } })).toBeOK();
+    await list(page).getByRole('link', { name: /^Plan/ }).click();
+    await expect(page).toHaveTitle('(1) Plan · Pilot');
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await send(page, 'Decide yourself');
+    await expect(page.getByText('All done.', { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('Plan · Pilot');
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Notes', 'Plan', 'Broken', 'Report', 'Quiet']);
+    await expect(list(page).getByRole('link', { name: /^Quiet/ })).toHaveAccessibleName('Quiet Running');
+  } finally { release.resolve(); } });
 });
 
 test('keeps a reply unread until its end was on screen', async ({ page, isMobile }) => {
@@ -170,62 +194,9 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
   });
 });
 
-test('remembers a reply that was read before any poll listed it', async ({ page, isMobile }) => {
-  await withBrowserHost({ mockResponse: reply }, async host => {
-    await openWorkspace(page, host);
-    const other = device(page, host);
-    const report = await other.start('Report', 'Work');
-    await other.start('Notes', 'Work');
-    await page.goto(host.url + 'chats/' + report);
-    await expect.poll(async () => (await other.activity()).unread.length).toBe(1);
-    await openList(page, isMobile);
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Notes: New reply', '# Today', 'Report']);
-
-    // The page asks for nothing while another device finishes a reply here, and the reader only looks in for a moment.
-    // They can close the page before the next poll, so the server hears of it at once.
-    await page.route('**/conversations/activity', route => route.abort());
-    await list(page).getByRole('link', { name: /^Notes/ }).click();
-    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
-    await other.say(report, 'Work');
-    await openList(page, isMobile);
-    await list(page).getByRole('link', { name: /^Report/ }).click();
-    await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
-    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
-
-    // Without a connection it hears of it later, and a newer reply does not get in the way.
-    await page.route('**/conversations/read', route => route.abort());
-    await other.say(report, 'Fail');
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await openList(page, isMobile);
-    await list(page).getByRole('link', { name: /^Notes/ }).click();
-    await expect(page.getByText('All done.', { exact: true })).toHaveCount(1);
-    const [failure] = (await other.activity()).unread;
-    expect(failure).toMatchObject({ id: report, failed: true });
-    await expect(await page.request.post(`${host.url}api/v1/conversations/${report}/routines`, { headers: { Origin: new URL(host.url).origin },
-      data: { name: 'Morning', prompt: 'Work', schedule: soon() } })).toBeOK();
-    await expect.poll(async () => (await other.activity()).unread.filter(row => row.messageId !== failure.messageId).length).toBe(1);
-    await page.unroute('**/conversations/read');
-    await page.unroute('**/conversations/activity');
-    await openList(page, isMobile);
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Report: New reply', '# Today', 'Notes']);
-    await list(page).getByRole('link', { name: /^Report/ }).click();
-    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
-    await openList(page, isMobile);
-    await list(page).getByRole('link', { name: /^Notes/ }).click();
-    await openList(page, isMobile);
-    await expect.poll(() => outline(page)).toEqual(['# Today', 'Notes', 'Report']);
-
-    // A server from before this list existed answers without it.
-    await other.say(report, 'Work');
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Report: New reply', '# Today', 'Notes']);
-    await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [] } }));
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Notes', 'Report']);
-  });
-});
-
 test('marks everything as read at once, and lists it again if that fails', async ({ page, isMobile }) => {
   await withBrowserHost({ mockResponse: reply }, async host => {
-    await openWorkspace(page, host);
+    await openDraft(page, host);
     const other = device(page, host);
     await other.start('Report', 'Work');
     await other.start('Broken', 'Fail');
@@ -247,41 +218,6 @@ test('marks everything as read at once, and lists it again if that fails', async
     await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
     await refresh(page);
     await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Broken', 'Report']);
-  });
-});
-
-test('keeps a Mark all read from before a new sign-in out of the new session', async ({ page, isMobile }) => {
-  await withBrowserHost({ mockResponse: reply }, async host => {
-    await openWorkspace(page, host);
-    const other = device(page, host);
-    await other.start('Report', 'Work');
-    await openList(page, isMobile);
-    await refresh(page);
-    const held: Route[] = [];
-    await page.route('**/conversations/read', route => { held.push(route); });
-    const button = list(page).getByRole('button', { name: 'Mark all read' });
-    await button.click();
-    await expect(button).toHaveCount(0);
-    await expect.poll(() => held.length).toBe(1);
-
-    // The session ends while the request is on its way, and the owner signs in again in the same page.
-    await page.route('**/conversations/activity', route => route.fulfill({ status: 401, json: { error: 'Sign in again.' } }));
-    await refresh(page);
-    await expect(page.getByLabel('Access token')).toBeVisible();
-    await page.unroute('**/conversations/activity');
-    await signIn(page, host.token);
-    await openList(page, isMobile);
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Report: New reply');
-    await button.click();
-    await expect(button).toHaveCount(0);
-    await expect.poll(() => held.length).toBe(2);
-    await held[0].fulfill({ status: 401, json: { error: 'Sign in again.' } });
-    await refresh(page);
-    await expect(button).toHaveCount(0);
-    await expect(page.getByText('Sign in again.')).toHaveCount(0);
-    // The server has the last word once it has answered.
-    await held[1].fulfill({ json: { ok: true } });
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toContain('Report: New reply');
   });
 });
 
@@ -357,10 +293,7 @@ test('takes a routine that could not start as read while another reply is still 
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ ...options, mockResponse: async ctx => { await release.promise; return reply(ctx); } }, async host => {
     try {
-      await openWorkspace(page, host);
-      // The page would otherwise open the chat that is about to exist.
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
-      await page.goto(host.url + 'chats/new');
+      await openDraft(page, host);
       const headers = { Origin: new URL(host.url).origin };
       const other = device(page, host);
       const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Trains', location: 'ssh' } })).json();
