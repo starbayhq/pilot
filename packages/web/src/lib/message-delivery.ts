@@ -45,10 +45,10 @@ export async function untilAnswered<T>(send: () => Promise<T>, active: () => boo
   }
 }
 
-export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply, offline: boolean) {
+export async function postAnswer(chat: ConversationSnapshot, reply: QuestionReply, offline: boolean, timezone: string | undefined) {
   const receipt = await sendRequest(textTimeout, 'Answer timed out. Check this chat before retrying.',
     signal => api<Receipt>('conversations/' + chat.id + '/answers', 'POST', {
-      ...reply, expectedModel: chat.model, offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone: browserTimezone()
+      ...reply, expectedModel: chat.model, offline, workspaceRevision: chat.workspaceRevision ?? 0, timezone
     }, signal));
   if (!confirmed(receipt, 'question:' + reply.questionId) || !receipt.messageId?.endsWith('.0')
       || !Number.isSafeInteger(Number(receipt.messageId)) || Number(receipt.messageId) <= Number(reply.questionId)) {
@@ -154,7 +154,7 @@ export type UploadProgress = { completed: number; total: number; cancel: () => v
 
 type OnUpload = (progress?: UploadProgress) => void;
 
-async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: OnUpload) {
+async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: OnUpload, waiting: () => boolean) {
   const missing = draft.attachments.find(file => file.kind === 'missing');
   if (missing) throw new Error('Reattach ' + missing.name + ' before sending.');
   const uploads = draft.attachments.filter(file => file.kind === 'upload');
@@ -187,7 +187,8 @@ async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: 
             transfer.abort();
             throw error;
           }
-          failure ??= error;
+          // Another try cannot help with an error that Pilot has explained.
+          if (!failure || failure instanceof Unreachable) failure = error;
           return;
         }
         if (drafts.get(id) !== draft) return;
@@ -196,7 +197,7 @@ async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: 
         completed++;
         if (!stop.aborted && completed < total) onUpload({ completed, total, cancel });
       }));
-      if (stop.aborted || drafts.get(id) !== draft) return;
+      if (stop.aborted || drafts.get(id) !== draft || !waiting()) return;
       if (failure) throw failure;
     }
     onUpload();
@@ -212,15 +213,17 @@ async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: 
 export async function postMessage(drafts: Drafts, id: string, draft: Draft, options: {
   expectedModel: string; offline?: boolean; workspaceRevision?: number; steerId?: string;
   onUpload: OnUpload; onEditedRetry: () => void;
+  /** False once the user has cancelled the send or the session has ended. Uploads can finish after that. */
+  waiting?: () => boolean;
 }) {
-  const { expectedModel, offline, workspaceRevision, steerId } = options;
+  const { expectedModel, offline, workspaceRevision, steerId, waiting = () => true } = options;
   let pending = draft;
   try {
-    const files = draft.attachments.length ? await prepareFiles(drafts, id, draft, options.onUpload) : undefined;
+    const files = draft.attachments.length ? await prepareFiles(drafts, id, draft, options.onUpload, waiting) : undefined;
     if (draft.attachments.length && !files) return;
     const message = { text: draft.text.trim(), ...(files && { attachments: files.attachments }) };
     const digest = await messageDigest(message);
-    if (drafts.get(id) !== draft) return;
+    if (drafts.get(id) !== draft || !waiting()) return;
     // Keep the original target and timezone for an unconfirmed send, even after a reload.
     let attempt = draft.attempt?.digest === digest ? draft.attempt
       : { digest, requestId: crypto.randomUUID(), expectedModel, workspaceRevision, timezone: browserTimezone(), steerId };

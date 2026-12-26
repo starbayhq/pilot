@@ -194,7 +194,7 @@ it('retains the draft and request key until the server acknowledges this message
 it.each([0, undefined])('requires review after a switch when retrying revision %s', async revision => {
   drafts.set('chat', { text: 'Run the tests', attachments: [] });
   const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ error: 'Pilot is shutting down.' }, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ error: 'The workspace changed.', code: 'workspace_revision_conflict' }, { status: 409 }))
     .mockImplementationOnce(accepted('1.0'));
   vi.stubGlobal('fetch', request);
@@ -465,6 +465,18 @@ it.each([401, 409])('preserves HTTP %i when the error body stalls', async status
   await expect(result).rejects.toMatchObject({ status });
   expect(timeout.mock.calls).toEqual([[8_000]]);
   expect(!!drafts.get('chat')?.attempt).toBe(status !== 409);
+});
+
+it('keeps a finished upload but does not send once nobody waits for the send', async () => {
+  drafts.set('chat', { text: 'Read this', attachments: [await readAttachment(new File(['pdf'], 'report.pdf'))] });
+  let signedIn = true;
+  const { request } = mockDelivery();
+  request.mockImplementationOnce(async () => { signedIn = false; return Response.json({ id: 'one' }); });
+  await expect(postMessage(drafts, 'chat', drafts.get('chat')!, {
+    expectedModel: settings.model, onUpload: vi.fn(), onEditedRetry: vi.fn(), waiting: () => signedIn
+  })).resolves.toBeUndefined();
+  expect(request).toHaveBeenCalledOnce();
+  expect(drafts.get('chat')).toMatchObject({ text: 'Read this', attachments: [{ uploadId: 'one' }] });
 });
 
 it('stops uploading without changing files shared with a replacement draft', async () => {

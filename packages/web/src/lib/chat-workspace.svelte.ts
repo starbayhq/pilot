@@ -5,6 +5,7 @@ import { onMissingUpdate, validSummary, watchConversation } from './watch-conver
 import { api, ApiError, request } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts } from './drafts';
+import { browserTimezone } from './dates';
 import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { workspaceSettingsKey } from './workspace-choice';
 
@@ -499,8 +500,8 @@ export class ChatWorkspace {
     this.#outbox.set(id, pending);
     this.error = question.error = '';
     try {
-      const { offline } = this.runtime;
-      const messageId = await untilAnswered(() => postAnswer(current, { questionId: question.id, answers }, offline),
+      const { offline } = this.runtime, timezone = browserTimezone();
+      const messageId = await untilAnswered(() => postAnswer(current, { questionId: question.id, answers }, offline, timezone),
         () => this.#outbox.get(id) === pending);
       const chat = this.active;
       if (messageId && this.#outbox.get(id) === pending && chat.id === id && !chat.reached(messageId)) {
@@ -533,7 +534,13 @@ export class ChatWorkspace {
     if (!steerId && !draft.attempt) pending.preview = input;
     this.#outbox.set(id, pending);
     this.error = '';
-    let cancelled = false;
+    let cancelled = false, transfer: UploadProgress | undefined;
+    // A press on Cancel can end after a retry has replaced the transfer that it began on.
+    const cancel = () => {
+      if (!transfer) return;
+      cancelled = true;
+      transfer.cancel();
+    };
     const waiting = () => !cancelled && this.#outbox.get(id) === pending;
     const retrying = () => { pending.retrying = true; };
     // A failed try has saved the request ID with the draft.
@@ -563,9 +570,10 @@ export class ChatWorkspace {
         } else this.remember(created.snapshot);
       }
       receipt ??= await untilAnswered(() => postMessage(this.drafts, id, latest(), {
-        expectedModel, offline, workspaceRevision, steerId,
+        expectedModel, offline, workspaceRevision, steerId, waiting,
         onUpload(progress) {
-          pending.uploading = progress && { ...progress, cancel() { cancelled = true; progress.cancel(); } };
+          transfer = progress;
+          pending.uploading = progress && { ...progress, cancel };
         },
         onEditedRetry() { pending.preview = input; }
       }), waiting, retrying);

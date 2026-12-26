@@ -35,7 +35,7 @@ export async function request<T>(path: string, init: RequestInit, fallback = 'Re
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     // Pilot explains its own errors. A proxy in front of it answers while Pilot restarts.
-    if (response.status >= 502 && !body) throw new Unreachable();
+    if (response.status >= 502 && typeof body?.error !== 'string') throw new Unreachable();
     throw new ApiError(response.status, body?.error ?? fallback, body?.code);
   }
   // The connection can also drop between the headers and the end of the body.
