@@ -45,7 +45,7 @@ import { createDirectMessages, type DirectMessenger } from './direct-messages.ts
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createWaitingAlerts, type WaitingNotifier } from './waiting-alerts.ts';
-import { dismissResult, expectResult, markRead, unreadResults } from './unread.ts';
+import { dismissResult, expectResult, markRead, settleResult, unreadResults } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
@@ -1189,6 +1189,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
       if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs);
+      // Close the books on the chat's previous result before this prompt changes the state that tells how it ended.
+      // Telegram, which sends no request ID, delivers the reply there.
+      if (draft.requestId) await expectResult(tx, conv.id, !draft.requestId.startsWith('routine:'));
+      else await settleResult(tx, conv.id);
       // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
       // and Resume sends only what its own run has missed.
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
@@ -1224,8 +1228,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       delete meta.delegationWait;
       beginRun(meta, runTimeoutMs);
       meta.replyGraceMs = Math.min(runTimeoutMs, 90_000);
-      // Telegram, which sends no request ID, delivers the reply there.
-      if (draft.requestId) await expectResult(tx, conv.id);
       return id;
     }
     return { model, meta, agent, live, place };

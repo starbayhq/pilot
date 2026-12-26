@@ -148,12 +148,70 @@ it('lists a question as asking even after it was read', async () => {
   expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [] });
 });
 
-it('keeps the newest hundred results', async () => {
+it('treats archiving as reading before anybody asked for the list', async () => {
   const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
-  for (let i = 0; i <= 100; i++) await run(runtime, String(i));
+  const { id } = await run(runtime, 'Report');
+  for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
+  expect(await unread(runtime)).toEqual([]);
+});
+
+it('keeps a web reply apart from the Telegram reply that follows it', async () => {
+  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: () => fauxAssistantMessage('Hello.') });
+  await runtime.receiveDirectMessage(1, 'Hi');
+  const [{ id }] = await runtime.list();
+  await settled(runtime, id);
+  await runtime.submit(id, 'And here?', 'web');
+  const web = await settled(runtime, id);
+  await runtime.receiveDirectMessage(2, 'Back again');
+  await settled(runtime, id);
+  expect((await runtime.activity()).unread).toMatchObject([last(web)]);
+  await runtime.read([last(web)]);
+  expect(await unread(runtime)).toEqual([]);
+});
+
+it('lists a cut-off routine reply as failed, as its routine does', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Two trains', { stopReason: 'length' }) });
+  const { id } = await runtime.create({ title: 'Trains' });
+  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
+  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
+  await runtime.routines.run(id, routine.id);
+  await settled(runtime, id);
+  expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'failed' } }]);
+  expect(await unread(runtime)).toEqual(['Trains failed']);
+  // In a chat the owner sees the cut and can resume the reply.
+  await runtime.submit(id, 'Go on', 'more');
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual(['Trains']);
+});
+
+it('ignores a read position beyond the end of the chat', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await run(runtime, 'Report');
+  await runtime.submit(id, 'More', 'more');
+  await runtime.read([{ id, messageId: '999999.0' }]);
+  await settled(runtime, id);
+  await runtime.submit(id, 'Again', 'again');
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual(['Report']);
+});
+
+it('keeps the newest hundred results, and a reply that took longer than all of them', async () => {
+  const release = Promise.withResolvers<void>();
+  const runtime = await open({ mockResponse: async ctx => {
+    if (prompt(ctx) === 'Wait') await release.promise;
+    return fauxAssistantMessage('Done.');
+  } });
+  const slow = await runtime.create({ title: 'Slow' });
+  await runtime.submit(slow.id, 'Wait', 'slow');
+  for (let i = 0; i <= 100; i++) {
+    await run(runtime, String(i));
+    if (i === 50) await unread(runtime);
+  }
+  release.resolve();
+  await settled(runtime, slow.id);
   const titles = await unread(runtime);
   expect(titles).toHaveLength(100);
-  expect([titles[0], titles.at(-1)]).toEqual(['100', '1']);
+  expect([titles[0], titles[1], titles.at(-1)]).toEqual(['Slow', '100', '2']);
 }, 30_000);
 
 it('returns the routine it ran, whatever another device does to it meanwhile', async () => {
