@@ -45,7 +45,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Close the tab. <br />It keeps working.</h2>
         <p>Pilot runs on your machine. It saves each step in a database, so even if the server restarts, Pilot can pick up an unfinished reply.</p>
-        <p>When you come back, <strong>Needs attention</strong> lists the replies you haven’t seen and the chats that wait for you.</p>
+        <p>When you come back, <strong>Needs attention</strong> lists the replies you haven’t seen and the chats that wait for you. If you connect your own Telegram bot, it tells you sooner.</p>
         <p>We test this by stopping the server in the middle of a reply and again during a tool call.</p>
         <p><a href={pagePath('durable-by-default')}>How a reply survives a restart</a></p>
       </div>
@@ -111,6 +111,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
           <li>Unlock Pilot with the token from <code>data/access-token</code>.</li>
           <li>Open <strong>Settings</strong> and choose <strong>Connect ChatGPT</strong>, or add an API key.</li>
           <li>Say hello.</li>
+          <li>Choose <strong>Set up Telegram</strong> in <strong>Settings</strong> to hear on your phone when a task you left has ended or needs you.</li>
         </ol>
       </div>
     </section>
