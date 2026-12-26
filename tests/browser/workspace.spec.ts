@@ -864,8 +864,17 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await dialog.getByRole('button', { name: 'Use web access' }).click();
     await save.click();
     await expect(page.getByRole('heading', { name: 'Later' })).toBeVisible();
-    await page.getByRole('button', { name: 'Close routines' }).click();
+    await page.getByRole('button', { name: 'New routine' }).click();
+    const editor = page.getByRole('dialog', { name: 'New routine' });
+    await editor.getByLabel('Name').fill('Private');
+    await editor.getByLabel('Prompt', { exact: true }).fill('Read my notes');
     await setOffline(true);
+    // A phone hides the mark while the message box is collapsed.
+    await expect(page.getByText('Web off', { exact: true })).toBeAttached();
+    sent = body(/\/routines$/);
+    await editor.getByRole('button', { name: 'Create routine' }).click();
+    expect(await sent).toMatchObject({ offline: true });
+    await page.getByRole('button', { name: 'Close routines' }).click();
     await expect(runtime).toHaveAccessibleName(/web access off/);
 
     // The choice was for this chat alone, until the owner asks for more.

@@ -142,11 +142,13 @@
   }
   async function save(input: RoutineInput) {
     if (!editor) return;
-    const { id: routine, initial, draft, expectedModel, offline, workspaceRevision } = editor;
+    const { id: routine, initial, draft, expectedModel, workspaceRevision } = editor;
+    // Web access can have gone off since the editor opened.
+    const webOff = editor.offline || offline;
     const chat = id;
     const saved = await mutate(routine, () => initial
-      ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline })
-      : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, offline, workspaceRevision }));
+      ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff })
+      : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, offline: webOff, workspaceRevision }));
     if (saved && draft) scheduled(chat, draft);
   }
   // After a conflicting change the editor keeps what was typed until the user reloads the routine as it is now.
