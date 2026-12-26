@@ -49,7 +49,7 @@ Open **Settings** and choose **Set up Telegram**. The chat offers the same once 
 
 The bot confirms the connection. If a reply ended during these steps, it tells you. The link in the last step works once and for 15 minutes. The account that uses it becomes the only one the bot answers, so don’t share the link. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
 
-Create a bot for Pilot alone. Telegram hands each message to one reader, so a bot that another app reads can’t answer you here. Settings tells you when that happens, and when Telegram no longer accepts the token. **Manage Telegram → Disconnect** makes Pilot forget the bot. <Source file="packages/server/src/telegram-connection.ts" />
+Create a bot for Pilot alone. Telegram hands each message to one reader, so a bot that another app reads can’t answer you here. Settings tells you when that happens, when Telegram no longer accepts the token, and when Pilot’s last message didn’t reach you. **Manage Telegram → Disconnect** makes Pilot forget the bot. <Source file="packages/server/src/telegram-connection.ts" />
 
 <Callout type="gotcha" title="Telegram can read these messages">
 
@@ -84,7 +84,7 @@ routine_channel = "@my_channel"
 dm_user_id = 123456789
 ```
 
-Make the bot an administrator of the channel with **Post Messages** permission. Channel readers will see everything your routines answer, also about a project. <Source file="docs/server.md" />
+Make the bot an administrator of the channel with **Post Messages**. Channel readers will see everything your routines answer, also about a project. <Source file="docs/server.md" />
 
 If you manage the host by its files, set your account there with `dm_user_id`. Settings then only shows it. [Configuration](/handbook/configuration/#telegram-destinations) shows the accepted values and how to find your numeric ID. <Source file="packages/server/src/telegram-connection.ts" />
 
@@ -93,7 +93,7 @@ If you manage the host by its files, set your account there with `dm_user_id`. S
 The bot writes to you in two cases, about any chat on the host. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 - **The chat needs you.** It has waited a minute for you to approve an action or to answer a question. For an approval, the message names the tool and its workspace.
-- **The reply has ended.** It finished or failed, or a routine could not start, and none of your devices has shown the result within a minute. You get one message for a chat until you open it, and one more if something in it fails after that.
+- **The reply has ended.** It finished or failed, or a routine could not start, and none of your devices has shown the result within a minute. You get one message for a chat until you open it, and one more if something in it fails after that. If the reply delegated a task, the message waits for its end.
 
 Each message has the chat’s title, which can be the start of what you asked, and a link to the first thing there that you haven’t seen. It leaves out the reply and the command, because either can contain a password or a token. A reply you stop sends nothing, and neither does a request in a chat you have archived. If you have set a routine channel, scheduled results go there instead. <Source file="packages/core/src/unread.ts" /> <Source file="packages/server/src/telegram.ts" />
 
@@ -119,7 +119,7 @@ Core notes when each result ended, also while nobody is connected. A new account
   <Walkthrough id="private-message" title="From the bot to a saved reply" {...privateMessage} />
 </Figure>
 
-In the bot’s private chat, send `/start` or `/help` for a short note about asking questions and approving work. Pilot answers both commands without calling a model. Your next text question goes to the chat’s selected model. <Source file="packages/core/src/direct-messages.ts" />
+In the bot’s private chat, send `/help`, or any other single command, for a short note. Pilot answers it without calling a model. Your next text question goes to the chat’s selected model. <Source file="packages/core/src/direct-messages.ts" />
 
 The host uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along nonblank text from a human sender only when the private chat ID and sender ID both match the connected account. A photo caption, an edit to a message, or text posted in a group does not start a Pilot reply. <Source file="packages/server/src/telegram.ts" />
 
@@ -127,7 +127,7 @@ You can forward a message from someone else to the bot. It counts as a question 
 
 The first question creates the chat in your default workspace. If that workspace is unavailable, the chat starts without one, so you still get an answer. You can switch it to a workspace later in the browser. If new chats there start [without web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web), so does this one. <Source file="packages/core/src/index.ts" />
 
-An open sidebar shows the chat when you return to the page. There you can read the full transcript, choose a model or carry on writing. A question you send from the browser gets its answer there. Sending a new question from Telegram adds it to that same history and asks the bot to deliver the reply. Those replies stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless Telegram doesn’t get one. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
+An open sidebar shows the chat when you return to the page. There you can read everything, choose a model or carry on. A question you send from the browser gets its answer there. A new question from Telegram joins that same history, and the bot delivers the reply. Those replies stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless one may not have arrived. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <Callout type="key" title="Open the web chat for an approval">
 
@@ -135,11 +135,11 @@ If the model asks to run a command that needs your approval, open the request in
 
 </Callout>
 
-If you choose OpenCode Go in the web chat, the bot asks you to choose another model for automated requests. Use a different model for Telegram replies and [routines](/handbook/routines/). <Source file="packages/core/src/index.ts" />
+If you choose OpenCode Go in the web chat, the bot asks you to choose another model for automated requests. [Routines](/handbook/routines/) need another model too. <Source file="packages/core/src/index.ts" />
 
 If you send another question while that chat is busy, the bot asks you to send it again after the current response finishes. Only an accepted question becomes a user entry in the transcript. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-If you archive the chat, your next new private message restores it with its history. Even `/start` or `/help` brings it back without starting a model reply. Any [routines paused by archiving](/handbook/routines/#the-schedule-and-the-reply-have-their-own-states) stay paused until you resume them. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routines.ts" />
+If you archive the chat, your next new private message restores it with its history. Even `/help` brings it back. Any [routines paused by archiving](/handbook/routines/#the-schedule-and-the-reply-have-their-own-states) stay paused until you resume them. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routines.ts" />
 
 <DeepDive title="The poll offset and the message receipt protect different steps">
 
