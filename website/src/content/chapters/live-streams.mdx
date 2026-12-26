@@ -21,7 +21,7 @@ export const clockStream = (() => {
     id: '9', title: 'UTC time', archived: false, thinkingLevel: null,
     model: 'openai/gpt-5.4', createdAt: 1796112000000, location: 'none', messages,
     contextWindow: { used: 8, limit: 128000, source: 'estimated' },
-    status: 'running', runId: '14', partial: '', liveTools: []
+    status: 'running', runId: '14', responseId: '12', partial: '', liveTools: []
   };
   const running = { status: 'Running', messages: [question] };
   const clock = { name: 'current_time', callId: 'clock-1', status: 'running', output: '' };
@@ -64,7 +64,7 @@ export const clockStream = (() => {
     { at: 4200, kind: 'delta', wire: delta(1, [['slice', ['partial'], 0, resumed.partial.length, ' 08:00 UTC.']]),
       view: { ...running, messages: [question, call, completedCall], partial: answer.text } },
     { at: 4800, kind: 'delta', wire: delta(2, [
-      ['delete', ['runId']], ['slice', ['messages'], 0, 3, [answer]],
+      ['delete', ['runId']], ['delete', ['responseId']], ['slice', ['messages'], 0, 3, [answer]],
       ['set', ['contextWindow', 'used'], 39], ['set', ['contextWindow', 'source'], 'reported'],
       ['set', ['status'], 'idle'], ['set', ['partial'], '']
     ]), view: { status: 'Idle', messages: [question, call, completedCall, answer] } }
@@ -74,7 +74,7 @@ export const clockStream = (() => {
 export const frameParts = [
   { id: 'name', text: 'event: delta\n', label: 'Event name', body: '`EventSource` dispatches this to the listener for `delta`.' },
   { text: 'data: {' },
-  { id: 'version', text: '"version":1', label: 'Protocol version', body: 'The browser checks for version 1 before reading the edits.' },
+  { id: 'version', text: '"version":1', label: 'Protocol version', body: 'The browser reads versions 1 and 2. The number is 2 while the snapshot carries `pendingQuestion`.' },
   { text: ',' },
   { id: 'revision', text: '"revision":1', label: 'First revision', body: 'The browser starts its count at zero when it receives a snapshot. The next delta must have revision 1.' },
   { text: ',' },
@@ -128,7 +128,7 @@ The first event carries a <Term id="conversation-snapshot">conversation snapshot
 
 <Callout type="try" title="Follow the partial reply">
 
-Step forward twice in the player. The first edit sets the partial reply. The second keeps the existing text and adds “ UTC time.” Advance past the dropped connection and watch the new snapshot bring in the tool result and the beginning of the next model response. Its `runId` names the new generation task.
+Step forward twice in the player. The first edit sets the partial reply. The second keeps the existing text and adds “ UTC time.” Advance past the dropped connection and watch the new snapshot bring in the tool result and the beginning of the next model response. Its `runId` names the new generation task. Its `responseId` stays the same for the whole reply.
 
 </Callout>
 
@@ -173,12 +173,15 @@ The watch callbacks resolve a promise. They can do that while the stream is stil
 ```ts title="packages/server/src/conversation-events.ts" source
 // JSON escapes CR and LF, so the frame fits on one SSE data line.
 if (data !== undefined)
-  await stream.write('event: ' + event + '\ndata: ' + data + '\n\n');
+  await send('event: ' + event + '\ndata: ' + data + '\n\n');
+// …
 previous = current;
 update = await snapshots.next();
 ```
 
 The GET response carries `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no`, so caches are told to discard the stream and a proxy that honors the buffering header can forward each event as it arrives. <Source file="packages/server/src/conversation-events.ts" />
+
+If the browser accepts deflate, Hono compresses the first event, which holds the whole window. Later events go into the same deflate stream uncompressed, so the size of an update never depends on what else the chat contains. A client that doesn’t accept deflate gets plain text throughout. <Source file="packages/server/src/conversation-events.ts" />
 
 Core’s `watch()` reuses the projected message array as long as Pi reuses the same entries array. Delta mode compares the snapshots directly and skips unchanged references. With no query flags, Hono sends full snapshots throughout. With `?compact=1` it can send an `update` event without `messages` when it reuses that array. If both flags are set, delta mode takes precedence. A HEAD request reads one snapshot and returns the headers with no stream body or ongoing watch. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/conversation-events.ts" /> <Source file="tests/sse-delta.test.ts" />
 
@@ -206,7 +209,7 @@ A `set` edit supplies a path and a value, and `delete` removes an existing objec
 
 The browser requires a baseline, the next revision in order, and at least one edit. It copies containers along each edited path, checks the resulting snapshot’s known fields, and freezes the replica. Additional fields are allowed, and unchanged messages can keep their identity. If a frame leaves the snapshot invalid, none of its edits reach the displayed view. The tests change a message and set search data to the wrong type in the same frame, then check that the old view remains. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
 
-The replica also checks the shape of optional data, including pinned chats, questions and the ordered list of attachments. A snapshot can name an open question in `pendingQuestionId` and a message can carry `outputLimited` when a reply was cut short. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
+The replica also checks the shape of optional data, including pinned chats, questions and the ordered list of attachments. A snapshot can name an open question in `pendingQuestionId`. If later messages have pushed that question out of the window, `pendingQuestion` holds the question itself and the event has version 2. A message can carry `outputLimited` when a reply was cut short. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 </DeepDive>
 
@@ -228,11 +231,13 @@ Even when the run has nothing new to show you, the server schedules a heartbeat 
 
 The browser starts a 45-second silence timer when it opens the stream. A snapshot or delta refreshes that clock. A ping counts only after the client has a snapshot, and a stream error returns it to waiting for that baseline. When the tab becomes hidden, Pilot closes the stream. When it becomes visible, it opens a fresh one. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
 
+The stream covers the open chat only. The sidebar learns about the others from [a separate poll](/handbook/the-svelte-workspace/#a-result-counts-as-read-when-you-reach-its-end). <Source file="packages/web/src/lib/Sidebar.svelte" />
+
 There’s a shorter check when you’re expecting a change. Say you approve a command and the card still hasn’t updated a second after the server accepted your decision. The browser can ask for one fresh stream. It leaves the decision itself alone. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
 <Callout type="gotcha">
 
-A missing or expired session can give the events request a 401 before the stream opens. The watcher closes the source and retries. If recovery lasts 750 milliseconds, the workspace fetches `/api/v1/agent` to check access. A 401 on that fetch locks the workspace, clears the selected chat and drafts, and cancels its pending retry. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/App.svelte" />
+A missing or expired session can give the events request a 401 before the stream opens. The watcher closes the source and retries. If recovery lasts 750 milliseconds, the workspace fetches `/api/v1/agent` to check access. A 401 on that fetch locks the workspace, clears the selected chat, and cancels its pending retry. Drafts stay in the tab. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/App.svelte" />
 
 </Callout>
 
@@ -242,7 +247,7 @@ A server error inside the stream loop, such as a serialization failure, can send
 
 The watcher replaces the connection on a stream error, `resync`, invalid delta, revision gap or 45 seconds of silence. The first retry is immediate. If another failure follows in less than 15 seconds, the watcher waits 3 seconds. A fresh snapshot ends recovery. If recovery lasts 750 milliseconds, the workspace shows **Reconnecting**. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
 
-A malformed full snapshot or a recognized version number other than 1 takes the incompatible path. The client stops watching, removes its visibility listener, and shows “Reload to use this server version.” in the main workspace. When the access check instead yields a 401, locking the workspace stops its watch and returns to the sign-in screen. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+A malformed full snapshot or a version number other than 1 or 2 takes the incompatible path. The client stops watching, removes its visibility listener, and shows “Reload to use this server version.” in the main workspace. When the access check instead yields a 401, locking the workspace stops its watch and returns to the sign-in screen. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 Open a running [delegated task](/handbook/delegation/) and its transcript gets a separate stream. If that watch takes 750 milliseconds to reconnect, the tab also requests a snapshot over HTTP. This lets it see errors such as 401 that `EventSource` hides. A finished task needs just the HTTP read. <Source file="packages/web/src/lib/DelegateTranscript.svelte" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
 

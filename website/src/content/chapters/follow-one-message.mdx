@@ -190,13 +190,15 @@ A connection can drop after Pilot commits the question. When Send is available a
 
 Core compares the text and the ordered `attachments` list. Each item is an upload ID or a text file with a name and contents. A match returns the original submission’s receipt, even after the run ends. Different input under the same ID is a conflict. <Source file="packages/core/src/index.ts" />
 
-A run can finish with an answer or failure, or end because you stopped it or its time ran out. The browser sends Stop to `POST /api/v1/conversations/:id/stop?runId=…`, using the task ID from the running snapshot. It sends an empty JSON object and Hono replies with `202 Accepted` and `{ok: true}`, even if the task has already given way to another one. A stale task ID leaves the new task alone. Closing the tab ends the watch without stopping the run. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/app.ts" />
+A run can finish with an answer or failure, or end because you stopped it or its time ran out. The browser sends Stop to `POST /api/v1/conversations/:id/stop?runId=…`, using the task ID from the running snapshot. It sends an empty JSON object and Hono replies with `202 Accepted` and `{ok: true}`. The ID can name an earlier step of the same reply, because each tool round starts another task. An ID from a reply that has ended leaves the next one alone. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+
+Closing the tab ends the watch without stopping the run. When the answer is done, the chat waits under **Needs attention** in the sidebar until you have seen the end of it. <Source file="packages/core/src/unread.ts" /> <Source file="packages/web/src/lib/Sidebar.svelte" />
 
 <Aside>
-Pi Durable’s generation task ID can change between tool rounds. The browser uses the ID it sees when you click Stop. Pi checks the task ID and withdraws queued corrections in the same commit that stops the run. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+Core’s `abortResponse()` looks up the reply’s current task. Pi checks that task and withdraws queued corrections in the same commit that stops the run. If the reply moves on in between, Core reads the current task and tries again. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 </Aside>
 
-You can see **Resume response** after Stop, a timeout, a turn limit or a final answer reserved as tool rounds ran low. You can also see it when the model reaches its output limit or a provider error leaves visible reply text. Resuming starts a new input with a fresh budget. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
+You can see **Resume response** after Stop, a timeout, a turn limit or another failed run. You can also see it when the model reaches its output limit, finishes without text, or gives the final answer reserved as tool rounds ran low. If the run ended before any text or tool result, the button reads **Try again**. Either one starts a new input with a fresh budget. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 <DeepDive title="What a repeated request can recover">
 
@@ -227,7 +229,7 @@ A closed tab can reconnect to work still running on the host. What happens if it
 
 - A first Send with text alone creates the chat and submits the question in one request. A follow-up uses the chat’s own address.
 - Admission saves the input and its work together. The POST returns a receipt and the stream updates the transcript.
-- A matching retry can recover the receipt. Stop targets the task the browser was showing when you clicked it.
+- A matching retry can recover the receipt. Stop targets the reply the browser was showing when you clicked it.
 
 </Recap>
 

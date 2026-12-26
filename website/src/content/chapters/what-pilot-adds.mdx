@@ -23,7 +23,7 @@ export const ownership = [
       pilot: 'A default hook adds hosted search to eligible provider requests. Separate host tools can fall back to Exa and read a public page through Jina Reader.' } },
   { label: 'MCP tools', tags: ['pi', 'pilot'],
     cells: { pi: 'Pi MCP exchanges protocol messages with a tool server and converts its replies into model content.',
-      pilot: 'The host discovers selected servers at startup, registers their tools and enforces host grants. [Connecting tools with MCP](/handbook/mcp-tools/)' } },
+      pilot: 'The host discovers selected servers at startup, keeps trying one that is down, registers their tools and enforces host grants. A call that may change data waits for your approval. [Connecting tools with MCP](/handbook/mcp-tools/)' } },
   { label: 'Code Mode sandbox', tags: ['pi', 'pilot'],
     cells: { pi: 'Pi Codemode runs scripts inside the sandbox. Pi Durable supplies the Code Mode extension.',
       pilot: 'The host installs it when `extensions.add` or a strict `extensions.enabled` list selects `codemode`. Core selects it for the agent.' } },
@@ -59,7 +59,7 @@ export const chatRecords = {
           children: [
             { id: 'messages', label: 'Pi messages', kind: 'file', layer: 'pi', body: 'A plain user input, an assistant response, and a tool result can produce `pi.user`, `pi.assistant`, and `pi.tool-result` entries.' },
             { id: 'custom', label: 'Pilot entries', kind: 'file', layer: 'core',
-              body: '`pilot.attachment-message`, `pilot.routine-message`, `pilot.question-answer` and `pilot.resume` record special kinds of user inputs. `pilot.workspace-change` records a switch. `pilot.web-artifact` keeps published HTML. `pilot.file-artifact` captures a project file’s name and bytes.' }
+              body: '`pilot.attachment-message`, `pilot.routine-message`, `pilot.question-answer` and `pilot.resume` record special kinds of user inputs. `pilot.workspace-change` records a switch and `pilot.routine-failure` a routine that could not start. `pilot.web-artifact` keeps published HTML. `pilot.file-artifact` captures a project file’s name and bytes.' }
           ] },
         { id: 'docs', label: 'Documents', kind: 'folder', layer: 'pi',
           body: 'Documents hold the current values alongside the transcript.',
@@ -80,7 +80,7 @@ export const chatRecords = {
           ] }
       ] },
     { id: 'session-docs', label: 'Session documents', kind: 'folder', layer: 'core',
-      body: '`pilot.chat-creation` receipts are keyed by the lowercased creation request ID. `pilot.delegation-slots` tracks worker capacity across conversations. `pilot.pin-clock` orders pins across chats.' }
+      body: '`pilot.chat-creation` receipts are keyed by the lowercased creation request ID. `pilot.delegation-slots` tracks worker capacity across conversations. `pilot.pin-clock` orders pins across chats. `pilot.unread-results` and `pilot.open-questions` tell the sidebar which chats need your attention.' }
   ]
 };
 
@@ -127,7 +127,7 @@ Take the edit to `pantry/importer.test.ts`. Pi supplies the description and argu
 
 The owner chooses which locations to enable in **Settings → Workspace**. Pilot saves that choice separately from its conversation store, in `workspace-settings.json`. The first Send saves the chat’s initial location and project. A later switch updates the chat and leaves the owner’s defaults alone. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/core/src/index.ts" />
 
-The same division shows up when you attach a photo. Pilot accepts and stores the upload and chooses the preparation limits. The upload service passes the image and those limits to the `pi-images` processor in `images.ts`. The `read` tool in `pilot.coding` shares that processor and uses the model’s image limits. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/project-coding.ts" />
+The same division shows up when you attach a photo. Pilot accepts and stores the upload and chooses the preparation limits. The upload service passes the image and those limits to `images.ts`. It runs Pi’s `pi-images` processor on a separate thread and ends that thread if one image takes over 20 seconds. The `read` tool in `pilot.coding` shares that processor and uses the model’s image limits. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
 Pilot also supplies the publishing tools. `pilot.web-artifacts` gives the model a tool that takes self-contained HTML. The workspace’s `pilot.coding` grant can offer `publish_file`, which takes a project path and saves a <Term id="file-artifact">file artifact</Term>. Pi supplies the transaction that commits either artifact entry with the task’s publication record. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the two paths to the browser. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
@@ -159,15 +159,15 @@ Hosted search and `pilot.public-web` are defaults. The web extension tells Pilot
 
 When `pilot.public-web` is enabled, `host.ts` adds `publicWebExtension` to the host’s list. <Source file="packages/server/src/host.ts" /> When the request uses hosted search, Pilot removes Exa’s search declaration. It keeps the page reader available as a last resort. The host wrapper still checks whether the calling child has been canceled. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-Core wraps each configured tool’s `execute` function. It checks the parent’s permission and rejects a child marked as stopping. For workspace tools, Core resolves the pinned location and checks its binding and supported tool names. Only `read` and local job inspection (`background_jobs`) skip the approval gate. The host’s `route()` checks the binding again when dispatching. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+Core wraps each configured tool’s `execute` function. It checks the parent’s permission and rejects a child marked as stopping. For workspace tools, Core resolves the pinned location and checks its binding and supported tool names. Only `read` on an ordinary path and local job inspection (`background_jobs`) skip the approval gate. A path with a hidden part, such as `.env`, asks first. A tool that acts outside the project, such as `create_routine` or an MCP tool that may change data, declares its own `approval` and asks even in a YOLO chat. The host’s `route()` checks the binding again when dispatching. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Pi calls `execute` again when a tool that parked inside `execute` wakes or a replay-safe invocation is retried. Pi also offers a gate in `beforeTool`, which runs again if the call parked there before reaching `execute`. <Source repo="pi" file="packages/durable/README.md" />
 
-Core installs the definitions for questions, delegation, routines, direct messages and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s model, thinking level and any project binding. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
+Core installs the definitions for questions, delegation, routines, direct messages, waiting alerts, chat history and the turn budget itself. Delegation works without a workspace when a top-level caller has the `pilot.delegate` capability. Children inherit the parent’s model, thinking level and any project binding. Routine tools require `pilot.routines` and a top-level caller. The alarm and notification task definitions stay installed when those tools are disabled, so Pi can still run saved work. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/routines.ts" />
 
-The `pilot.direct-messages` extension registers a reply task. For both private replies and routine posts, Core uses Pi to remember the submission and the state of delivery. The host supplies the function that makes the HTTPS request to Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/telegram.ts" />
+The `pilot.direct-messages` extension registers a reply task. For private replies, routine posts and alerts about a waiting request, Core uses Pi to remember the state of delivery. The host supplies the function that makes the HTTPS request to Telegram. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/server/src/telegram.ts" />
 
-Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. An eligible top-level chat can offer **Resume response** after that final reply, a turn or output limit, a stop or a model failure that left visible text. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
+Core also installs `pilot.turn-budget` and includes it when applying a host’s enablements. Its generation hooks warn when the tool budget runs low and reserve a text reply. They also ask the model once to finish a reply that came back empty or was cut off inside a tool call. An eligible top-level chat can offer **Resume response** after that final reply, an empty or cut-off one, a stop or any failed run. The button says **Try again** if the run left no text or tool result. Pi runs the new submission and Pilot decides when to offer it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 
 The delegation tests launch two children without a workspace, keep the parent responsive, and reject cancellation from an unrelated chat. Another test puts a child at an approval gate while its scheduled parent waits. These cases separate task ownership, capacity and workspace permission. <Source file="packages/core/test/delegation.test.ts" />
 

@@ -10,7 +10,7 @@ terms:
 
 export const admissionPath = [
   { from: 'hono', to: 'core', label: 'submit()', title: 'Validate the input', body: 'Core checks the formatted message and the request ID before joining the queue. Invalid input or a reserved ID prefix gets 400.' },
-  { from: 'core', to: 'core', kind: 'self', label: 'Queue', title: 'Take a turn', body: 'In `exclusive()`, a closing runtime returns 503. Otherwise Core looks up the chat, returns 404 if it cannot find it or 409 if it is task-owned.' },
+  { from: 'core', to: 'core', kind: 'self', label: 'Queue', title: 'Take a turn', body: 'In `exclusive()`, a stopping runtime returns 503. Otherwise Core looks up the chat, returns 404 if it cannot find it or 409 if it is task-owned.' },
   { from: 'core', to: 'pi', label: 'conv.commit()', title: 'Check the request ID first', body: 'Core looks for a prior submission. A matching retry returns its old receipt. Reusing the ID for different input returns 409.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Chat setup', title: 'Check whether this chat can take new work', body: 'Core reads the archive flag and then the live run. An archived or already-running chat returns 409, even if the saved model is now unavailable.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Capacity', title: 'Check the model and the host limit', body: 'Core checks `expectedModel` and resolves the saved model. It waits for prior commits to be published, then counts distinct active top-level chats. A full host returns 429.' },
@@ -57,7 +57,7 @@ export const deadlineFlow = {
     { from: 'core', to: 'timer', label: 'Rearm', title: 'Schedule a check at the extended deadline', body: 'Core arms a new timer for the time remaining until the extended deadline.' },
     { from: 'timer', to: 'core', kind: 'event', label: 'Timer fires again', title: 'Check again at 9:21:30 AM', body: 'The reply is still unfinished. Core has already used the one finishing window.' },
     { from: 'core', to: 'store', kind: 'store', label: 'Mark time limit', title: 'Record why the run is ending', body: 'Core sets the `timeLimit` marker in the chat before aborting.' },
-    { from: 'core', to: 'pi', label: 'conv.abort()', title: 'End the work', body: 'Pi aborts the run. A settled snapshot with an aborted run failure reports `failed` with “time limit reached.”' }
+    { from: 'core', to: 'pi', label: 'conv.abort()', title: 'End the work', body: 'Pi aborts the run. Core waits for that outside the queue, so a slow tool holds up no other chat. A settled snapshot with an aborted run failure reports `failed` with “time limit reached.”' }
   ]
 };
 
@@ -91,15 +91,17 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 | Find and read chats | `list`, `get`, `search`, `history`, `watch`, `sessionInfo` |
 | Retrieve artifacts | `webArtifact` for HTML previews, `downloadArtifact` for HTML or published file downloads |
 | Send, answer, interrupt or continue | `submit`, `answer`, `removeSteer`, `stop`, `resume` and `cancelDelegation` |
-| Schedule prompts | `list`, `listAll`, `create`, `edit`, `setPaused`, `remove` on `routines` |
+| Schedule prompts | `list`, `listAll`, `create`, `edit`, `setPaused`, `remove`, `run` on `routines` |
 | Accept private text from the host’s Telegram receiver | `receiveDirectMessage` opens the [bot’s chat](/handbook/telegram/) and saves a reply task with the incoming message’s receipt |
-| Handle approval | `waitingForApproval`, `approveWorkspace` |
+| Tell which chats need you | `activity`, `read` |
+| Handle approval | `approveWorkspace` |
+| Add the tools of an [MCP server](/handbook/mcp-tools/) that answers late | `installExtension` |
 | Read or change the owner’s workspace settings | `workspaceSettings`, `setWorkspaceSettings` |
-| Manage the lifecycle | `close`, `closed` |
+| Manage the lifecycle | `drain`, `close`, `closed` |
 
 <Source file="packages/core/src/index.ts" />
 
-`openRuntime()` checks the runtime limits, installs extensions and validates agent settings against the model registry before opening the harness. Closing clears deadline timers and waits for the admission queue, transcript searches and pending workspace settings changes before closing the harness. Cleanup then unsubscribes from location updates, closes the search index and model registry, and releases the lock. [Durable by default](/handbook/durable-by-default/) covers what Pi Durable recovers. <Source file="packages/core/src/index.ts" />
+`openRuntime()` checks the runtime limits, installs extensions and validates agent settings against the model registry before opening the harness. On a clean stop the host first calls `drain()`, which refuses new work and gives running tools and replies up to 15 seconds. Closing clears deadline timers and waits for the admission queue, transcript searches and pending workspace settings changes before closing the harness. Cleanup then unsubscribes from location updates, closes the search index and model registry, and releases the lock. [Durable by default](/handbook/durable-by-default/) covers what Pi Durable recovers. <Source file="packages/core/src/index.ts" />
 
 The optional web features enter the runtime through separate paths. When `pilot.public-web` is enabled, the host callback supplies tools for fallback search with Exa and page reads with Jina Reader. Core installs `pilot.web-search` separately when enabled. Its generation hook can add hosted search to a compatible provider request when the chat’s host grants it. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/hosted-search.ts" />
 
@@ -129,7 +131,7 @@ An ordinary send starts a run. A busy chat rejects it with 409. If the chat is f
 
 **Steering a reply.** Suppose you ask for a report, then remember it should cover only Friday. Type “Friday only” and choose **Steer** or press Enter. The correction appears above the message box. Use **×** to remove it while it’s queued. Files have to wait until the reply finishes. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a follow-up. The queue clears if you choose **Stop response** or the run fails. <Source file="packages/core/test/runtime.test.ts" /> <Source file="README.md" />
+Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a follow-up. **Stop response** discards the queue. If the run fails first, the corrections stay above the message box as **Not delivered**, and **Resume response** sends them along. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/view.ts" />
 
 Core checks that `steerId` names the live run’s first input and that the model and workspace still match. A correction shares the run’s deadline. Answering a question form is different. Pilot has ended its turn, so `answer()` starts a run with a fresh budget and a request ID derived from the question. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
 
@@ -200,6 +202,8 @@ An approval can wake work without admitting another input, so active work can ri
 
 `pilot.turn-budget` subtracts the rounds used from `Math.max(1, maxTurns - 1)`. At zero it saves the generation task ID in `pilot.chat.closeoutRun`, asks for final text using the saved results, and removes the tools from that request. It also sets `tool_choice: 'none'` for OpenAI and DeepSeek. If a provider still requests a tool, the tool hook blocks its execution and Pi can still reach the hard cap. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
+The same extension asks the model once per run to finish a reply that has no text or lost its tool call at the output limit. That request counts against the same cap, because Pilot’s patch keeps Pi’s count of rounds across it. <Source file="packages/core/src/turn-budget.ts" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+
 </DeepDive>
 
 ## A saved deadline can move
@@ -218,7 +222,7 @@ The finishing window is the smaller of `run_timeout_ms` and 90,000 ms. Core uses
 
 <DeepDive title="How the timer accounts for waits, commands, and restarts">
 
-`checkRunDeadline()` reads the current deadline and adds active command and delegation-wait reservations. `wait_delegate` reserves at most 300 seconds per call and credits bounded elapsed time on wake. A due deadline stays parked for this chat’s workspace approval, or a child’s approval while the parent has a sleeping waiter for that child. Outside startup recovery, live reply text can earn a finishing window. Expiry aborts only this conversation’s run. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+`checkRunDeadline()` reads the current deadline and adds active command and delegation-wait reservations. `wait_delegate` reserves at most 300 seconds per call and credits bounded elapsed time on wake. A due deadline stays parked for this chat’s workspace approval, or a child’s approval while the parent has a sleeping waiter for that child. Outside startup recovery, live reply text can earn a finishing window. Expiry aborts only this conversation’s run. A tool that ignores the abort for 10 seconds ends with an error, and the run ends without it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
 
 Foreground Bash calls `withWorkspaceToolTime()`, which uses the runtime callback when one is installed. `runOnToolTime()` records `startedAt` and `limitMs` for the calling conversation. While the command runs, expiry adds the full reservation. Core refuses to start the reserved operation if the saved deadline has already passed. When the operation ends and its context has not been aborted, `finishToolTime()` adds the elapsed command time up to the cap, clears the reservation, and Core queues another expiry check. This can bring the next check forward. Reservations take 1–3,600,000 whole milliseconds. Across locations, `bashDefinition` accepts 1–3,600 seconds and defaults to 60. A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) has a separate lifetime. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/development-workspace.ts" />
 
@@ -242,10 +246,10 @@ The browser’s <Term id="conversation-snapshot">conversation snapshot</Term> ge
 <Source file="packages/core/src/view.ts" />
 
 <Aside>
-A task ID can change between tool rounds even while the browser still shows `running`. The submission receipt identifies the input that started the work. <Source file="packages/core/test/runtime.test.ts" />
+Each tool round starts another task, so `runId` changes within a reply. `responseId` stays the same until the reply ends. <Source file="packages/core/src/view.ts" />
 </Aside>
 
-In a top-level, unarchived chat with no live run, `resumableRunId` can name a stopped or timed-out run, a hard `turn_limit` failure or a reserved final answer. A reply cut short by the model’s output limit also qualifies, as does a provider failure that left visible reply text. Switching workspaces removes **Resume response** for that run. <Source file="packages/core/src/view.ts" />
+In a top-level, unarchived chat with no live run, `resumableRunId` can name any stopped or failed run, or a reserved final answer. A reply that has no text or was cut short by the model’s output limit also qualifies. With `unanswered`, the run ended before any text or tool result, and the button reads **Try again**. Switching workspaces removes the button for that run. <Source file="packages/core/src/view.ts" />
 
 **Resume response** sends `{runId, expectedModel}` to `POST /api/v1/conversations/:id/resume`. The server returns a submission receipt with 202. Core admits a new input and starts the tool round count at zero against the chat’s saved cap. The continuation prompt points the model to the saved conversation and tool results. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -259,7 +263,7 @@ Compare `submit()`’s return value in `packages/core/src/index.ts` with `runId`
 
 `resume()` validates a positive, safe integer written as a decimal task ID and derives the request ID `resume:<taskId>`. Core first checks shutdown and finds the writable chat. Inside the commit an existing resume receipt returns immediately. Otherwise Core applies the usual fresh admission checks and compares the requested task ID with `resumableTask()`. A different or absent ID returns 409. `switchedSinceRun` makes the old task ineligible. Resuming a scheduled run preserves `routineWorkspace` and leaves the run unattended. The next fresh input clears the saved `closeoutRun` marker, and Pi clears `runFailure` when a new run starts. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
-For an abort or model error, Core looks for a partial reply from that task. `followUpInput()` takes up to 16,384 UTF-16 code units from the end of the text. The model sees it as part of its earlier reply. An output-limited reply stays in context already. The transcript shows the new `pilot.resume` entry as **Resume response**. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
+For an abort or model error, Core looks for a partial reply from that task. `followUpInput()` takes up to 16,384 UTF-16 code units from the end of the text. The model sees it as part of its earlier reply. An output-limited reply stays in context already. The new `pilot.resume` entry appears as **Resume response** or **Try again**, followed by the corrections it delivered. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 
 </DeepDive>
 
@@ -269,7 +273,7 @@ Core can now tell the difference between work that is running, work that has sto
 
 - The runtime holds the store lock. Its admission queue orders short decisions across chats.
 - Capacity is checked when Pilot accepts fresh work. Turn limits and deadlines govern work after admission.
-- **Resume response** starts another run with a fresh budget. The previous result determines whether Pilot offers it.
+- **Resume response**, or **Try again**, starts another run with a fresh budget. The previous result determines whether Pilot offers it.
 
 </Recap>
 

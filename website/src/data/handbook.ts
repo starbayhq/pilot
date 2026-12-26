@@ -16,10 +16,10 @@ export const handbook = {
 /** The version of Pilot that every explanation, quote and source link was checked against. */
 export const pilot = {
   version: '0.1.0',
-  checked: '2026-12-22',
+  checked: '2026-12-26',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '1e11df255ae60dfbc6c05c0e2c23f2a5b2a14358',
+  commit: '41c6b8bc364e55986ba16f8e5cdf19f6e656c997',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.10.0', repo: 'https://github.com/earendil-works/pi', commit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350' }
 } as const;
@@ -112,7 +112,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'using-pilot', part: 'start', title: 'Using Pilot', level: 'beginner',
-    summary: 'A day in the workspace: find a chat, steer a reply, answer a question, quote a passage and pick up where you stopped.',
+    summary: 'A day in the workspace: find a chat, steer a reply, answer a question, quote a passage and see which chats need you.',
     sources: [
       'docs/using-pilot.md',
       'packages/web/src/App.svelte',
@@ -121,7 +121,9 @@ export const chapters: Chapter[] = [
       'packages/web/src/lib/Composer.svelte',
       'packages/web/src/lib/Sidebar.svelte',
       'packages/web/src/lib/QuestionPanel.svelte',
-      'packages/web/src/lib/drafts.ts'
+      'packages/web/src/lib/drafts.ts',
+      'packages/web/src/lib/ConversationThread.svelte',
+      'packages/core/src/unread.ts'
     ]
   },
   {
@@ -203,7 +205,7 @@ export const chapters: Chapter[] = [
       'packages/core/test/generation-retry.test.ts',
       'tests/recovery.test.ts',
       'tests/recovery-worker.ts',
-      'packages/server/src/public-web.ts'
+      'packages/core/src/drain.ts'
     ]
   },
   {
@@ -250,10 +252,10 @@ export const chapters: Chapter[] = [
       'packages/server/src/auth.ts',
       'packages/server/src/passkeys.ts',
       'packages/server/src/config-file.ts',
-      'package.json',
+      'packages/server/src/mcp-retry.ts',
       'packages/server/src/start.mjs',
       'packages/server/src/mcp.ts',
-      'packages/server/src/public-web.ts'
+      'packages/core/src/drain.ts'
     ]
   },
   {
@@ -265,7 +267,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/questions.ts',
       'patches/pi-durable-1.10.0-runtime.patch',
       'packages/core/src/turn-budget.ts',
-      'packages/core/src/request-time.ts',
+      'packages/core/src/view.ts',
       'packages/core/src/web-artifacts.ts',
       'packages/core/src/store-lock.ts',
       'packages/core/src/errors.ts',
@@ -296,7 +298,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/chat.ts',
       'packages/core/src/questions.ts',
       'packages/core/src/credentials.ts',
-      'packages/core/src/session-info.ts',
+      'packages/core/src/unread.ts',
       'packages/core/src/message-delivery.ts',
       'packages/core/src/contracts.ts',
       'packages/core/src/index.ts',
@@ -316,7 +318,7 @@ export const chapters: Chapter[] = [
       'packages/web/src/lib/QuestionPanel.svelte',
       'packages/web/src/lib/ConversationThread.svelte',
       'packages/web/src/lib/chat-workspace.svelte.ts',
-      'packages/web/src/appearance-init.js',
+      'packages/web/src/lib/transcript.svelte.ts',
       'packages/web/src/main.ts',
       'packages/web/src/lib/Settings.svelte',
       'packages/web/src/lib/DeveloperWorkspace.svelte'
@@ -374,7 +376,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'mcp-tools', part: 'abilities', title: 'Connecting tools with MCP', level: 'intermediate',
-    summary: 'Follow a documentation lookup from a host grant through catalog search and a stateless tool call.',
+    summary: 'Follow a documentation lookup from a host grant to a tool call, see which tools ask first, and connect Logbook.',
     sources: [
       'packages/server/src/mcp.ts',
       'packages/server/src/mcp-config.ts',
@@ -385,7 +387,7 @@ export const chapters: Chapter[] = [
       'tests/mcp.test.ts',
       'tests/recovery.test.ts',
       'packages/server/test/extension-config.test.ts',
-      'packages/core/src/agent.ts'
+      'packages/server/src/mcp-retry.ts'
     ]
   },
   {
@@ -431,7 +433,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/routine-routes.ts',
       'packages/web/src/lib/Routines.svelte',
       'packages/web/src/lib/RoutineEditor.svelte',
-      'packages/web/src/lib/Composer.svelte',
+      'packages/core/src/unread.ts',
       'packages/server/src/system-diagnostics.ts',
       'packages/core/test/routine-tools.test.ts'
     ]
@@ -446,7 +448,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/routine-notifications.ts',
       'packages/core/src/message-delivery.ts',
       'packages/core/src/index.ts',
-      'packages/server/src/host.ts',
+      'packages/core/src/waiting-alerts.ts',
       'packages/server/test/telegram.test.ts',
       'packages/core/src/routines.ts',
       'packages/server/src/config.ts'
@@ -520,12 +522,12 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'approvals-and-yolo', part: 'projects', title: 'Approvals and YOLO', level: 'intermediate',
-    summary: 'Project edits, commands and file publication wait for durable approval unless a matching YOLO grant applies.',
+    summary: 'Project edits, commands and reads of hidden files wait for your approval or a matching YOLO grant. MCP changes, routines and service logs ask in every chat.',
     sources: [
       'packages/core/src/index.ts',
       'packages/core/src/workspace-approval.ts',
       'packages/core/src/contracts.ts',
-      'packages/server/src/app.ts',
+      'packages/server/src/system-diagnostics.ts',
       'packages/server/src/workspace-locations.ts',
       'packages/web/src/lib/WorkspaceApproval.svelte',
       'packages/web/src/lib/approval-text.ts',
@@ -595,7 +597,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/auth.ts',
       'packages/server/src/passkeys.ts',
       'packages/server/src/project-shell.ts',
-      'packages/web/src/lib/RuntimePicker.svelte',
+      'packages/core/src/workspace-approval.ts',
       'packages/server/src/project-files.mjs',
       'packages/server/src/development-workspace.ts'
     ]
@@ -606,13 +608,13 @@ export const chapters: Chapter[] = [
     sources: [
       'packages/core/src/errors.ts',
       'packages/core/src/fault-log.ts',
-      'packages/web/src/lib/ChatGPTLogin.svelte',
+      'packages/core/src/view.ts',
       'packages/core/src/index.ts',
       'patches/pi-durable-1.10.0-runtime.patch',
       'packages/server/src/app.ts',
       'packages/server/src/workspace-locations.ts',
       'packages/server/src/host.ts',
-      'packages/core/src/search-metadata.ts',
+      'packages/web/src/lib/status-text.ts',
       'packages/web/src/lib/DeveloperWorkspace.svelte'
     ]
   },
@@ -629,7 +631,7 @@ export const chapters: Chapter[] = [
       'pnpm-workspace.yaml',
       'packages/server/src/host.ts',
       'tests/browser/server.ts',
-      'packages/core/src/chat.ts'
+      'AGENTS.md'
     ]
   },
 
@@ -647,7 +649,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/provider-login.ts',
       'packages/server/src/routine-routes.ts',
       'packages/server/src/conversation-events.ts',
-      'packages/core/src/transcript-search.ts'
+      'packages/core/src/unread.ts'
     ]
   },
   {

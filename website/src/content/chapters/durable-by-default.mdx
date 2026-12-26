@@ -99,7 +99,8 @@ The first text-only send has two jobs. `POST /api/v1/conversations` creates the 
     ]}
     rows={[
       { label: 'Committed history', cells: { tab: 'Stays in SQLite.', stop: 'Stays in SQLite.', crash: 'Stays in SQLite.' } },
-      { label: 'Model request in flight', cells: { tab: 'Keeps running on the host.', stop: 'Can be sent again on restart.', crash: 'Counts as a failed attempt. An ordinary request can be sent again if the deadline and retry budget allow.' } },
+      { label: 'Model request in flight', cells: { tab: 'Keeps running on the host.', stop: 'Gets up to 15 seconds to finish. After that it can be sent again on restart.', crash: 'Counts as a failed attempt. An ordinary request can be sent again if the deadline and retry budget allow.' } },
+      { label: 'Running tool call', cells: { tab: 'Keeps running on the host.', stop: 'Gets up to 15 seconds to finish. After that it recovers as it does after a crash.', crash: 'Runs again if the tool is replay-safe. Otherwise the model gets an interrupted result.' } },
       { label: 'Tool parked for approval', cells: { tab: 'Keeps waiting for a decision.', stop: 'The wait can resume if the location is still enabled.', crash: 'The wait can resume if the location is still enabled.' } },
       { label: 'Browser watch', cells: { tab: 'Ends with the tab.', stop: 'Ends when the host shuts down.', crash: 'Connection drops.' } }
     ]}
@@ -108,11 +109,13 @@ The first text-only send has two jobs. `POST /api/v1/conversations` creates the 
 
 **Close the tab.** Your tab has a <Term id="watch">watch</Term> on the conversation, which is how it sees new text and tool updates. Disconnecting closes that watch. Reopening the chat starts from a fresh snapshot. The <Term id="run">run</Term> belongs to the host, so it can finish while the tab is gone. The HTTP test cancels an active stream, opens another, and checks that the same chat ends with a single answer. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/server/test/app.test.ts" />
 
-**Stop the process cleanly.** Ctrl+C sends SIGINT, and a service manager can send SIGTERM. Pilot handles both by closing the HTTP server and then closing the harness. When the next process opens the store and resumes pending work, Pi can send an unfinished model request again without charging it as a crash attempt. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+**Stop the process cleanly.** Ctrl+C sends SIGINT, and a service manager can send SIGTERM. Pilot handles both the same way. It stops accepting connections, refuses new messages and approvals with 503, and gives running tools and replies up to 15 seconds to finish. If a reply asks for another tool in that time, Pilot holds the call and runs it once after the restart. Then the harness closes. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/drain.ts" />
+
+When the next process opens the store and resumes pending work, Pi can send an unfinished model request again without charging it as a crash attempt. If Pilot is still closing 28 seconds after the signal, it exits anyway, and the next start recovers as it would from a crash. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/server/src/host.ts" />
 
 <Aside>
 
-The chat’s **Stop response** button targets the run you’re watching. Pilot checks that the run is still current and withdraws queued corrections when it stops that run. The host stays up for your other chats. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+The chat’s **Stop response** button targets the run you’re watching. Pilot checks that this reply is still running and withdraws queued corrections when it stops the run. The host stays up for your other chats. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 
@@ -126,11 +129,11 @@ The chat’s **Stop response** button targets the run you’re watching. Pilot c
 
 **During a model reply**, Pi counts the interrupted request as a failed attempt. Pi can keep saved partial text as an aborted assistant <Term id="entry">entry</Term>, which Pilot marks as failed in the transcript. For an ordinary streamed request, Pi can send a fresh request after backoff if the run’s deadline and retry budget allow. That can incur another model charge. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/view.ts" />
 
-If the host stays up and the *provider connection* drops, what the provider has already sent matters. An early temporary failure can get up to two retries. Pilot rules out a retry for rejected credentials, exhausted quota or a rejected request. Once the host has seen answer text, hosted search activity or a source citation, a live error ends that generation. The transcript can keep a partial answer or an interrupted search even when no answer text arrived. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/generation-retry.test.ts" />
+If the host stays up and the *provider connection* drops, what the provider has already sent matters. An early temporary failure can get up to seven retries over about a minute. Pilot rules out a retry for rejected credentials, exhausted quota or a rejected request. Once the host has seen answer text, hosted search activity or a source citation, a live error ends that generation. The transcript can keep a partial answer or an interrupted search even when no answer text arrived. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/generation-retry.test.ts" />
 
 **OpenCode Go** needs a person at the controls. At startup, Pilot stops a recovered generation for that provider to avoid automatically repeating a request you may already have paid for. You can choose **Resume response** yourself. <Source file="packages/core/src/index.ts" />
 
-You can also resume after a stop, a time or turn limit, a reply cut short by the model’s output limit, or a provider failure that left some answer text. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+You can also resume after a stop, a time or turn limit, another failed run, or a reply that has no text or was cut short by the model’s output limit. When a run ended before any text or tool result, the button reads **Try again**. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
 <Callout type="gotcha" title="Words on screen can be ahead of SQLite">
 
@@ -161,7 +164,8 @@ settings: {
   extensions: [],
   stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
   retry: {
-    maxRetries: 2, baseDelayMs: 250, maxAgentDelayMs: 5_000,
+    // …
+    maxRetries: 7, baseDelayMs: 500, maxAgentDelayMs: 60_000,
     preventsReplay(event) {
       // …
     }
@@ -172,7 +176,7 @@ settings: {
 
 Pilot patches Pi Durable so it remembers whether `preventsReplay()` matched any event in this attempt. A nonempty text delta counts even if the provider later clears the text. A search or citation on the final error counts even if the browser never saw a partial. Once set, the flag also rules out compacting on overflow to reissue the request. Empty opening frames and unfinished local tool arguments alone leave a transient error eligible for retry. A later generation after the tool finishes gets its own decision. <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="packages/core/test/generation-retry.test.ts" />
 
-Pilot passes the smaller of the run timeout and 90 seconds to the provider. It requests zero retries inside each attempt. Pi Durable can retry a generation twice, starting with a 250-millisecond delay. A provider’s `Retry-After` or `retry-after-ms` can extend that delay. A requested wait over five seconds rules out the automatic retry. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+Pilot passes the smaller of the run timeout and 90 seconds to the provider. It requests zero retries inside each attempt. Pi Durable can retry a generation seven times. The delay doubles from half a second to 32 seconds, about a minute in all, and the run’s deadline still applies while a retry waits. A provider’s `Retry-After` or `retry-after-ms` can extend a delay. A requested wait over 60 seconds rules out the automatic retry. <Source file="packages/core/src/index.ts" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" />
 
 A crash during a request with no retry left ends the run as `interrupted`. A deferred response is different. The next attempt polls for the existing response. The separate `restartLimit` counts consecutive interruptions without a new saved task state. Pilot sets it to three. A replay-safe tool that reaches the limit ends with `restart_limit`. <Source repo="pi" file="packages/durable/README.md" />
 

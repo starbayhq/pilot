@@ -165,7 +165,9 @@ Local echo is a small way to see the same interface at work. Pi AI offers an in-
 
 **Pi Durable.** Imagine seeing half the answer, losing the connection to the provider and paying to generate those words again. Pilot’s `preventsReplay()` can block that automatic retry. The patch also gives Pilot a way to stop just the run you saw on screen. `abortRun()` checks the run ID and withdraws queued guidance in the same transaction that marks the abort. A late click cannot stop the next reply. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
 
-A second use of the patch is easy to miss. Before counting busy conversations, Pilot can wait for earlier commits with `tx.waitForPriorCommits()`. Otherwise an input that was already being saved could still be missing from the count. Another hook, `beforeSummarize`, lets Pilot prepare tool output for a summary. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+A second use of the patch is easy to miss. Before counting busy conversations, Pilot can wait for earlier commits with `tx.waitForPriorCommits()`. Otherwise an input that was already being saved could still be missing from the count. Another hook, `beforeSummarize`, lets Pilot prepare tool output for a summary and shorten a history that is too long for the model. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+Pi’s README says an `onYield` continuation starts the run’s turn count over. The patch keeps the count, so when Pilot asks the model to finish an empty reply, that request still counts toward the run’s limit. <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="packages/core/src/turn-budget.ts" />
 
 **Pi AI.** In the OpenAI Responses stream, Pi can finish reading after the completion event once the outstanding output items and tool calls are complete. It can also recover final answer text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.10.0-openai.patch" />
 
