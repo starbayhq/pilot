@@ -5,7 +5,7 @@
   import { searchQueryLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
-  import { chatPath, entryOf, type ChatWorkspace } from './chat-workspace.svelte';
+  import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -251,8 +251,8 @@
       {const format = $derived(duplicateFormat(row))}
       {const created = $derived(format && { label: format.format(row.createdAt), full: chatTimestamp.format(row.createdAt) })}
       {const mark = $derived(workspace.mark(row.id))}
-      {const failure = $derived(mark === 'failed' ? workspace.failure(row.id) : undefined)}
-      {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : failure ? '#end-' + entryOf(failure) : '')}
+      {const unread = $derived(mark === 'failed' || mark === 'new' ? workspace.unread(row.id) : undefined)}
+      {const hash = $derived(row.snippet && row.messageId ? '#message-' + row.messageId : unread ? '#end-' + unread.first : '')}
       <div class="chat-row">
         <a href={chatPath(row.id) + hash} title={created ? row.title + '\n' + created.full : row.title} aria-current={row.id === selected ? 'page' : undefined}
           aria-disabled={busy || undefined} tabindex={busy ? -1 : undefined} onclick={event => openChatLink(event, row, hash)}>
@@ -265,7 +265,7 @@
             {/if}
           </span>
           {#if mark && mark !== 'running'}
-            <span class={['nav-mark', { fresh: mark === 'new' }]}>{markLabels[mark]}</span>
+            <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'new' && unread && unread.replies > 1 ? unread.replies + ' new replies' : markLabels[mark]}</span>
           {/if}
           {#if row.snippet}<span class="nav-snippet">{row.snippet}</span>{/if}
         </a>

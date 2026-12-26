@@ -186,7 +186,7 @@ it('tells about a question after a slow hook, and about a routine that could not
   await eventually(async () => expect((await runtime.activity()).unread[0].failures).toHaveLength(1));
   await look();
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed' }]);
+  expect(alerts(ownerNotifier)).toEqual([asked, { ...asked, ended: 'failed', entry: expect.any(Number) }]);
 });
 
 it('tells the owner once about a reply that nobody has seen for a minute, and again after a failure or a visit', async () => {
@@ -207,7 +207,7 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   await look(45_000);
   expect(alerts(ownerNotifier)).toEqual([]);
   await look();
-  const finished = { conversationId: id, title: 'Release', ended: 'finished' };
+  const finished = { conversationId: id, title: 'Release', ended: 'finished', entry: expect.any(Number) };
   expect(alerts(ownerNotifier)).toEqual([finished]);
 
   // The owner has not opened the chat, so only a failure is news.
@@ -248,7 +248,7 @@ it('tells the owner once about a reply that nobody has seen for a minute, and ag
   ownerNotifier.destination = 'telegram:dm:1:3';
   await look();
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual([finished]);
+  expect(alerts(ownerNotifier)).toEqual([{ ...finished, entry: parseInt((await runtime.get(id)).messages.at(-1)!.id, 10) }]);
 });
 
 it('keeps trying until a message is through, also after a crash or with a new token, and lets others pass a refused one', async () => {

@@ -4,23 +4,22 @@ import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
 /**
- * How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that failed. `posted`
+ * How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that `failed`. `posted`
  * marks one that goes to the channel for routines, and `told` one that an alert has covered.
  */
-type Outcome = { to: EntryId; entry: EntryId; posted?: true; told?: true };
+type Outcome = { to: EntryId; entry: EntryId; failed?: true; posted?: true; told?: true };
 /**
  * A chat with something that the owner has not seen.
  * - `run`: the newest prompt and what steered it, as long as nobody has asked how they went.
  * - `posted`: those of `run` whose result goes to the channel for routines.
- * - `reply`: the newest reply.
- * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
+ * - `ended`: how the prompts before went, by their last message. A routine's reply that was cut off has failed.
  * - `failed`: the messages about routines that could not start, oldest first. They have no run.
  * - `noted`: when Pilot noticed the newest result, which is its `entry`.
  * - `news`: what alerts say about the chat. `next` is what the owner has yet to hear. `said` lasts until they look at the
  *   chat, and `failed` is the last entry of `failed` that they have heard about.
  */
 type Result = {
-  id: ConversationId; run: SubmissionId[]; posted?: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[];
+  id: ConversationId; run: SubmissionId[]; posted?: SubmissionId[]; ended: Outcome[]; failed: EntryId[];
   noted?: { entry: EntryId; at: number }; news?: { next?: { ended: Ended; since: number }; said?: Ended; failed?: EntryId };
 };
 export type Ended = 'finished' | 'failed';
@@ -34,19 +33,31 @@ const UnreadResults = defineDoc<{ chats: Result[] }>({
 });
 // Every browser polls the list. The oldest results leave it first, and replies before failures.
 const unreadLimit = 100;
-// As many as a chat has routines. Each of them adds one until the owner has seen it.
-const failureLimit = 50;
+// In one chat. It has as many routines, and each of them adds one failure until the owner has seen it.
+const chatLimit = 50;
 
 const row = (chats: Result[], id: ConversationId) => chats.find(item => item.id === id);
 /** Pi numbers entries in order, so the highest one is the newest. */
-const newest = ({ reply, lost, failed }: Result) => Math.max(reply?.entry ?? 0, lost?.entry ?? 0, failed.at(-1) ?? 0) as EntryId;
-const hasFailed = ({ lost, failed }: Result) => !!lost || failed.length > 0;
+const newest = ({ ended, failed }: Result) => Math.max(ended.at(-1)?.entry ?? 0, failed.at(-1) ?? 0) as EntryId;
+const hasFailed = ({ ended, failed }: Result) => failed.length > 0 || ended.some(outcome => outcome.failed);
+function add(item: Result, found: Outcome[]) {
+  item.ended = [...item.ended, ...found].sort((a, b) => a.entry - b.entry);
+  while (item.ended.length > chatLimit) item.ended.splice(Math.max(0, item.ended.findIndex(outcome => !outcome.failed)), 1);
+}
 
 /**
  * Record how each prompt went that has ended, which its receipt tells. One that the owner stopped, one that ended in the
  * archive and steering that was withdrawn add nothing.
  */
-async function settle(tx: Tx, item: Result) {
+async function settle(tx: Tx, item: Result & { reply?: Outcome; lost?: Outcome }) {
+  item.ended ??= [];
+  const { reply, lost } = item;
+  // Earlier versions kept only the newest reply and the newest failure.
+  if (reply || lost) {
+    add(item, [...(lost ? [{ ...lost, failed: true as const }] : []), ...(reply ? [reply] : [])]);
+    delete item.reply;
+    delete item.lost;
+  }
   if (!item.run.length) return;
   const { run } = await tx.doc(LiveDoc, item.id);
   // The answer is saved, but the chat is still working.
@@ -63,22 +74,18 @@ async function settle(tx: Tx, item: Result) {
   if (!item.run.length) delete item.posted;
   const { archived, timeLimit, interactive } = await tx.doc(Chat, item.id);
   if (archived) {
-    delete item.reply;
-    delete item.lost;
+    item.ended = [];
     item.failed = [];
     return;
   }
-  const found: Pick<Result, 'reply' | 'lost'> = {};
+  const found: Outcome[] = [];
   const wanted = (entry: EntryRecord) => messages([entry]).length > 0;
   let maxEntryId: EntryId | undefined, read: EntryId | undefined;
-  // The newest first, since each kind keeps only that. What a prompt left ends where the next one begins.
+  // The newest first. What a prompt left ends where the next one begins.
   for (const { id, entry: to, answer, reason } of receipts.toSorted((a, b) => (b.entry ?? Infinity) - (a.entry ?? Infinity))) {
     const range = { minEntryId: to, maxEntryId, wanted };
-    // It takes the place of an earlier one, which can be news about a prompt of the owner's.
-    const ended = (kind: 'reply' | 'lost', to: EntryId, entry: EntryId): Outcome => {
-      const former = item[kind];
-      return { to, entry, ...(posted.includes(id) && (!former || former.posted || former.told) && { posted: true }) };
-    };
+    const ended = (to: EntryId, entry: EntryId, failed: boolean): Outcome =>
+      ({ to, entry, ...(failed && { failed }), ...(posted.includes(id) && { posted: true }) });
     if (to) maxEntryId = to - 1 as EntryId;
     if (item.run.includes(id)) continue;
     if (to && answer) {
@@ -87,17 +94,16 @@ async function settle(tx: Tx, item: Result) {
       read = answer;
       // Pi counts a cut-off reply as an answer. The routine's own status does not.
       const { assistant, cutoff } = await readAssistant(tx, answer);
-      const kind = cutoff && !interactive ? 'lost' : 'reply';
       // The chat shows a question as the result of the call that asked it.
       const called = assistant?.content.some(block => block.type === 'toolCall');
-      found[kind] ??= ended(kind, to, called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer);
-    } else if (!found.lost && (reason !== 'aborted' || timeLimit)) {
+      found.push(ended(to, called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer, !!cutoff && !interactive));
+    } else if (!found.some(outcome => outcome.failed) && (reason !== 'aborted' || timeLimit)) {
       // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
       const entry = (await latestEntry(tx, item.id, range))?.id ?? to;
-      if (entry) found.lost = ended('lost', to ?? entry, entry);
+      if (entry) found.push(ended(to ?? entry, entry, true));
     }
   }
-  Object.assign(item, found);
+  add(item, found);
 }
 async function settleAll(tx: Tx) {
   const state = await tx.doc(UnreadResults);
@@ -109,11 +115,14 @@ async function settleAll(tx: Tx) {
   return ended.filter(item => !dropped.has(item));
 }
 
-/** The results the owner has not seen yet, newest first. `failures` are the messages that say what went wrong, in order. */
+/** The results the owner has not seen yet, newest first. In each chat, `failures` say what went wrong. Both lists are in order. */
 export async function unreadResults(tx: Tx) {
   // The document is only valid within its transaction.
-  return (await settleAll(tx)).map(item => ({ id: item.id, entry: newest(item),
-    failures: [...new Set([...item.failed, ...(item.lost ? [item.lost.entry] : [])])].sort((a, b) => a - b) }));
+  return (await settleAll(tx)).map(item => {
+    const { failed = [], replies = [] } = Object.groupBy(item.ended, outcome => outcome.failed ? 'failed' : 'replies');
+    return { id: item.id, entry: newest(item), replies: replies.map(outcome => outcome.entry),
+      failures: [...new Set([...item.failed, ...failed.map(outcome => outcome.entry)])].sort((a, b) => a - b) };
+  });
 }
 
 /** The chats that still work on a prompt. */
@@ -126,12 +135,12 @@ export async function chatsAtWork(tx: Tx) {
  */
 export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<ConversationId, EntryRecord>) {
   await settleAll(tx);
-  const wanted = (outcome?: Outcome) => !!outcome && !outcome.told && !outcome.posted;
   return (await tx.doc(UnreadResults)).chats.flatMap(item => {
-    const { id, run, reply, lost, failed, news } = item;
+    const { id, run, failed, news } = item;
     if (newest(item) > (item.noted?.entry ?? 0)) item.noted = { entry: newest(item), at: now };
-    const ended: Ended | undefined = wanted(lost) || (failed.at(-1) ?? 0) > (news?.failed ?? 0) ? 'failed'
-      : wanted(reply) && reply!.entry !== questions.get(id)?.id ? 'finished' : undefined;
+    const wanted = item.ended.filter(({ entry, failed, told, posted }) => !told && !posted && (failed || entry !== questions.get(id)?.id));
+    const lost = [...wanted.flatMap(outcome => outcome.failed ? [outcome.entry] : []), ...failed.filter(entry => entry > (news?.failed ?? 0))];
+    const ended: Ended | undefined = lost.length ? 'failed' : wanted.length ? 'finished' : undefined;
     if (!ended || news?.said === ended || news?.said === 'failed') {
       if (news?.next) delete news.next;
       return [];
@@ -139,12 +148,12 @@ export async function resultNews(tx: Tx, now: number, questions: ReadonlyMap<Con
     if (news?.next?.ended !== ended) item.news = { ...news, next: { ended, since: now } };
     // Steering that came late has a run of its own after the reply.
     if (ended === 'finished' && run.length) return [];
-    return [{ id, ended, since: item.news!.next!.since, upTo: newest(item) }];
+    return [{ id, ended, since: item.news!.next!.since, first: Math.min(...lost.length ? lost : wanted.map(outcome => outcome.entry)), upTo: newest(item) }];
   });
 }
 /** An alert covers what a chat had up to an entry. */
 function cover(item: Result, upTo: EntryId) {
-  for (const outcome of [item.reply, item.lost]) if (outcome && outcome.entry <= upTo) outcome.told = true;
+  for (const outcome of item.ended) if (outcome.entry <= upTo) outcome.told = true;
   const failed = item.failed.findLast(entry => entry <= upTo);
   return { ...(failed && { failed }) };
 }
@@ -158,7 +167,7 @@ export async function markAsked(tx: Tx, id: ConversationId, question: EntryId) {
   const item = row((await tx.doc(UnreadResults)).chats, id);
   if (!item) return;
   await settle(tx, item);
-  if (item.reply?.entry === question) item.reply.told = true;
+  for (const outcome of item.ended) if (outcome.entry === question && !outcome.failed) outcome.told = true;
 }
 /**
  * An account connects. It gets the chats with a result since `known`. The owner is in Pilot at that moment, which lists the
@@ -185,7 +194,7 @@ export async function closeResult(tx: Tx, id: ConversationId, byOwner = false) {
 }
 function list(chats: Result[], id: ConversationId, change: Partial<Result>) {
   const item = row(chats, id);
-  if (!item) return [...chats, { id, run: [], failed: [], ...change }];
+  if (!item) return [...chats, { id, run: [], ended: [], failed: [], ...change }];
   Object.assign(item, change);
   return chats;
 }
@@ -225,7 +234,7 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
   const entry = await append(after);
   chat.startFailure = { entry, after };
   const news = row(state.chats, id)?.news;
-  state.chats = list(state.chats, id, { failed: [...unseen, entry].slice(-failureLimit),
+  state.chats = list(state.chats, id, { failed: [...unseen, entry].slice(-chatLimit),
     // An earlier failure can still be news.
     ...(posted && (unseen.at(-1) ?? 0) <= (news?.failed ?? 0) && { news: { ...news, failed: entry } }) });
   return entry;
@@ -244,12 +253,9 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
     if (item) {
       await settle(tx, item);
       if (item.news) item.news = { ...(item.news.failed && { failed: item.news.failed }) };
-      for (const { upTo, replying = Infinity } of places) {
-        const { reply, lost, failed } = item;
-        if (reply && reply.entry <= upTo && reply.to < replying) delete item.reply;
-        if (lost?.entry === upTo && lost.to < replying) delete item.lost;
-        if (failed.includes(upTo as EntryId)) item.failed = failed.filter(entry => entry !== upTo);
-      }
+      item.ended = item.ended.filter(({ to, entry, failed }) =>
+        !places.some(({ upTo, replying = Infinity }) => to < replying && (failed ? entry === upTo : entry <= upTo)));
+      item.failed = item.failed.filter(entry => !places.some(({ upTo }) => entry === upTo));
       if (!item.run.length && !newest(item)) state.chats = state.chats.filter(other => other.id !== id);
     }
   }
@@ -264,6 +270,6 @@ export async function dismissResult(tx: Tx, id: ConversationId) {
   const item = row(state.chats, id);
   if (item) {
     await settle(tx, item);
-    state.chats = [...state.chats.filter(other => other.id !== id), ...(item.run.length ? [{ id, run: [...item.run], failed: [] }] : [])];
+    state.chats = [...state.chats.filter(other => other.id !== id), ...(item.run.length ? [{ id, run: [...item.run], ended: [], failed: [] }] : [])];
   }
 }

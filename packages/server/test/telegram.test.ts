@@ -177,13 +177,13 @@ it('alerts only the owner, with a link and no way to approve by reply', async ()
   const { alert } = direct();
   await alert({ conversationId: '7', title: 'Release', tool: 'bash', workspace: 'This machine · pilot' }, signal);
   await alert({ conversationId: '8', title: 'Export' }, signal);
-  await alert({ conversationId: '9', title: 'Report', ended: 'finished' }, signal);
+  await alert({ conversationId: '9', title: 'Report', ended: 'finished', entry: 42 }, signal);
   await alert({ conversationId: '9', title: 'Report', ended: 'failed' }, signal);
   const bodies = fetch.mock.calls.map(([, options]) => JSON.parse(String(options!.body)));
   expect(bodies.map(body => [body.chat_id, body.reply_parameters, body.text])).toEqual([
     [321, undefined, 'Release · waiting for approval\nTool: bash (This machine · pilot)\n\nOpen the chat to decide: https://pilot.example/chats/7\nA reply here does not approve it.'],
     [321, undefined, 'Export · waiting for your answer\n\nOpen the chat to answer: https://pilot.example/chats/8'],
-    [321, undefined, 'Report · finished\n\nOpen the chat to read it: https://pilot.example/chats/9'],
+    [321, undefined, 'Report · finished\n\nOpen the chat to read it: https://pilot.example/chats/9#end-42'],
     [321, undefined, 'Report · did not finish\n\nOpen the chat to see why: https://pilot.example/chats/9']
   ]);
 });

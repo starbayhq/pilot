@@ -7,10 +7,11 @@ import { openQuestions } from './questions.ts';
 import { markAsked, markNews, resetNews, resultNews, type Ended } from './unread.ts';
 
 /**
- * `ended` tells how a prompt went that the owner has not looked at since. Otherwise the chat waits: with `tool` for an
- * approval, and without it for an answer. Arguments and replies stay out because they can hold secrets.
+ * `ended` tells how a prompt went that the owner has not looked at since, and `entry` is where the chat says it first.
+ * Otherwise the chat waits: with `tool` for an approval, and without it for an answer. Arguments and replies stay out
+ * because they can hold secrets.
  */
-export type OwnerAlert = { conversationId: string; title: string; ended?: Ended; tool?: string; workspace?: string };
+export type OwnerAlert = { conversationId: string; title: string; ended?: Ended; entry?: number; tool?: string; workspace?: string };
 export type OwnerNotifier = DeliveryTarget<OwnerAlert>;
 /** A call that waits for a decision since `since`, in the chat that shows it. */
 export type WaitingApproval = { chat: ConversationId; key: string; since: number; tool: string; workspace?: string };
@@ -88,9 +89,9 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
       if (since + alertDelayMs > now || open.includes(key) || !ready(key)) continue;
       return 'question' in call ? { key, chat, alert: await titled(chat), question: call.question } : { key, chat, alert: { ...await titled(chat), ...call } };
     }
-    for (const { id: chat, since, ...result } of results) {
+    for (const { id: chat, since, first: entry, ...result } of results) {
       const key = result.ended + ':' + chat;
-      if (since + alertDelayMs <= now && ready(key)) return { key, chat, alert: { ...await titled(chat), ended: result.ended }, result };
+      if (since + alertDelayMs <= now && ready(key)) return { key, chat, alert: { ...await titled(chat), ended: result.ended, entry }, result };
     }
   }
   async function check() {

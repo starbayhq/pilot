@@ -17,8 +17,8 @@ export type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
 const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
 /** The end of this message was on screen. `responseId`: a reply that was still running then, so that its end has yet to be seen. */
 type ReadMark = { id: string; messageId: string; responseId?: string };
-/** The newest result in a chat, and the messages about failures in it. */
-type Listed = [id: string, result: { messageId: string; failures: string[] }];
+/** The ends of the replies and failures in a chat that the owner has not seen, first one first. */
+type Listed = [id: string, result: { replies: string[]; failures: string[] }];
 
 /** Pi numbers entries across all chats, so a later message always has a larger number. */
 export const entryOf = (messageId: string) => parseInt(messageId, 10);
@@ -26,9 +26,8 @@ export const entryOf = (messageId: string) => parseInt(messageId, 10);
 const unseen = (listed: Listed[], marks: ReadMark[]) => listed.flatMap(([id, result]): Listed[] => {
   const places = marks.filter(mark => mark.id === id).map(mark => entryOf(mark.messageId));
   const failures = result.failures.filter(failure => !places.includes(entryOf(failure)));
-  const read = places.some(place => place >= entryOf(result.messageId));
-  const messageId = read ? failures.at(-1) : result.messageId;
-  return messageId ? [[id, { messageId, failures }]] : [];
+  const replies = result.replies.filter(reply => entryOf(reply) > Math.max(...places));
+  return replies.length || failures.length ? [[id, { replies, failures }]] : [];
 });
 // As many as the server takes at a time.
 const markLimit = 300;
@@ -196,8 +195,11 @@ export class ChatWorkspace {
     const unread = this.#unread.get(id);
     return mark ?? (unread && (unread.failures.length ? 'failed' : 'new'));
   }
-  /** The first message about a failure in this chat that the owner has not seen. */
-  failure(id: string) { return this.#unread.get(id)?.failures[0]; }
+  /** How many replies in this chat the owner has not seen, and the first entry that is news to them. */
+  unread(id: string) {
+    const { replies = [], failures = [] } = this.#unread.get(id) ?? {};
+    return { replies: replies.length, first: Math.min(...[...replies, ...failures].map(entryOf)) };
+  }
   /** `asked` is when the poll left, by the page's clock. Returns false for one that is out of date and changes nothing. */
   updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
     if (asked < this.#confirmedAt) return false;
@@ -212,7 +214,7 @@ export class ChatWorkspace {
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
     for (const row of unread) if (!this.byId.has(row.id)) this.remember(row);
-    this.#listed = unread.map(({ id, messageId, failures = [] }) => [id, { messageId, failures }]);
+    this.#listed = unread.map(({ id, replies = [], failures = [] }) => [id, { replies, failures }]);
     void this.#report();
     return true;
   }
@@ -274,8 +276,8 @@ export class ChatWorkspace {
   async markAllRead() {
     const session = this.#session;
     // This includes what a report has yet to confirm.
-    const marks = this.#listed.flatMap(([id, { messageId, failures }]) =>
-      [...new Set([...failures, messageId])].map(place => ({ id, messageId: place })));
+    const marks = this.#listed.flatMap(([id, { replies, failures }]) =>
+      [...failures, ...replies.slice(-1)].map(messageId => ({ id, messageId })));
     this.#clearing = [...this.#clearing, ...marks];
     try {
       for (let at = 0; at < marks.length && session === this.#session; at += markLimit) {

@@ -181,7 +181,8 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
   return {
     destination: 'telegram:dm:' + bot.id + ':' + userId,
     say: (text: string, signal: AbortSignal, replyTo?: number) => bot.send(userId, text, signal, replyTo),
-    alert: (alert: OwnerAlert, signal: AbortSignal) => bot.send(userId, alertText(alert, chatUrl(alert.conversationId)), signal),
+    alert: (alert: OwnerAlert, signal: AbortSignal) =>
+      bot.send(userId, alertText(alert, chatUrl(alert.conversationId) + (alert.entry ? '#end-' + alert.entry : '')), signal),
     /** Returns the status with which Telegram refused, if it did. */
     async poll(receive: (messageId: number, text: string) => Promise<unknown>, signal: AbortSignal, offset?: number) {
       const { refused } = await readMessages(bot, async message => {

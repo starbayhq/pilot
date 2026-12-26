@@ -194,6 +194,30 @@ it('finds a reply without loading its prompt', async () => {
   } finally { parse.mockRestore(); }
 });
 
+it('keeps every reply and failure of a chat until it was on screen', async () => {
+  let failing = false;
+  const runtime = await open({ mockResponse: () => failing
+    ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }) : fauxAssistantMessage('On time.') });
+  const { id } = await runtime.create({ title: 'Trains' });
+  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
+  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
+  const ends: string[] = [];
+  for (failing of [false, false, true, true, false]) {
+    await runtime.routines.run(id, routine.id);
+    ends.push(last(await settled(runtime, id)).messageId);
+  }
+  const [one, two, broken, again, three] = ends;
+  const listed = async () => (await runtime.activity()).unread.map(({ messageId, replies, failures }) => ({ messageId, replies, failures }));
+  expect(await listed()).toEqual([{ messageId: three, replies: [one, two, three], failures: [broken, again] }]);
+  await runtime.read([{ id, messageId: one }, { id, messageId: again }]);
+  expect(await listed()).toEqual([{ messageId: three, replies: [three], failures: [broken] }]);
+  await runtime.read([{ id, messageId: three }]);
+  expect(await listed()).toEqual([{ messageId: broken, failures: [broken] }]);
+  await runtime.submit(id, 'Thanks', 'thanks');
+  const reply = last(await settled(runtime, id)).messageId;
+  expect(await listed()).toEqual([{ messageId: reply, replies: [reply] }]);
+});
+
 it('lists a cut-off routine reply as failed, as its routine does', async () => {
   const runtime = await open({ mockResponse: () => fauxAssistantMessage('Two trains', { stopReason: 'length' }) });
   const { id } = await runtime.create({ title: 'Trains' });

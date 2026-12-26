@@ -24,7 +24,7 @@ New web chats start with the first line of your message or an attachment name. A
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
-**Needs attention** at the top of the sidebar gathers what happened while you were away: chats that **need approval**, **have a question** for you, **failed** or have a **new reply**, including replies to routines and routines that could not start. The number in the browser tab’s title counts them, and on a phone a dot on the menu button points them out. A dot beside a chat’s title marks one that is still working.
+**Needs attention** at the top of the sidebar gathers what happened while you were away: chats that **need approval**, **have a question** for you, **failed** or have a **new reply**, including replies to routines and routines that could not start. A chat with several new replies says how many, and opens at the first one. The number in the browser tab’s title counts the chats, and on a phone a dot on the menu button points them out. A dot beside a chat’s title marks one that is still working.
 
 Pilot keeps this list on the server, so it is the same on every device. A reply counts as read once its end has been on your screen. One that arrives in a background tab, or below the part of the chat you are reading, stays in the list. So does a failure further up in a chat with newer replies. Open the chat from the list to go to it. Writing in a chat also counts as reading it. Choose **Mark all read** to clear the replies and failures without opening them. Approvals and questions stay until you deal with them. Replies you get in Telegram and replies you stop yourself never enter the list.
 

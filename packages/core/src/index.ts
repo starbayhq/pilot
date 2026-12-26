@@ -829,9 +829,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }, context);
     const summaries = async (ids: Iterable<ConversationId>) =>
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
-    const results = await Promise.all(unread.map(async ({ id, entry, failures }) => {
+    const ids = (entries: EntryId[]) => entries.map(entry => entry + '.0');
+    const results = await Promise.all(unread.map(async ({ id, entry, replies, failures }) => {
       const row = await storedSummary(id);
-      return row && { ...row, messageId: entry + '.0', ...(failures.length && { failures: failures.map(failure => failure + '.0') }) };
+      return row && { ...row, messageId: entry + '.0', ...(replies.length && { replies: ids(replies) }), ...(failures.length && { failures: ids(failures) }) };
     }));
     return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running),
       unread: results.filter(item => item !== undefined) };

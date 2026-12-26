@@ -298,6 +298,22 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect.poll(async () => (await activity()).unread).toEqual([]);
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Other', 'Trains']);
+
+    // Two reports while the owner is elsewhere. The list leads to the first one, and the end of the chat is out of sight.
+    await list(page).getByRole('link', { name: /^Other/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Other' })).toBeVisible();
+    const routines = `${host.url}api/v1/conversations/${trains}/routines`;
+    const evening = (await (await page.request.get(routines)).json()).find((routine: { name: string }) => routine.name === 'Evening');
+    for (const count of [1, 2]) {
+      await expect(await page.request.post(`${routines}/${evening.id}/run`, { headers, data: {} })).toBeOK();
+      await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(count);
+    }
+    await openList(page, isMobile);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: 2 new replies', '# Today', 'Other']);
+    await list(page).getByRole('link', { name: /^Trains/ }).click();
+    await expect(page.getByText('Line 80').nth(1)).toBeInViewport();
+    await expect(page.getByText('Line 80').nth(2)).not.toBeInViewport();
+    await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(1);
   });
 });
 

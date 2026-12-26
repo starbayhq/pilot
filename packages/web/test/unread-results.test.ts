@@ -18,11 +18,11 @@ afterEach(() => vi.unstubAllGlobals());
 const sent = (count: number) => vi.waitUntil(() => requests.length === count);
 const answer = (index: number, status = 200) => requests[index].resolve(Response.json(status === 200 ? { ok: true } : { error: 'Not now.' }, { status }));
 
-/** `poll` lists results in two chats, the first of them at `messageId` and perhaps with failures. It returns whether the page takes them over. */
+/** `poll` lists a reply in two chats, the first of them at `messageId` and perhaps with failures. It returns whether the page takes them over. */
 function open() {
   const workspace = new ChatWorkspace(() => {}, () => false);
   return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = [], failures?: string[]) =>
-    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', messageId, failures }, { id: '2', title: 'Notes', messageId: '8.0' }] } as unknown as ConversationActivity, asked) };
+    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', replies: [messageId], failures }, { id: '2', title: 'Notes', replies: ['8.0'] }] } as unknown as ConversationActivity, asked) };
 }
 
 it('hides a result once it was seen, until a server that has heard of it lists it again', async () => {
@@ -70,10 +70,10 @@ it('keeps a failure until its own message was on screen, and reports each place 
   fail('5.0', '6.0');
   workspace.seen('1', '7.0', '8');
   await sent(1);
-  expect([marks()[0], workspace.failure('1')]).toEqual(['failed', '5.0']);
+  expect([marks()[0], workspace.unread('1')]).toEqual(['failed', { replies: 0, first: 5 }]);
   workspace.seen('1', '5.0', '8');
   workspace.seen('1', '7.0');
-  expect(workspace.failure('1')).toBe('6.0');
+  expect(workspace.unread('1').first).toBe(6);
   // The list need not name a failure, for example while its chat is working.
   workspace.seen('1', '3.0');
   // The page may close before the first request is through.
@@ -84,9 +84,9 @@ it('keeps a failure until its own message was on screen, and reports each place 
   expect(requests.map(item => item.chats)).toEqual([[last], [last, ...others], others]);
   answer(2);
   // A prompt that ran out of time in the queue has no message, so it can fail at a place that was read.
-  await vi.waitUntil(() => fail('5.0', '6.0') && workspace.failure('1') === '5.0');
+  await vi.waitUntil(() => fail('5.0', '6.0') && workspace.unread('1').first === 5);
   workspace.seen('1', '5.0');
-  expect(workspace.failure('1')).toBe('6.0');
+  expect(workspace.unread('1').first).toBe(6);
   await sent(4);
   void workspace.markAllRead();
   expect(marks()).toEqual([undefined, undefined]);
