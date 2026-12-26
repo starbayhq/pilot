@@ -56,12 +56,14 @@ const startLogin = compileRequest(obj({ profile: opt(nullable(int({ minimum: 1, 
 const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
 const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
 const name = boundedText(1, 160, true);
-const resumeRun = compileRequest(obj({ runId: taskId, expectedModel }));
+// Sent by a client that shows web access as off, so that a message never reaches a chat that has it on by then.
+const offline = opt(bool());
+const resumeRun = compileRequest(obj({ runId: taskId, expectedModel, offline }));
 const timezone = boundedText(1, 128, true);
 const answer = compileRequest(obj({
   questionId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }),
   answers: arr(union([int({ minimum: 1, maximum: 4 }), boundedText(1, questionAnswerLimit)]), { minItems: 1, maxItems: 3 }),
-  expectedModel, workspaceRevision, timezone: opt(timezone)
+  expectedModel, offline, workspaceRevision, timezone: opt(timezone)
 }));
 // The park of the request the user decided. Core refuses the decision with 409 unless the task sleeps on it.
 const workspaceDecision = compileRequest(obj({ allow: bool(), park: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) }));
@@ -73,7 +75,7 @@ const workspacePreferences = compileRequest(obj({
 }));
 const conversationFields = {
   title: opt(name), project: opt(name), location: opt(oneOf([...workspaceLocations, 'none'] as const)),
-  model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline: opt(bool())
+  model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline
 };
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const conversation = compileRequest(obj({
@@ -82,7 +84,7 @@ const conversation = compileRequest(obj({
 }));
 const patch = compileRequest({ ...obj({ ...conversationFields, workspaceRevision, expectedModel, archived: opt(bool()), pinned: opt(bool()) }), minProperties: 1 });
 const message = compileRequest(obj({
-  workspaceRevision, expectedModel, steerId: opt(taskId), allowQuestions: opt(bool()),
+  workspaceRevision, expectedModel, offline, steerId: opt(taskId), allowQuestions: opt(bool()),
   text: str(),
   attachments: opt(arr(union([uuid, obj({ name: str({ minLength: 1 }), text: str() })]))),
   timezone: opt(timezone),
@@ -282,8 +284,8 @@ export function createApp(options: {
     return c.json({ ok: true }, 202);
   });
   chat.post('/resume', async c => {
-    const { runId, expectedModel } = await body(c, resumeRun);
-    return c.json(await runtime.resume(c.req.param('id'), runId, expectedModel), 202);
+    const { runId, ...options } = await body(c, resumeRun);
+    return c.json(await runtime.resume(c.req.param('id'), runId, options), 202);
   });
   chat.get('/events', conversationEvents(runtime, session, shutdown));
   routes.all('/api/*', c => c.json({ error: 'Unknown endpoint.' }, 404));

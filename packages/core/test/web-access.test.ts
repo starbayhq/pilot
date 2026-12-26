@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { defineTool } from '@earendil-works/pi-durable';
+import { defineTool, section } from '@earendil-works/pi-durable';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj } from '@earendil-works/pi-schema';
 import { lastMessage } from '../../../tests/faux.ts';
-import type { HostExtension, PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import type { GuardedTool, HostExtension, PilotRuntime, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { onceIn, runtimeFixture } from './runtime-fixture.ts';
 
@@ -21,7 +21,7 @@ function tools() {
   const define = (name: string, execute: () => Promise<object>) => defineTool({ name, description: name, parameters: obj({}), execute });
   const extensions: HostExtension[] = [
     { name: 'test.web', online: true, tools: [define('lookup', lookup)] },
-    { name: 'test.local', tools: [define('local', async () => ({}))] }
+    { name: 'test.local', tools: [define('local', async () => ({})), { ...define('remote', lookup), online: true } as GuardedTool] }
   ];
   return { lookup, extensions };
 }
@@ -56,6 +56,7 @@ it('keeps online tools from a chat without web access, its delegated tasks and i
   for (const input of ['look', 'child', 'scheduled']) {
     expect(offered.get(input)!.tools).toContain('local');
     expect(offered.get(input)!.tools).not.toContain('lookup');
+    expect(offered.get(input)!.tools).not.toContain('remote');
     expect(offered.get(input)!.prompt).toContain('The user turned web access off in this chat.');
   }
   expect(lookup).not.toHaveBeenCalled();
@@ -68,6 +69,39 @@ it('keeps online tools from a chat without web access, its delegated tasks and i
   expect(lookup).toHaveBeenCalledOnce();
   expect(offered.get('child again')!.prompt).not.toContain('web access off');
   expect((await runtime.get(child)).offline).toBeUndefined();
+});
+
+it.each(['while the reply runs', 'across a restart'])('refuses a tool that comes to need web access %s', async when => {
+  const restart = when === 'across a restart';
+  const started = Promise.withResolvers<void>();
+  const notes = vi.fn(async (_args: object, _api: object, ctx: { abortSignal?: AbortSignal }) => {
+    started.resolve();
+    await new Promise((_, reject) => ctx.abortSignal?.addEventListener('abort', () => reject(new Error('Closed.'))));
+    return {};
+  });
+  const extension = { name: 'test.notes', sections: [section('notes', () => 'Keep notes.')],
+    tools: [defineTool({ name: 'notes', description: 'Notes.', parameters: obj({}), replay: 'safe', execute: notes })] };
+  const replace = { name: 'test.replace', tools: [defineTool({ name: 'replace', description: 'Replace.', parameters: obj({}),
+    execute: async () => { runtime.installExtension({ ...extension, online: true }); return {}; } })] };
+  let prompt = '';
+  const mockResponse: NonNullable<RuntimeOptions['mockResponse']> = ctx => {
+    prompt = getCurrentSystemPrompt(ctx.messages);
+    const last = lastMessage(ctx);
+    if (last?.role === 'toolResult' && last.toolName === 'notes') return fauxAssistantMessage('Done.');
+    return call(restart || last?.role === 'toolResult' ? 'notes' : 'replace');
+  };
+  let runtime = await open({ extensions: [extension, replace], mockResponse });
+  const { id } = await runtime.create({ offline: true });
+  await runtime.submit(id, 'note', 'note');
+  if (restart) {
+    await started.promise;
+    await runtime.close();
+    runtime = await open({ dataDir: roots.at(-1), extensions: [{ ...extension, online: true }, replace], mockResponse });
+  }
+  const { messages } = await finished(runtime, id);
+  expect(messages.find(m => m.name === 'notes')?.failed).toBe(true);
+  expect(notes).toHaveBeenCalledTimes(restart ? 1 : 0);
+  if (restart) expect(prompt).not.toContain('Keep notes.');
 });
 
 it('changes web access only between replies and delegated tasks, and keeps it across a restart', async () => {
@@ -84,7 +118,16 @@ it('changes web access only between replies and delegated tasks, and keeps it ac
   await runtime.submit(id, 'hold', 'hold');
   await expect(runtime.configure(id, { offline: true })).rejects.toMatchObject({ status: 409 });
   await runtime.stop(id);
-  await finished(runtime, id);
+  const { resumableRunId } = await finished(runtime, id);
+  // The sender saw web access off, and another tab has it on by now.
+  const refused = { status: 409, code: 'submission_conflict' };
+  await expect(runtime.submit(id, 'private', 'private', { offline: true })).rejects.toMatchObject(refused);
+  await expect(runtime.resume(id, resumableRunId!, { offline: true })).rejects.toMatchObject(refused);
+  await runtime.configure(id, { offline: true });
+  await expect(runtime.submit(id, '', 'file', { attachments: ['pdf'], async prepare() {
+    await runtime.configure(id, { offline: false });
+    return [{ id: 'pdf', name: 'Private.pdf', mimeType: 'application/pdf', parts: [{ type: 'text', text: 'Private' }] }];
+  } })).rejects.toMatchObject(refused);
   await runtime.submit(id, 'delegate', 'delegate');
   await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
   await expect(runtime.configure(id, { offline: true })).rejects.toThrow('Finish or cancel all delegated tasks before changing web access.');

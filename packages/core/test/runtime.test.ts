@@ -273,7 +273,7 @@ it.each(['is offline', 'cannot open its project'])('answers the first DM when th
   const start = (down: boolean) => open({ ...options, dataDir: roots[0], mockResponse: undefined,
     directMessenger: { destination: 'telegram:dm:123:321', send },
     workspaceApproval: { ...options.workspaceApproval, locations: { ...locations,
-      settings: () => ({ ...locations.settings(), defaultLocation: 'local' as const }),
+      settings: () => ({ ...locations.settings(), defaultLocation: 'local' as const, offline: ['none'] }),
       binding: id => down && offline ? undefined : locations.binding(id) } } });
   let runtime = await start(true);
   await runtime.receiveDirectMessage(1, 'Hello');
@@ -283,7 +283,8 @@ it.each(['is offline', 'cannot open its project'])('answers the first DM when th
   runtime = await start(false);
   await runtime.receiveDirectMessage(2, 'Again');
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-  expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none' }]);
+  // It follows the web access of chats without a workspace, not that of the project it could not open.
+  expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none', offline: true }]);
 });
 
 it('opens a fresh conversation after the Telegram owner changes and never sends the former owner’s pending answer there', async () => {
@@ -502,12 +503,12 @@ it('resumes once and keeps skipped tool arguments out of requests and summaries'
   expect(calls).toEqual([]);
   const run = limited.resumableRunId!;
   expect(run).toBeDefined();
-  await expect(runtime.resume(id, run, 'other/model')).rejects.toMatchObject({ status: 409, code: 'submission_conflict' });
+  await expect(runtime.resume(id, run, { expectedModel: 'other/model' })).rejects.toMatchObject({ status: 409, code: 'submission_conflict' });
   const [one, two] = await Promise.all([runtime.resume(id, run), runtime.resume(id, run)]);
   expect(one).toEqual(two);
   const finished = await settled(runtime, id);
   expect(finished.resumableRunId).toBeUndefined();
-  expect(await runtime.resume(id, run, 'other/model')).toEqual(one);
+  expect(await runtime.resume(id, run, { expectedModel: 'other/model' })).toEqual(one);
   expect(requests).toHaveLength(4);
   const replay = requests[2].filter(message => message.role === 'assistant' || message.role === 'toolResult');
   expect(replay.map(message => message.content)).toEqual(Array(2).fill([

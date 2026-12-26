@@ -64,6 +64,8 @@ export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
 interface SubmitOptions {
   expectedModel?: string;
+  /** The sender saw web access off. A fresh submission is refused if the chat has it on by then. */
+  offline?: boolean;
   timezone?: string;
   workspaceRevision?: number;
   steerId?: string;
@@ -73,7 +75,7 @@ interface SubmitOptions {
 }
 
 // One indexed receipt per keyed creation, written in the same commit as the chat.
-const ChatCreation = defineDocFamily<{ id?: ConversationId; input?: string; location?: WorkspaceChoice; defaultYolo?: true; offline?: true }, null>({
+const ChatCreation = defineDocFamily<{ id?: ConversationId; input?: string; location?: WorkspaceChoice; defaultYolo?: true }, null>({
   kind: 'pilot.chat-creation', scope: 'session', family: true, version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });
@@ -320,7 +322,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     registry.install({
       ...extension,
       // The limit after Stop also covers the checks before a call and before its approval request.
-      tools: extension.tools?.map(({ approval, ...tool }: GuardedTool) => endsWhenStopped({
+      tools: extension.tools?.map(({ approval, online = extension.online, ...tool }: GuardedTool) => endsWhenStopped({
         ...tool,
         ...((approval || (scope !== undefined && tool.name !== 'read')) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
         async execute(args, api, ctx) {
@@ -334,8 +336,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             if (decision?.kind !== 'value') throw new Error('Invalid workspace decision.');
             if (decision.value.allow !== true) throw new Error(approval ? 'The user denied this action.' : 'The user denied this workspace action.');
           }
-          const chat = scope === undefined && !approval ? undefined : await api.snapshot(Chat, api.conversationId, ctx);
+          const chat = scope === undefined && !approval && !online ? undefined : await api.snapshot(Chat, api.conversationId, ctx);
           if (approval && !chat) throw new Error('This tool requires a Pilot chat.');
+          // The chat got its tools when the run began. The host can have replaced this one since, also across a restart.
+          if (online && chat?.offline) throw new Error('Web access is off in this chat.');
           const meta = chat && executionWorkspace(chat);
           // Read cancellation and the parent's current grant together before each execution.
           const { location, backend, bound, autoScope } = await api.commit(async tx => {
@@ -434,9 +438,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
     }
     const names = backend?.toolNames;
-    const removed = selected.filter(ext => workspace?.extensions.includes(ext.name))
-      .flatMap(ext => (ext.tools ?? []).filter((tool: GuardedTool) => (names && !names.includes(tool.name)) || (offline && tool.online)));
-    return { instructions, extensions: [...selected, turnBudget, chatHistory], ...(locations && { tools: removed.length ? { remove: removed } : null }) };
+    const removed = selected.flatMap(ext => (ext.tools ?? []).filter((tool: GuardedTool) => (offline && tool.online)
+      || (names && workspace?.extensions.includes(ext.name) && !names.includes(tool.name))));
+    return { instructions, extensions: [...selected, turnBudget, chatHistory], tools: removed.length ? { remove: removed } : null };
   }
   function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice, offline?: boolean): AgentChange {
     const turnLimit = options.maxTurns === undefined && workspaceAvailable() ? 50 : maxTurns;
@@ -733,15 +737,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
       if (input.yolo && !backend) throw new RuntimeError(400, 'This chat has no available workspace.');
       const result = resolveProject(backend, input.project, checked);
-      // A retry keeps the default of its first attempt.
-      const offline = input.offline ?? (retry ? receipt.offline === true : startsOffline(location, result.open ?? result.project?.id));
+      const offline = input.offline ?? startsOffline(location, result.open ?? result.project?.id);
       const changes = settings(input, backend, location, offline);
       const chatTitle = title(input.title ?? 'New conversation');
       if (receipt && !retry) {
         receipt.input = signature;
         if (location) receipt.location = location;
         if (defaultYolo) receipt.defaultYolo = true;
-        if (offline) receipt.offline = true;
       }
       if (result.open !== undefined) return result;
       const { id } = await tx.createConversation({ ownership: { kind: 'ownerless' } });
@@ -1220,7 +1222,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return model;
   }
   // Both manual and scheduled inputs use this admission transaction and the host's exclusive line.
-  async function admission(tx: Tx, conv: ConversationHandle, expectedModel?: string) {
+  // Another tab can have turned web access on since the sender wrote for a chat without it.
+  function checkOffline(meta: Metadata, offline?: boolean) {
+    if (offline && !meta.offline) throw submissionConflict('Web access is on in this chat again. Review it before sending.');
+  }
+  async function admission(tx: Tx, conv: ConversationHandle, { expectedModel, offline }: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
     const meta = await tx.doc(Chat, conv.id);
     if (meta.archived) throw new RuntimeError(409, 'Restore this conversation before sending.');
     const live = await tx.doc(LiveDoc, conv.id);
@@ -1231,6 +1237,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     const agent = await tx.doc(AgentDoc, conv.id);
     const model = submissionModel(agent, expectedModel);
+    checkOffline(meta, offline);
     // Other Pi conversations can have earlier commits still awaiting publication.
     await tx.waitForPriorCommits();
     if (pending.size >= maxConcurrentRuns) {
@@ -1324,10 +1331,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (requestId.startsWith('question:')) throw new RuntimeError(400, 'Reserved question request ID.');
     return dispatch(target, text, requestId, options);
   }
-  async function answer(id: string, reply: QuestionReply, options: Pick<SubmitOptions, 'expectedModel' | 'workspaceRevision' | 'timezone'> = {}) {
+  async function answer(id: string, reply: QuestionReply, options: Pick<SubmitOptions, 'expectedModel' | 'offline' | 'workspaceRevision' | 'timezone'> = {}) {
     const response = questionReply(reply);
-    const { expectedModel, workspaceRevision, timezone } = options;
-    return dispatch(id, response.content, response.requestId, { expectedModel, workspaceRevision, timezone, allowQuestions: true }, response);
+    const { expectedModel, offline, workspaceRevision, timezone } = options;
+    return dispatch(id, response.content, response.requestId, { expectedModel, offline, workspaceRevision, timezone, allowQuestions: true }, response);
   }
   async function dispatch(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions, reply?: ReturnType<typeof questionReply>) {
     const { attachments = [], prepare, timezone, workspaceRevision, steerId } = options;
@@ -1353,6 +1360,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const snapshot = typeof chat === 'string' ? undefined : await currentSnapshot(chat);
     let files: readonly PreparedAttachment[] = [];
     let expectedModel = options.expectedModel ?? (typeof target === 'string' ? undefined : target.model);
+    let { offline } = options;
     async function admit() {
       checkOpen();
       const conv = typeof chat === 'string' ? await writable(chat) : chat;
@@ -1370,6 +1378,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             throw submissionConflict('This response has ended or changed. Check the chat before sending again.');
           }
           submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
+          checkOffline(meta, offline);
           await dismissResult(tx, conv.id);
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
           // It joins the reply, or gets a run of its own if the model has just finished.
@@ -1388,7 +1397,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           return { id, fresh: true };
         }
 
-        const { model, meta, agent, live, place } = await admission(tx, conv, expectedModel);
+        const { model, meta, agent, live, place } = await admission(tx, conv, { expectedModel, offline });
         checkWorkspaceRevision(meta, typeof target === 'string' ? workspaceRevision : 0);
         if (typeof target !== 'string') {
           // A lost create reply may resolve to a chat another tab has already changed.
@@ -1409,7 +1418,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         const supportsImages = model.input.includes('image');
         if (attachmentIds.length && !files.length) {
           if (!prepare) throw new RuntimeError(400, 'Uploads are unavailable.');
-          return { model: selectedModel(agent), prepare: () => prepare(attachmentIds, supportsImages) };
+          return { model: selectedModel(agent), offline: meta.offline, prepare: () => prepare(attachmentIds, supportsImages) };
         }
         if (!supportsImages && files.some(file => file.parts.some(part => part.type === 'image'))) {
           throw new RuntimeError(400, 'Select a model that supports images to send this attachment.');
@@ -1441,15 +1450,16 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         return { id: String(result.id), requestId, ...(snapshot && { snapshot }), ...(steerId === undefined && result.entry && { messageId: result.entry + '.0' }) };
       }
       // PDF extraction and rendering run outside the store transaction and the workspace admission lock.
-      // Pin the first admission even for clients that omit expectedModel.
+      // Pin the first admission even for clients that omit expectedModel or offline.
       expectedModel = result.model;
+      offline ||= result.offline;
       files = await result.prepare();
       if (files.length !== attachmentIds.length || files.some((file, i) => file.id !== attachmentIds[i])) {
         throw new Error('Prepared uploads differ from the originals.');
       }
     }
   }
-  async function resume(id: string, runId: string, expectedModel?: string) {
+  async function resume(id: string, runId: string, options: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
     validateRunId(runId);
     const requestId = 'resume:' + runId;
     return exclusive(async () => {
@@ -1458,7 +1468,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const result = await conv.commit(async tx => {
         const prior = await tx.submissionByRequest(conv.id, requestId);
         if (prior) return { id: prior.id, fresh: false };
-        const { meta, live, place } = await admission(tx, conv, expectedModel);
+        const { meta, live, place } = await admission(tx, conv, options);
         const attempt = await lastAttempt(tx, conv.id, meta, live);
         if (!attempt || attempt.taskId !== Number(runId)) {
           throw new RuntimeError(409, 'This response is no longer available to resume.');
@@ -1563,7 +1573,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // A Pi extension can own conversations outside Pilot. Open only existing chat documents.
       // Abort overdue tasks before resuming the scheduler.
       for (const id of budgets.keys()) {
-        if (!await harness.snapshot(Chat, id, context)) { budgets.delete(id); continue; }
+        const chat = await harness.snapshot(Chat, id, context);
+        if (!chat) { budgets.delete(id); continue; }
+        // The host can have other extensions now. A run without web access goes on without those that need it.
+        if (chat.offline) await harness.commit(async tx => {
+          const agent = await tx.doc(AgentDoc, id);
+          if (Array.isArray(agent.extensions)) agent.extensions = agent.extensions.filter(name => !enabled.some(ext => ext.online && ext.name === name));
+        }, context);
         if (queued.has(id)) await discardStrandedInputs(id);
         await checkRunDeadline(id, true);
       }
