@@ -52,7 +52,8 @@ export class Transcript {
   }
 
   // Render a call and its result in the assistant's original order. A page can start
-  // with an orphan result, and providers can reuse call IDs in a later round.
+  // with an orphan result, and providers can reuse call IDs in a later round. A system
+  // message, such as a routine that could not start, can land in the middle of a round.
   #toolHistory = $derived.by(() => {
     const round = new Map<string, ToolCall>();
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
@@ -65,7 +66,7 @@ export class Transcript {
         continue;
       }
       if (superseded(message, messages[i + 1])) continue;
-      if (message.role !== 'tool') {
+      if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
         for (const call of message.calls ?? []) {
           if (message.outputLimited) results.set(call, { status: 'not run', output: '' });
