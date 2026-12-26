@@ -33,6 +33,14 @@ test('Enter preserves archive prefixes and keeps routines active until /archive 
     await expect(message).toHaveValue(prefix);
     await expect(message).toBeFocused();
   }
+  // The quick switcher keeps to the same rule.
+  await message.press('Control+k');
+  const search = page.getByRole('combobox', { name: /Search chats/ });
+  await search.fill('/a');
+  await expect(archive).toBeVisible();
+  await search.press('Enter');
+  await expect(search).toBeVisible();
+  await search.press('Escape');
   expect(await (await page.request.get(chat)).json()).toMatchObject({ archived: false, messages: [] });
   expect(await (await page.request.get(routines)).json()).toMatchObject([{ state: 'active' }]);
 

@@ -45,7 +45,9 @@
   let start = $state(0);
   let end = $state(batchSize);
   let mounted = $derived(visible.slice(Math.min(start, Math.max(0, visible.length - batchSize)), end));
-  let active = $derived(mounted.find(item => item.id === highlighted) ?? mounted[0]);
+  // Archiving pauses routines. As in the message box, only the complete command preselects it.
+  let active = $derived(mounted.find(item => item.id === highlighted)
+    ?? (mounted[0]?.id === 'action:/archive' && mounted[0].label.startsWith('Archive') && needle !== '/archive' ? undefined : mounted[0]));
   let groups = $derived(Map.groupBy(mounted, item => item.group));
   let repeated = $derived.by(() => {
     const chats = Map.groupBy(groups.get('Chats') ?? [], item => item.detail + '\0' + item.label);
@@ -72,13 +74,14 @@
     select(item);
   }
   function keys(event: KeyboardEvent) {
-    if (composing || event.isComposing || event.keyCode === 229 || !active) return;
+    if (composing || event.isComposing || event.keyCode === 229 || !visible.length) return;
     if (event.key === 'Enter') {
       event.preventDefault();
-      if (!event.repeat) choose(active);
+      if (active && !event.repeat) choose(active);
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      const index = (visible.indexOf(active) + (event.key === 'ArrowUp' ? -1 : 1) + visible.length) % visible.length;
+      const step = event.key === 'ArrowUp' ? -1 : 1;
+      const index = ((active ? visible.indexOf(active) : Math.min(-step, 0)) + step + visible.length) % visible.length;
       // Jump directly to the opposite end on wrap, even with thousands of results.
       if (index < start || index >= end) {
         start = Math.max(0, index - batchSize + 1);
