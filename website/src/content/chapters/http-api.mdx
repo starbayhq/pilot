@@ -200,6 +200,17 @@ Names accept 1–160 trimmed code units and prompts 1–32,768 code units with n
 
 `mountRoutines()` registers these routes in `routine-routes.ts`. Each handler that takes JSON passes its schema to `body()`. The shared guard order and error responses also apply under a deployment prefix. <Source file="packages/server/src/routine-routes.ts" /> <Source file="packages/server/src/request.ts" /> <Source file="packages/server/test/app.test.ts" />
 
+## Telegram
+
+**Telegram status** includes `{connected,managed?,bot?,account?,problem?,attempt?}`. `managed` is true if the configuration sets the account. `problem` says why the bot can’t read messages. `attempt` holds `{id,bot,url,error?}` of a setup that this session began, and only this session receives it. <Source file="packages/server/src/telegram-connection.ts" />
+
+| Route and contract |
+| --- |
+| `GET /telegram` <br /> **Session** Required <br /> **Returns** Telegram status |
+| `POST /telegram/connection` <br /> **Session** Required <br /> **Body** `{token}`, a bot token or the text around it, 1–4,096 code units <br /> **Returns** 202 Telegram status with the attempt and its link. Poll `GET /telegram` until `connected` is true. <br /> **Errors** 400 no token found or refused by Telegram, 409 managed or superseded, 502 Telegram unreachable, 503 starting or shutting down |
+| `DELETE /telegram/attempts/:id` <br /> **Session** Required <br /> **Returns** `{ok:true}`. An unknown ID or one of another session changes nothing. |
+| `DELETE /telegram/connection` <br /> **Session** Required <br /> **Returns** Telegram status after deleting the saved bot and its token <br /> **Errors** 409 managed, 503 starting or shutting down |
+
 ## Providers
 
 Provider sign-in is separate from workspace access. OpenAI **Provider status** includes `{enabled,connected,model,profiles?,revoked?}`. Saved connections appear as `{id,email?}`, most recently selected first. While connected, only the active one appears. The session that started sign-in can also receive `attempt:{id,status,url?,error?}`. Poll for `pending`, `ready` or `failed`. <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/credentials.ts" />

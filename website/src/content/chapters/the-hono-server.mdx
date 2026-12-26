@@ -26,7 +26,7 @@ export const startup = {
     { from: 'core', to: 'files', label: 'Open durable.sqlite', title: 'Open the store and check saved deadlines', body: 'Core checks pending inputs one chat at a time, withdrawing expired work and stopping overdue tasks before `harness.resume()` lets the scheduler continue.' },
     { from: 'host', to: 'files', label: 'Open sign-in store', title: 'Prepare workspace sign-in', body: 'Depending on the mode, load the access token or open the passkey database. Passkey setup or recovery can also write a one-time code file.' },
     { from: 'host', to: 'http', label: 'Listen', title: 'Start taking requests', body: 'The host creates the Hono app and gives its fetch handler to Node’s HTTP server on the loopback address.' },
-    { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if private messages are enabled, starts any applicable provider warmup, then logs `ready` with the browser URL and any sign-in file path.' }
+    { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if an account is connected, starts any applicable provider warmup, then logs `ready` with the browser URL and any sign-in file path.' }
   ]
 };
 

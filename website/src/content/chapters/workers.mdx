@@ -122,7 +122,7 @@ A child can ask for approval while the parent continues working or is idle. Its 
 
 At creation a child can inherit a matching YOLO grant. At execution Core checks the parent’s delegation permission, then requires the parent and child to agree on both the workspace revision and YOLO scope for automatic approval. That comparison uses the parent chat’s own revision. A scheduled run in an earlier workspace cannot revive a child’s old grant. YOLO covers only the project tools. In a child too, `service_logs` and [an MCP tool that isn’t declared read-only](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-With Telegram direct messages set up, a request that has waited for a minute sends you one alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/waiting-alerts.ts" />
+With Telegram connected, a request that has waited for a minute sends you an alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/owner-alerts.ts" />
 
 `cancel_delegate` and the parent’s HTTP cancellation endpoint both save a cancellation marker and wake the supervisor. The HTTP request must name the assignment you saw. If a follow-up has already started, Pilot returns 409 so you can review it before cancelling. The supervisor aborts the child’s active assignment and records the outcome. A separately managed service in the workspace can keep running. <Source file="packages/core/src/workers.ts" />
 

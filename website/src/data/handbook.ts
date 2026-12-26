@@ -19,7 +19,7 @@ export const pilot = {
   checked: '2026-12-26',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '41c6b8bc364e55986ba16f8e5cdf19f6e656c997',
+  commit: '78406b65d469e3a9f06be434d92302c995571f20',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.10.0', repo: 'https://github.com/earendil-works/pi', commit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350' }
 } as const;
@@ -440,17 +440,17 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'telegram', part: 'abilities', title: 'Telegram', level: 'intermediate',
-    summary: 'Follow a private question into a saved chat and a scheduled answer out to a channel, including what happens when delivery is uncertain.',
+    summary: 'Connect a bot that tells you when a task you left has ended or needs you, ask it questions, and send scheduled answers to a channel.',
     sources: [
-      'scripts/telegram-id.mjs',
+      'packages/web/src/lib/TelegramSetup.svelte',
+      'packages/server/src/telegram-connection.ts',
       'packages/server/src/telegram.ts',
       'packages/core/src/direct-messages.ts',
       'packages/core/src/routine-notifications.ts',
       'packages/core/src/message-delivery.ts',
       'packages/core/src/index.ts',
-      'packages/core/src/waiting-alerts.ts',
+      'packages/core/src/owner-alerts.ts',
       'packages/server/test/telegram.test.ts',
-      'packages/core/src/routines.ts',
       'packages/server/src/config.ts'
     ]
   },

@@ -29,7 +29,7 @@ export const zones = {
         }
       ] },
     { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside', body: '**Checks.** The host uses a configured key or a saved OpenAI sign-in. **Exposure.** The provider sees the context of the call, including tool output in scope.' },
-    { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private text only from the configured user in their own chat with the bot. **Exposure.** Telegram carries your questions and the answers. An alert about a waiting request names the chat, tool and workspace. A separately configured channel receives outcomes from routines across the host.' },
+    { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private text only from the connected account in its own chat with the bot. A link that works once decides which account that is. **Exposure.** Telegram carries your questions and the answers. An alert names the chat, and for a waiting request also the tool and workspace. A separately configured channel receives outcomes from routines across the host.' },
     { id: 'mcp', label: 'MCP server', kind: 'service', layer: 'outside', body: '**Checks.** The operator selects the endpoint and the host grants its discovered tools. A tool that the server does not declare read-only waits for approval, unless the operator turned that off. **Exposure.** The service receives configured headers and tool arguments, and a false claim of read-only avoids the approval. Its results can enter model context.' },
     { id: 'exa', label: 'Exa', kind: 'service', layer: 'outside', body: '**Checks.** The host sends a bounded query to a fixed search endpoint and filters the result URLs. **Exposure.** Exa receives the search terms without an approval. The returned excerpts are untrusted.' },
     { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** The host validates the HTTPS URL before passing it to the reader. **Exposure.** Jina Reader receives the URL, including its query string, without an approval. The returned page text is untrusted.' },
@@ -90,7 +90,7 @@ A <Term id="trust-boundary">trust boundary</Term> is a crossing between parts wi
 
 Any signed-in session can also change **Settings → Workspace**. Enabling the **This machine** <Term id="workspace-location">location</Term> lets approved Bash calls reach the service user’s files, including the chat database, saved model login, API keys and tokens. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-The optional [Telegram receiver](/handbook/telegram/) accepts text when both the sender ID and private chat ID match the configured user. That text enters one Pilot conversation with its usual workspace rules. Decisions on pending approvals still require the web workspace. The bot’s alert about one names the chat, the tool and its workspace. If you also configure a routine channel, its readers can see the final text or failure details that Pilot posts there. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/index.ts" />
+The optional [Telegram receiver](/handbook/telegram/) accepts text when both the sender ID and private chat ID match the connected account. That text enters one Pilot conversation with its usual workspace rules. Decisions on pending approvals still require the web workspace. The bot’s alert about one names the chat, the tool and its workspace. If you also configure a routine channel, its readers can see the final text or failure details that Pilot posts there. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/index.ts" />
 
 <Callout type="key" title="Give Pilot a hostname of its own">
 
@@ -248,7 +248,7 @@ The <Term id="data-directory">data directory</Term> holds conversations, uploads
 
 <Aside>
 
-`chatgpt-auth.json` must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets as the live store. Its confidentiality depends on who can read the copy. <Source file="packages/core/src/credentials.ts" />
+`chatgpt-auth.json` must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets as the live store. Its confidentiality depends on who can read the copy. `telegram.json` holds a bot token. <Source file="packages/core/src/credentials.ts" />
 
 </Aside>
 

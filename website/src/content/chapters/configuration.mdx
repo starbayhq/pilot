@@ -18,7 +18,7 @@ export const configuration = [
   { id: 'agent', label: 'Agent instructions', text: '[agent]', body: 'The server reads one plain Markdown instruction file at startup.' },
   { text: '\ninstructions = "./agents/chat.md"\n' },
   { text: '\n' },
-  { id: 'telegram', label: 'Telegram destinations', text: '# [telegram]\n# routine_channel = "@my_channel"\n# dm_user_id = 123456789\n', body: 'Enable either feature by uncommenting the table and its key. The channel receives routine outcomes from this host. The user ID selects who may send private text and who hears when a chat waits for them. Both use the bot token supplied to the server.' },
+  { id: 'telegram', label: 'Telegram destinations', text: '# [telegram]\n# routine_channel = "@my_channel"\n# dm_user_id = 123456789\n', body: 'You can leave this out and connect your own account in Settings. The channel receives routine outcomes from this host. The user ID sets your account here instead, so Settings can’t change it. Both use the bot token supplied to the server.' },
   { text: '\n' },
   { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional. Supply the matching key to the server before enabling a model. IDs must exist in the pinned Pi AI catalog.' },
   { text: '\nmax_concurrent_runs = 2\n' },
@@ -151,16 +151,16 @@ New top-level chats use the current turn limit. Existing chats keep the cap save
 
 ## Telegram destinations
 
-Use one `[telegram]` table for the features you want. Both keys are optional. For either one, supply the bot’s BotFather token in `PILOT_TELEGRAM_BOT_TOKEN` in the server environment and restart. A configured destination with a missing or malformed token stops startup. After creating the clients, `host.ts` removes that variable from the environment that local workspace commands inherit. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
+**Set up Telegram** in Settings connects your account without this table. Use the table for a routine channel, or to set your account on the host. For either, supply the bot’s BotFather token in `PILOT_TELEGRAM_BOT_TOKEN` in the server environment and restart. A configured destination with a missing or malformed token stops startup. After creating the clients, `host.ts` removes that variable from the environment that local workspace commands inherit. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
 
 | Key in `[telegram]` | Accepted value | When set |
 | --- | --- | --- |
-| `dm_user_id` | Positive safe integer, such as `123456789` | Accept private text from this user, reply in the bot’s chat, and tell them when a chat has waited a minute for an approval or an answer. |
+| `dm_user_id` | Positive safe integer, such as `123456789` | Accept private text from this user, reply in the bot’s chat, and send them the [alerts](/handbook/telegram/#the-bot-tells-you-when-a-chat-needs-you-or-has-ended). It replaces an account from Settings. |
 | `routine_channel` | A quoted channel handle such as `"@my_channel"`, or a negative channel ID as a decimal string or safe integer | Post routine outcomes from this host to the channel. Give the bot **Post Messages** permission there. |
 
 To find your ID, send `/start` to your bot privately. With the token in your environment, run `node scripts/telegram-id.mjs` from the checkout. Use only the line whose time matches your message. The script leaves the updates pending. <Source file="scripts/telegram-id.mjs" />
 
-The [Telegram chapter](/handbook/telegram/) follows each destination from setup through delivery. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/waiting-alerts.ts" /> <Source file="docs/server.md" />
+[Telegram](/handbook/telegram/) follows each destination. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
 
 ## Extensions and their backends
 
@@ -252,7 +252,7 @@ A configured API-key model requires its key at startup. Put the model ID in TOML
 | --- | --- |
 | `PILOT_CONFIG` | Config loader. Selects the TOML file. |
 | `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | Model registry. Credentials for the corresponding configured API-key models. |
-| `PILOT_TELEGRAM_BOT_TOKEN` | Telegram client. BotFather token required for private messages or routine channel posts. |
+| `PILOT_TELEGRAM_BOT_TOKEN` | Telegram client. BotFather token required for `dm_user_id` or `routine_channel`. A bot you connect in Settings doesn’t use it. |
 | `PILOT_PASSKEY_RECOVERY` | Startup. Exactly `1` requests recovery mode. It requires passkey authentication and an already enrolled passkey. |
 | `PI_OAUTH_CALLBACK_HOST` | ChatGPT login. A nonempty value other than `127.0.0.1` blocks login. |
 | `NODE_COMPILE_CACHE` | Node. Supplies an operator-managed compile cache directory. A nonempty value skips Pilot’s automatic cache setup. |

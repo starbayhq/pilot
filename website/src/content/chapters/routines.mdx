@@ -174,7 +174,7 @@ If the Pilot host was off on Monday morning, start it again and an active one-of
 
 If the chat is busy when a prompt is due, the alarm waits on the active task when it has its ID. If other chats fill the host’s run limit, the alarm tries again after five seconds. <Source file="packages/core/src/routines.ts" />
 
-A run waiting for approval keeps its chat busy and frees a slot for other chats. Choose **Open chat** and check the destination on the [approval card](/handbook/approvals-and-yolo/). After a switch, edits and commands in the routine’s original project need manual approval. A run also waits for you before it reads service logs, changes data through an [MCP server](/handbook/mcp-tools/), or opens a hidden file without YOLO. The [Telegram bot](/handbook/telegram/) can tell you when a chat has waited a minute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
+A run waiting for approval keeps its chat busy and frees a slot for other chats. Choose **Open chat** and check the destination on the [approval card](/handbook/approvals-and-yolo/). After a switch, edits and commands in the routine’s original project need manual approval. A run also waits for you before it reads service logs, changes data through an [MCP server](/handbook/mcp-tools/), or opens a hidden file without YOLO. If you connect a [Telegram bot](/handbook/telegram/), it tells you when a chat has waited a minute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
 
 <DeepDive title="The dispatch commit ties the receipt to the next alarm">
 
@@ -238,7 +238,7 @@ For creation, the editor sends `expectedModel` and the current workspace revisio
 
 </DeepDive>
 
-If you want Monday’s update to reach you while the tab is closed, the host can also post it to a Telegram channel. The post waits through approvals and tool calls, then reports the final answer, failure, or stop. A delivery problem leaves the result available in the chat. [Telegram chats and routine notifications](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) follows the post from the saved receipt to the channel. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+A Telegram bot can send you a link once Monday’s update is there, or post the update itself to a channel. The post waits through approvals and tool calls, then reports the final answer, failure, or stop. A delivery problem leaves the result available in the chat. [Telegram chats and routine notifications](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) follows the post from the saved receipt to the channel. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
 
 <Recap>
 

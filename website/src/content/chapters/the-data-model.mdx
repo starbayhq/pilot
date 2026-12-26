@@ -198,13 +198,12 @@ A scheduled prompt illustrates the other record types. The routine’s schedule 
 
 A reply can end while nobody watches. Admission adds each prompt with a request ID to `pilot.unread-results`, which fills **Needs attention** in the sidebar until you have seen the result. A routine that cannot start has no run, so Core appends a `pilot.routine-failure` entry and lists that. <Source file="packages/core/src/unread.ts" /> <Source file="packages/core/src/routines.ts" />
 
-The [Telegram delivery tasks](/handbook/telegram/) belong to the chat. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/src/waiting-alerts.ts" />
+The [Telegram delivery tasks](/handbook/telegram/) belong to the chat. Alerts have no task. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
 | Delivery | Records in the conversation |
 | --- | --- |
 | Private reply | `pilot.direct-message` marks the message ID received in the same commit as the `pilot.direct-message-reply` task. |
 | Routine post | `pilot.routine-notification` follows one occurrence. The chat’s `pilot.routine-deadline` record is keyed by submission ID. Telegram and the routine list use it to distinguish a timeout from Stop. |
-| Waiting alert | `pilot.waiting-alert` waits a minute, then reports an approval or question that is still open. |
 
 <DeepDive title="The other Pilot record kinds and their definitions">
 
@@ -218,6 +217,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.chat-creation` | Keyed session document | Saves inputs, resolved location and YOLO default, then the conversation ID. <Source file="packages/core/src/index.ts" /> |
 | `pilot.pin-clock` | Session document | Last value used to order pinned chats. <Source file="packages/core/src/index.ts" /> |
 | `pilot.unread-results` | Session document | Per chat: prompts still to settle, the newest reply, the newest failed prompt and up to 50 failed starts. At most 100 ended results stay, and replies leave before failures. <Source file="packages/core/src/unread.ts" /> |
+| `pilot.owner-alerts` | Session document | Who gets Telegram alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
 | `pilot.open-questions` | Session document | Chats that asked a question. A chat leaves the list once it moves on. <Source file="packages/core/src/questions.ts" /> |
 | `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID to the occupied slots. The supervisor removes it when the assignment ends, including on admission failure or abort. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.delegation-assignment` | Task document | Saves the assigned child ID so replay returns the original assignment without consuming another slot. <Source file="packages/core/src/workers.ts" /> |
@@ -229,9 +229,9 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.resume` | Entry, response resume | The model gets a continuation prompt, any recoverable text from an interrupted reply and guidance that was not delivered. The browser shows “Resume response” or “Try again”, then that guidance. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `pilot.web-artifact`, `pilot.file-artifact` | Entries, publish tools | `data` holds `{title, html, revises?}` or `{title, base64, revises?}`. The entries contain no model message. The tool result names the artifact by ID and title. <Source file="packages/core/src/web-artifacts.ts" /> |
 | `pilot.workspace-decision` | Signal, approval route | Delivers `{allow}` to the tool task under the key for the specific approval request. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" /> |
-| `pilot.routines-changed` | Signal, alarm replacement | An empty payload wakes a superseded alarm so it can check whether it still owns the schedule. <Source file="packages/core/src/routines.ts" /> |
-| `pilot.delegation-change` | Signal, worker tools and supervisor | An empty payload wakes the parent’s wait on settlement or the supervisor when the worker gets a new assignment. <Source file="packages/core/src/workers.ts" /> |
-| `pilot.routine-alarm` | Background task owned by the chat | Waits for the due time or a replacement signal. Can checkpoint a service change while admission waits. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.routines-changed` | Signal, alarm replacement | Wakes a superseded alarm so it can check whether it still owns the schedule. <Source file="packages/core/src/routines.ts" /> |
+| `pilot.delegation-change` | Signal, worker tools and supervisor | Wakes the parent’s wait on settlement or the supervisor when the worker gets a new assignment. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.routine-alarm` | Background task owned by the chat | Waits for the due time or a replacement signal. Can checkpoint a service change. <Source file="packages/core/src/routines.ts" /> |
 | `pilot.delegated-task` | Background task owned by the parent chat | Supervises a worker conversation that it owns. It admits assignments, waits for submissions to settle, and updates the parent’s record. <Source file="packages/core/src/workers.ts" /> |
 
 </DeepDive>
@@ -326,7 +326,7 @@ Uploads live at `uploads/<id>/original` beside `metadata.json`. The durable entr
 
 [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) opens `extensions/eclipse/notes.sqlite` under the data directory on first use. Deleting a note sets `deleted_at`. The API can restore it for 30 days. After that, the next `openNotes()` removes it. <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
-Passkey mode keeps public keys, counters and the hostname in `passkeys/auth.sqlite`. For ChatGPT, `chatgpt-auth.json` holds a device ID, numbered connections and at most one active credential. Disconnecting tries to revoke that credential and removes it locally, keeping the connection for another sign-in. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
+Passkey mode keeps public keys, counters and the hostname in `passkeys/auth.sqlite`. For ChatGPT, `chatgpt-auth.json` holds a device ID, numbered connections and at most one active credential. Disconnecting tries to revoke that credential and removes it locally, keeping the connection for another sign-in. `telegram.json` holds a connected bot and its token. [Where everything lives and runs](/handbook/where-everything-lives/) maps the rest. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/core/src/credentials.ts" />
 
 <Aside>
 

@@ -202,7 +202,7 @@ A successful health check can coexist with an unavailable workspace. If a config
 
 <DeepDive title="Which external services the host needs to reach">
 
-For [Telegram](/handbook/telegram/), put `PILOT_TELEGRAM_BOT_TOKEN` in `/etc/pilot/environment` and the user ID or routine channel in `/etc/pilot/config.toml`. Restart the service to load them. The host needs outbound HTTPS to `api.telegram.org` for both features. Private messages arrive on a request the host opens, so they need no public webhook or extra Caddy route. <Source file="docs/server.md" /> <Source file="packages/server/src/telegram.ts" />
+You connect [Telegram](/handbook/telegram/) in Settings. For a routine channel, put `PILOT_TELEGRAM_BOT_TOKEN` in `/etc/pilot/environment` and the channel in `/etc/pilot/config.toml`, then restart the service. The host needs outbound HTTPS to `api.telegram.org` for both. Private messages arrive on a request the host opens, so they need no public webhook or extra Caddy route. <Source file="docs/server.md" /> <Source file="packages/server/src/telegram.ts" />
 
 Using [extensions.add](/handbook/configuration/#add-a-tool-and-keep-public-web-access) preserves the default `pilot.public-web` tools. A strict `enabled` allowlist must include that name. The service account needs outbound HTTPS to `mcp.exa.ai` for search and `r.jina.ai` for page reading. Both work without API keys while Docker shell commands stay offline. Restart after configuration changes. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/public-web.ts" />
 
