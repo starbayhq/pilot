@@ -3,7 +3,7 @@ import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { section, type Extension } from '@earendil-works/pi-durable';
+import { section } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
   createMcpToolName, isJsonRpcNotification, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpInitializeRejectedError, McpTimeoutError,
@@ -11,7 +11,7 @@ import {
   type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
-import type { GuardedTool } from '@starbayhq/pilot-core';
+import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
 import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -155,10 +155,10 @@ function instructionSections(server: McpServer, instructions = '') {
     () => `The MCP server ${mcpExtensionPrefix}${server.name} describes its tools like this:\n${text}`)];
 }
 
-async function discover(server: McpServer, allowSearch: boolean, down: Set<McpServer>, abort?: AbortSignal): Promise<Extension> {
+async function discover(server: McpServer, allowSearch: boolean, down: Set<McpServer>, abort?: AbortSignal): Promise<HostExtension> {
   const name = mcpExtensionPrefix + server.name;
   try {
-    const extension: Extension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), abort, async (client, signal) => {
+    const extension: HostExtension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), abort, async (client, signal) => {
       if (!client.serverCapabilities?.tools) return { name };
       const catalog = await listCatalog(client, signal);
       const remoteNames = new Set<string>();
@@ -202,10 +202,10 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
       if (allowSearch && server.exposure !== 'direct') {
         const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
         if (Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
-          return { name, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
+          return { online: true, name, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
         }
       }
-      return { name, sections, tools };
+      return { online: true, name, sections, tools };
     });
     console.info(`MCP ${name}: discovered ${extension.tools?.length ?? 0} tools.`);
     return extension;
@@ -219,26 +219,26 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
 }
 
 /** A server that was down at start. `find()` asks it again, and returns the extensions to install once it answers. */
-export type MissingServer = { name: string; find(signal: AbortSignal): Promise<Extension[] | undefined> };
+export type MissingServer = { name: string; find(signal: AbortSignal): Promise<HostExtension[] | undefined> };
 
 /** Adds the servers that were down to `missing`. */
-export async function loadMcpExtensions(servers: readonly McpServer[], installed: readonly Extension[] = [],
-  missing: MissingServer[] = []): Promise<Extension[]> {
+export async function loadMcpExtensions(servers: readonly McpServer[], installed: readonly HostExtension[] = [],
+  missing: MissingServer[] = []): Promise<HostExtension[]> {
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
   const down = new Set<McpServer>();
   const extensions = await Promise.all(servers.map(server => discover(server, allowSearch, down)));
   const names = new Set<string>();
-  function claimNames(extension: Extension) {
+  function claimNames(extension: HostExtension) {
     for (const tool of extension.tools ?? []) {
       if (names.has(tool.name)) throw new Error(`MCP provider tool name collision in ${extension.name}.`);
       names.add(tool.name);
     }
   }
   extensions.forEach(claimNames);
-  const isDeferred = (extension: Extension) => !!extension.tools?.some(tool => tool.deferred);
+  const isDeferred = (extension: HostExtension) => !!extension.tools?.some(tool => tool.deferred);
   const deferred = extensions.filter(isDeferred).map(ext => ext.name);
   // The section reads the list each time, so it also names a server that answers later.
-  const search = { ...createToolSearchExtension(), sections: [section('mcp_discovery',
+  const search: HostExtension = { ...createToolSearchExtension(), online: true, sections: [section('mcp_discovery',
     () => `Connected MCP servers: ${deferred.join(', ')}. Use tool_search to find their tools when needed.`, { tag: false })] };
   missing.push(...Array.from(down, server => ({
     name: mcpExtensionPrefix + server.name,

@@ -1,6 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join, posix } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { withAbortSignal } from '@earendil-works/chord/context';
 import type { Extension, ToolRegistration } from '@earendil-works/pi-durable';
 import { developmentProject, executionLocation, RuntimeError, type WorkspaceBinding, type WorkspaceLocations } from '@starbayhq/pilot-core';
@@ -19,7 +20,8 @@ function valid(input: WorkspacePreferences) {
   return input && Number.isSafeInteger(input.revision) && input.revision >= 0 && Array.isArray(input.enabled)
     && input.enabled.every(id => workspaceLocations.includes(id)) && new Set(input.enabled).size === input.enabled.length
     && (input.defaultLocation === null ? input.enabled.length === 0 : input.enabled.includes(input.defaultLocation))
-    && (input.defaultYolo === undefined || typeof input.defaultYolo === 'boolean');
+    && (input.defaultYolo === undefined || typeof input.defaultYolo === 'boolean')
+    && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')));
 }
 
 export async function loadWorkspaceLocations(config: Config) {
@@ -107,7 +109,7 @@ export async function loadWorkspaceLocations(config: Config) {
   function settings(): WorkspaceSettings {
     const ids = workspaceLocations.filter(id => id !== 'docker' || docker || prefs.enabled.includes(id));
     return { revision: prefs.revision, defaultLocation: prefs.defaultLocation, enabled: [...prefs.enabled],
-      defaultYolo: prefs.defaultYolo ?? false, locations: ids.map(info) };
+      defaultYolo: prefs.defaultYolo ?? false, offline: [...prefs.offline ?? []], locations: ids.map(info) };
   }
   async function save(input: WorkspacePreferences) {
     if (!valid(input)) throw new RuntimeError(400, 'Select enabled workspace locations and their default.');
@@ -115,13 +117,16 @@ export async function loadWorkspaceLocations(config: Config) {
     const pending = new Map<WorkspaceLocation, OpenLocation>();
     try {
       const defaultYolo = input.defaultYolo ?? prefs.defaultYolo ?? false;
-      const retry = sameWorkspaceSelection(prefs, input) && defaultYolo === (prefs.defaultYolo ?? false);
+      const offline = [...input.offline ?? prefs.offline ?? []];
+      // Saving without a change asks an unavailable machine again.
+      const retry = sameWorkspaceSelection(prefs, input) && defaultYolo === (prefs.defaultYolo ?? false)
+        && isDeepStrictEqual(offline, prefs.offline ?? []);
       for (const id of input.enabled) {
         if (open.has(id)) continue;
         const becameDefault = id === input.defaultLocation && id !== prefs.defaultLocation;
         if (retry || becameDefault || !prefs.enabled.includes(id)) pending.set(id, await probe(id));
       }
-      const next = { ...prefs, revision: prefs.revision + 1, defaultLocation: input.defaultLocation, defaultYolo, enabled: [...input.enabled] };
+      const next = { ...prefs, revision: prefs.revision + 1, defaultLocation: input.defaultLocation, defaultYolo, offline, enabled: [...input.enabled] };
       await persist(next);
       prefs = next;
     } catch (error) {

@@ -73,8 +73,9 @@ const workspacePreferences = compileRequest(obj({
 }));
 const conversationFields = {
   title: opt(name), project: opt(name), location: opt(oneOf([...workspaceLocations, 'none'] as const)),
-  model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool())
+  model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline: opt(bool())
 };
+const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const conversation = compileRequest(obj({
   ...conversationFields, autoTitle: opt(bool()), requestId: opt(uuid),
   firstMessage: opt(obj({ text: str(), timezone: opt(timezone), allowQuestions: opt(bool()) }))
@@ -195,6 +196,11 @@ export function createApp(options: {
     return c.json(settings);
   });
   api.put('/settings/workspace', async c => c.json(await runtime.setWorkspaceSettings(await body(c, workspacePreferences))));
+  api.put('/settings/web-access', async c => {
+    const { location, project, offline } = await body(c, offlineDefault);
+    await runtime.setOfflineDefault(location, project, offline);
+    return c.json(runtime.agent);
+  });
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
   api.get('/conversations/activity', compress(), async c => jsonBody(c, await runtime.activity()));
   api.post('/conversations/read', async c => {

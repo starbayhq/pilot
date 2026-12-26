@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Extension } from '@earendil-works/pi-durable';
 import { arr, bool, compile, obj, opt, str, unknown } from '@earendil-works/pi-schema';
+import type { HostExtension } from '@starbayhq/pilot-core';
 
 export function jsonToolResult(value: object) {
   return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] };
@@ -33,14 +34,22 @@ const tool = obj({
   execute: unknown()
 }, { open: true });
 export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
-type HostModule = Extension & { fetch?: ExtensionFetch };
+type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
-  fetch: opt(unknown())
+  fetch: opt(unknown()),
+  // Its tools send nothing to another service, so a chat without web access keeps them.
+  offline: opt(bool())
 }));
+
+/** What chats get from the loaded modules. A module can call any service, so its tools go online unless it says otherwise. */
+export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
+  return modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, offline, ...extension }) =>
+    ({ ...extension, ...(extension.tools?.length && !offline && { online: true as const }) }));
+}
 
 export async function loadExtensionModules(modules: readonly { name: string; file: string }[], dataDir: string): Promise<HostModule[]> {
   const extensions: HostModule[] = [];

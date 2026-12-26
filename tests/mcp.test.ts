@@ -269,6 +269,11 @@ it.each([
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
       expect(prompt).toContain(instructions);
       if (description) expect(prompt).toContain('Connected MCP servers: mcp.docs.');
+      requests.length = 0;
+      await runtime.configure(id, { offline: true });
+      await ask('Look it up without web access.');
+      expect(requests).toEqual([[]]);
+      expect(prompt).not.toMatch(/mcp\.docs|Connected MCP servers/);
       // Attempts that find the server still down log nothing more.
       expect(warn.mock.calls).toEqual([['MCP mcp.docs: HTTP 502.']]);
     } finally { await runtime.close(); }

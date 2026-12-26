@@ -92,7 +92,7 @@ export const stopBackgroundJobDefinition = {
 } as const;
 
 export const cloneDefinition = {
-  name: 'git_clone',
+  online: true, name: 'git_clone',
   description: 'Clone a user-requested HTTP(S) Git repository into a new directory in the Docker project at /workspace.',
   parameters: obj({
     url: str({ minLength: 1, maxLength: 4096, description: 'Repository clone URL, without credentials, query, or fragment.' }),

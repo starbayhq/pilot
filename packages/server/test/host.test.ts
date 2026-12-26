@@ -11,7 +11,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
 import { loadAccessToken } from '../src/auth.ts';
 import { loadConfig } from '../src/config.ts';
-import { loadExtensionModules } from '../src/extensions.ts';
+import { chatExtensions, loadExtensionModules } from '../src/extensions.ts';
 import { systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
 import { clockExtension } from '../src/clock.ts';
 import { openCodemode } from '../src/codemode.ts';
@@ -271,7 +271,7 @@ it('lets the model open a supplied URL natively without calling Jina', async () 
   } finally { await runtime.close(); }
 });
 
-it('switches between native search and Exa per request and rejects stale Exa calls', async () => {
+it('switches between native search and Exa per request, rejects stale Exa calls and offers neither without web access', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'sk-offline-test');
   const queries: string[] = [];
   const offers: string[][] = [];
@@ -284,7 +284,7 @@ it('switches between native search and Exa per request and rejects stale Exa cal
       ] } });
     }
     expect(String(url)).toBe('https://api.openai.com/v1/responses');
-    const n = offers.push(body.tools.map((tool: { name?: string; type: string }) => tool.name ?? tool.type));
+    const n = offers.push((body.tools ?? []).map((tool: { name?: string; type: string }) => tool.name ?? tool.type));
     // Replay a function seen on an earlier turn even after the host stops advertising it.
     const item = n % 2
       ? { type: 'function_call', id: 'fc_' + n, call_id: 'call_' + n, name: 'search_public_web',
@@ -310,6 +310,14 @@ it('switches between native search and Exa per request and rejects stale Exa cal
     const calls = (await runtime.get(id)).messages.filter(message => message.role === 'tool');
     expect(calls.map(call => call.failed)).toEqual([false, true, false]);
     expect(calls[1].text).toContain('built-in web search');
+
+    for (const thinkingLevel of ['minimal', 'high'] as const) {
+      await runtime.configure(id, { thinkingLevel, offline: true });
+      await runtime.submit(id, 'Search again.', 'offline-' + thinkingLevel);
+      expect((await finished(runtime, id)).messages.findLast(message => message.role === 'tool')?.failed).toBe(true);
+    }
+    expect(offers.slice(6)).toEqual([[], [], [], []]);
+    expect(queries).toHaveLength(2);
   } finally { await runtime.close(); }
 });
 
@@ -355,8 +363,12 @@ it('rejects unknown module fields and checks callable tool fields while keeping 
     const file = join(root, `fields-${index}.mjs`);
     await writeFile(file, `export default {name: "${name}", ${content}}`);
     const loaded = loadExtensionModules([{ name, file }], root);
-    if (index === fields.length - 1) await expect(loaded).resolves.toMatchObject([{ tools: [{ replay: 'safe' }] }]);
-    else await expect(loaded).rejects.toThrow(/Could not load extension example\.fields/);
+    if (index === fields.length - 1) {
+      await expect(loaded).resolves.toMatchObject([{ tools: [{ replay: 'safe' }] }]);
+      // Pilot cannot tell what a module's tools send, so a chat without web access keeps only a module that vouches for them.
+      expect(chatExtensions(await loaded)[0].online).toBe(true);
+      expect(chatExtensions([{ ...(await loaded)[0], offline: true }])[0]).not.toHaveProperty('online');
+    } else await expect(loaded).rejects.toThrow(/Could not load extension example\.fields/);
   }
 });
 

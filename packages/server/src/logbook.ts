@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { section, type Extension } from '@earendil-works/pi-durable';
+import { section } from '@earendil-works/pi-durable';
+import type { HostExtension } from '@starbayhq/pilot-core';
 import { compile, obj, str } from '@earendil-works/pi-schema';
 import { logbookExtensionName, mcpToolPrefix } from './extension-names.ts';
 import type { ExtensionFetch } from './extensions.ts';
@@ -13,7 +14,7 @@ const passage = compile(obj({
 class SaveError extends Error {}
 
 /** Asks the agent to tag its new notes like the passages below, so that searching Logbook for #pilot finds both. */
-export function tagNewNotes(extension: Extension): Extension {
+export function tagNewNotes(extension: HostExtension): HostExtension {
   if (extension.name !== logbookExtensionName || !extension.tools?.some(tool => tool.name === mcpToolPrefix + 'logbook__write')) return extension;
   return { ...extension, sections: [...extension.sections ?? [], section('logbook_tag',
     () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.')] };

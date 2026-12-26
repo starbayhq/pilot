@@ -5,9 +5,8 @@ import { flushCompileCache } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CodemodeSandbox } from '@earendil-works/pi-codemode';
-import type { Extension } from '@earendil-works/pi-durable';
 import { getRequestListener } from '@hono/node-server';
-import { createRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type HostExtension } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains, createWorkspaceExtension } from '@starbayhq/pilot-core/workspace';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
@@ -21,7 +20,7 @@ import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectRead
 import type { MissingServer } from './mcp.ts';
 import { awaitMcpServers } from './mcp-retry.ts';
 import { publicWebExtension } from './public-web.ts';
-import { loadExtensionModules, type ExtensionFetch } from './extensions.ts';
+import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { checkRoutineService, supportsServiceChecks, systemDiagnosticsExtension } from './system-diagnostics.ts';
@@ -69,7 +68,7 @@ export async function start(file?: ConfigFile) {
       const agent = await loadAgent(config.agentInstructions);
       const modules = await loadExtensionModules(config.extensionModules, data);
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
-      const extensions = modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, ...extension }) => extension);
+      const extensions = chatExtensions(modules);
       if (diagnosticsEnabled) extensions.push(systemDiagnosticsExtension);
       for (const extension of [webArtifactsExtension, clockExtension, publicWebExtension]) {
         if (config.enabledExtensions.includes(extension.name)) extensions.push(extension);
@@ -94,7 +93,7 @@ export async function start(file?: ConfigFile) {
         const { loadMcpExtensions } = await import('./mcp.ts');
         const missing: MissingServer[] = [];
         let found = await loadMcpExtensions(mcpServers, extensions, missing);
-        let tag = (extension: Extension) => extension;
+        let tag = (extension: HostExtension) => extension;
         const logbook = mcpServers.find(server => server.name === 'logbook');
         if (logbook) {
           const { logbookNotes, tagNewNotes } = await import('./logbook.ts');

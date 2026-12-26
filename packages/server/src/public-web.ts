@@ -3,8 +3,9 @@
 import { isIP } from 'node:net';
 import { text } from 'node:stream/consumers';
 import { SseDecoder } from '@earendil-works/pi-ai/utils/sse';
-import { defineExtension, defineTool, section } from '@earendil-works/pi-durable';
+import { defineTool, section } from '@earendil-works/pi-durable';
 import { arr, bool, compile, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import type { HostExtension } from '@starbayhq/pilot-core';
 import { publicWebSearchTool } from '@starbayhq/pilot-core/contracts';
 import { publicWebExtensionName } from './extension-names.ts';
 import { boundedJsonToolResult } from './extensions.ts';
@@ -152,8 +153,8 @@ function exaSearchResults(reply: ReturnType<typeof parseExaReply>) {
   });
 }
 
-export const publicWebExtension = defineExtension({
-  name: publicWebExtensionName,
+export const publicWebExtension: HostExtension = {
+  online: true, name: publicWebExtensionName,
   sections: [section('public_web', () => 'Prefer built-in web search and opening pages directly. Use read_url only as a last resort for missing page content. A supplied link alone does not require a fetch.')],
   tools: [
     defineTool({
@@ -200,4 +201,4 @@ export const publicWebExtension = defineExtension({
       }
     })
   ]
-});
+};

@@ -1,6 +1,7 @@
 import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { ExecutionError } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createRuntime } from '@starbayhq/pilot-core';
@@ -41,9 +42,11 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
     fauxToolCall('git_clone', { url: 'https://code.example/repo.git', directory: 'denied' }),
     fauxToolCall('git_clone', { url: 'https://code.example/repo.git', directory: 'requested' })
   ];
+  let offered: string[] = [];
   const runtime = await createRuntime({
     dataDir: join(root, '.data'), ...project,
     mockResponse: ctx => {
+      offered = getCurrentTools(ctx.messages).map(tool => tool.name);
       const call = calls[ctx.messages.filter(message => message.role === 'toolResult').length];
       return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
     }
@@ -76,6 +79,12 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       expect(results.slice(1, -1).every(result => result.text.includes('denied'))).toBe(true);
       expect(results.at(-1)?.text).toContain('Cloned into /workspace/requested');
       expect(shell).toHaveBeenCalledTimes(1);
+      expect(offered).toContain('git_clone');
+      // Bash has no network here. Without web access, a clone must not reach it either.
+      offered = [];
+      await runtime.submit((await runtime.create({ offline: true })).id, 'Change the notes.', 'offline');
+      await vi.waitFor(() => expect(offered).toContain('bash'));
+      expect(offered).not.toContain('git_clone');
       return;
     }
     throw new Error('The project run did not finish.');

@@ -211,6 +211,36 @@ localTest('persists the YOLO default and applies it only when creating eligible 
   expect((await request('POST', '/conversations', { ...inherited, yolo: false })).status).toBe(409);
 });
 
+localTest('starts new chats of a chosen project without web access, on every device and also when a create is retried', async () => {
+  await open();
+  await save(['local'], 'local');
+  const start = (offline: boolean, project = 'secret') => request('PUT', '/settings/web-access', { location: 'local', project, offline });
+  const secret = { location: 'local', project: 'secret' } as const;
+  const requestId = randomUUID();
+  const first = await runtime.create(secret, requestId);
+  expect(first.offline).toBeUndefined();
+  expect(await (await start(true)).json()).toMatchObject({ offline: ['local/secret'] });
+  await start(true);
+  expect((await runtime.create(secret, requestId)).id).toBe(first.id);
+  expect((await request('PUT', '/settings/workspace', { revision: 0, enabled: [], defaultLocation: null, offline: [] })).status).toBe(400);
+  expect((await save(['local'], 'local')).status).toBe(200);
+  await runtime.close();
+  await open();
+  const inherited = randomUUID();
+  const { id } = await runtime.create(secret, inherited);
+  expect(await runtime.get(id)).toMatchObject({ offline: true });
+  expect((await runtime.create({ ...secret, offline: false })).offline).toBeUndefined();
+  expect((await runtime.create({ location: 'local', project: 'other' })).offline).toBeUndefined();
+  const moved = await runtime.create({ location: 'none' });
+  expect(moved.offline).toBeUndefined();
+  expect(await runtime.configure(moved.id, secret)).toMatchObject({ offline: true });
+  expect(await (await start(false)).json()).not.toHaveProperty('offline');
+  expect(await runtime.create(secret, inherited)).toMatchObject({ id, offline: true });
+  // The first message goes to the chat that the user was shown, not to one with other access.
+  const message = { ...secret, model: first.model, thinkingLevel: first.thinkingLevel, yolo: false, offline: false, requestId: inherited, firstMessage: { text: 'Hello' } };
+  expect((await request('POST', '/conversations', message)).status).toBe(409);
+});
+
 localTest('refuses an unreachable SSH location without saving it or redirecting a chat to a replaced local directory', async () => {
   await open();
   expect((await save(['local'], 'local')).status).toBe(200);
