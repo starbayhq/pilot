@@ -20,12 +20,12 @@ export function describeCompaction(task: ChatCompaction, now = Date.now()) {
 
 // One thing to do about each failure. The ChatGPT reasons already say it.
 const nextSteps: Partial<Record<ModelFailureReason, string>> = {
-  rate_limit: 'Wait a minute or choose another model.',
+  rate_limit: 'Try again later or choose another model.',
   quota: 'Check your plan with the provider or choose another model.',
-  authentication: 'Check the API key for this provider or choose another model.',
+  authentication: 'Check its API key or sign-in, or choose another model.',
   conversation_state: 'Choose another model or start a new chat.',
   request_rejected: 'Choose another model or change your message.',
-  unavailable: 'Wait a few minutes or choose another model.',
+  unavailable: 'Try again later or choose another model.',
   context_limit: 'Choose a model with a larger context window or start a new chat.',
   interrupted: 'Try again.',
   compaction: 'Try again or choose another model.',

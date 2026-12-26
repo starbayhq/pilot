@@ -111,7 +111,7 @@ test('offers another try when a request fails before any text and names an empty
   }, async host => {
     await openWorkspace(page, host);
     await send(page, 'Check the log.');
-    await expect(page.getByRole('alert')).toHaveText('The provider rejected the credentials. Check the API key for this provider or choose another model.');
+    await expect(page.getByRole('alert')).toHaveText('The provider rejected the credentials. Check its API key or sign-in, or choose another model.');
     // The attempt that Pilot repeated leaves no row of its own.
     await expect(page.getByText('Response incomplete.')).toHaveCount(1);
     await page.getByRole('button', { name: 'Try again' }).click();
