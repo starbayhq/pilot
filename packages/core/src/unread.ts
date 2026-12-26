@@ -11,8 +11,10 @@ type Outcome = { to: EntryId; entry: EntryId };
  * - `reply`: the newest reply.
  * - `lost`: the newest prompt that got no reply, or a routine's reply that was cut off.
  * - `failed`: the messages about routines that could not start, oldest first. They have no run.
+ * - `alerted`: what an alert outside Pilot has said since the owner last looked at the chat.
  */
-type Result = { id: ConversationId; run: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[] };
+type Result = { id: ConversationId; run: SubmissionId[]; reply?: Outcome; lost?: Outcome; failed: EntryId[]; alerted?: Ended };
+export type Ended = 'finished' | 'failed';
 
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
 // restarted before the run ended.
@@ -98,6 +100,24 @@ export async function unreadResults(tx: Tx) {
     failures: [...new Set([...item.failed, ...(item.lost ? [item.lost.entry] : [])])].sort((a, b) => a - b) }));
 }
 
+/** The chats that still work on a prompt, each with its newest one. */
+export async function openPrompts(tx: Tx) {
+  return (await tx.doc(UnreadResults)).chats.flatMap(({ id, run }) => run.length ? [{ id, prompt: run.at(-1)! }] : []);
+}
+/**
+ * What to tell an owner who is not looking at Pilot. A chat is worth one alert until they open it, and a failure one more
+ * after a reply. `again` repeats an alert that did not go out.
+ */
+export async function takeAlert(tx: Tx, id: ConversationId, again: boolean): Promise<Ended | undefined> {
+  const item = row((await tx.doc(UnreadResults)).chats, id);
+  if (!item) return;
+  await settle(tx, item);
+  if (!newest(item)) return;
+  const ended = hasFailed(item) ? 'failed' : 'finished';
+  if (!again && (item.alerted === ended || item.alerted === 'failed')) return;
+  return item.alerted = ended;
+}
+
 /**
  * Record how the chat's last run went. A new prompt changes the state that tells, so each admission calls this before it
  * writes anything. The owner has seen a chat that they write in.
@@ -154,6 +174,7 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
     const item = row(state.chats, id);
     if (item) {
       await settle(tx, item);
+      delete item.alerted;
       for (const { upTo, replying = Infinity } of places) {
         const { reply, lost, failed } = item;
         if (reply && reply.entry <= upTo && reply.to < replying) delete item.reply;

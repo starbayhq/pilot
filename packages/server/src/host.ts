@@ -25,7 +25,8 @@ import { loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { checkRoutineService, supportsServiceChecks, systemDiagnosticsExtension } from './system-diagnostics.ts';
-import { telegramDirectMessages, telegramRoutineNotifier, telegramWaitingNotifier } from './telegram.ts';
+import { createTelegram } from './telegram-connection.ts';
+import { telegramRoutineNotifier } from './telegram.ts';
 
 // The systemd unit kills the process 30 s after the signal. Running work can use the first 15 s, and closing the rest.
 const drainMs = 15_000;
@@ -35,8 +36,8 @@ export async function start(file?: ConfigFile) {
   process.umask(0o077);
   const { mcpServers, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
-  const dms = telegramDirectMessages(dmUserId);
-  const waitingNotifier = telegramWaitingNotifier(dmUserId, id => config.origin + base + 'chats/' + id);
+  const shutdown = new AbortController();
+  const telegram = createTelegram(dmUserId, id => config.origin + base + 'chats/' + id, shutdown.signal);
   // Only the Telegram client needs the token.
   delete process.env.PILOT_TELEGRAM_BOT_TOKEN;
   const recovery = process.env.PILOT_PASSKEY_RECOVERY === '1';
@@ -55,17 +56,16 @@ export async function start(file?: ConfigFile) {
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
   const extensionRoutes = new Map<string, ExtensionFetch>();
   let sandbox: CodemodeSandbox | undefined;
-  const shutdown = new AbortController();
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
-  let dmPolling: Promise<void> | undefined;
   let draining: Promise<void> | undefined;
   let findMissing: (() => Promise<void>) | undefined;
   const diagnosticsEnabled = config.enabledExtensions.includes(systemDiagnosticsExtension.name);
   try {
-    runtime = await createRuntime({ ...config, dataDir: data, routineNotifier, waitingNotifier, directMessenger: dms?.sender,
+    runtime = await createRuntime({ ...config, dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger,
       routineServiceCheck: diagnosticsEnabled && supportsServiceChecks() ? checkRoutineService : undefined }, async () => {
+      await telegram.load(data);
       const agent = await loadAgent(config.agentInstructions);
       const modules = await loadExtensionModules(config.extensionModules, data);
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
@@ -108,7 +108,7 @@ export async function start(file?: ConfigFile) {
       return { agent, extensions, workspaceApproval: project.workspaceApproval };
     });
     void findMissing?.();
-    const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     if (config.authMode === 'passkey') {
       passkeys = await openPasskeyStore(data, config.origin, recovery);
       app = createApp({ ...options, passkeys });
@@ -117,7 +117,7 @@ export async function start(file?: ConfigFile) {
     const listening = once(server, 'listening');
     server.listen(config.port, config.host);
     await listening;
-    dmPolling = dms?.poll(runtime.receiveDirectMessage, shutdown.signal);
+    telegram.listen({ receive: runtime.receiveDirectMessage, connected: runtime.alertOpenPrompts });
     if (config.openaiModel || runtime.chatgpt.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }
@@ -158,7 +158,7 @@ export async function start(file?: ConfigFile) {
     shutdown.abort();
     try {
       await draining;
-      await dmPolling;
+      await telegram.close();
       await app?.closeProviderLogin();
       passkeys?.close();
       await runtime?.close();

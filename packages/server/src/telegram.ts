@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { DirectMessenger, RoutineNotification, RoutineNotifier, WaitingAlert, WaitingNotifier } from '@starbayhq/pilot-core';
+import type { OwnerAlert, RoutineNotification, RoutineNotifier } from '@starbayhq/pilot-core';
 
 const textLimit = 4096;
 
@@ -32,16 +32,23 @@ function failedBeforeSend(cause: unknown): boolean {
   return code === 'ETIMEDOUT' ? syscall === 'connect' : !!code && connectionFailures.has(code);
 }
 
-function deliveryError(code: string) {
+export function deliveryError(code: string) {
   // Fetch errors and Telegram error descriptions can contain request details, including a bot token.
   return Object.assign(new Error('Telegram message delivery failed.'), { code });
 }
 
-function botApi() {
+export type TelegramBot = ReturnType<typeof telegramBot>;
+
+/** The bot of the server configuration. */
+export function configuredBot() {
   const token = process.env.PILOT_TELEGRAM_BOT_TOKEN?.trim();
   if (!token || !/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
     throw new Error('Set PILOT_TELEGRAM_BOT_TOKEN to the BotFather token for the configured Telegram bot.');
   }
+  return telegramBot(token);
+}
+
+export function telegramBot(token: string) {
   function post(method: string, body: object, signal: AbortSignal, timeout: number) {
     return fetch('https://api.telegram.org/bot' + token + '/' + method, {
       method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
@@ -69,7 +76,15 @@ function botApi() {
     }
     throw deliveryError(result?.ok === false ? 'telegram_' + response.status : 'telegram_unconfirmed');
   }
-  return { id: token.split(':', 1)[0], post, send };
+  /** The name in the bot's link, or nothing if Telegram refuses the token. */
+  async function username(signal: AbortSignal): Promise<string | undefined> {
+    const response = await post('getMe', {}, signal, 15_000);
+    if ([401, 404].includes(response.status)) return;
+    const name = (await response.json())?.result?.username;
+    if (typeof name !== 'string' || !/^\w{3,64}$/.test(name)) throw new Error('Telegram did not name the bot.');
+    return name;
+  }
+  return { id: token.split(':', 1)[0], post, send, username };
 }
 
 function retryDelay(result: { parameters?: { retry_after?: number } } | null) {
@@ -79,75 +94,103 @@ function retryDelay(result: { parameters?: { retry_after?: number } } | null) {
 
 export function telegramRoutineNotifier(channel: string | undefined): RoutineNotifier | undefined {
   if (!channel) return;
-  const api = botApi();
-  return { destination: channel, send: (run, signal) => api.send(channel, notificationText(run), signal) };
+  const bot = configuredBot();
+  return { destination: channel, send: (run, signal) => bot.send(channel, notificationText(run), signal) };
 }
 
-function alertText({ title, tool, workspace }: WaitingAlert, url: string) {
+function alertText({ title, ended, tool, workspace }: OwnerAlert, url: string) {
+  if (ended === 'finished') return title + ' · finished\n\nOpen the chat to read it: ' + url;
+  if (ended) return title + ' · did not finish\n\nOpen the chat to see why: ' + url;
   if (!tool) return title + ' · waiting for your answer\n\nOpen the chat to answer: ' + url;
   return title + ' · waiting for approval\nTool: ' + tool + (workspace ? ' (' + workspace + ')' : '')
     + '\n\nOpen the chat to decide: ' + url + '\nA reply here does not approve it.';
 }
 
-/** Alerts go only to the owner's direct messages, never to the routine channel. */
-export function telegramWaitingNotifier(userId: number | undefined, chatUrl: (id: string) => string): WaitingNotifier | undefined {
-  if (!userId) return;
-  const api = botApi();
-  return {
-    destination: 'telegram:dm:' + api.id + ':' + userId,
-    send: (alert, signal) => api.send(userId, alertText(alert, chatUrl(alert.conversationId)), signal)
-  };
+type Message = {
+  message_id: number; text: string; from: { id: number; username?: string; first_name?: string };
+  forward_origin?: object; via_bot?: object;
+};
+
+/** A text that a person sent to the bot in their private chat with it. */
+function privateText(message: any): Message | undefined {
+  if (message?.chat?.type === 'private' && message.from?.is_bot === false && message.chat.id === message.from.id
+      && Number.isSafeInteger(message.from.id) && message.from.id > 0 && !message.sender_chat && !message.business_connection_id && !message.guest_query_id
+      && Number.isSafeInteger(message.message_id) && message.message_id > 0 && typeof message.text === 'string' && message.text.trim()) return message;
 }
 
-export function telegramDirectMessages(userId: number | undefined) {
-  if (!userId) return;
-  const api = botApi();
-  const sender: DirectMessenger = {
-    destination: 'telegram:dm:' + api.id + ':' + userId,
-    send: (message, signal) => api.send(userId, message.text, signal, message.messageId)
-  };
-  async function poll(receive: (messageId: number, text: string) => Promise<void>, signal: AbortSignal) {
-    let offset: number | undefined;
-    let lastUpdate = 0;
-    let backoff = 1000;
-    while (!signal.aborted) {
-      let retryAfter = 0;
-      try {
-        // Telegram may choose a new update sequence after a week idle. Its pending queue lasts at most 24 hours.
-        if (Date.now() - lastUpdate >= 86_400_000) offset = undefined;
-        const response = await api.post('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] }, signal, 45_000);
-        const data = await response.json().catch(() => null);
-        if ([401, 403, 404, 409].includes(response.status)) {
-          console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: response.status }));
-          return;
-        }
-        if (!response.ok || data?.ok !== true || !Array.isArray(data.result)) {
-          retryAfter = retryDelay(data);
-          throw new Error('Telegram polling failed.');
-        }
-        // This response acknowledges the previous offset. The next one covers only updates handled below.
-        offset = undefined;
-        lastUpdate = Date.now();
-        for (const update of data.result) {
-          signal.throwIfAborted();
-          if (!Number.isSafeInteger(update?.update_id)) throw new Error('Invalid Telegram update.');
-          const msg = update.message;
-          const fromOwner = msg?.chat?.type === 'private' && msg.chat.id === userId && msg.from?.id === userId && msg.from.is_bot === false;
-          if (fromOwner && !msg.sender_chat && !msg.business_connection_id && !msg.guest_query_id
-              && Number.isSafeInteger(msg.message_id) && msg.message_id > 0 && typeof msg.text === 'string' && msg.text.trim()) {
-            // An inline bot writes the text that the owner sends "via" it.
-            await receive(msg.message_id, msg.forward_origin || msg.via_bot ? forwardedText(msg.text) : msg.text);
-          }
-          offset = update.update_id + 1;
-        }
-        backoff = 1000;
-      } catch {
-        if (signal.aborted) return;
-        if (backoff === 1000) console.warn(JSON.stringify({ event: 'telegram_dm_poll_retry' }));
-        await delay(Math.max(retryAfter, backoff), undefined, { signal }).catch(() => {});
-        backoff = Math.min(backoff * 2, 60_000);
+/**
+ * Read private messages until `handle` returns true, which leaves the next `offset`, or until Telegram refuses with a
+ * status that a retry does not change.
+ */
+async function readMessages(bot: TelegramBot, handle: (message: Message) => Promise<boolean | void>, signal: AbortSignal, offset?: number)
+  : Promise<{ offset?: number; refused?: number }> {
+  let lastUpdate = offset === undefined ? 0 : Date.now();
+  let backoff = 1000;
+  while (!signal.aborted) {
+    let retryAfter = 0;
+    try {
+      // Telegram may choose a new update sequence after a week idle. Its pending queue lasts at most 24 hours.
+      if (Date.now() - lastUpdate >= 86_400_000) offset = undefined;
+      const response = await bot.post('getUpdates', { offset, timeout: 30, allowed_updates: ['message'] }, signal, 45_000);
+      const data = await response.json().catch(() => null);
+      if ([401, 403, 404, 409].includes(response.status)) return { refused: response.status };
+      if (!response.ok || data?.ok !== true || !Array.isArray(data.result)) {
+        retryAfter = retryDelay(data);
+        throw new Error('Telegram polling failed.');
       }
+      // This response acknowledges the previous offset. The next one covers only updates handled below.
+      offset = undefined;
+      lastUpdate = Date.now();
+      for (const update of data.result) {
+        signal.throwIfAborted();
+        if (!Number.isSafeInteger(update?.update_id)) throw new Error('Invalid Telegram update.');
+        const message = privateText(update.message);
+        const done = message && await handle(message);
+        offset = update.update_id + 1;
+        if (done) return { offset };
+      }
+      backoff = 1000;
+    } catch {
+      if (signal.aborted) break;
+      if (backoff === 1000) console.warn(JSON.stringify({ event: 'telegram_dm_poll_retry' }));
+      await delay(Math.max(retryAfter, backoff), undefined, { signal }).catch(() => {});
+      backoff = Math.min(backoff * 2, 60_000);
     }
   }
-  return { sender, poll };
+  return {};
+}
+
+/** Wait for the account that opens the bot with this one-time code. */
+export async function waitForStart(bot: TelegramBot, code: string, signal: AbortSignal) {
+  let from: Message['from'] | undefined;
+  for (let attempt = 0; ; attempt++) {
+    const { offset, refused } = await readMessages(bot, async message => {
+      if (message.text !== '/start ' + code) return;
+      from = message.from;
+      return true;
+    }, signal);
+    if (from) return { from, offset };
+    // The request of an earlier connection to the same bot can take a moment to end.
+    if (refused !== 409 || attempt === 3) return { refused };
+    await delay(2000, undefined, { signal }).catch(() => {});
+  }
+}
+
+/** The private chat with the owner. Alerts go only there, never to the routine channel. */
+export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: string) => string) {
+  return {
+    destination: 'telegram:dm:' + bot.id + ':' + userId,
+    say: (text: string, signal: AbortSignal, replyTo?: number) => bot.send(userId, text, signal, replyTo),
+    alert: (alert: OwnerAlert, signal: AbortSignal) => bot.send(userId, alertText(alert, chatUrl(alert.conversationId)), signal),
+    /** Returns the status with which Telegram refused, if it did. */
+    async poll(receive: (messageId: number, text: string) => Promise<unknown>, signal: AbortSignal, offset?: number) {
+      const { refused } = await readMessages(bot, async message => {
+        if (message.from.id !== userId) return;
+        // An inline bot writes the text that the owner sends "via" it.
+        await receive(message.message_id, message.forward_origin || message.via_bot ? forwardedText(message.text) : message.text);
+      }, signal, offset);
+      if (refused) console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: refused }));
+      return refused;
+    }
+  };
 }

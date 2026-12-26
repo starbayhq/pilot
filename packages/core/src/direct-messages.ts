@@ -19,7 +19,7 @@ const Received = defineDocFamily<{ received?: true }, null>({
 export function createDirectMessages(sender?: DirectMessenger) {
   const Reply = deliveryTask('pilot.direct-message-reply', sender,
     ({ answer }: ReplyInput) => 'submission' in answer ? answer.submission : undefined,
-    async (tx, { messageId, answer }, receipt) => {
+    async (tx, { messageId, answer }, { receipt }) => {
       if ('notice' in answer) return { messageId, text: answer.notice };
       const result = await readAnswer(tx, receipt);
       const text = 'text' in result ? result.text
@@ -39,7 +39,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
           await restoreQuestion(tx, conv.id);
         }
         let answer: Answer;
-        if (/^\/(?:start|help)$/.test(text.trim())) {
+        if (/^\/(?:start(?: \S+)?|help)$/.test(text.trim())) {
           answer = { notice: 'Send a text question here. Open this chat in Pilot to read full replies, choose a model or approve workspace actions.' };
         } else {
           try {

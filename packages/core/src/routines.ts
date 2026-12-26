@@ -190,6 +190,8 @@ export function createRoutines(options: {
   writable: (id: string) => Promise<Conversation>;
   exclusive: <T>(fn: () => Promise<T>) => Promise<T>;
   prepare: (conv: ConversationHandle) => AdmitRoutine | null;
+  /** A routine could not start, which adds a message to the chat. */
+  failed: (tx: Tx, id: ConversationId) => Promise<void>;
 }) {
   const Notify = routineNotificationTask(options.notifier);
   // One background alarm per chat. Editing or pausing wakes the superseded alarm, even if the
@@ -302,11 +304,14 @@ export function createRoutines(options: {
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async after =>
-      (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id);
+    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async after => {
+      await options.failed(tx, id);
+      return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id;
+    });
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
-    if (!options.notifier) return;
+    const destination = options.notifier?.destination;
+    if (!destination) return;
     // A fresh admission sets live.run here. Reusing a settled receipt after a clock change starts no run.
     const { submissionId } = lastRun;
     const run = submissionId && (await tx.doc(LiveDoc, id)).run;
@@ -315,7 +320,7 @@ export function createRoutines(options: {
       : lastRun.error ? { error: lastRun.error } : undefined;
     if (occurrence) {
       await Notify.enqueue(tx, id, {
-        destination: options.notifier.destination, name: item.name, timezone: item.schedule.timezone,
+        destination, name: item.name, timezone: item.schedule.timezone,
         scheduledAt: lastRun.scheduledAt, dispatchedAt: now, ...occurrence
       });
     }

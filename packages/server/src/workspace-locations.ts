@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join, posix } from 'node:path';
 import { withAbortSignal } from '@earendil-works/chord/context';
@@ -8,6 +7,7 @@ import { developmentProject, executionLocation, RuntimeError, type WorkspaceBind
 import { sameWorkspaceSelection, workspaceLocations, type WorkspaceLocation, type WorkspacePreferences, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
 import { createDevelopmentTools, createLocalTools, localWorkspaceAccount, type DevelopmentConfig } from './development-workspace.ts';
 import { projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
+import { replacePrivateFile } from './private-file.ts';
 import { projectFileTools } from './project-coding.ts';
 import type { ProjectShellConfig } from './project-shell.ts';
 import { backgroundJobsDefinition, bashBackgroundDefinition, bashDefinition, cloneDefinition, stopBackgroundJobDefinition } from './project-tool-definitions.ts';
@@ -34,16 +34,7 @@ export async function loadWorkspaceLocations(config: Config) {
   const ssh = config.developmentWorkspace;
   const docker = config.projectShell;
   let prefs: WorkspacePreferences;
-  async function persist(next: WorkspacePreferences) {
-    const tmp = path + '.' + randomUUID() + '.tmp';
-    try {
-      await writeFile(tmp, JSON.stringify(next) + '\n', { mode: 0o600, flag: 'wx', flush: true });
-      await rename(tmp, path);
-    } catch (error) {
-      await rm(tmp, { force: true });
-      throw error;
-    }
-  }
+  const persist = (next: WorkspacePreferences) => replacePrivateFile(path, JSON.stringify(next) + '\n');
   try {
     prefs = JSON.parse(await readFile(path, 'utf8'));
     if (!valid(prefs)) throw new Error('Invalid saved workspace preferences.');

@@ -295,7 +295,8 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   const [{ id }] = await runtime.list();
   await approval(runtime, id);
   await runtime.close();
-  runtime = await open({ ...options, dataDir: roots[0], directMessenger: { destination: 'telegram:dm:123:987', send } });
+  const directMessenger = { destination: 'telegram:dm:123:987', send };
+  runtime = await open({ ...options, dataDir: roots[0], directMessenger });
   await decide(runtime, id, true);
   await settled(runtime, id);
   await runtime.receiveDirectMessage(7, 'read file');
@@ -304,6 +305,12 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   expect(chats).toHaveLength(2);
   const current = chats.find(chat => chat.id !== id)!;
   expect((await runtime.get(current.id)).messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['read file']);
+  // The owner can also connect another account while Pilot runs. Opening its link again is not a question.
+  directMessenger.destination = 'telegram:dm:123:555';
+  await runtime.receiveDirectMessage(7, '/start one-time_code');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  const [latest] = (await runtime.list()).filter(chat => !chats.some(({ id }) => id === chat.id));
+  expect((await runtime.get(latest.id)).messages).toEqual([]);
 });
 
 it('rejects NUL and lone surrogates in request IDs and keeps valid Unicode receipts usable', async () => {
@@ -1708,7 +1715,7 @@ it('ends a call on Stop while the check before its approval request hangs, and n
   const extension = defineExtension({ name: 'test.files', tools: [defineTool({
     name: 'write', description: 'Write a file.', parameters: obj({ path: str() }), replay: 'unsafe', execute
   })] });
-  const runtime = await open({ extensions: [extension], toolStopMs: 50, waitingNotifier: { destination: 'test', send },
+  const runtime = await open({ extensions: [extension], toolStopMs: 50, ownerNotifier: { destination: 'test', send },
     workspaceApproval: { scope: 'a', extensions: [extension.name], fileState }, mockResponse: ({ messages }) =>
       messages.at(-1)?.role === 'user' ? fauxAssistantMessage(fauxToolCall('write', { path: 'a.txt' }), { stopReason: 'toolUse' })
         : fauxAssistantMessage('Done.') });

@@ -14,6 +14,7 @@ import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import { body, boundedText, compileRequest, expectedModel, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
+import type { Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
 import { conversationEvents } from './conversation-events.ts';
 
@@ -53,6 +54,7 @@ function webArtifactDisposition(title: string) {
 }
 const startLogin = compileRequest(obj({ profile: opt(nullable(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))) }));
 const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
+const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
 const name = boundedText(1, 160, true);
 const resumeRun = compileRequest(obj({ runId: taskId, expectedModel }));
 const timezone = boundedText(1, 128, true);
@@ -95,9 +97,9 @@ function trimConversation<T extends { title?: string; model?: string }>(input: T
 export function createApp(options: {
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
-  runtime: PilotRuntime; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
+  runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
-  const { runtime, origin, shutdown, passkeys, basePath = '' } = options;
+  const { runtime, telegram, origin, shutdown, passkeys, basePath = '' } = options;
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
@@ -147,6 +149,15 @@ export function createApp(options: {
   });
   provider.delete('/profiles/:id', async c => c.json(await login.unlink(session(c), Number(c.req.param('id')))));
   provider.delete('/connection', async c => c.json(await login.unlink(session(c))));
+  if (telegram) {
+    api.get('/telegram', c => c.json(telegram.status(session(c))));
+    api.post('/telegram/connection', async c => c.json(await telegram.start(session(c), (await body(c, botToken)).token), 202));
+    api.delete('/telegram/connection', async c => c.json(await telegram.disconnect(session(c))));
+    api.delete('/telegram/attempts/:id', async c => {
+      await telegram.cancel(session(c), c.req.param('id'));
+      return c.json({ ok: true });
+    });
+  }
   api.post('/uploads', async c => {
     const info = await uploads.save(c.req.header('X-Filename'), c.req.header('Content-Type'), Buffer.from(await c.req.arrayBuffer()));
     return c.json(info, 201);

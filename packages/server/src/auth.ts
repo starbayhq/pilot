@@ -1,7 +1,7 @@
 import { hash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { constants } from 'node:fs';
-import { open, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readPrivateFile } from './private-file.ts';
 
 export async function loadAccessToken(dataDir: string) {
   const path = join(dataDir, 'access-token');
@@ -10,12 +10,7 @@ export async function loadAccessToken(dataDir: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  await using handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  const info = await handle.stat();
-  if (!info.isFile() || info.nlink !== 1 || info.size > 256 || (info.mode & 0o077)) {
-    throw new Error('Use a private regular access-token file with permissions 0600.');
-  }
-  const token = (await handle.readFile('utf8')).trim();
+  const token = (await readPrivateFile(path, 256)).trim();
   if (!/^[\w-]{43}$/.test(token)) throw new Error('Invalid access-token file. Move it aside while Pilot is stopped to generate a new token.');
   return token;
 }

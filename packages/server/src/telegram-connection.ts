@@ -1,0 +1,159 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { HTTPException } from 'hono/http-exception';
+import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
+import { readPrivateFile, replacePrivateFile } from './private-file.ts';
+import { configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
+
+const linkMs = 15 * 60_000;
+const refusals: Record<number, string> = {
+  409: 'Another app reads the messages of this bot. Create a bot for Pilot alone.'
+};
+const refusal = (status: number) => refusals[status] ?? 'Telegram no longer accepts the token of this bot. Copy the current one from BotFather.';
+
+type Saved = { token: string; userId: number; bot: string; account: string };
+type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number };
+type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
+type Handlers = { receive: (messageId: number, text: string) => Promise<unknown>; connected: () => Promise<void> };
+export type Telegram = ReturnType<typeof createTelegram>;
+
+function parseSaved(contents: string): Saved {
+  let data: Partial<Saved> | undefined;
+  try { data = JSON.parse(contents); } catch {}
+  if (typeof data?.token !== 'string' || !/^\d+:[\w-]+$/.test(data.token) || !Number.isSafeInteger(data.userId) || data.userId! <= 0
+      || typeof data.bot !== 'string' || typeof data.account !== 'string') {
+    throw new Error('Invalid telegram.json file. Move it aside while Pilot is stopped, then connect Telegram again.');
+  }
+  return data as Saved;
+}
+
+/** The owner's private chat with a bot, from the server configuration or connected in Settings while Pilot runs. */
+export function createTelegram(configuredUser: number | undefined, chatUrl: (id: string) => string, shutdown: AbortSignal) {
+  const managed = configuredUser !== undefined;
+  let path: string | undefined;
+  let connection: Connection | undefined;
+  let attempt: Attempt | undefined;
+  let handlers: Handlers | undefined;
+  if (managed) connection = { ...telegramOwner(configuredBot(), configuredUser, chatUrl), stop: new AbortController() };
+
+  function use({ token, userId, bot, account }: Saved) {
+    return connection = { ...telegramOwner(telegramBot(token), userId, chatUrl), bot, account, stop: new AbortController() };
+  }
+  function poll(target: Connection, offset?: number) {
+    if (!handlers) return;
+    target.polling = target.poll(handlers.receive, AbortSignal.any([shutdown, target.stop.signal]), offset)
+      .then(refused => { target.refused = refused; });
+  }
+  function connected() {
+    if (!connection) throw deliveryError('telegram_disconnected');
+    return connection;
+  }
+
+  function status(owner: AbortSignal) {
+    const mine = attempt?.owner === owner ? attempt : undefined;
+    return {
+      connected: !!connection, ...(managed && { managed }),
+      ...(connection?.bot && { bot: connection.bot, account: connection.account }),
+      ...(connection?.refused && { problem: refusal(connection.refused) }),
+      ...(mine?.url && { attempt: { id: mine.id, bot: mine.bot, url: mine.url, error: mine.error } })
+    };
+  }
+  function editable() {
+    if (managed) throw new HTTPException(409, { message: 'Telegram is set up in the server configuration.' });
+    if (!path || shutdown.aborted) throw new HTTPException(503, { message: 'Pilot is shutting down.' });
+    return path;
+  }
+
+  /** Check the token, then wait for the owner to open the bot with a link that only this session gets. */
+  async function start(owner: AbortSignal, input: string) {
+    const file = editable();
+    if (connection) return status(owner);
+    // People paste the whole message from BotFather.
+    const token = /\d+:[\w-]{30,}/.exec(input)?.[0];
+    if (!token) throw new HTTPException(400, { message: 'That is not a bot token. Copy the line from BotFather that looks like 123456789:AAE…' });
+    attempt?.cancel.abort();
+    const cancel = new AbortController();
+    const signal = AbortSignal.any([owner, shutdown, cancel.signal, AbortSignal.timeout(linkMs)]);
+    const current: Attempt = { id: randomUUID(), owner, cancel };
+    attempt = current;
+    const end = () => { if (attempt === current) attempt = undefined; };
+    const bot = telegramBot(token);
+    let name: string | undefined;
+    try { name = await bot.username(signal); }
+    catch {
+      end();
+      throw new HTTPException(502, { message: 'Pilot could not reach Telegram. Check the internet connection of the server and try again.' });
+    }
+    if (!name) {
+      end();
+      throw new HTTPException(400, { message: 'Telegram does not accept this token. Copy it from BotFather again.' });
+    }
+    if (attempt !== current || signal.aborted) throw new HTTPException(409, { message: 'This setup has ended. Start again.' });
+    const code = randomBytes(24).toString('base64url');
+    current.bot = name;
+    current.url = 'https://t.me/' + name + '?start=' + code;
+    current.done = (async () => {
+      const { from, offset, refused } = await waitForStart(bot, code, signal);
+      if (cancel.signal.aborted || owner.aborted || shutdown.aborted) return end();
+      if (!from) {
+        current.error = refused ? refusal(refused) : 'This link has expired. Start again.';
+        return;
+      }
+      const saved = { token, userId: from.id, bot: name, account: (from.username ? '@' + from.username : from.first_name ?? '').slice(0, 64) };
+      await replacePrivateFile(file, JSON.stringify(saved) + '\n');
+      const target = use(saved);
+      end();
+      poll(target, offset);
+      await target.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, or when a reply that you left has ended. '
+        + 'You can also send a question.', target.stop.signal).catch(() => {});
+      await handlers?.connected();
+    })().catch(() => { current.error ??= 'Pilot could not save the connection. Check the storage of the server and try again.'; });
+    return status(owner);
+  }
+  async function cancel(owner: AbortSignal, id: string) {
+    if (attempt?.owner !== owner || attempt.id !== id) return;
+    const { done, cancel } = attempt;
+    attempt = undefined;
+    cancel.abort();
+    await done;
+  }
+  async function disconnect(owner: AbortSignal) {
+    await rm(editable(), { force: true });
+    const former = connection;
+    connection = undefined;
+    former?.stop.abort();
+    await former?.polling;
+    return status(owner);
+  }
+
+  const messenger: DirectMessenger = {
+    get destination() { return connection?.destination; },
+    send: async (message, signal) => connected().say(message.text, signal, message.messageId)
+  };
+  const notifier: OwnerNotifier = {
+    get destination() { return connection?.destination; },
+    send: async (alert, signal) => connected().alert(alert, signal)
+  };
+  return {
+    messenger, notifier, status, start, cancel, disconnect,
+    /** Read the saved connection. Call it with the data directory's lock, before saved deliveries go on. */
+    async load(dataDir: string) {
+      path = join(dataDir, 'telegram.json');
+      if (managed) return;
+      const contents = await readPrivateFile(path, 4096).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (contents !== undefined) use(parseSaved(contents));
+    },
+    listen(next: Handlers) {
+      handlers = next;
+      if (connection) poll(connection);
+    },
+    async close() {
+      attempt?.cancel.abort();
+      await attempt?.done;
+      await connection?.polling;
+    }
+  };
+}

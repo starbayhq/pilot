@@ -44,7 +44,7 @@ import { routineDeadline, type RoutineNotifier } from './routine-notifications.t
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
-import { createWaitingAlerts, type WaitingNotifier } from './waiting-alerts.ts';
+import { createOwnerAlerts, type OwnerNotifier } from './owner-alerts.ts';
 import { closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
@@ -58,7 +58,7 @@ export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
 export { requestedFile, type GuardedTool } from './workspace-approval.ts';
-export type { WaitingAlert, WaitingNotifier } from './waiting-alerts.ts';
+export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -107,7 +107,7 @@ export interface RuntimeOptions extends ModelRegistryOptions {
   routineNotifier?: RoutineNotifier;
   routineServiceCheck?: RoutineServiceCheck;
   directMessenger?: DirectMessenger;
-  waitingNotifier?: WaitingNotifier;
+  ownerNotifier?: OwnerNotifier;
   workspaceApproval?: WorkspaceBinding & {
     extensions: readonly string[];
     locations?: WorkspaceLocations;
@@ -242,7 +242,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   const registry = createRegistry();
-  const alerts = createWaitingAlerts(options.waitingNotifier);
+  const alerts = createOwnerAlerts(options.ownerNotifier);
   registry.install(alerts.extension);
   const questions = createQuestions(questionsEnabled, (api, ctx) => alerts.watch(api, 'question', ctx));
   registry.install(questions);
@@ -298,7 +298,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   registry.install(workers.extension);
   const routines = createRoutines({
     enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
-    writable, exclusive, prepare: prepareRoutineAdmission
+    writable, exclusive, prepare: prepareRoutineAdmission,
+    failed: async (tx, id) => { if (!options.routineNotifier) await alerts.expect(tx, id); }
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
   const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : [])];
@@ -1221,7 +1222,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       // Telegram, which sends no request ID, delivers the reply there.
-      if (draft.requestId) await expectResult(tx, conv.id, id);
+      if (draft.requestId) {
+        await expectResult(tx, conv.id, id);
+        // The channel for routines already gets their results.
+        if (!options.routineNotifier || !draft.requestId.startsWith('routine:')) await alerts.expect(tx, conv.id, id);
+      }
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];
@@ -1331,6 +1336,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
           // It joins the reply, or gets a run of its own if the model has just finished.
           await expectResult(tx, conv.id, id);
+          await alerts.expect(tx, conv.id, id);
           // Pi drops the text of an input that it withdraws when the run fails.
           meta.steers = [...meta.steers ?? [], { id, text }];
           const inputs = meta.interactive.questionInputs;
@@ -1552,7 +1558,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }
-  let dmChat: Promise<Conversation> | undefined;
+  let dmChat: { destination: string; conv: Promise<Conversation> } | undefined;
   return {
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, goUsage: providers.goUsage,
     async receiveDirectMessage(messageId: number, text: string) {
@@ -1564,8 +1570,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Keep one handle per bot and owner, even when its first messages arrive together.
       // Without the default workspace, start a standalone chat. The owner still gets a reply, and can pick a workspace later.
       const start = (standalone?: boolean) => createConversation({ title: 'Telegram' }, destination, standalone);
-      dmChat ??= start().catch(() => start(true)).catch(error => { dmChat = undefined; throw error; });
-      const conv = await dmChat;
+      if (dmChat?.destination !== destination) {
+        const opening = { destination, conv: start().catch(() => start(true)).catch(error => {
+          if (dmChat === opening) dmChat = undefined;
+          throw error;
+        }) };
+        dmChat = opening;
+      }
+      const conv = await dmChat.conv;
       await exclusive(async () => {
         checkOpen();
         const id = await direct.receive(conv, { destination, messageId, text }, async tx => {
@@ -1575,6 +1587,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (id) await checkRunDeadline(conv.id);
       });
     },
+    /** Tell the owner, who can be reached from now on, how the prompts end that run already. */
+    async alertOpenPrompts() { await harness.commit(tx => alerts.expectOpen(tx), context); },
     /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
     installExtension(extension: Extension) {
       installExtension(extension);
