@@ -340,7 +340,7 @@
   <header>
     {#if draft}
       <button type="button" class="back" aria-label="Back to notes" disabled={busy} onclick={() => enter('list')}><Icon name="chevron"/>Notes</button>
-      <span class="save-state" role="status">
+      <span class="save-state">
         {#if draft.saving}Saving…
         {:else if draft.conflict || draft.deleted}Changed elsewhere
         {:else if draft.error || draft.dirty}Unsaved
@@ -463,7 +463,7 @@
   }
   header,.modes,footer,.toast { display:flex; align-items:center; flex:none; gap:.375rem; padding:.5rem .75rem; }
   /* Match Core's .work header; the body portal does not inherit --header-height. */
-  header { height:48px; padding:0 .75rem 0 1rem; }
+  header { flex-wrap:wrap; min-height:48px; padding:0 .75rem 0 1rem; }
   header h2 { font-size:var(--eclipse-text,.875rem); line-height:1.4; font-weight:600; }
   dialog button { min-height:var(--eclipse-control,30px); padding:.25rem .55rem; font-size:var(--eclipse-ui,.8125rem); line-height:1.4; }
   header button,.modes button,footer button { background:transparent; border-color:transparent; color:var(--muted); white-space:nowrap; }
@@ -474,7 +474,7 @@
   .row small,.empty { color:var(--muted); }
   .count,.save-state,time { color:var(--eclipse-subtle,var(--muted)); font-size:var(--eclipse-meta,.75rem); font-variant-numeric:tabular-nums; }
   .save-state :global(svg) { width:13px; height:13px; vertical-align:-.15em; margin-right:.3em; color:var(--syntax-green); }
-  .save-state { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .save-state { flex:1 1 4rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .new,.delete,.dismiss { margin-left:auto; }
   .modes { padding:0 .75rem; border-bottom:1px solid var(--line); }
   .modes .mode { margin-bottom:-1px; padding:.45rem .4rem; border-bottom:2px solid transparent; border-radius:0; }
