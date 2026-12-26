@@ -29,7 +29,7 @@ const unseen = (listed: Listed[], marks: ReadMark[]) => listed.flatMap(([id, res
   const messageId = read ? failures.at(-1) : result.messageId;
   return messageId ? [[id, { messageId, failures }]] : [];
 });
-// The server takes up to 300 at a time, which is the most that Mark all read can need.
+// As many as the server takes at a time.
 const markLimit = 300;
 // The page can close at any moment, and the request then still goes out. One that hangs must not hold up the next.
 const reportRead = (chats: ReadMark[]) => request('conversations/read', {
@@ -261,14 +261,23 @@ export class ChatWorkspace {
     this.#listed = unseen(this.#listed, marks);
     this.#confirmedAt = performance.now();
   }
+  /** The page may be about to close or lose its session. This repeats what a request on its way says, since that can still fail. */
+  async flush() {
+    const marks = this.#unconfirmed.slice(-markLimit);
+    if (marks.length) await reportRead(marks).catch(() => { /* The next poll sends them again if the page stays. */ });
+  }
   async markAllRead() {
     const session = this.#session;
-    const marks = [...this.#unread].flatMap(([id, { messageId, failures }]) =>
+    // This includes what a report has yet to confirm.
+    const marks = this.#listed.flatMap(([id, { messageId, failures }]) =>
       [...new Set([...failures, messageId])].map(place => ({ id, messageId: place })));
     this.#clearing = [...this.#clearing, ...marks];
     try {
-      await reportRead(marks);
-      if (session === this.#session) this.#confirm(marks);
+      for (let at = 0; at < marks.length && session === this.#session; at += markLimit) {
+        const part = marks.slice(at, at + markLimit);
+        await reportRead(part);
+        if (session === this.#session) this.#confirm(part);
+      }
     } catch (cause) {
       if (session === this.#session) this.report(cause);
     }

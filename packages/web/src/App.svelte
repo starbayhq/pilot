@@ -174,6 +174,7 @@
     catch (e) { error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
   }
   async function logout() {
+    await workspace.flush();
     try { await api('session', 'DELETE'); }
     catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw e; }
     lock();
@@ -290,7 +291,7 @@
   onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !menuButton?.getClientRects().length) drawer = false;
 }} />
-<svelte:document bind:visibilityState={visibility} onbeforetogglecapture={event => {
+<svelte:document bind:visibilityState={visibility} onvisibilitychange={() => { if (document.hidden) void workspace.flush(); }} onbeforetogglecapture={event => {
   // Chromium can return focus to the composer but leave the caret in a closing dialog.
   if (event.newState !== 'closed' || !(event.target instanceof HTMLDialogElement)) return;
   const selection = document.getSelection();

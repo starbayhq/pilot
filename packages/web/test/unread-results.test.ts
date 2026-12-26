@@ -76,18 +76,21 @@ it('keeps a failure until its own message was on screen, and reports each place 
   expect(workspace.failure('1')).toBe('6.0');
   // The list need not name a failure, for example while its chat is working.
   workspace.seen('1', '3.0');
+  // The page may close before the first request is through.
+  void workspace.flush();
   answer(0);
-  await sent(2);
-  expect(requests.map(item => item.chats)).toEqual([[{ id: '1', messageId: '7.0' }], [{ id: '1', messageId: '5.0' }, { id: '1', messageId: '3.0' }]]);
-  answer(1);
+  await sent(3);
+  const [last, ...others] = ['7.0', '5.0', '3.0'].map(messageId => ({ id: '1', messageId }));
+  expect(requests.map(item => item.chats)).toEqual([[last], [last, ...others], others]);
+  answer(2);
   // A prompt that ran out of time in the queue has no message, so it can fail at a place that was read.
   await vi.waitUntil(() => fail('5.0', '6.0') && workspace.failure('1') === '5.0');
   workspace.seen('1', '5.0');
   expect(workspace.failure('1')).toBe('6.0');
-  await sent(3);
+  await sent(4);
   void workspace.markAllRead();
   expect(marks()).toEqual([undefined, undefined]);
-  expect(requests[3].chats).toEqual([{ id: '1', messageId: '6.0' }, { id: '1', messageId: '7.0' }, { id: '2', messageId: '8.0' }]);
+  expect(requests[4].chats).toEqual([...['5.0', '6.0', '7.0'].map(messageId => ({ id: '1', messageId })), { id: '2', messageId: '8.0' }]);
 });
 
 it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {
