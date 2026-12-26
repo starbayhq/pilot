@@ -51,22 +51,24 @@
 
   // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
   // open panel, or below the part of the chat that the reader is at stays unread.
-  // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile.
+  // While another reply is running, that goes for what came before it, and for a routine that could not start meanwhile. A
+  // link can also lead to such a routine from further up, with newer messages out of sight.
   let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
   let result = $derived(replying === undefined ? chat.snapshot?.messages.at(-1)?.id : chat.findLast(message =>
     entryOf(message.id) < Number(replying) || (message.role === 'system' && !!message.failed))?.id);
   let overlaysChanged = $state(0);
-  function watchEnd(end: HTMLElement) {
+  /** The element below the message `seen`. `space` is what the page leaves free below it. */
+  const watchEnd = (seen: string | undefined, space = 0) => (end: HTMLElement) => {
     void overlaysChanged;
-    if (!onScreen || !result) return;
-    const seen = result, running = replying;
-    // Each result gets a new observer, which first reports after layout. The margin is the space below the last message.
+    if (!onScreen || !seen) return;
+    const running = replying;
+    // Each result gets a new observer, which first reports after layout.
     const observer = new IntersectionObserver(entries => {
       if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen, running);
-    }, { root: end.closest('.transcript'), rootMargin: '0px 0px 15px' });
+    }, { root: end.closest('.transcript'), rootMargin: `0px 0px ${space}px` });
     observer.observe(end);
     return () => observer.disconnect();
-  }
+  };
 
   owner.place = () => {
     if (owner.follow || !transcript) return;
@@ -265,9 +267,9 @@
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
         <TranscriptView transcript={chat} {delegateActivity} connected={owner.connection === 'Connected'} anchor
-          seamAfter={replying === undefined || !result ? undefined : entryOf(result)}>
-          {#snippet seam()}
-            <div style:margin="0" {@attach watchEnd}></div>
+          seamAfter={replying === undefined ? undefined : result}>
+          {#snippet seam(seen: string)}
+            <div style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}
           {#snippet gap()}
             <div class="history-gap">
@@ -283,7 +285,7 @@
           </article>
         {/if}
       </div>
-      {#if replying === undefined}<div {@attach watchEnd}></div>{/if}
+      {#if replying === undefined}<div {@attach watchEnd(result, 15)}></div>{/if}
     {/if}
   </div>
   {#if ready && !owner.follow}

@@ -278,13 +278,22 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
       name: 'Morning', prompt: 'Check the trains.', schedule: soon() } })).toBeOK();
     await openList(page, isMobile);
     await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: Failed', '# Today', 'Other']);
-    await list(page).getByRole('link', { name: /^Trains/ }).click();
+    // Another routine replies below it. The link to the failure leaves that reply out of sight.
+    const { activity } = device(page, host);
+    const [failure] = (await activity()).unread;
+    machine.online = true;
+    await expect(await page.request.post(`${host.url}api/v1/conversations/${trains}/routines`, { headers, data: {
+      name: 'Evening', prompt: 'Long', schedule: soon() } })).toBeOK();
+    await expect.poll(async () => (await activity()).unread.some(row => row.messageId !== failure.messageId)).toBe(true);
+    await page.goto(`${host.url}chats/${trains}#message-${failure.messageId}`);
     const line = page.locator('.transcript article').filter({ hasText: 'Routine “Morning” could not start. The original routine workspace is unavailable.' });
     await expect(line).toBeVisible();
     await expect(line.locator('time')).toHaveText(/\d/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await expect.poll(async () => (await activity()).unread.map(row => !!row.failed)).toEqual([false]);
+    await page.getByRole('button', { name: 'Latest message' }).click();
     await openList(page, isMobile);
-    await expect.poll(() => outline(page)).toEqual(['# Today', 'Other', 'Trains']);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Today', 'Other', 'Trains']);
   });
 });
 

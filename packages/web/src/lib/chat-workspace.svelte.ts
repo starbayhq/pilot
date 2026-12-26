@@ -111,6 +111,7 @@ export class ChatWorkspace {
   // How far each chat was on screen here, and the chats of which the server has yet to hear.
   #seen = new Map<string, ReadMark>();
   #unreported = new Set<string>();
+  #reportTimer?: number;
   // Results up to here need no mark in this page. A poll that left before the server knew of it still lists them.
   #handled = new Map<string, { upTo: number; until: number }>();
   #places = new Map<string, MessageTarget>();
@@ -197,9 +198,9 @@ export class ChatWorkspace {
   }
   /** Drop the marks of these results at once. */
   #handle(chats: ReadMark[]) {
-    const handled = chats.map(({ messageId }) => ({ upTo: entryOf(messageId), until: Infinity }));
-    // The reader can look at the start of what Mark all read has covered. A report that is sent again replaces its first try.
-    chats.forEach(({ id }, i) => { if (handled[i].upTo >= (this.#handled.get(id)?.upTo ?? 0)) this.#handled.set(id, handled[i]); });
+    // A result can have an older position than what was handled before, such as the prompt of a reply that failed since.
+    const handled = chats.map(({ id, messageId }) => ({ upTo: Math.max(entryOf(messageId), this.#handled.get(id)?.upTo ?? 0), until: Infinity }));
+    chats.forEach(({ id }, i) => this.#handled.set(id, handled[i]));
     const left = new Map(this.#unread);
     for (const { id } of chats) if (left.has(id) && this.#isHandled(id, left.get(id)!.messageId, 0)) left.delete(id);
     if (left.size < this.#unread.size) this.#unread = left;
@@ -216,7 +217,11 @@ export class ChatWorkspace {
     if (further < 0 || (further === 0 && (!known!.responseId || responseId))) return;
     this.#seen.set(id, { id, messageId, ...(responseId && { responseId }) });
     this.#unreported.add(id);
-    void this.#reportSeen();
+    // Several messages can come into view at once. One request reports the last of them.
+    this.#reportTimer ??= window.setTimeout(() => {
+      this.#reportTimer = undefined;
+      void this.#reportSeen();
+    });
   }
   /** Each poll tries again what could not be reported, for example after a lost connection. */
   async #reportSeen() {
@@ -235,9 +240,12 @@ export class ChatWorkspace {
       else for (const { id } of chats) this.#unreported.add(id);
     }
   }
-  /** The next poll lists these results again, unless something newer has been handled since. */
+  /** The next poll lists these results again, and seeing them counts again, unless something newer has been handled since. */
   #forget(chats: ReadMark[], handled: object[]) {
-    chats.forEach(({ id }, i) => { if (this.#handled.get(id) === handled[i]) this.#handled.delete(id); });
+    for (const [i, chat] of chats.entries()) {
+      if (this.#handled.get(chat.id) === handled[i]) this.#handled.delete(chat.id);
+      if (this.#seen.get(chat.id) === chat) this.#seen.delete(chat.id);
+    }
   }
   async markAllRead() {
     const session = this.#session;
@@ -424,6 +432,9 @@ export class ChatWorkspace {
         if (draft) this.drafts.set(id, { ...draft, settings: { model: patch.model, thinkingLevel: result.thinkingLevel } });
       }
       if (patch.location !== undefined) this.runtime.rememberProject(result.project, result.location);
+      // The server has dropped the results of an archived chat. A poll from before that still lists them.
+      const unread = patch.archived && this.#unread.get(id);
+      if (unread) for (const item of this.#handle([{ id, messageId: unread.messageId }])) item.until = performance.now();
       if (owner === this.active && id === owner.id && patch.archived !== undefined) {
         this.archived = result.archived;
         this.#write(id, true);

@@ -13,8 +13,8 @@
   let { transcript, assistantName = 'Pilot', userName = 'You', anchor = false,
     waitingFor = 'response', connected, delegateActivity, gap, seam, seamAfter }: {
     transcript: Transcript; gap?: Snippet;
-    /** Rendered below the row that shows the entry `seamAfter`. */
-    seam?: Snippet; seamAfter?: number;
+    /** Rendered below the row that shows the message `seamAfter`, and below each routine that could not start. */
+    seam?: Snippet<[string]>; seamAfter?: string;
     assistantName?: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
     delegateActivity?: Snippet<[Delegation, boolean, string?]>;
   } = $props();
@@ -32,7 +32,7 @@
   });
   // A tool group has the ID of its first message.
   let seamRow = $derived(seamAfter === undefined ? undefined : transcript.rows.findLast(row =>
-    row.role !== 'gap' && parseInt(row.id.replace('tools:', ''), 10) <= seamAfter!));
+    row.role !== 'gap' && parseInt(row.id.replace('tools:', ''), 10) <= parseInt(seamAfter!, 10)));
   let delegateIds = $derived(delegations && new Set(delegations.map(child => child.conversationId)));
   let waitingOnCompaction = $derived(snapshot?.compactions?.some(task => task.blocking));
   let scheduled = $derived(!!(snapshot?.retry || snapshot?.compactions?.some(task => task.retry)));
@@ -70,7 +70,7 @@
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
   {/if}
-  {#if row === seamRow}{@render seam?.()}{/if}
+  {#if row === seamRow}{@render seam?.(seamAfter!)}{:else if row.role === 'system' && row.failed}{@render seam?.(row.id)}{/if}
 {/each}
 {#if snapshot}
   {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
