@@ -719,7 +719,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const signature = receipt && JSON.stringify({
         title: input.title, autoTitle: input.autoTitle || undefined, model: input.model, thinkingLevel: input.thinkingLevel,
         yolo: input.yolo ?? (defaultYolo ? null : false), project: input.project, location: input.location,
-        offline: input.offline
+        offline: input.offline || undefined
       });
       if (retry && receipt.input !== signature) {
         throw submissionConflict('Request ID was already used for another conversation.');
