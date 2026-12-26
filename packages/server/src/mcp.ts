@@ -157,9 +157,10 @@ function instructionSections(server: McpServer, instructions = '') {
 
 async function discover(server: McpServer, allowSearch: boolean, down: Set<McpServer>, abort?: AbortSignal): Promise<HostExtension> {
   const name = mcpExtensionPrefix + server.name;
+  const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   try {
     const extension: HostExtension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), abort, async (client, signal) => {
-      if (!client.serverCapabilities?.tools) return { online: true, name };
+      if (!client.serverCapabilities?.tools) return bare;
       const catalog = await listCatalog(client, signal);
       const remoteNames = new Set<string>();
       // A request that waited while the operator moved the server to another address asks again.
@@ -198,14 +199,17 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
           }
         };
       });
-      const sections = tools.length && instructionSections(server, client.instructions) || undefined;
+      const sections = tools.length && instructionSections(server, client.instructions) || [];
       if (allowSearch && server.exposure !== 'direct') {
         const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
         if (Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
-          return { online: true, name, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
+          // Each server names itself, so a chat hears only of those that it has.
+          sections.push(section(`mcp_discovery_${server.name}`,
+            () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
+          return { ...bare, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
         }
       }
-      return { online: true, name, sections, tools };
+      return { ...bare, sections, tools };
     });
     console.info(`MCP ${name}: discovered ${extension.tools?.length ?? 0} tools.`);
     return extension;
@@ -215,7 +219,7 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
     // Later attempts pass a signal. They have nothing new to report while the server stays down.
     if (!abort || !(isDown || abort.aborted)) console.warn(error instanceof Error ? error.message : `MCP ${name}: discovery failed.`);
     // A chat without web access must not hold the name, or it gets the tools once the server answers.
-    return { online: true, name };
+    return bare;
   }
 }
 
@@ -237,10 +241,9 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
   }
   extensions.forEach(claimNames);
   const isDeferred = (extension: HostExtension) => !!extension.tools?.some(tool => tool.deferred);
-  const deferred = extensions.filter(isDeferred).map(ext => ext.name);
-  // The section reads the list each time, so it also names a server that answers later.
-  const search: HostExtension = { ...createToolSearchExtension(), online: true, sections: [section('mcp_discovery',
-    () => `Connected MCP servers: ${deferred.join(', ')}. Use tool_search to find their tools when needed.`, { tag: false })] };
+  let searchable = extensions.some(isDeferred);
+  // The search itself stays in Pilot. Without a server to keep, a chat without web access has nothing to find.
+  const search: HostExtension = { ...createToolSearchExtension(), ...(!servers.some(server => server.offline) && { online: true }) };
   missing.push(...Array.from(down, server => ({
     name: mcpExtensionPrefix + server.name,
     async find(signal: AbortSignal) {
@@ -249,10 +252,11 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
       if (stillDown.size) return;
       claimNames(extension);
       if (!isDeferred(extension)) return [extension];
-      deferred.push(extension.name);
-      return deferred.length === 1 ? [search, extension] : [extension];
+      if (searchable) return [extension];
+      searchable = true;
+      return [search, extension];
     }
   })));
-  if (deferred.length) extensions.push(search);
+  if (searchable) extensions.push(search);
   return extensions;
 }

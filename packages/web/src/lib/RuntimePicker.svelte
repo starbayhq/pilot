@@ -229,7 +229,7 @@
       {#if !offline}
         Web search, page reading and connected tools can send text from this chat to other services.
       {:else}
-        No web search, page reading or connected tools here or in delegated tasks. The model’s provider still gets the chat and may search the web itself. Telegram, if connected, still gets alerts and routine results.
+        No web search, page reading or connected tools here or in delegated tasks, except tools that your configuration keeps on. The model’s provider still gets the chat and may search the web itself. Telegram, if connected, still gets alerts and routine results.
         {#if hasWorkspace && location !== 'docker'}
           Shell commands can use the network{yolo ? ', and YOLO runs them without asking.' : ' once you approve them.'}
         {/if}

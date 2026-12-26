@@ -175,7 +175,7 @@ export interface ConversationSummary {
   workspaceRevision?: number;
   workspaceUnavailable?: true;
   yolo?: true;
-  /** No web search, page reading or connected tools in this chat and its delegated tasks. */
+  /** No web search, page reading or connected tools in this chat and its delegated tasks, except those that the operator keeps on. */
   offline?: true;
 }
 /** Chats that the list marks. A chat can appear in more than one group. */

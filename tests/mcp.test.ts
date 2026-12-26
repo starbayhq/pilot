@@ -174,15 +174,17 @@ it('rejects any other approval setting for an MCP server', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const path = await writeMcpConfig(root.path, { docs: { url: 'https://docs.example.com/mcp', approval: false } });
   await expect(loadConfig(path)).rejects.toThrow(/mcp\.docs.*set it to "never"/);
+  await writeFile(join(root.path, 'mcp.json'), JSON.stringify({ mcpServers: { docs: { url: 'https://docs.example.com/mcp', offline: 'yes' } } }));
+  await expect(loadConfig(path)).rejects.toThrow(/mcp\.docs.*Set offline to true/);
 });
 
-it('discovers a large catalog once per chat and honors explicit direct exposure', async () => {
+it('discovers a large catalog once per chat, honors explicit direct exposure and keeps a chosen server without web access', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp({ description: 'Look up a documentation page.\n' + '界'.repeat(8300) });
   try {
     const url = server.url + '/mcp';
     const config = await loadConfig(await writeMcpConfig(root.path, {
-      docs: { url }, wiki: { url }, pinned: { url, exposure: 'direct' }
+      docs: { url }, wiki: { url, offline: true }, pinned: { url, exposure: 'direct' }
     }, ['mcp.docs', 'mcp.wiki', 'mcp.pinned']));
     const extensions = await loadMcpExtensions(config.mcpServers);
     const customSearch = { name: 'custom', tools: [{ ...extensions[0].tools![0], name: 'tool_search' }] };
@@ -190,14 +192,18 @@ it('discovers a large catalog once per chat and honors explicit direct exposure'
     expect(direct.tools?.[0].deferred).toBeUndefined();
     expect(helper).toBeUndefined();
     const pinned = extensions.find(ext => ext.name === 'mcp.pinned')!.tools![0].name;
+    const wikiTool = extensions.find(ext => ext.name === 'mcp.wiki')!.tools![0].name;
+    let offline = false;
     const runtime = await createRuntime({ ...config, extensions, mockResponse: ctx => {
-      const names = getCurrentTools(ctx.messages).map(tool => tool.name);
-      expect(names).toContain(pinned);
+      const names = getCurrentTools(ctx.messages).map(tool => tool.name), prompt = getCurrentSystemPrompt(ctx.messages);
+      expect(names.includes(pinned)).toBe(!offline);
       expect(names.filter(name => name === 'tool_search')).toHaveLength(1);
-      expect(getCurrentSystemPrompt(ctx.messages)).toContain('Connected MCP servers: mcp.docs, mcp.wiki.');
-      const last = ctx.messages.at(-1);
-      if (last?.role === 'toolResult' && last.toolName === modelTool) return fauxAssistantMessage('Finished.');
-      return fauxAssistantMessage(names.includes(modelTool) ? fauxToolCall(modelTool, { topic: 'guide' })
+      expect(prompt).toContain('The MCP server mcp.wiki has more tools.');
+      expect(prompt.includes('mcp.docs')).toBe(!offline);
+      if (offline) expect(names).not.toContain(modelTool);
+      const last = ctx.messages.at(-1), wanted = offline ? wikiTool : modelTool;
+      if (last?.role === 'toolResult' && last.toolName === wanted) return fauxAssistantMessage('Finished.');
+      return fauxAssistantMessage(names.includes(wanted) ? fauxToolCall(wanted, { topic: 'guide' })
         : fauxToolCall('tool_search', { query: 'documentation page' }), { stopReason: 'toolUse' });
     } });
     try {
@@ -214,6 +220,15 @@ it('discovers a large catalog once per chat and honors explicit direct exposure'
       const results = (await runtime.get(id)).messages.filter(msg => msg.role === 'tool');
       expect(results.map(msg => msg.name)).toEqual(['tool_search', modelTool, modelTool]);
       expect(results.slice(1).map(msg => msg.text)).toEqual(['Documentation: guide', 'Documentation: guide']);
+      offline = true;
+      const chat = await runtime.create({ offline });
+      await runtime.submit(chat.id, 'Look up the guide.', 'offline');
+      for await (const view of runtime.watch(chat.id, AbortSignal.timeout(5000))) {
+        if (view.status === 'running') continue;
+        expect(view.messages.filter(msg => msg.role === 'tool').map(msg => msg.name)).toEqual(['tool_search', wikiTool]);
+        expect(view.messages.at(-1)?.text).toBe('Finished.');
+        break;
+      }
     } finally { await runtime.close(); }
   } finally { await server.close(); }
 });
@@ -268,12 +283,12 @@ it.each([
       expect(view?.messages.filter(msg => msg.role === 'tool').at(-1)).toMatchObject({ name: modelTool, text: 'Documentation: guide' });
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
       expect(prompt).toContain(instructions);
-      if (description) expect(prompt).toContain('Connected MCP servers: mcp.docs.');
+      if (description) expect(prompt).toContain('The MCP server mcp.docs has more tools.');
       requests.length = 0;
       await runtime.configure(id, { offline: true });
       await ask('Look it up without web access.');
       expect(requests).toEqual([[]]);
-      expect(prompt).not.toMatch(/mcp\.docs|Connected MCP servers/);
+      expect(prompt).not.toContain('mcp.docs');
       // Attempts that find the server still down log nothing more.
       expect(warn.mock.calls).toEqual([['MCP mcp.docs: HTTP 502.']]);
     } finally { await runtime.close(); }

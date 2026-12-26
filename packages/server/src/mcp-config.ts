@@ -6,9 +6,11 @@ export type McpServer = Pick<McpHttpServerConfig, 'url' | 'headers' | 'timeout' 
   exposure?: 'direct';
   /** The operator lets this server's tools change data without asking the user. */
   approval?: 'never';
+  /** Chats without web access keep this server's tools. */
+  offline?: true;
 };
 
-const fields = new Set(['url', 'type', 'headers', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval']);
+const fields = new Set(['url', 'type', 'headers', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline']);
 const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
   'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'
@@ -45,6 +47,9 @@ export async function loadMcpConfig(path: string, names: readonly string[]): Pro
     if (entry.approval !== undefined && entry.approval !== 'never') {
       throw invalid('Omit approval to ask before tools that are not declared read-only, or set it to "never".');
     }
+    if (entry.offline !== undefined && typeof entry.offline !== 'boolean') {
+      throw invalid('Set offline to true to keep the server in chats without web access, or omit it.');
+    }
     if ('oauth' in entry || 'command' in entry || (entry.type !== undefined && entry.type !== 'http' && entry.type !== 'streamable-http')) {
       throw invalid('Use a Streamable HTTP URL with optional static headers.');
     }
@@ -75,7 +80,8 @@ export async function loadMcpConfig(path: string, names: readonly string[]): Pro
       return [key, expanded] as const;
     });
     return [{
-      name, url, ...(entry.exposure && { exposure: entry.exposure }), ...(entry.approval && { approval: entry.approval }), ...(headers && { headers: Object.fromEntries(expandedHeaders) }),
+      name, url, ...(entry.exposure && { exposure: entry.exposure }), ...(entry.approval && { approval: entry.approval }),
+      ...(entry.offline && { offline: true as const }), ...(headers && { headers: Object.fromEntries(expandedHeaders) }),
       ...(timeout !== undefined && { timeout }), ...(protocol !== undefined && { protocol })
     }];
   });

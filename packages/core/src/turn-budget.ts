@@ -223,7 +223,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         return description;
       }),
       section('pilot_web_access', async ({ read, conversationId }, ctx) => {
-        if ((await read.snapshot(Chat, conversationId, ctx))?.offline) return 'The user turned web access off in this chat. You have no web search, page reading or connected services. Do not reach the internet in another way, such as with a shell command, unless the user asks for that. If the work needs something from the web, say what is missing.';
+        if ((await read.snapshot(Chat, conversationId, ctx))?.offline) return 'The user turned web access off in this chat. You have no web search or page reading, and no connected services apart from any among your tools. Do not reach the internet in another way, such as with a shell command, unless the user asks for that. If the work needs something from the web, say what is missing.';
       })
     ],
     hooks: [hook(CompactionTask, {
