@@ -304,7 +304,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if (available === undefined || available > 2) return { messages: request };
         const final = available <= 0;
         const content = final
-          ? 'Give your final answer now using the saved tool results. Deliver the requested work, link any published files, and identify unfinished work or verification.'
+          ? 'Give your final answer now using the saved tool results. Deliver the requested work, name any files you published for this request, and identify unfinished work or verification.'
           : `You have ${available} tool round${available === 1 ? '' : 's'} left. Prioritize completing and delivering the requested work. Publish any requested file while tools are available, and report verification accurately.`;
         request.push({
           role: 'system', content, timestamp: api.now(),
