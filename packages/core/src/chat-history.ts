@@ -6,6 +6,7 @@ import {
   type AgentState, type EntryId, type EntryRecord, type Harness, type ToolExecutionApi
 } from '@earendil-works/pi-durable';
 import { int, obj, opt, str } from '@earendil-works/pi-schema';
+import { withCitations } from './search-metadata.ts';
 import { AttachmentMessage, ResumeMessage, readPages } from './view.ts';
 import { publishArtifactTool, readArtifactTool } from './web-artifacts.ts';
 
@@ -40,7 +41,7 @@ function messageText(message: Message) {
   if (message.role !== 'assistant') return '';
   const calls = message.content.flatMap(block => block.type === 'toolCall' && block.name !== publishArtifactTool && block.name !== historyTool
     ? [block.name + ' ' + JSON.stringify(block.arguments)] : []);
-  return [contentText(message.content), ...calls].filter(Boolean).join('\n');
+  return [contentText(withCitations(message).content), ...calls].filter(Boolean).join('\n');
 }
 
 function saved(entry?: EntryRecord) {
@@ -50,6 +51,8 @@ function saved(entry?: EntryRecord) {
   const text = ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n') ?? '' : messageText(message);
   if (!text.trim()) return;
   const from = message.role === 'toolResult' ? message.toolName + (message.isError ? ' (failed)' : '')
+    // Pi runs no call of a reply that was cut off or failed.
+    : message.role === 'assistant' && ['length', 'error', 'aborted'].includes(message.stopReason) ? 'assistant (incomplete, no tool call ran)'
     : AttachmentMessage.is(entry) && entry.data.attachments.length ? 'user, with attached files' : message.role;
   return { source: { entry: String(entry.id), from, at: new Date(message.timestamp).toISOString() }, text };
 }

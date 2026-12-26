@@ -7,6 +7,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj } from '@earendil-works/pi-schema';
 import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import { withSearchMetadata } from '../src/search-metadata.ts';
 import { webArtifactsExtension } from '../src/web-artifacts.ts';
 import { runtimeFixture } from './runtime-fixture.ts';
 
@@ -91,7 +92,7 @@ it('finds a correction that reached the model with Resume, without the words tha
   await runtime.submit(id, 'Read it.', 'five');
   await settled(runtime, id);
   expect(results[2]).toMatchObject({ from: 'user', text: 'Use zebra-58582' });
-  expect(results[3].matches).toMatchObject([{ from: 'assistant', text: 'Partial giraffe' }]);
+  expect(results[3].matches).toMatchObject([{ from: 'assistant (incomplete, no tool call ran)', text: 'Partial giraffe' }]);
 });
 
 it('finds a fact that the summary dropped, and offers the tool only from the summary on', async () => {
@@ -154,10 +155,18 @@ it('labels a message with files, and leaves out quoted questions and artifact so
   const questions = [{ question: 'Which paper?', options: [{ label: 'Vellum', description: '' }, { label: 'Plain', description: '' }] }];
   await chat.ask('Print it.', [call('ask_user', { questions })]);
   await chat.ask('The first.');
+  // Pilot asks once for a shorter call, and the answer to that has a source.
+  const source = { url: 'https://example.com/paper', title: 'Paper' };
+  await chat.ask('Order it.', [fauxAssistantMessage(fauxToolCall('order', { item: 'linen' }), { stopReason: 'length' }),
+    withSearchMetadata(fauxAssistantMessage('Linen is sold out.'), { sources: [source] })]);
   await chat.change({ compaction });
-  await chat.ask('How many?', [search({ query: 'seventeen' }), search({ query: 'vellum' })]);
+  await chat.ask('How many?', [search({ query: 'seventeen' }), search({ query: 'vellum' }), search({ query: 'linen' })]);
   expect(chat.results[0].matches).toEqual([expect.objectContaining({ from: 'user, with attached files', text: expect.stringContaining('retries = seventeen') })]);
   expect(chat.results[1].matches!.map(match => match.from)).toEqual(['assistant']);
+  expect(chat.results[2].matches).toEqual([
+    expect.objectContaining({ from: 'assistant', text: expect.stringContaining(source.url) }),
+    expect.objectContaining({ from: 'assistant (incomplete, no tool call ran)', text: 'order {"item":"linen"}' })
+  ]);
 });
 
 it('offers the tool at the next message of a chat that was summarized before the update', async () => {
