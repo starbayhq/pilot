@@ -160,7 +160,7 @@
     aria-controls={first ? listId : undefined} aria-activedescendant={active ? optionId(active.command) : undefined}
     aria-invalid={invalid} aria-describedby={invalid ? 'message-limit' : undefined}
     rows="1" bind:this={element} {value} oninput={event => { resetSuggestions(); update({ ...draft, text: event.currentTarget.value }); }}
-    placeholder={archived ? 'Restore this conversation to send a message.' : steering ? 'Steer the response…' : 'Write a message…'}
+    placeholder={archived ? 'Restore this conversation to send a message or resume its routines.' : steering ? 'Steer the response…' : 'Write a message…'}
     readonly={busy} disabled={archived} onkeydown={keys} onpaste={paste} ondrop={event => guard.reject(event)}
     onfocus={resetSuggestions} onblur={() => showSuggestions = false}
     oncompositionstart={() => composing = true} oncompositionend={() => composing = false}></textarea>
