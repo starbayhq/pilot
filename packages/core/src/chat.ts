@@ -86,8 +86,11 @@ export type Metadata = WorkspacePin & {
   closeoutRun?: TaskId;
   /** A failed summary that is worth repeating, because the model or its thinking level has changed since. */
   retrySummary?: TaskId;
-  /** The owner has seen the chat up to this entry. Absent until a routine could not start here. */
-  read?: number;
+  /**
+   * The newest message about a routine that could not start, and the last entry before it that is not one. The routine
+   * repeats its message only once the owner has seen the chat up to there, which `read` tells.
+   */
+  startFailure?: { read: number; entry: EntryId; after: EntryId | 0 };
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since. */
   steers?: Steer[];
 };
@@ -118,7 +121,7 @@ export async function delegateParentId(tx: Tx, id: ConversationId) {
  * A scheduled prompt that could not start. The chat shows it, but the model never sees it. `after` is the last entry
  * before it that is not such a failure, or 0 if there is none. However many failures pile up, one read gets past them.
  */
-export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after?: EntryId | 0 }>('pilot.routine-failure');
+export const RoutineFailure = defineEntry<{ name: string; error: string; scheduledAt: number; after: EntryId | 0 }>('pilot.routine-failure');
 /**
  * Whether an entry can land between a reply and what the owner does with it. A background summary can finish after a
  * reply, and a routine can fail to start while a question or a stopped reply waits.
@@ -126,20 +129,15 @@ export const RoutineFailure = defineEntry<{ name: string; error: string; schedul
 export function isAside(entry: EntryRecord) {
   return CompactionEntry.is(entry) || RoutineFailure.is(entry);
 }
-/** The chat's newest entry that `wanted` accepts. It loads one entry at a time, since a prompt can hold images. */
-export async function findEntry(tx: Tx, conversationId: ConversationId, wanted: (entry: EntryRecord) => boolean, minEntryId?: EntryId) {
+/** The chat's newest entry that is not an aside. It loads one entry at a time, since a prompt can hold images. */
+export async function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
   const latest = await tx.latestEntryId(conversationId);
-  let entry = latest === undefined ? undefined : await tx.entry(latest);
-  while (entry && entry.id >= (minEntryId ?? 0) && !wanted(entry)) {
-    const after = RoutineFailure.is(entry) ? entry.data.after : undefined;
-    if (after === 0) return;
-    entry = after ? await tx.entry(after)
-      : (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: entry.id - 1 as EntryId }, 1)).items[0];
+  let entry = latest && await tx.entry(latest);
+  while (entry && isAside(entry)) {
+    if (RoutineFailure.is(entry)) entry = entry.data.after ? await tx.entry(entry.data.after) : undefined;
+    else entry = (await tx.scanEntries({ conversationId, minEntryId, maxEntryId: entry.id - 1 as EntryId }, 1)).items[0];
   }
   return entry && entry.id >= (minEntryId ?? 0) ? entry : undefined;
-}
-export function latestEntry(tx: Tx, conversationId: ConversationId, minEntryId?: EntryId) {
-  return findEntry(tx, conversationId, entry => !isAside(entry), minEntryId);
 }
 /** The newest entries in a range, up to `count` and oldest first, as if every routine had started. */
 export async function entriesWithoutFailures(tx: Tx, query: { conversationId: ConversationId; minEntryId?: EntryId; maxEntryId?: EntryId }, count: number) {
@@ -151,7 +149,7 @@ export async function entriesWithoutFailures(tx: Tx, query: { conversationId: Co
     const last = items.at(-1);
     if (!last || !next) break;
     // Get past the rest of a row of failures in one step.
-    maxEntryId = (RoutineFailure.is(last) ? last.data.after ?? last.id - 1 : last.id - 1) as EntryId;
+    maxEntryId = (RoutineFailure.is(last) ? last.data.after : last.id - 1) as EntryId;
     if (maxEntryId < (query.minEntryId ?? 1)) break;
   }
   return found.reverse();

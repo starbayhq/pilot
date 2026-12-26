@@ -304,13 +304,8 @@ export function createRoutines(options: {
    * the same reason adds one message, and the next one only after the owner has seen it.
    */
   async function showFailure(tx: Tx, id: ConversationId, { name, lastRun }: StoredRoutine, scheduledAt: number, error: string) {
-    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async () => {
-      const latest = await tx.latestEntryId(id);
-      const last = latest && await tx.entry(latest);
-      // A row of failures shares what came before it. Loading that again for each could mean its images.
-      const after = (RoutineFailure.is(last) ? last.data.after : undefined) ?? latest ?? 0;
-      return (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id;
-    });
+    return addFailure(tx, id, lastRun?.error === error ? lastRun.entry : undefined, async after =>
+      (await tx.appendEntry(RoutineFailure, id, { data: { name, error, scheduledAt, after } })).id);
   }
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
     if (!options.notifier) return;

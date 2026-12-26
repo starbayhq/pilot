@@ -237,31 +237,41 @@ it('keeps the size of the context after a summary, however many routines fail', 
 
 it('counts steering as reading, but not for the reply to it', async () => {
   let release = Promise.withResolvers<void>();
-  const { runtime } = await workspace({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Done.'); } });
+  const { runtime } = await workspace({ mockResponse: async (_ctx, options) => {
+    await Promise.race([release.promise, new Promise((_, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason)))]);
+    return fauxAssistantMessage('Done.');
+  } });
   const { id } = await runtime.create({ location: 'local' });
-  const { id: steerId } = await runtime.submit(id, 'Work', 'work');
   using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementation(() => { throw new Error('Broken calendar.'); });
-  const failure = await due(runtime, id, 'Morning');
-  // The model is at its last answer, so the steer gets a run of its own.
-  await runtime.submit(id, 'Use the train', 'steer', { steerId });
-  const { id: extra } = await runtime.submit(id, 'Never mind', 'extra', { steerId });
-  await runtime.removeSteer(id, extra);
-  const steered = Promise.withResolvers<string>();
-  const first = release;
-  release = Promise.withResolvers<void>();
-  void (async () => {
-    for await (const { responseId, messages } of runtime.watch(id, AbortSignal.timeout(4000))) {
-      if (messages.at(-1)?.text === 'Use the train') return steered.resolve(responseId!);
+  for (const stopped of [true, false]) {
+    const { id: steerId } = await runtime.submit(id, 'Work', 'work-' + stopped);
+    const failure = await due(runtime, id, 'Morning');
+    // The model is at its last answer, so the steer gets a run of its own.
+    const { id: steer } = await runtime.submit(id, 'Use the train', 'steer-' + stopped, { steerId });
+    const { id: extra } = await runtime.submit(id, 'Never mind', 'extra-' + stopped, { steerId });
+    await runtime.removeSteer(id, extra);
+    const steered = Promise.withResolvers<string>();
+    const first = release;
+    release = Promise.withResolvers<void>();
+    void (async () => {
+      for await (const { responseId, steering } of runtime.watch(id, AbortSignal.timeout(4000))) if (steering?.inputId === steer) return steered.resolve(responseId!);
+    })();
+    first.resolve();
+    const responseId = await steered.promise;
+    const seen = (await runtime.get(id)).messages.findLast(message => message.role === 'assistant')!.id;
+    if (stopped) {
+      // The first reply was complete.
+      await runtime.stop(id);
+      await settled(runtime, id);
+      expect(await unread(runtime)).toEqual([{ messageId: seen }]);
+      continue;
     }
-  })();
-  first.resolve();
-  const responseId = await steered.promise;
-  const seen = (await runtime.get(id)).messages.findLast(message => message.role === 'assistant')!.id;
-  release.resolve();
-  await settled(runtime, id);
-  await runtime.read([{ id, messageId: seen, responseId }]);
-  expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
-  expect((await due(runtime, id, 'Morning')).messageId).not.toBe(failure.messageId);
+    release.resolve();
+    await settled(runtime, id);
+    await runtime.read([{ id, messageId: seen, responseId }]);
+    expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
+    expect((await due(runtime, id, 'Morning')).messageId).not.toBe(failure.messageId);
+  }
 });
 
 it('takes what a device showed during a reply as read, but not how that reply ended', async () => {
