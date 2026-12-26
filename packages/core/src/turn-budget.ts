@@ -216,6 +216,8 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           description += location === 'docker' ? ' Bash runs offline in /workspace.'
             : ' Check the working directory. Bind development services to loopback and verify they respond.';
           description += ' Give each command a short description.';
+          // Bash waits for the user. The model has to know that looking around does not.
+          if (tools.includes('grep')) description += ' Look around with grep, find, ls and read, which need no approval for visible files.';
         }
         if (tools.includes('publish_file')) description += ' Attach requested project files with publish_file. Include new files in Git patches.';
         return description;

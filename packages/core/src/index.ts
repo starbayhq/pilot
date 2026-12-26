@@ -1,5 +1,5 @@
 import {
-  approvalDetails, approvalKey, approvalPark, awaitingApproval, hiddenPath, requestedFile, waitingForUser, WorkspaceDecision,
+  approvalDetails, approvalKey, approvalPark, awaitingApproval, hiddenPath, projectReaders, requestedFile, waitingForUser, WorkspaceDecision,
   type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
@@ -324,7 +324,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // The limit after Stop also covers the checks before a call and before its approval request.
       tools: extension.tools?.map(({ approval, online = extension.online, ...tool }: GuardedTool) => endsWhenStopped({
         ...tool,
-        ...((approval || (scope !== undefined && tool.name !== 'read')) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
+        ...((approval || (scope !== undefined && !projectReaders.includes(tool.name))) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
         async execute(args, api, ctx) {
           const wake = api.wake;
           let approved: ApprovalPark | undefined;
@@ -364,10 +364,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const autoScope = inherited ? meta.yoloScope : undefined;
             return { location, backend, bound, autoScope };
           }, ctx);
-          const { path } = args as { path: string };
+          const { path = '.' } = args as { path?: string };
           const directory = backend?.projects?.find(project => project.scope === bound)?.directory;
           // Projects keep credentials in hidden files. Text that steers the model must not get them read unseen.
-          const readOnly = bound !== undefined && (tool.name === 'read' ? !hiddenPath(path, directory)
+          const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !hiddenPath(path, directory)
             : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
           const gate = approval ? approval.scope : readOnly ? undefined : bound;
           let toolContext = bound ? withContextValue(developmentProject, bound, ctx) : ctx;

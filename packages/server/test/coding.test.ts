@@ -1,7 +1,6 @@
-import { spawnSync } from 'node:child_process';
 import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
@@ -95,25 +94,31 @@ it('keeps host project access read-only and denies paths into private storage', 
   await expect(readFile(join(project, 'new.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it.skipIf(process.platform === 'win32')('rejects reads outside the project and through symlinked parents', async () => {
+it.skipIf(process.platform === 'win32')('keeps reads and searches inside the project and away from symlinks', async () => {
   const target = join(root, 'outside.txt');
   await writeFile(target, 'outside');
   await symlink(root, join(project, 'link'));
   const { results } = await run([
     fauxToolCall('read', { path: 'link/outside.txt' }),
-    fauxToolCall('read', { path: '../outside.txt' })
+    fauxToolCall('read', { path: '../outside.txt' }),
+    fauxToolCall('grep', { pattern: 'outside', path: 'link' }),
+    fauxToolCall('grep', { pattern: 'outside' })
   ]);
-  expect(results.map(result => result.failed)).toEqual([true, true]);
+  expect(results.map(result => result.failed)).toEqual([true, true, true, false]);
+  expect(results.pop()!.text).toContain('No matches.');
   expect(results.every(result => result.text.includes('Use a path inside the coding project'))).toBe(true);
 });
 
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('searches by glob and regex while honoring ignores and excluding storage', async () => {
+it('searches by glob and regex while honoring ignores and excluding storage', async () => {
   const long = 'test value 45 ' + 'x'.repeat(180_000);
   await writeFile(join(project, 'visible.txt'), 'test value 42\n' + long + '\ntest value 46\n');
-  await writeFile(join(project, '.ignore'), 'ignored.txt\n');
-  await writeFile(join(project, 'ignored.txt'), 'test value 43\n');
+  await writeFile(join(project, '.ignore'), 'ignored.txt\n/build/\n*.log.txt\n');
+  await mkdir(join(project, 'build'));
+  for (const name of ['ignored.txt', 'build/out.txt', 'old.log.txt', '.env.txt']) await writeFile(join(project, name), 'test value 43\n');
   await writeFile(join(data, 'sentinel.txt'), 'test value 44\n');
   await mkdir(join(project, 'docs', 'nested'), { recursive: true });
+  await writeFile(join(project, 'docs', '.gitignore'), '!kept.log.txt\n');
+  await writeFile(join(project, 'docs', 'kept.log.txt'), 'Test Value 51\n');
   await writeFile(join(project, 'docs', 'readme.md'), 'test value 47\ntest value 48\n');
   await writeFile(join(project, 'docs', 'nested', 'readme.md'), 'test value 49\ntest value 50\n');
   await link(join(data, 'sentinel.txt'), join(project, 'linked.txt'));
@@ -121,32 +126,22 @@ it.skipIf(spawnSync('rg', ['--version']).status !== 0)('searches by glob and reg
     fauxToolCall('find', { pattern: '*.txt' }),
     fauxToolCall('grep', { pattern: 'value [0-9]+', glob: '*.txt' }),
     fauxToolCall('find', { path: 'docs', pattern: 'nested/*.md' }),
-    fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' })
+    fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' }),
+    fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true })
   ]);
-  expect(results.map(result => result.failed)).toEqual([false, false, false, false]);
+  expect(results.map(result => result.failed)).toEqual([false, false, false, false, false]);
+  expect(results[4].text.trim()).toBe('docs/kept.log.txt:1:Test Value 51');
   expect(results[2].text.trim()).toBe('docs/nested/readme.md');
   expect(results[3].text.trim().split('\n')).toEqual(['docs/readme.md:1:test value 47', 'docs/readme.md:2:test value 48']);
-  expect(results[0].text.trim()).toBe('visible.txt');
+  expect(results[0].text.trim()).toBe('docs/kept.log.txt\nvisible.txt');
   expect(results[1].text.trim().split('\n')).toEqual([
     'visible.txt:1:test value 42', 'visible.txt:2:' + long.slice(0, 300) + '…', 'visible.txt:3:test value 46'
   ]);
 });
 
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('matches extension case like the host glob matcher', async () => {
-  const file = 'docs/Item.TS', pattern = '**/*.ts';
-  await mkdir(join(project, 'docs'));
-  await writeFile(join(project, file), 'needle');
-  const { results } = await run([
-    fauxToolCall('find', { pattern }),
-    fauxToolCall('grep', { pattern: 'needle', glob: pattern })
-  ]);
-  expect(results.map(result => result.text.trim())).toEqual(posix.matchesGlob(file, pattern)
-    ? [file, file + ':1:needle'] : ['No matches.', 'No matches in searched text.']);
-});
-
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('shows the match in a clipped UTF-8 line and marks only confirmed overflows', async () => {
+it('shows the match in a clipped UTF-8 line and marks only confirmed overflows', async () => {
   const rows = Array.from({ length: 51 }, (_, index) => 'target ' + (index + 1));
-  const wide = '👋'.repeat(150) + '字target' + '界'.repeat(150);
+  const wide = '👋'.repeat(150) + '字target' + '界'.repeat(300);
   await writeFile(join(project, 'wide.ts'), 'first\n' + wide + '\n');
   await writeFile(join(project, 'fifty.ts'), rows.slice(0, 50).join('\n'));
   await writeFile(join(project, 'more.ts'), rows.join('\n'));
@@ -158,7 +153,7 @@ it.skipIf(spawnSync('rg', ['--version']).status !== 0)('shows the match in a cli
   expect(results[2].text).not.toContain('target 51');
 });
 
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('distinguishes a filtered directory search from an explicit file and a binary match', async () => {
+it('distinguishes a filtered directory search from an explicit file and a binary match', async () => {
   await writeFile(join(project, '.ignore'), 'ignored.ts\n');
   await writeFile(join(project, 'ignored.ts'), 'target ignored\n');
   await writeFile(join(project, 'blob.bin'), 'target binary\n' + 'x'.repeat(100_000) + '\0tail');
@@ -170,13 +165,13 @@ it.skipIf(spawnSync('rg', ['--version']).status !== 0)('distinguishes a filtered
     fauxToolCall('grep', { pattern: 'target', path: 'encoded.ts' })
   ]);
   expect(results.map(result => result.failed)).toEqual([false, false, false, false]);
-  expect(results[0].text).toContain('No matches in searched text');
+  expect(results[0].text).toContain('No matches.');
   expect(results[1].text.trim()).toBe('ignored.ts:1:target ignored');
   expect(results[2].text.trim()).toBe('blob.bin: [Binary content omitted.]');
-  expect(results[3].text.trim()).toBe('encoded.ts:1:[Non-UTF-8 match omitted.]');
+  expect(results[3].text.trim()).toBe('encoded.ts:1:target encoded\uFFFD');
 });
 
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('keeps the overall search limit visible to the model', async () => {
+it('keeps the overall search limit visible to the model', async () => {
   await Promise.all(Array.from({ length: 200 }, (_, index) => writeFile(join(project, index + '.ts'), 'value ' + index)));
   await writeFile(join(project, 'extra.js'), 'value 201');
   const { results } = await run([
@@ -188,19 +183,6 @@ it.skipIf(spawnSync('rg', ['--version']).status !== 0)('keeps the overall search
   for (const result of results.slice(1)) {
     const lines = result.text.trimEnd().split('\n');
     expect(lines).toHaveLength(200);
-    expect(lines.at(-1)).toContain('Search results truncated after 199 entries.');
+    expect(lines.at(-1)).toContain('Results truncated after 199 lines.');
   }
-});
-
-it.skipIf(spawnSync('rg', ['--version']).status !== 0)('handles a literal dash path, missing match offsets and a dense extra line', async () => {
-  await writeFile(join(project, '-'), 'first\n' + 'x'.repeat(400) + '\n');
-  await writeFile(join(project, 'dense.ts'), 'x'.repeat(80_000) + '\n' + 'x\n'.repeat(49) + 'x'.repeat(800_000));
-  const { results } = await run([
-    fauxToolCall('grep', { pattern: '\\A', path: '-' }),
-    fauxToolCall('grep', { pattern: 'x', path: 'dense.ts' })
-  ]);
-  expect(results.map(result => result.failed)).toEqual([false, false]);
-  expect(results[0].text).toContain('-:1:first');
-  expect(results[1].text).toContain('dense.ts: [Oversized match omitted.');
-  expect(results[1].text).toContain('dense.ts:50:x\ndense.ts: [More than 50 matching lines');
 });

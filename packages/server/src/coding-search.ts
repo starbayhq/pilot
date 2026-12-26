@@ -1,79 +1,71 @@
-import { opendir, stat } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { execFile } from 'node:child_process';
+import { relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import type { Context } from '@earendil-works/chord/context';
-import { defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable';
-import { obj, opt, str } from '@earendil-works/pi-schema';
-import { contains } from '@starbayhq/pilot-core/workspace';
+import { defineTool } from '@earendil-works/pi-durable';
+import { bool, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CodingEnvironment } from './coding-environment.ts';
 
-export function codingSearch(environment: CodingEnvironment) {
-  const exclusions = ['--iglob', '!.git/**'];
-  const storage = relative(environment.cwd, environment.dataDir).split(sep).join('/');
-  if (contains(environment.cwd, environment.dataDir)) {
-    const escaped = storage.replace(/[\\*?\[\]{}]/g, '\\$&');
-    exclusions.push('--iglob', `!/${escaped}/**`);
-  }
-  const path = opt(str({ description: 'Project-relative file or directory. Defaults to the project root.' }));
+export const searchWorker = new URL('../src/project-search.mjs', import.meta.url);
+/** The worker stops by itself after 10 seconds. A pattern that blocks it ends here. */
+export const searchTimeout = 15;
+export type SearchRequest = { mode: 'ls' | 'find' | 'grep'; path?: string; pattern?: string; glob?: string; ignoreCase?: boolean; skip?: string; visibleOnly?: true };
 
-  async function search(mode: 'find' | 'grep', target: string, pattern: string, glob: string,
-    api: ToolExecutionApi, ctx: Context) {
-    const checked = await environment.projectPath(target);
-    const base = (await stat(checked)).isDirectory() ? checked : dirname(checked);
-    const result = await environment.exec([
-      process.execPath, '--max-old-space-size=96', fileURLToPath(new URL('../src/project-search.ts', import.meta.url)),
-      mode, relative(environment.cwd, checked) || '.', base, storage, pattern, glob, ...exclusions
-    ], {
-      timeout: 10, inheritEnv: false, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' },
-      onOutput: text => api.output(text)
-    }, ctx);
-    ctx.abortSignal?.throwIfAborted();
-    if (!result.ok) throw new Error('Project search failed or timed out.');
-    return { isError: result.value.exitCode !== 0 };
-  }
+const path = opt(str({ maxLength: 4096, description: 'File or directory in the project. Defaults to the project root.' }));
+const outputLimits = { maxLines: 200 };
+const replay = 'safe' as const;
 
+/** `run` starts the search worker in the project and returns what it printed. */
+export function projectSearch(run: (request: SearchRequest, ctx: Context) => Promise<{ stdout: string; stderr: string }>) {
+  async function search(request: SearchRequest, ctx: Context) {
+    const { stdout, stderr } = await run(request, ctx);
+    let result;
+    try { result = JSON.parse(stdout); }
+    catch { throw new Error(`The project search returned no result: ${stderr.trim().slice(0, 1000) || 'no error output'}`); }
+    if (typeof result.error === 'string') throw new Error(result.error);
+    return { output: [{ type: 'text' as const, text: result.text as string }] };
+  }
   return [
     defineTool({
       name: 'ls',
-      description: 'List entries in a project directory.',
-      parameters: obj({ path }),
-      replay: 'safe',
-      outputLimits: { maxLines: 200 },
-      async execute({ path = '.' }, api, ctx) {
-        const directory = await environment.projectPath(path);
-        let visited = 0;
-        for await (const entry of await opendir(directory)) {
-          ctx.abortSignal?.throwIfAborted();
-          if (++visited >= 200) { api.output('Directory listing truncated.\n'); break; }
-          if (!entry.isFile() && !entry.isDirectory()) continue;
-          const checked = await environment.projectPath(join(directory, entry.name)).catch(() => undefined);
-          if (checked) api.output(entry.name + (entry.isDirectory() ? '/\n' : '\n'));
-        }
-        return {};
-      }
+      description: 'List a project directory.',
+      parameters: obj({ path }), replay, outputLimits,
+      execute: (args, _api, ctx) => search({ mode: 'ls', path: args.path }, ctx)
     }),
     defineTool({
       name: 'find',
-      description: 'Find project files by glob, honoring ripgrep ignore rules.',
-      parameters: obj({ pattern: str({ minLength: 1, maxLength: 256, description: 'File glob, for example **/*.ts.' }), path }),
-      replay: 'safe',
-      outputLimits: { maxLines: 200 },
-      execute({ pattern, path = '.' }, api, ctx) {
-        return search('find', path, '', pattern, api, ctx);
-      }
+      description: 'Find project files by name. Skips hidden and ignored files.',
+      parameters: obj({
+        pattern: str({ minLength: 1, maxLength: 256, description: 'Glob for the file name, or for the path below the searched directory if it has a slash. For example *.ts or src/**/*.{ts,js}.' }), path
+      }), replay, outputLimits,
+      execute: (args, _api, ctx) => search({ mode: 'find', path: args.path, glob: args.pattern }, ctx)
     }),
     defineTool({
       name: 'grep',
-      description: 'Search by ripgrep regex for path:line:excerpt. Directory searches skip ignored files and files over 2 MiB. Specify a file to bypass those filters.',
+      description: 'Search the lines of project files and return path:line:text. A directory search skips hidden, ignored and binary files and files over 2 MiB. Name an ignored file to search it.',
       parameters: obj({
-        pattern: str({ minLength: 1, maxLength: 4096, description: 'Ripgrep regular expression.' }), path,
-        glob: opt(str({ minLength: 1, maxLength: 256, description: 'Optional file glob, for example *.ts.' }))
-      }),
-      replay: 'safe',
-      outputLimits: { maxLines: 200 },
-      execute({ pattern, path = '.', glob }, api, ctx) {
-        return search('grep', path, pattern, glob ?? '', api, ctx);
-      }
+        pattern: str({ minLength: 1, maxLength: 4096, description: 'JavaScript regular expression.' }), path,
+        glob: opt(str({ minLength: 1, maxLength: 256, description: 'Search only these files, for example *.ts.' })),
+        ignore_case: opt(bool())
+      }), replay, outputLimits,
+      execute: (args, _api, ctx) => search({
+        mode: 'grep', path: args.path, pattern: args.pattern, glob: args.glob, ignoreCase: args.ignore_case
+      }, ctx)
     })
   ];
+}
+
+export function codingSearch({ cwd, dataDir, projectPath }: CodingEnvironment) {
+  const projectRelative = (path: string) => relative(cwd, path).split(sep).join('/');
+  return projectSearch(async ({ path = '.', ...request }, ctx) => {
+    const input = JSON.stringify({ ...request, path: projectRelative(await projectPath(path)), skip: projectRelative(dataDir), visibleOnly: true });
+    try {
+      return await promisify(execFile)(process.execPath, ['--max-old-space-size=96', fileURLToPath(searchWorker), input],
+        { cwd, env: {}, timeout: searchTimeout * 1000, signal: ctx.abortSignal, maxBuffer: 1024 * 1024, windowsHide: true });
+    } catch {
+      ctx.abortSignal?.throwIfAborted();
+      throw new Error('Project search failed or timed out.');
+    }
+  });
 }

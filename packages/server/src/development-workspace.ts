@@ -11,6 +11,7 @@ import { developmentProject, RuntimeError, withWorkspaceToolTime } from '@starba
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { Context } from '@earendil-works/chord/context';
 import { projectCoding } from './project-coding.ts';
+import { searchTimeout, searchWorker } from './coding-search.ts';
 import { waitForWorker } from './project-worker.ts';
 import { localBackgroundJobTools } from './local-background-jobs.ts';
 
@@ -58,7 +59,7 @@ function localProjectEnvironment() {
 
 async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, local?: { jobsDirectory: string; machine?: string }) {
   const runnerUrl = new URL('../src/development-runner.mjs', import.meta.url);
-  const [runner, fileWorker] = local ? [] : await Promise.all([runnerUrl, new URL('../src/project-files.mjs', import.meta.url)]
+  const [searchSource, runner, fileWorker] = await Promise.all([searchWorker, ...(local ? [] : [runnerUrl, new URL('../src/project-files.mjs', import.meta.url)])]
     .map(url => readFile(url, 'utf8')));
   const runnerArgs = local ? [fileURLToPath(runnerUrl)] : [
     '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oClearAllForwardings=yes', '-oForwardAgent=no',
@@ -208,6 +209,13 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
         invoke({ directory, identity, ...mode, timeout: 20,
           file: { path: posix.relative(directory, target), ...change } }, ctx.abortSignal));
       if (result.code) throw new Error(result.stderr.trim() || 'Development file operation failed.');
+      return result;
+    },
+    async search({ path = '.', ...request }, ctx) {
+      const { directory, identity } = binding(ctx);
+      const result = await invoke({ directory, identity, operation: 'file', worker: searchSource, timeout: searchTimeout,
+        file: { ...request, path: posix.relative(directory, posix.resolve(directory, path)) } }, ctx.abortSignal);
+      if (result.code) throw new Error(result.stderr.trim() || 'Project search failed.');
       return result;
     }
   });

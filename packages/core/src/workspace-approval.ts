@@ -28,6 +28,9 @@ export type HostExtension = Extension & Online;
 /** The state of the file that a write replaces, as it was when the user was asked. */
 export const requestedFile = createContextKey<JsonValue>('pilot.requested-file');
 
+/** Tools that only look at a project. They ask for a hidden path, and otherwise run at once. */
+export const projectReaders = ['read', 'ls', 'find', 'grep'];
+
 /** Whether a project path has a hidden part, such as .env or .ssh/config. The file tools refuse links, so the name decides. */
 export function hiddenPath(path: string, root = '/') {
   return posix.relative(root, posix.resolve(root, path)).split('/').some(part => part.startsWith('.') && part !== '..');

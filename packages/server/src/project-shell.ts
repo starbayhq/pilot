@@ -12,6 +12,7 @@ import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { cloneDefinition, projectShell } from './project-tool-definitions.ts';
 import { withWorkspaceToolTime } from '@starbayhq/pilot-core';
 import { projectCoding } from './project-coding.ts';
+import { searchTimeout, searchWorker } from './coding-search.ts';
 import { waitForWorker } from './project-worker.ts';
 
 const exec = promisify(execFile);
@@ -105,6 +106,7 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
   if (allowClone) identity.push('git_clone');
   const scope = hash('sha256', JSON.stringify(identity));
   const source = await readFile(new URL('../src/project-files.mjs', import.meta.url), 'utf8');
+  const searchSource = await readFile(searchWorker, 'utf8');
   const cloneStageSource = allowClone ? await readFile(new URL('../src/clone-stage.mjs', import.meta.url), 'utf8') : '';
   const environment = new NodeExecutionEnv({ cwd: process.cwd() });
 
@@ -225,17 +227,19 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
     return exitCode;
   }, allowClone ? [gitClone] : []);
 
+  async function runWorker(worker: string, path: string, request: object | undefined, timeout: number, ctx: Context) {
+    const input = JSON.stringify({ path: posix.relative(workspace, posix.resolve(workspace, path)), ...request });
+    const result = await exclusive(ctx, () => run(['node', '--input-type=module', '-e', worker], timeout, ctx.abortSignal, true,
+      name => send(name, input, (timeout + 3) * 1000, ctx.abortSignal)));
+    if (result.exitCode === 0) return result;
+    const detail = result.stderr.trim().slice(0, 1000) || 'no error output';
+    // GNU timeout exits 127 when it cannot find the program.
+    if (result.exitCode === 127 && /\bnode\b/.test(detail)) throw new Error(`The project image cannot run node: ${detail}. Install Node.js in the image.`);
+    throw new Error(`Project file operation failed with exit code ${result.exitCode}: ${detail}`);
+  }
   const coding = projectCoding({
-    async file(path, ctx, change) {
-      const input = JSON.stringify({ path: posix.relative(workspace, posix.resolve(workspace, path)), ...change });
-      const result = await exclusive(ctx, () => run(['node', '--input-type=module', '-e', source], 15, ctx.abortSignal, true,
-        name => send(name, input, 18_000, ctx.abortSignal)));
-      if (result.exitCode === 0) return result;
-      const detail = result.stderr.trim().slice(0, 1000) || 'no error output';
-      // GNU timeout exits 127 when it cannot find the program.
-      if (result.exitCode === 127 && /\bnode\b/.test(detail)) throw new Error(`The project image cannot run node: ${detail}. Install Node.js in the image.`);
-      throw new Error(`Project file operation failed with exit code ${result.exitCode}: ${detail}`);
-    }
+    file: (path, ctx, change) => runWorker(source, path, change, 15, ctx),
+    search: ({ path = '.', ...request }, ctx) => runWorker(searchSource, path, request, searchTimeout, ctx)
   });
   return { shell, coding, scope };
 }

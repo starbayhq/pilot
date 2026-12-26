@@ -11,12 +11,15 @@ import { artifactId, publishProjectFile } from '@starbayhq/pilot-core/web-artifa
 import { projectCodingName } from './extension-names.ts';
 import { images } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
+import { projectSearch, type SearchRequest } from './coding-search.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
 type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true };
 type Workspace = {
   root?(ctx: Context): string;
   file(path: string, ctx: Context, change?: Change): Promise<{ stdout: string; stderr: string }>;
+  /** Runs the search worker in the project. */
+  search?(request: SearchRequest, ctx: Context): Promise<{ stdout: string; stderr: string }>;
 };
 
 // The worker returns the whole file. Valid UTF-8 byte ranges already have their decoded sizes.
@@ -51,9 +54,10 @@ const publishFileDefinition = {
   replay: 'safe'
 } as const;
 
-export const projectFileTools = [reader, edit, write, publishFileDefinition];
+const noSearch = () => Promise.reject(new Error('Select a project.'));
+export const projectFileTools = [reader, ...projectSearch(noSearch), edit, write, publishFileDefinition];
 
-export function projectCoding({ file, root }: Workspace) {
+export function projectCoding({ file, search = noSearch, root }: Workspace) {
   async function request(path: string, ctx: Context, change?: Change) {
     if (!path.trim() || path.includes('\0') || !path.isWellFormed()) throw new Error('Supply a valid project file path.');
     if (Buffer.byteLength(path) > 4096) throw new Error('Use a project path up to 4 KiB.');
@@ -105,7 +109,7 @@ export function projectCoding({ file, root }: Workspace) {
     tools: [defineTool({
       ...reader,
       execute: readFile
-    }), defineTool({
+    }), ...projectSearch(search), defineTool({
       ...edit,
       async execute({ path, edits }, _api, ctx) {
         if (!edits.length) throw new Error('Supply at least one replacement.');

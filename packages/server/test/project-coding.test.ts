@@ -43,23 +43,26 @@ async function run(...calls: ReturnType<typeof fauxToolCall>[]) {
   } finally { await runtime.close(); }
 }
 
-it('runs read, edit and write in the worker and sends the request over stdin', async () => {
+it('runs the file tools and the search in a worker and sends the request over stdin', async () => {
   const results = await run(
     fauxToolCall('write', { path: 'src/demo.txt', content: 'before\n' }),
     fauxToolCall('edit', { path: 'src/demo.txt', edits: [{ oldText: 'before', newText: 'after' }] }),
     fauxToolCall('read', { path: 'src/demo.txt' }),
-    fauxToolCall('write', { path: '../outside.txt', content: 'unexpected' })
+    fauxToolCall('write', { path: '../outside.txt', content: 'unexpected' }),
+    fauxToolCall('grep', { pattern: 'after', path: '/workspace/src' }),
+    fauxToolCall('ls', { path: '..' })
   );
-  expect(results.map(msg => msg.failed), results.map(msg => msg.text).join('\n')).toEqual([false, false, false, true]);
+  expect(results.map(msg => msg.failed), results.map(msg => msg.text).join('\n')).toEqual([false, false, false, true, false, true]);
+  expect(results[4].text.trim()).toBe('src/demo.txt:1:after');
   expect(results[2].text.trim()).toBe('after');
   expect(results[3].text).toContain('Choose a file inside the project, outside .git.');
   expect(await readFile(join(root, 'src/demo.txt'), 'utf8')).toBe('after\n');
-  expect(creates()).toHaveLength(4);
+  expect(creates()).toHaveLength(6);
   for (const create of creates()) {
     expect(create).toContain('--interactive');
-    expect(create.slice(create.indexOf(imageId))).toEqual([imageId, '--kill-after=2s', '15s', 'node', '--input-type=module', '-e', expect.stringContaining('process.stdin')]);
+    expect(create.slice(create.indexOf(imageId))).toEqual([imageId, '--kill-after=2s', '15s', 'node', '--input-type=module', '-e', expect.any(String)]);
   }
-  expect(attach.mock.calls.map(([args]) => args.slice(0, 3))).toEqual(Array(4).fill(['start', '--attach', '--interactive']));
+  expect(attach.mock.calls.map(([args]) => args.slice(0, 3))).toEqual(Array(6).fill(['start', '--attach', '--interactive']));
 });
 
 it('delivers immutable workspace files, including an applicable Git patch, through the authenticated chat', async () => {

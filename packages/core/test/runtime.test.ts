@@ -16,7 +16,7 @@ import type { Message, UserMessage } from '@earendil-works/pi-ai';
 import { parseToolCallArguments } from '@earendil-works/pi-ai/utils/json-parse';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { obj, str } from '@earendil-works/pi-schema';
+import { obj, opt, str } from '@earendil-works/pi-schema';
 import type { ConversationSnapshot, Routine, RoutineInput, WorkspaceApprovalRequest } from '../src/contracts.ts';
 import type { DirectMessenger, GuardedTool, PilotRuntime, RoutineNotifier, RuntimeOptions, WorkspaceLocations } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
@@ -99,13 +99,13 @@ function workspaceTool() {
         return { usage: { input: 5, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 5,
           cost: { input: 0.25, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.25 } } };
       }
-    }), defineTool({
-      name: 'read', description: 'Read a test workspace file.', parameters: obj({ path: str() }), replay: 'safe',
+    }), ...['read', 'grep'].map(name => defineTool({
+      name, description: 'Look at a test workspace file.', parameters: obj({ path: opt(str()) }), replay: 'safe',
       async execute({ path }) {
-        calls.push(`read ${path}`);
+        calls.push(name + ' ' + path);
         return { output: [{ type: 'text', text: 'contents' }] };
       }
-    })],
+    }))],
     hooks: [hook(ToolTask, { afterTool: (call, result) => { if (call.name === 'bash') details.push(result.details); return undefined; } })]
   });
   const agent = { model: 'faux/faux-1', instructions: '' };
@@ -116,7 +116,8 @@ const runScript: NonNullable<RuntimeOptions['mockResponse']> = ctx => {
   const tools = getCurrentTools(ctx.messages).map(tool => tool.name);
   const text = inputText(ctx.messages.findLast(message => message.role === 'user'));
   if (ctx.messages.at(-1)?.role === 'toolResult' || !tools.some(name => name === 'bash' || name === 'read')) return fauxAssistantMessage('Done.');
-  return fauxAssistantMessage(text.startsWith('read ') ? fauxToolCall('read', { path: text.slice(5) }) : fauxToolCall('bash', { command: text }), { stopReason: 'toolUse' });
+  const [, name, path] = /^(read|grep) ?(.*)$/.exec(text) ?? [];
+  return fauxAssistantMessage(name ? fauxToolCall(name, path ? { path } : {}) : fauxToolCall('bash', { command: text }), { stopReason: 'toolUse' });
 };
 // Stores a chat's agent change as an earlier build did, outside Pilot.
 async function storeAgentChange(dataDir: string, id: string, change: AgentChange) {
@@ -3046,19 +3047,21 @@ it.each(['schema', 'JSON'])('keeps a rejected publish document out of %s diagnos
   expect(JSON.stringify(await runtime.history(id, Number.MAX_SAFE_INTEGER))).not.toContain(marker);
 });
 
-it('runs a workspace read without approval and accepts YOLO only with an available workspace', async () => {
+it('runs a workspace read or search without approval and accepts YOLO only with an available workspace', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   const runtime = await open({ extensions: [extension], agent: agent, workspaceApproval, mockResponse: runScript });
   const { id } = await runtime.create();
   await runtime.submit(id, 'read notes.txt', 'read');
   expect((await settled(runtime, id)).messages.find(message => message.name === 'read')).toMatchObject({ failed: false, text: 'contents' });
-  expect(calls).toEqual(['read notes.txt']);
+  await runtime.submit(id, 'grep', 'grep');
+  await settled(runtime, id);
+  expect(calls).toEqual(['read notes.txt', 'grep undefined']);
   const noWorkspace = await open();
   await expect(noWorkspace.create({ yolo: true })).rejects.toMatchObject({ status: 400 });
   expect((await runtime.configure(id, { yolo: true })).yolo).toBe(true);
 }, 15_000);
 
-it('asks before a workspace read opens a hidden file unless YOLO covers the workspace', async () => {
+it('asks before a workspace read or search opens a hidden path unless YOLO covers the workspace', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   const runtime = await open({ extensions: [extension], agent, workspaceApproval, mockResponse: runScript });
   const { id } = await runtime.create();
@@ -3069,11 +3072,11 @@ it('asks before a workspace read opens a hidden file unless YOLO covers the work
   await decide(runtime, id, false);
   expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool'))
     .toMatchObject({ failed: true, text: expect.stringContaining('denied') });
-  for (const path of ['config/.secrets/key.pem', '/srv/project/.git/config', 'src/../.ssh/id_ed25519']) {
-    await runtime.submit(id, 'read ' + path, path);
+  for (const call of ['read config/.secrets/key.pem', 'read /srv/project/.git/config', 'grep src/../.ssh/id_ed25519']) {
+    await runtime.submit(id, call, call);
     await decide(runtime, id, true);
     await settled(runtime, id);
-    expect(calls.splice(0)).toEqual(['read ' + path]);
+    expect(calls.splice(0)).toEqual([call]);
   }
   await runtime.configure(id, { yolo: true });
   await runtime.submit(id, 'read .env', 'yolo');

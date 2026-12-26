@@ -37,6 +37,6 @@ export function codingEnvironment(cwd: string, dataDir: string) {
     }
     return target;
   }
-  return { cwd, dataDir, reader, projectPath, exec: host.exec.bind(host) };
+  return { cwd, dataDir, reader, projectPath };
 }
 export type CodingEnvironment = ReturnType<typeof codingEnvironment>;
