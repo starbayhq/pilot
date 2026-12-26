@@ -125,7 +125,7 @@ Location settings persist across restarts. Every location stays off until you en
 
 File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
-YOLO covers the selected project workspace. Three kinds of action still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, and a read of service logs, which can contain secrets. Pilot can read the project’s visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
+YOLO covers the selected project workspace. Three kinds of action still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 
