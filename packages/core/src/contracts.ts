@@ -174,10 +174,10 @@ export interface ConversationActivity {
   asking: ConversationSummary[];
   /** A reply or a delegated task is running. */
   running: ConversationSummary[];
-  /** The last run ended and the owner has not had its result on screen on any device. Newest first. */
+  /** A run ended or a routine could not start, and the owner has not had the result on screen on any device. Newest first. */
   unread: UnreadResult[];
 }
-/** `messageId` is the last message of the result. `failed` marks a run that ended with an error. */
+/** `messageId` is the end of the newest result. `failed` marks a chat with a failure that the owner has not seen. */
 export interface UnreadResult extends ConversationSummary {
   messageId: string;
   failed?: true;

@@ -1,5 +1,5 @@
-import { defineDoc, LiveDoc, type ConversationId, type Cursor, type EntryId, type Tx } from '@earendil-works/pi-durable';
-import { Chat } from './chat.ts';
+import { defineDoc, LiveDoc, type ConversationId, type EntryId, type Tx } from '@earendil-works/pi-durable';
+import { Chat, findEntry } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
@@ -15,36 +15,36 @@ type Result = { id: ConversationId; read: number; pending?: true; entry?: EntryI
 // A prompt adds its chat in the commit that admits it, so its result counts even if no browser was open or Pilot
 // restarted before the run ended.
 const UnreadResults = defineDoc<{ chats: Result[] }>({
-  kind: 'pilot.unread-results', scope: 'session', version: 1, initial: () => ({ chats: [] }), checkpointWhen: () => true
+  kind: 'pilot.unread-results', scope: 'session', version: 2, initial: () => ({ chats: [] }), checkpointWhen: () => true,
+  // Version 1 had no `read`. A row without `entry` was pending, and `failed` only said that the result was a failure.
+  migrate: ({ chats }) => ({
+    chats: (chats as { id: ConversationId; entry?: EntryId; failed?: true }[]).map(({ id, entry, failed }) =>
+      ({ id, read: 0, ...(entry === undefined ? { pending: true as const } : { entry, ...(failed && { failed: entry }) }) }))
+  })
 });
 // Every browser polls the list. The oldest results leave it first.
 const unreadLimit = 100;
-
-/** The last message after `read`. It loads one entry at a time, since a prompt can hold images. */
-async function lastMessage(tx: Tx, { id, read }: Result) {
-  let cursor: Cursor | undefined;
-  do {
-    const page = await tx.scanEntries({ conversationId: id, minEntryId: read + 1 as EntryId }, 1, cursor);
-    // Summaries and workspace changes are not part of a reply.
-    if (messages(page.items).some(message => message.role !== 'system')) return page.items[0].id;
-    cursor = page.next;
-  } while (cursor);
-}
+// A failure stays stored for longer. Its row tells whether the owner has seen the message that a routine would repeat.
+const failureLimit = 10 * unreadLimit;
 
 /**
  * Record how a run that has ended went, and return whether the chat still has something to see. A run that the owner
  * stopped and an archived chat add nothing.
  */
 async function settle(tx: Tx, item: Result) {
-  item.read ??= 0; // A row from before this field existed.
   if (item.pending) {
     const { run, runFailure } = await tx.doc(LiveDoc, item.id);
     if (run) return true;
     delete item.pending;
     const { archived, timeLimit, interactive } = await tx.doc(Chat, item.id);
     if (archived) return false;
-    const last = runFailure?.reason === 'aborted' && !timeLimit ? undefined : await lastMessage(tx, item);
+    const stopped = runFailure?.reason === 'aborted' && !timeLimit;
+    // Summaries and workspace changes are not part of a reply. A run can also fail before it adds anything to what the
+    // owner has seen, and that still counts.
+    const last = stopped ? undefined : (await findEntry(tx, item.id, entry => messages([entry]).some(message => message.role !== 'system'),
+      runFailure ? undefined : item.read + 1 as EntryId))?.id;
     if (last !== undefined) {
+      if (runFailure) item.read = Math.min(item.read, last - 1);
       item.entry = Math.max(last, item.entry ?? 0) as EntryId;
       // Pi counts a cut-off reply as an answer. The routine's own status does not.
       if (runFailure || (!interactive && (await readAssistant(tx, last)).cutoff)) item.failed = last;
@@ -57,9 +57,13 @@ async function settleAll(tx: Tx) {
   const kept: Result[] = [];
   for (const item of state.chats) if (await settle(tx, item)) kept.push(item);
   const ended = kept.filter(item => !item.pending).sort((a, b) => b.entry! - a.entry!);
-  const dropped = new Set(ended.splice(unreadLimit));
+  const dropped = new Set(ended.filter((item, i) => i >= (item.failed === undefined ? unreadLimit : failureLimit)));
   if (kept.length < state.chats.length || dropped.size) state.chats = kept.filter(item => !dropped.has(item));
-  return { state, ended };
+  return ended.slice(0, unreadLimit);
+}
+/** Without a browser nobody asks for the list. Trim it before a chat joins it, and before the commit's first table write. */
+async function makeRoom(tx: Tx) {
+  if ((await tx.doc(UnreadResults)).chats.length >= 2 * unreadLimit) await settleAll(tx);
 }
 
 /**
@@ -82,8 +86,7 @@ export async function expectResult(tx: Tx, id: ConversationId, byOwner: boolean)
   if (item && !byOwner) item.pending = true;
   else {
     const read = await tx.latestEntryId(id) ?? 0;
-    // Without a browser nobody asks for the list, which would otherwise trim it.
-    if (state.chats.length >= 2 * unreadLimit) await settleAll(tx);
+    if (!item) await makeRoom(tx);
     state.chats = [...state.chats.filter(item => item.id !== id), { id, read, pending: true }];
   }
 }
@@ -95,6 +98,7 @@ export async function expectResult(tx: Tx, id: ConversationId, byOwner: boolean)
 export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | undefined, append: () => Promise<EntryId>) {
   const { state, item } = await settleResult(tx, id);
   const read = item?.read ?? await tx.latestEntryId(id) ?? 0;
+  if (!item) await makeRoom(tx);
   const entry = item && shown !== undefined && shown > read ? shown : await append();
   if (item) {
     item.entry = Math.max(entry, item.entry ?? 0) as EntryId;
@@ -106,7 +110,7 @@ export async function addFailure(tx: Tx, id: ConversationId, shown: EntryId | un
 /** The results the owner has not seen yet, newest first. A chat that is still working is not among them. */
 export async function unreadResults(tx: Tx) {
   // Copy the rows. The document is only valid within its transaction.
-  return (await settleAll(tx)).ended.map(({ id, entry, failed }) => ({ id, entry: entry!, failed: failed !== undefined }));
+  return (await settleAll(tx)).map(({ id, entry, failed }) => ({ id, entry: entry!, failed: failed !== undefined }));
 }
 
 /** Everything up to an entry counts as seen. A newer result stays. */
@@ -130,7 +134,10 @@ export async function markRead(tx: Tx, seen: ReadonlyMap<ConversationId, EntryId
   if (done.size) state.chats = state.chats.filter(item => !done.has(item.id));
 }
 
-/** Archiving a chat deals with its results. A run that is still going counts again if the chat is restored before it ends. */
+/**
+ * The owner has dealt with a chat's results by archiving it, or by steering the reply that is running. A run that is still
+ * going counts again when it ends, unless the chat is archived then.
+ */
 export async function dismissResult(tx: Tx, id: ConversationId) {
   const state = await tx.doc(UnreadResults);
   const item = state.chats.find(item => item.id === id);

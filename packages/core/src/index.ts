@@ -868,6 +868,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         meta.title = title(patch.title);
         delete meta.autoTitleTurns;
       }
+      // What ended in the archive stays dealt with, whether or not anybody asked for the list since.
+      if (patch.archived === false && meta.archived) await settleResult(tx, conv.id);
       if (patch.archived !== undefined) meta.archived = patch.archived;
       if (patch.archived === false) await restoreQuestion(tx, conv.id);
       else if (patch.archived) await dismissResult(tx, conv.id);
@@ -1317,6 +1319,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             throw submissionConflict('This response has ended or changed. Check the chat before sending again.');
           }
           const model = submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
+          await dismissResult(tx, conv.id);
           const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
           // Pi drops the text of an input that it withdraws when the run fails.
           meta.steers = [...meta.steers ?? [], { id, text }];

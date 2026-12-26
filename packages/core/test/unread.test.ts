@@ -1,6 +1,8 @@
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import type { PilotRuntime, RoutineNotifier } from '../src/index.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
@@ -153,6 +155,59 @@ it('treats archiving as reading before anybody asked for the list', async () => 
   const { id } = await run(runtime, 'Report');
   for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
   expect(await unread(runtime)).toEqual([]);
+});
+
+it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, also if the chat is restored %s before anybody asks for the list', async how => {
+  let release = Promise.withResolvers<void>();
+  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} }, mockResponse: async ctx => {
+    if (prompt(ctx) === 'Wait') await release.promise;
+    return fauxAssistantMessage('Done.');
+  } });
+  await runtime.receiveDirectMessage(1, 'Hi');
+  const [{ id }] = await runtime.list();
+  await settled(runtime, id);
+  await runtime.submit(id, 'Wait', 'wait');
+  await runtime.configureSummary(id, { archived: true });
+  release.resolve();
+  await settled(runtime, id);
+  if (how === 'here') await runtime.configureSummary(id, { archived: false });
+  else await runtime.receiveDirectMessage(2, '/help');
+  expect(await runtime.list()).toMatchObject([{ id, archived: false }]);
+  expect(await unread(runtime)).toEqual([]);
+});
+
+it('keeps the results that an earlier version stored', async () => {
+  const mockResponse = async (ctx: Context) => prompt(ctx) === 'Fail'
+    ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }) : fauxAssistantMessage('Done.');
+  let runtime = await open({ mockResponse });
+  const [report, broken] = [await run(runtime, 'Report'), await run(runtime, 'Broken', 'Fail')];
+  const failure = last(broken);
+  await runtime.close();
+  // It had no read position. It left out where a result ends until somebody asked, and marked a failure without its place.
+  using db = new DatabaseSync(join(roots[0], 'durable.sqlite'));
+  expect(db.prepare(`UPDATE document_revisions SET version = 1, content = ? WHERE document_id = (SELECT id FROM documents WHERE kind = 'pilot.unread-results')
+    AND seq = (SELECT max(seq) FROM document_revisions r WHERE r.document_id = document_revisions.document_id)`).run(JSON.stringify({ chats: [
+    { id: Number(report.id) }, { id: Number(broken.id), entry: parseInt(failure.messageId, 10), failed: true }
+  ] })).changes).toBe(1);
+  runtime = await open({ dataDir: roots[0], mockResponse });
+  // An older position, from a device that lagged behind, leaves the failure as it is.
+  await runtime.read([{ id: broken.id, messageId: broken.messages[0].id }]);
+  expect(await unread(runtime)).toEqual(['Broken failed', 'Report']);
+  await runtime.read([failure]);
+  expect(await unread(runtime)).toEqual(['Report']);
+});
+
+it('finds where a reply ends without loading the prompt', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await run(runtime, 'Report');
+  await runtime.submit(id, 'A prompt as large as an image', 'large');
+  await settled(runtime, id);
+  const parse = vi.spyOn(JSON, 'parse');
+  try {
+    expect(await unread(runtime)).toEqual(['Report']);
+    expect(parse.mock.calls.filter(([text]) => String(text).includes('Done.')).length).toBeGreaterThan(0);
+    expect(parse.mock.calls.filter(([text]) => String(text).includes('as large as an image'))).toEqual([]);
+  } finally { parse.mockRestore(); }
 });
 
 it('keeps a web reply apart from the Telegram reply that follows it', async () => {

@@ -242,3 +242,33 @@ it('keeps the size of the context after a summary, however many routines fail', 
   }, { timeout: 4000 });
   expect((await pileUp(runtime, machine, id)).contextWindow).toEqual(summarized.contextWindow);
 }, 30_000);
+
+it('counts steering as reading, but not for the reply that it steers', async () => {
+  const release = Promise.withResolvers<void>();
+  const { runtime } = await workspace({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Done.'); } });
+  const { id } = await runtime.create({ location: 'local' });
+  const { id: steerId } = await runtime.submit(id, 'Work', 'work');
+  using _calendar = vi.spyOn(routineSchedule, 'dueOccurrence').mockImplementationOnce(() => { throw new Error('Broken calendar.'); });
+  await due(runtime, id, 'Morning');
+  await runtime.submit(id, 'Use the train', 'steer', { steerId });
+  release.resolve();
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual([{ messageId: await tail(runtime, id) }]);
+});
+
+it('repeats no unread failure, even after a hundred newer results', async () => {
+  const { runtime, machine } = await workspace({ mockResponse: () => fauxAssistantMessage('OK') });
+  const { id } = await runtime.create({ location: 'local' });
+  machine.online = false;
+  const first = await due(runtime, id, 'Morning');
+  machine.online = true;
+  for (let i = 0; i <= 100; i++) {
+    const { id: other } = await runtime.create();
+    await runtime.submit(other, 'Hello', 'hello-' + i);
+    await settled(runtime, other);
+  }
+  expect(await unread(runtime)).toHaveLength(100);
+  machine.online = false;
+  expect((await due(runtime, id, 'Morning')).messageId).toBe(first.messageId);
+  expect(await lines(runtime, id)).toBe(1);
+}, 30_000);

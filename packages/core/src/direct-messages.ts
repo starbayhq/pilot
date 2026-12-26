@@ -4,6 +4,7 @@ import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
 import { Chat } from './chat.ts';
 import { restoreQuestion } from './questions.ts';
+import { settleResult } from './unread.ts';
 
 export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string }>;
 type Answer = { submission: SubmissionId } | { notice: string };
@@ -33,6 +34,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
         if (receipt.received) return;
         const chat = await tx.doc(Chat, conv.id);
         if (chat.archived) {
+          await settleResult(tx, conv.id); // What ended in the archive stays dealt with.
           chat.archived = false;
           await restoreQuestion(tx, conv.id);
         }
