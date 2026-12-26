@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { DirectMessenger, RoutineNotification, RoutineNotifier } from '@starbayhq/pilot-core';
+import type { DirectMessenger, RoutineNotification, RoutineNotifier, WaitingAlert, WaitingNotifier } from '@starbayhq/pilot-core';
 
 const textLimit = 4096;
 
@@ -81,6 +81,22 @@ export function telegramRoutineNotifier(channel: string | undefined): RoutineNot
   if (!channel) return;
   const api = botApi();
   return { destination: channel, send: (run, signal) => api.send(channel, notificationText(run), signal) };
+}
+
+function alertText({ title, tool, workspace }: WaitingAlert, url: string) {
+  if (!tool) return title + ' · waiting for your answer\n\nOpen the chat to answer: ' + url;
+  return title + ' · waiting for approval\nTool: ' + tool + (workspace ? ' (' + workspace + ')' : '')
+    + '\n\nOpen the chat to decide: ' + url + '\nA reply here does not approve it.';
+}
+
+/** Alerts go only to the owner's direct messages, never to the routine channel. */
+export function telegramWaitingNotifier(userId: number | undefined, chatUrl: (id: string) => string): WaitingNotifier | undefined {
+  if (!userId) return;
+  const api = botApi();
+  return {
+    destination: 'telegram:dm:' + api.id + ':' + userId,
+    send: (alert, signal) => api.send(userId, alertText(alert, chatUrl(alert.conversationId)), signal)
+  };
 }
 
 export function telegramDirectMessages(userId: number | undefined) {

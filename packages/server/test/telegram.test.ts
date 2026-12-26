@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RoutineNotification } from '@starbayhq/pilot-core';
-import { telegramDirectMessages, telegramRoutineNotifier } from '../src/telegram.ts';
+import { telegramDirectMessages, telegramRoutineNotifier, telegramWaitingNotifier } from '../src/telegram.ts';
 
 const run: RoutineNotification = {
   name: 'Morning report', status: 'completed', detail: 'Saved three stories.', timezone: 'Asia/Kolkata',
@@ -174,4 +174,22 @@ it('replies privately to the original message and keeps long replies within Tele
   });
   expect(longer.text.length).toBeLessThanOrEqual(4096);
   expect(longer.text.isWellFormed() && longer.text.endsWith('Full reply in Pilot.')).toBe(true);
+});
+
+it('alerts only the owner about a waiting chat, with a link and no way to approve by reply', async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json({ ok: true })));
+  vi.stubGlobal('fetch', fetch);
+  sender();
+  const url = (id: string) => 'https://pilot.example/chats/' + id;
+  expect(telegramWaitingNotifier(undefined, url)).toBeUndefined();
+  const alerts = telegramWaitingNotifier(321, url)!;
+  // The same owner and bot as the direct messages, so a change of either drops alerts for the former owner.
+  expect(alerts.destination).toBe(telegramDirectMessages(321)!.sender.destination);
+  await alerts.send({ conversationId: '7', title: 'Release', tool: 'bash', workspace: 'This machine · pilot' }, signal);
+  await alerts.send({ conversationId: '8', title: 'Export' }, signal);
+  const bodies = fetch.mock.calls.map(([, options]) => JSON.parse(String(options!.body)));
+  expect(bodies.map(body => [body.chat_id, body.reply_parameters, body.text])).toEqual([
+    [321, undefined, 'Release · waiting for approval\nTool: bash (This machine · pilot)\n\nOpen the chat to decide: https://pilot.example/chats/7\nA reply here does not approve it.'],
+    [321, undefined, 'Export · waiting for your answer\n\nOpen the chat to answer: https://pilot.example/chats/8']
+  ]);
 });

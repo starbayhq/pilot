@@ -182,7 +182,8 @@ export function createApp(options: {
   });
   api.put('/settings/workspace', async c => c.json(await runtime.setWorkspaceSettings(await body(c, workspacePreferences))));
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
-  api.get('/conversations/awaiting-approval', async c => c.json(await runtime.waitingForApproval()));
+  api.get('/conversations/activity', async c => c.json(await runtime.activity()));
+  api.get('/conversations/awaiting-approval', async c => c.json((await runtime.activity()).waiting));
   api.post('/conversations', async c => {
     const { requestId, firstMessage, ...input } = await body(c, conversation);
     trimConversation(input);

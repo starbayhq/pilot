@@ -7,7 +7,8 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
-import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
+import { loadMcpExtensions, type MissingServer } from '../packages/server/src/mcp.ts';
+import { awaitMcpServers } from '../packages/server/src/mcp-retry.ts';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
@@ -214,6 +215,87 @@ it('discovers a large catalog once per chat and honors explicit direct exposure'
       expect(results.map(msg => msg.name)).toEqual(['tool_search', modelTool, modelTool]);
       expect(results.slice(1).map(msg => msg.text)).toEqual(['Documentation: guide', 'Documentation: guide']);
     } finally { await runtime.close(); }
+  } finally { await server.close(); }
+});
+
+it.each([
+  ['its tools', undefined],
+  ['tool search for a large catalog', 'Look up a documentation page.\n' + '界'.repeat(8300)]
+])('gives a saved chat %s once a server that was down at start answers, without a restart', async (_label, description) => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const server = await serveMcp({ description });
+  const connect = globalThis.fetch;
+  let attempts = 0;
+  let down = true;
+  using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (...args) => {
+    if (!down) return connect(...args);
+    // A server that restarts refuses connections, and its proxy may answer for it.
+    if (attempts++ % 2) throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
+    return new Response(null, { status: 502 });
+  });
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const missing: MissingServer[] = [];
+    const extensions = await loadMcpExtensions(config.mcpServers, [], missing);
+    expect(extensions).toEqual([{ name: 'mcp.docs' }]);
+    expect(missing.map(item => item.name)).toEqual(['mcp.docs']);
+    const requests: string[][] = [];
+    let prompt = '';
+    const runtime = await createRuntime({ ...config, extensions, mockResponse: ctx => {
+      const names = getCurrentTools(ctx.messages).map(tool => tool.name).filter(name => name === 'tool_search' || name.startsWith('mcp__'));
+      requests.push(names);
+      prompt = getCurrentSystemPrompt(ctx.messages);
+      const last = ctx.messages.findLast(message => message.role !== 'system');
+      if (!names.length || (last?.role === 'toolResult' && last.toolName === modelTool)) return fauxAssistantMessage('Finished.');
+      return fauxAssistantMessage(names.includes(modelTool) ? fauxToolCall(modelTool, { topic: 'guide' })
+        : fauxToolCall('tool_search', { query: 'documentation page' }), { stopReason: 'toolUse' });
+    } });
+    try {
+      const { id } = await runtime.create({});
+      const ask = async (prompt: string) => {
+        await runtime.submit(id, prompt, prompt);
+        for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') return view;
+      };
+      await ask('Look up the guide.');
+      expect(requests.splice(0)).toEqual([[]]);
+      const before = attempts;
+      const found = awaitMcpServers(missing, runtime.installExtension, AbortSignal.timeout(5000), 5);
+      await vi.waitFor(() => expect(attempts).toBeGreaterThan(before + 3), 5000);
+      down = false;
+      await found;
+      const view = await ask('Look it up again.');
+      expect(view?.messages.filter(msg => msg.role === 'tool').at(-1)).toMatchObject({ name: modelTool, text: 'Documentation: guide' });
+      expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
+      expect(prompt).toContain(instructions);
+      if (description) expect(prompt).toContain('Connected MCP servers: mcp.docs.');
+      // Attempts that find the server still down log nothing more.
+      expect(warn.mock.calls).toEqual([['MCP mcp.docs: HTTP 502.']]);
+    } finally { await runtime.close(); }
+  } finally { await server.close(); }
+});
+
+it('asks a server again only if it was down, not if it refused or sent a bad catalog, and gives up at shutdown', async () => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const server = await serveMcp({ authorization: 'Bearer other-token' });
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, {
+      docs: { url: server.url + '/mcp' }, offline: { url: server.url + '/offline' }
+    }, ['mcp.docs', 'mcp.offline']));
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const missing: MissingServer[] = [];
+    await loadMcpExtensions(config.mcpServers, [], missing);
+    expect(missing.map(item => item.name)).toEqual(['mcp.offline']);
+    expect(warn.mock.calls.flat().sort()).toEqual(['MCP mcp.docs: HTTP 401.', 'MCP mcp.offline: HTTP 503.']);
+    const stop = new AbortController();
+    const install = vi.fn();
+    const waiting = awaitMcpServers(missing, install, stop.signal, 5);
+    const asked = server.requests.length;
+    await vi.waitFor(() => expect(server.requests.length).toBeGreaterThan(asked + 2), 5000);
+    stop.abort();
+    await waiting;
+    expect(install).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(2);
   } finally { await server.close(); }
 });
 

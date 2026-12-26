@@ -69,3 +69,43 @@ it.each([
     await running;
   }
 });
+
+it('lets running work finish before it closes the store, and ends a stop that hangs before systemd does', async () => {
+  vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
+  vi.spyOn(process, 'umask').mockReturnValue(0o077);
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  const handle = vi.spyOn(process, 'once');
+  const limits = vi.spyOn(globalThis, 'setTimeout');
+  const starting = Promise.withResolvers<void>();
+  const server = Object.assign(new EventEmitter(), { listen: () => starting.resolve(), close: () => server.emit('close') });
+  createServer.mockReturnValue(server);
+  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token' });
+  const drained = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  const drain = vi.fn(() => drained.promise);
+  // A tool that ignores its cancellation keeps the store open.
+  const close = vi.fn(() => closed.promise);
+  createRuntime.mockResolvedValue({ chatgpt: { status: () => ({ connected: false }) }, closed: new Promise(() => {}), drain, close });
+
+  const { start } = await import('../src/host.ts');
+  const running = start();
+  await starting.promise;
+  server.emit('listening');
+  await vi.waitFor(() => expect(handle.mock.calls.some(([event]) => event === 'SIGTERM')).toBe(true));
+  handle.mock.calls.find(([event]) => event === 'SIGTERM')![1]();
+  expect(drain).toHaveBeenCalledExactlyOnceWith(15_000);
+  await new Promise(setImmediate);
+  expect(close).not.toHaveBeenCalled();
+  drained.resolve();
+  await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  expect(exit).not.toHaveBeenCalled();
+  const limit = limits.mock.calls.findIndex(([, delayMs]) => delayMs === 28_000);
+  (limits.mock.calls[limit][0] as () => void)();
+  expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+  expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'shutdown_timeout' })]]);
+  clearTimeout(limits.mock.results[limit].value);
+  closed.resolve();
+  await running;
+});

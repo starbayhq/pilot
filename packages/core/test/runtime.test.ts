@@ -1697,6 +1697,31 @@ it('ends a run whose tool never returns at its deadline, on Stop and at shutdown
   await runtime.close();
 });
 
+it('ends a call on Stop while the check before its approval request hangs, and never asks afterwards', async () => {
+  const state = Promise.withResolvers<string>();
+  const fileState = vi.fn(() => state.promise);
+  const execute = vi.fn();
+  const send = vi.fn().mockResolvedValue(undefined);
+  const extension = defineExtension({ name: 'test.files', tools: [defineTool({
+    name: 'write', description: 'Write a file.', parameters: obj({ path: str() }), replay: 'unsafe', execute
+  })] });
+  const runtime = await open({ extensions: [extension], toolStopMs: 50, waitingNotifier: { destination: 'test', send },
+    workspaceApproval: { scope: 'a', extensions: [extension.name], fileState }, mockResponse: ({ messages }) =>
+      messages.at(-1)?.role === 'user' ? fauxAssistantMessage(fauxToolCall('write', { path: 'a.txt' }), { stopReason: 'toolUse' })
+        : fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Write it.', 'one');
+  await vi.waitFor(() => expect(fileState).toHaveBeenCalledOnce());
+  await runtime.stop(id, (await runtime.get(id)).runId!);
+  const stopped = await runtime.get(id);
+  expect(stopped.status).toBe('stopped');
+  state.resolve('late');
+  await delay(50);
+  expect(await runtime.get(id)).toEqual(stopped);
+  expect((await runtime.activity()).waiting).toEqual([]);
+  expect(execute).not.toHaveBeenCalled();
+});
+
 it('counts a steered chat once and withdraws its queue on a targeted Stop', async () => {
   const runtime = await open({ maxConcurrentRuns: 2 });
   const { id } = await runtime.create();
@@ -2405,7 +2430,7 @@ it('leaves workspace approvals untouched when pinning an active chat', async () 
   const pinned = await runtime.configureSummary(id, { pinned: true });
   expect(await runtime.get(id)).toEqual({ ...before, pinnedAt: pinned.pinnedAt });
   await expect(runtime.configureSummary(id, { pinned: false, yolo: true })).rejects.toMatchObject({ status: 409 });
-  expect(await runtime.waitingForApproval()).toEqual([pinned]);
+  expect(await runtime.activity()).toEqual({ waiting: [pinned], asking: [], running: [pinned] });
   await runtime.approveWorkspace(id, pending.taskId, false, pending.park);
   expect((await settled(runtime, id)).pinnedAt).toBe(pinned.pinnedAt);
 });
@@ -2891,7 +2916,7 @@ it.each(['live', 'restart'])('cancels a pending approval and queued input on wor
       .then(() => chat.submit({ type: 'write', entry: { kind: 'test.summary', model: [] } }, BACKGROUND_CONTEXT));
     await Promise.all([write, runtime.setWorkspaceSettings({ revision: 1, enabled: [], defaultLocation: null })]);
   }
-  expect(await runtime.waitingForApproval()).toEqual([]);
+  expect((await runtime.activity()).waiting).toEqual([]);
   await expect(runtime.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });
   const result = await settled(runtime, id);
   expect(result.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['pwd']);
@@ -3881,6 +3906,57 @@ it('shows an idle parent the child approval required after revoking YOLO', async
     const result = await stream.until('finished child', s => s.delegations?.[0]?.status === 'completed' ? s.delegations[0] : undefined);
     expect(result.approvals).toBeUndefined();
     expect(calls).toEqual([]);
+  } finally { release.resolve(); await stream.close(); }
+});
+
+it('lists a chat as active while it or its specialist runs and reads no other chat', async () => {
+  using opening = vi.spyOn(Harness, 'open');
+  const { extension, workspaceApproval } = workspaceTool();
+  const release = Promise.withResolvers<void>();
+  const runtime = await open({
+    extensions: [extension], workspaceApproval, delegationEnabled: true,
+    mockResponse: async (ctx, options) => {
+      if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
+      const task = inputText(ctx.messages.findLast(message => message.role === 'user'));
+      if (task === 'Delegate') return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Check' }), { stopReason: 'toolUse' });
+      if (task === 'Private') await waitForAbort(options?.signal);
+      await release.promise;
+      return task === 'Check' ? fauxAssistantMessage(fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
+    }
+  });
+  const harness: Harness = await opening.mock.results[0].value;
+  const idle = await runtime.create({ title: 'Idle' });
+  const parent = await runtime.create({ title: 'Parent' });
+  const plain = await runtime.create({ title: 'Plain' });
+  const ids = async () => {
+    const { waiting, asking, running } = await runtime.activity();
+    return { waiting: waiting.map(row => row.title), asking: asking.map(row => row.title), running: running.map(row => row.title).sort() };
+  };
+  const stream = follow(runtime, parent.id);
+  try {
+    expect(await ids()).toEqual({ waiting: [], asking: [], running: [] });
+    await runtime.submit(parent.id, 'Delegate', 'launch');
+    // The parent's own reply has ended. Its specialist still runs.
+    await stream.until('idle parent', s => s.status === 'idle' && s.delegations?.[0]?.status === 'running' || undefined);
+    await runtime.submit(plain.id, 'Wait', 'plain');
+    // A private Pi conversation belongs to no chat and gains no chat document.
+    const other = await harness.createConversation({
+      ownership: { kind: 'ownerless' }, agent: { model: { provider: 'faux', modelId: 'faux-1' } }
+    }, BACKGROUND_CONTEXT);
+    await other.submit({ type: 'input', content: 'Private' }, BACKGROUND_CONTEXT);
+    using snapshots = vi.spyOn(harness, 'snapshot');
+    expect(await ids()).toEqual({ waiting: [], asking: [], running: ['Parent', 'Plain'] });
+    expect(snapshots.mock.calls.some(call => call[1] === Number(idle.id))).toBe(false);
+    expect(await harness.snapshot(Chat, other.id, BACKGROUND_CONTEXT)).toBeUndefined();
+    release.resolve();
+    const { approvals, conversationId } = await stream.until('child approval', s => s.delegations?.[0]?.approvals ? s.delegations[0] : undefined);
+    await settled(runtime, plain.id);
+    expect(await ids()).toEqual({ waiting: ['Parent'], asking: [], running: ['Parent'] });
+    const { taskId, park } = approvals![0].approval;
+    await runtime.approveWorkspace(conversationId, taskId, false, park);
+    await stream.until('finished child', s => s.delegations?.[0]?.status === 'completed' || undefined);
+    expect(await ids()).toEqual({ waiting: [], asking: [], running: [] });
+    await other.abort(BACKGROUND_CONTEXT);
   } finally { release.resolve(); await stream.close(); }
 });
 

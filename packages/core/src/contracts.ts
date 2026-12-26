@@ -166,6 +166,15 @@ export interface ConversationSummary {
   workspaceUnavailable?: true;
   yolo?: true;
 }
+/** Chats that the list marks. A chat can appear in more than one group. */
+export interface ConversationActivity {
+  /** Waiting for a workspace decision, also when a delegated task asked for it. */
+  waiting: ConversationSummary[];
+  /** The last reply ended with a question. */
+  asking: ConversationSummary[];
+  /** A reply or a delegated task is running. */
+  running: ConversationSummary[];
+}
 export interface ConversationSearchResult extends ConversationSummary {
   snippet: string | null;
   /** The public message that supplied the snippet. Absent for title-only matches. */

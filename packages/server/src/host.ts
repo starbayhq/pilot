@@ -5,6 +5,7 @@ import { flushCompileCache } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CodemodeSandbox } from '@earendil-works/pi-codemode';
+import type { Extension } from '@earendil-works/pi-durable';
 import { getRequestListener } from '@hono/node-server';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
@@ -17,18 +18,25 @@ import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { clockExtension } from './clock.ts';
 import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectReadExtensionName } from './extension-names.ts';
+import type { MissingServer } from './mcp.ts';
+import { awaitMcpServers } from './mcp-retry.ts';
 import { publicWebExtension } from './public-web.ts';
 import { loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
 import { checkRoutineService, supportsServiceChecks, systemDiagnosticsExtension } from './system-diagnostics.ts';
-import { telegramDirectMessages, telegramRoutineNotifier } from './telegram.ts';
+import { telegramDirectMessages, telegramRoutineNotifier, telegramWaitingNotifier } from './telegram.ts';
+
+// The systemd unit kills the process 30 s after the signal. Running work can use the first 15 s, and closing the rest.
+const drainMs = 15_000;
+const stopMs = 28_000;
 
 export async function start(file?: ConfigFile) {
   process.umask(0o077);
   const { mcpServers, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
   const dms = telegramDirectMessages(dmUserId);
+  const waitingNotifier = telegramWaitingNotifier(dmUserId, id => config.origin + base + 'chats/' + id);
   // Only the Telegram client needs the token.
   delete process.env.PILOT_TELEGRAM_BOT_TOKEN;
   const recovery = process.env.PILOT_PASSKEY_RECOVERY === '1';
@@ -52,9 +60,11 @@ export async function start(file?: ConfigFile) {
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
   let dmPolling: Promise<void> | undefined;
+  let draining: Promise<void> | undefined;
+  let findMissing: (() => Promise<void>) | undefined;
   const diagnosticsEnabled = config.enabledExtensions.includes(systemDiagnosticsExtension.name);
   try {
-    runtime = await createRuntime({ ...config, dataDir: data, routineNotifier, directMessenger: dms?.sender,
+    runtime = await createRuntime({ ...config, dataDir: data, routineNotifier, waitingNotifier, directMessenger: dms?.sender,
       routineServiceCheck: diagnosticsEnabled && supportsServiceChecks() ? checkRoutineService : undefined }, async () => {
       const agent = await loadAgent(config.agentInstructions);
       const modules = await loadExtensionModules(config.extensionModules, data);
@@ -82,17 +92,22 @@ export async function start(file?: ConfigFile) {
           throw new Error('Non-MCP extensions cannot use the reserved mcp__ tool prefix when MCP is enabled.');
         }
         const { loadMcpExtensions } = await import('./mcp.ts');
-        let found = await loadMcpExtensions(mcpServers, extensions);
+        const missing: MissingServer[] = [];
+        let found = await loadMcpExtensions(mcpServers, extensions, missing);
+        let tag = (extension: Extension) => extension;
         const logbook = mcpServers.find(server => server.name === 'logbook');
         if (logbook) {
           const { logbookNotes, tagNewNotes } = await import('./logbook.ts');
           extensionRoutes.set(logbookExtensionName, logbookNotes(logbook));
-          found = found.map(tagNewNotes);
+          tag = tagNewNotes;
+          found = found.map(tag);
         }
+        findMissing = () => awaitMcpServers(missing, extension => runtime?.installExtension(tag(extension)), shutdown.signal);
         extensions.push(...found);
       }
       return { agent, extensions, workspaceApproval: project.workspaceApproval };
     });
+    void findMissing?.();
     const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, dataDir: data, webRoot: web, basePath };
     if (config.authMode === 'passkey') {
       passkeys = await openPasskeyStore(data, config.origin, recovery);
@@ -117,6 +132,12 @@ export async function start(file?: ConfigFile) {
       shutdown.abort();
       server.close();
       setTimeout(() => server.closeAllConnections(), 5000).unref();
+      draining = runtime?.drain(drainMs);
+      // A tool can ignore its cancellation. The next start recovers its run, as after a crash.
+      setTimeout(() => {
+        console.error(JSON.stringify({ event: 'shutdown_timeout' }));
+        process.exit(1);
+      }, stopMs).unref();
     };
     void runtime.closed.then(end => {
       if (end.kind === 'failed') {
@@ -136,6 +157,7 @@ export async function start(file?: ConfigFile) {
   } finally {
     shutdown.abort();
     try {
+      await draining;
       await dmPolling;
       await app?.closeProviderLogin();
       passkeys?.close();

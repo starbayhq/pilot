@@ -1081,6 +1081,7 @@ it('decides a workspace request only for the park its card showed', async () => 
   }
   const { taskId, park } = approval!;
   expect(park).toBeGreaterThan(0);
+  expect(await (await request('GET', '/conversations/activity')).json()).toMatchObject({ waiting: [{ id }], asking: [], running: [{ id }] });
   expect(await (await request('GET', '/conversations/awaiting-approval')).json()).toMatchObject([{ id }]);
   const route = `/conversations/${id}/workspace-approvals/${taskId}`;
   expect((await request('POST', route, { allow: true, park }, { Origin: 'https://other.example' })).status).toBe(403);
@@ -1097,7 +1098,7 @@ it('decides a workspace request only for the park its card showed', async () => 
   expect([decided.status, await decided.json()]).toEqual([200, { ok: true }]);
   for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
   expect(calls).toBe(1);
-  expect(await (await request('GET', '/conversations/awaiting-approval')).json()).toEqual([]);
+  expect(await (await request('GET', '/conversations/activity')).json()).toEqual({ waiting: [], asking: [], running: [] });
   expect((await request('POST', route, { allow: true, park })).status).toBe(409);
 });
 

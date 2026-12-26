@@ -20,7 +20,7 @@ import { readSearchMetadata } from './search-metadata.ts';
 import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs, resumeInput } from './turn-budget.ts';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
-  AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
+  AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, messageLimit, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
@@ -43,7 +43,10 @@ import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type Rou
 import { routineDeadline, type RoutineNotifier } from './routine-notifications.ts';
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
-import { createQuestions, isQuestionAnswer, questionReply, questionResponse, questionsFrom } from './questions.ts';
+import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
+import { createWaitingAlerts, type WaitingNotifier } from './waiting-alerts.ts';
+import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
+import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
 export { RuntimeError } from './errors.ts';
@@ -54,6 +57,7 @@ export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
 export { requestedFile, type GuardedTool } from './workspace-approval.ts';
+export type { WaitingAlert, WaitingNotifier } from './waiting-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -102,6 +106,7 @@ export interface RuntimeOptions extends ModelRegistryOptions {
   routineNotifier?: RoutineNotifier;
   routineServiceCheck?: RoutineServiceCheck;
   directMessenger?: DirectMessenger;
+  waitingNotifier?: WaitingNotifier;
   workspaceApproval?: WorkspaceBinding & {
     extensions: readonly string[];
     locations?: WorkspaceLocations;
@@ -236,10 +241,16 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   const registry = createRegistry();
-  const questions = createQuestions(questionsEnabled);
+  const alerts = createWaitingAlerts(options.waitingNotifier);
+  registry.install(alerts.extension);
+  const questions = createQuestions(questionsEnabled, (api, ctx) => alerts.watch(api, 'question', ctx));
   registry.install(questions);
-  const turnBudget = createTurnContext(() => harness, workspace?.extensions, questionsEnabled);
+  const drain = createDrain(() => harness);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled);
+  const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   registry.install(turnBudget);
+  const chatHistory = createChatHistory(() => harness);
+  registry.install(chatHistory);
   async function authorizeDelegate(tx: Tx, parentId: ConversationId) {
     if (!delegationEnabled || (await tx.conversation(parentId))?.owner ||
       requiresInteractiveSession((await tx.doc(AgentDoc, parentId)).model?.provider)) throw new Error('This chat cannot delegate tasks.');
@@ -295,9 +306,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Pi calls execute again on a parked wake or a replay-safe recovery, without
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
   const externalScopes = new Map<string, string | undefined>();
-  for (const extension of [routines.extension, ...extensions]) {
-    if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
-    if (extension.tools?.some(tool => tool.name === questionTool)) throw new Error(questionTool + ' is reserved by the runtime.');
+  function installExtension(extension: Extension) {
+    if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, alerts.extension.name, chatHistory.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
+    for (const name of [questionTool, historyTool]) if (extension.tools?.some(tool => tool.name === name)) throw new Error(name + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
     for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);
     registry.install({
@@ -365,6 +376,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const park = (approved?.parks ?? 0) + 1;
             await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
               ...(approval && { external: true }), ...(routine && { routine }) }, ctx);
+            await alerts.watch(api, String(park), ctx, { key: approvalKey(gate, park), tool: tool.name,
+              ...(!approval && location && location !== 'none' && { workspace: workspaceName(location, meta?.project) }) });
             return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
@@ -376,6 +389,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }, toolStopMs))
     });
   }
+  for (const extension of [routines.extension, ...extensions]) installExtension(extension);
   function getModel(id: string) {
     const slash = id.indexOf('/');
     const model = slash > 0 ? providers.models.getModel(id.slice(0, slash), id.slice(slash + 1)) : undefined;
@@ -416,7 +430,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const names = backend?.toolNames;
     const unsupported = names && selected.filter(ext => workspace?.extensions.includes(ext.name))
       .flatMap(ext => (ext.tools ?? []).filter(tool => !names.includes(tool.name)));
-    return { instructions, extensions: [...selected, turnBudget], ...(locations && { tools: unsupported?.length ? { remove: unsupported } : null }) };
+    return { instructions, extensions: [...selected, turnBudget, chatHistory], ...(locations && { tools: unsupported?.length ? { remove: unsupported } : null }) };
   }
   function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice): AgentChange {
     const turnLimit = options.maxTurns === undefined && workspaceAvailable() ? 50 : maxTurns;
@@ -727,33 +741,45 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const items: ConversationSummary[] = [];
     for await (const page of topLevelPages(harness, signal)) {
       for (const { id } of page) {
-        const meta = await harness.snapshot(Chat, id, context);
-        if (meta) items.push(summary(id, meta, (await harness.snapshot(AgentDoc, id, context))!, workspaceStatus(meta)));
+        const item = await storedSummary(id);
+        if (item) items.push(item);
       }
     }
     return items;
   }
+  // A private Pi conversation has no chat document, and tx.doc would create one.
+  async function storedSummary(id: ConversationId) {
+    const meta = await harness.snapshot(Chat, id, context);
+    return meta && summary(id, meta, (await harness.snapshot(AgentDoc, id, context))!, workspaceStatus(meta));
+  }
   async function chatSummary(tx: Tx, id: ConversationId, meta: Metadata) {
     return summary(id, meta, await tx.doc(AgentDoc, id), workspaceStatus(meta));
   }
-  function waitingForApproval() {
-    return harness.commit(async tx => {
-      const roots = new Set<ConversationId>();
+  // The chat list polls this. Read parked tasks, unsettled inputs and open questions, never every chat.
+  async function activity(): Promise<ConversationActivity> {
+    const { waiting, asking, running } = await harness.commit(async tx => {
+      const waiting = new Set<ConversationId>(), running = new Set<ConversationId>();
+      const mark = async (chats: Set<ConversationId>, id: ConversationId) => {
+        const parent = await delegationParent(tx, id);
+        if (!parent?.stopping) chats.add(parent?.id ?? id);
+      };
       let cursor: Cursor | undefined;
       do {
         const page = await tx.scanTasks({ status: 'sleeping' }, 100, cursor);
         for (const task of page.items) {
           if (task.abortRequested || task.state.status !== 'sleeping' ||
             !task.state.signals?.some(item => item.signal === WorkspaceDecision.name)) continue;
-          const parent = await delegationParent(tx, task.conversationId);
-          if (!parent?.stopping) roots.add(parent?.id ?? task.conversationId);
+          await mark(waiting, task.conversationId);
         }
         cursor = page.next;
       } while (cursor);
-      const rows: ConversationSummary[] = [];
-      for (const id of roots) rows.push(await chatSummary(tx, id, await tx.doc(Chat, id)));
-      return rows;
+      // Follow-ups can stay queued after Stop without a run.
+      for (const id of new Set(pending.values())) if ((await tx.doc(LiveDoc, id)).run) await mark(running, id);
+      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [] };
     }, context);
+    const summaries = async (ids: Iterable<ConversationId>) =>
+      (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
+    return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running) };
   }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
@@ -817,6 +843,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         delete meta.autoTitleTurns;
       }
       if (patch.archived !== undefined) meta.archived = patch.archived;
+      if (patch.archived === false) await restoreQuestion(tx, conv.id);
       if (patch.pinned && meta.pinnedAt === undefined) {
         const pins = await tx.doc(PinClock);
         pins.last = Math.max(Date.now(), pins.last + 1);
@@ -1155,6 +1182,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const lost = manual ? [] : undelivered(meta, live).filter(steer => !resume || steer.lost);
       if (lost.length) meta.steers = lost.map(({ id, text }) => ({ id, text, lost: true }));
       else delete meta.steers;
+      // This chat's summary can be older than the tool.
+      if (await tx.latestHeadMarker(conv.id)) offerHistory(agent);
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       if (continued) {
         continued.continuationId = id;
@@ -1188,7 +1217,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { model, meta, agent, live, place };
   }
   function prepareRoutineAdmission(conv: ConversationHandle): AdmitRoutine | null {
-    if (closed) return null;
+    if (closed || drain.stopping) return null;
     return async (tx, item, scheduledAt) => {
       const { place, meta } = await admission(tx, conv);
       const pin = item.workspace;
@@ -1241,7 +1270,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     let files: readonly PreparedAttachment[] = [];
     let expectedModel = options.expectedModel ?? (typeof target === 'string' ? undefined : target.model);
     async function admit() {
-      if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
+      checkOpen();
       const conv = typeof chat === 'string' ? await writable(chat) : chat;
       const send: Send = { requestId };
       const result = await conv.commit(async tx => {
@@ -1336,7 +1365,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     validateRunId(runId);
     const requestId = 'resume:' + runId;
     return exclusive(async () => {
-      if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
+      checkOpen();
       const conv = await writable(id);
       const result = await conv.commit(async tx => {
         const prior = await tx.submissionByRequest(conv.id, requestId);
@@ -1356,6 +1385,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (result.fresh) await checkRunDeadline(conv.id);
       return { id: String(result.id), requestId };
     });
+  }
+  function checkOpen() {
+    if (closed || drain.stopping) throw new RuntimeError(503, 'Pilot is shutting down.');
   }
   let unsubscribeLocations: (() => void) | undefined;
   function close() {
@@ -1491,13 +1523,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       dmChat ??= start().catch(() => start(true)).catch(error => { dmChat = undefined; throw error; });
       const conv = await dmChat;
       await exclusive(async () => {
-        if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
+        checkOpen();
         const id = await direct.receive(conv, { destination, messageId, text }, async tx => {
           const { place } = await admission(tx, conv);
           return place({ content: text });
         });
         if (id) await checkRunDeadline(conv.id);
       });
+    },
+    /** Install an extension while chats run, in place of one with the same name. Chats get a new name with their next message. */
+    installExtension(extension: Extension) {
+      installExtension(extension);
+      const index = enabled.findIndex(item => item.name === extension.name);
+      enabled.splice(index < 0 ? enabled.length : index, 1, extension);
     },
     get workspaceSettings() { return locations?.settings(); },
     get unavailableWorkspaceExtensions(): readonly string[] {
@@ -1527,7 +1565,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     routines: { list: async (id: string) => routineLists.list((await find(id)).id), listAll: routineLists.listAll,
       create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove },
-    list, waitingForApproval, search, submit, answer, resume, history, watch, close, closed: harness.closed,
+    list, activity, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
     async configure(id: string, changes: ConversationPatch) {
       const conv = await writable(id);
       await patch(conv, changes);
@@ -1556,6 +1594,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const taskId = Number(task) as TaskId;
       if (!/^[1-9][0-9]*$/.test(task) || !Number.isSafeInteger(taskId)) throw new RuntimeError(404, 'Workspace approval not found.');
       await exclusive(async () => {
+        // An approved call starts at once, past the hold on new calls.
+        checkOpen();
         const result = await conv.commit(async tx => {
           const slot = (await tx.doc(LiveDoc, conv.id)).tools?.find(item => item.taskId === taskId && item.status === 'sleeping');
           const request = slot && approvalDetails(slot.details);

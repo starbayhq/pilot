@@ -41,6 +41,76 @@ it('ends the turn after one request, releases the slot and preserves the questio
   expect((await restored.get(id)).messages).toEqual(state.messages);
 });
 
+it('lists the chats whose question is still open, also after a restart', async () => {
+  let runtime = await open({ mockResponse: ({ messages }) =>
+    messages.filter(m => m.role === 'user').length === 1 ? calls(ask()) : fauxAssistantMessage('OK') });
+  const ids: string[] = [];
+  for (const title of ['Answered', 'Archived', 'Open']) {
+    const { id } = await runtime.create({ title });
+    await runtime.submit(id, 'Send a report', title, web);
+    await settled(runtime, id);
+    ids.push(id);
+  }
+  const [answered, archived, waiting] = ids;
+  const asking = async () => (await runtime.activity()).asking.map(row => row.id);
+  expect(await asking()).toEqual(ids);
+  await runtime.submit(answered, 'PDF, for the board', 'reply', web);
+  await settled(runtime, answered);
+  await runtime.configure(archived, { archived: true });
+  expect(await asking()).toEqual([waiting]);
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0] });
+  expect(await asking()).toEqual([waiting]);
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], questionsEnabled: false });
+  expect(await asking()).toEqual([]);
+});
+
+it('drops a chat whose queued message followed the question, and lists it again once it is restored', async () => {
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let replies = 0;
+  const runtime = await open({ mockResponse: async () => {
+    if (++replies === 2) return fauxAssistantMessage('Medium it is.');
+    if (replies > 1) return calls(ask());
+    started.resolve();
+    await release.promise;
+    return calls(ask());
+  } });
+  const asking = async () => (await runtime.activity()).asking.map(row => row.id);
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Order a shirt', 'one', web);
+  await started.promise;
+  await runtime.submit(id, 'Medium', 'two', { ...web, steerId });
+  release.resolve();
+  await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Medium it is.'));
+  expect((await settled(runtime, id)).pendingQuestionId).toBeUndefined();
+  expect(await asking()).toEqual([]);
+
+  await runtime.submit(id, 'Order another', 'three', web);
+  const { pendingQuestionId } = await settled(runtime, id);
+  expect(pendingQuestionId).toBeDefined();
+  expect(await asking()).toEqual([id]);
+  await runtime.configure(id, { archived: true });
+  expect(await asking()).toEqual([]);
+  await runtime.configure(id, { archived: false });
+  expect((await runtime.get(id)).pendingQuestionId).toBe(pendingQuestionId);
+  expect(await asking()).toEqual([id]);
+});
+
+it('lists the question of an archived chat again when a Telegram command restores the chat', async () => {
+  const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} },
+    mockResponse: ({ messages }) => JSON.stringify(messages).includes('Order a shirt') ? calls(ask()) : fauxAssistantMessage('Hello.') });
+  await runtime.receiveDirectMessage(1, 'Hi');
+  const [{ id }] = await runtime.list();
+  await settled(runtime, id);
+  await runtime.submit(id, 'Order a shirt', 'one', web);
+  await settled(runtime, id);
+  await runtime.configure(id, { archived: true });
+  expect((await runtime.activity()).asking).toEqual([]);
+  await runtime.receiveDirectMessage(2, '/help');
+  expect((await runtime.activity()).asking).toMatchObject([{ id, archived: false }]);
+});
+
 it('removes the declaration when a plain client takes over a web chat', async () => {
   const requests: Message[][] = [];
   const runtime = await open({ mockResponse: ({ messages }) => {

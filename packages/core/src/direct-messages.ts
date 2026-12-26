@@ -3,6 +3,7 @@ import { defineDocFamily, defineExtension, type Conversation, type SubmissionId,
 import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
 import { Chat } from './chat.ts';
+import { restoreQuestion } from './questions.ts';
 
 export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string }>;
 type Answer = { submission: SubmissionId } | { notice: string };
@@ -30,7 +31,11 @@ export function createDirectMessages(sender?: DirectMessenger) {
       return conv.commit(async tx => {
         const receipt = await tx.doc(Received, conv.id, String(messageId), null);
         if (receipt.received) return;
-        (await tx.doc(Chat, conv.id)).archived = false;
+        const chat = await tx.doc(Chat, conv.id);
+        if (chat.archived) {
+          chat.archived = false;
+          await restoreQuestion(tx, conv.id);
+        }
         let answer: Answer;
         if (/^\/(?:start|help)$/.test(text.trim())) {
           answer = { notice: 'Send a text question here. Open this chat in Pilot to read full replies, choose a model or approve workspace actions.' };
