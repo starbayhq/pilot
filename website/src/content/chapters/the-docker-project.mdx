@@ -88,7 +88,7 @@ export const cloneCall = {
   ],
   steps: [
     { from: 'pilot', to: 'pilot', kind: 'self', label: 'Route clone', title: 'Pilot checks the approved call’s binding', body: 'The host router uses the location and project scope checked by core. The call goes to the Docker implementation of `git_clone`.' },
-    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Validate', title: 'Check the URL and folder name', body: 'The URL must be HTTP(S) without credentials, query, or fragment. Pilot also rejects whitespace and backslashes in the URL. The destination must be a single new directory name.' },
+    { from: 'pilot', to: 'pilot', kind: 'self', label: 'Validate', title: 'Check the URL and folder name', body: 'The URL must be HTTP(S) in plain ASCII, without credentials, query, or fragment. Pilot also rejects whitespace and backslashes. An internationalized host needs its `xn--` form, so the approval shows the host Git contacts. The destination must be a single new directory name.' },
     { from: 'pilot', to: 'pilot', kind: 'self', label: 'Wait for turn', title: 'The clone requests the volume lock', body: 'Pilot holds the lock through staging, fetching, and publishing or cleanup.' },
     { from: 'pilot', to: 'engine', label: 'Prepare', title: 'Start an offline helper', body: 'Pilot asks Docker to run the helper. It checks that the destination is free and creates a fresh `.pilot-clone-…` directory with mode `0700` at the root of the volume.' },
     { from: 'offline', to: 'volume', kind: 'store', label: 'Create stage', title: 'The empty stage is ready to mount', body: 'The offline helper sees the full volume so it can check the destination and create the temporary directory.' },
@@ -223,6 +223,8 @@ The live view retains the tail, up to 50 KiB or 2,000 lines. For a longer log, `
 
 Suppose Pilot wants to replace two lines in `importer.test.ts`. It sends both replacements to one Node.js helper inside the container. The helper checks each against the original file. If either match is missing, ambiguous or overlaps the other, the whole batch fails and the file stays as it was. Pilot holds the volume lock throughout. <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-shell.ts" />
 
+A `read` of a visible file runs in its own container without asking. For a hidden file, such as `.env`, Pilot [asks first](/handbook/approvals-and-yolo/) unless YOLO is on. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+
 Ask Pilot to attach the saved `status.txt` and it can call `publish_file` with that relative path. After approval or a matching YOLO grant, the tool reads the file under the volume lock in a fresh offline container. Pilot saves the bytes with the chat and serves the download from its store. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the copy after it leaves the volume. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
 <Aside>
@@ -247,7 +249,7 @@ Each file operation gets 15 seconds inside the container and an 18-second host a
 
 The worker pins each parent as its working directory before resolving the next component. After changing directory, it checks the device and inode against the directory it inspected. A read opens the target with `O_NOFOLLOW` and checks the open file again. It fails if the byte count differs from the initial size or if a second check detects a size or change-time difference. <Source file="packages/server/src/project-files.mjs" />
 
-For a write, the worker creates missing parents and stages a file with mode `0600` beside the destination. When replacing an existing regular file, it copies the file’s `0777` permission bits before renaming the staged file into place. <Source file="packages/server/src/project-files.mjs" />
+For a write, the worker creates missing parents and stages a file with mode `0600` beside the destination. When replacing an existing regular file, it copies the file’s `0777` permission bits before renaming the staged file into place. When Pilot has to ask for a `write`, a separate container first records the file’s device, inode, change time and size, or that no file is there. If they differ once you approve, the `write` changes nothing and tells the model to read the file again. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-files.mjs" />
 
 ```js title="packages/server/src/project-files.mjs" source
 const target = await projectFile(path, content !== undefined);

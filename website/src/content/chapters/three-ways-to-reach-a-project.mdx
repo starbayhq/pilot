@@ -135,7 +135,7 @@ Search uses a case-sensitive substring of up to 128 characters on a single line.
 
 ## Give Pilot a place to write and run
 
-If the test starts with a package download or ends with an app you want to leave running, use a development workspace. On This machine, projects live under the data directory’s `projects/` folder. An approved command runs as the Pilot service user and can read that account’s files, including `durable.sqlite` and any saved model login. That access also applies when YOLO approves a command automatically. [The development workspace](/handbook/the-development-workspace/) follows a call on either machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+If the test starts with a package download or ends with an app you want to leave running, use a development workspace. On This machine, projects live under the data directory’s `projects/` folder. An approved command runs as the Pilot service user and can read that account’s files, including `durable.sqlite`, any saved model login, API keys and tokens. That access also applies when YOLO approves a command automatically. [The development workspace](/handbook/the-development-workspace/) follows a call on either machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 The operator describes an SSH destination in `[extensions.development_workspace]`, or supplies the image and <Term id="docker-volume">Docker volume</Term> in `[extensions.project_shell]`. Pilot accepts only one of those tables. Either location can be enabled alongside This machine. The default extension list includes `pilot.coding` and `pilot.bash`. The agent gets their project tools when a chat has a usable workspace. [The Docker project](/handbook/the-docker-project/) follows an offline call and the files it leaves behind. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -151,7 +151,7 @@ The same panel has a separate **Start new chats in YOLO mode** checkbox. It star
 
 A new draft starts at the default location. Click the location in the composer to open **Workspace**. Choose a location and, where available, a **Project**. Choose **Use workspace** to update the draft. The first Send saves that choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. Checking a local job skips approval, as `read` does. Starting or stopping one needs approval. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before `read` opens a hidden file, such as `.env`. Reading a visible file or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
 A [delegated child](/handbook/delegation/) shares the workspace of the run that launched it. Give children separate files to work on and review the resulting changes. <Source file="packages/core/src/index.ts" />
 
@@ -168,7 +168,7 @@ Suppose you schedule a <Term id="routine">routine</Term> to update a weekly repo
     rows={[
       { label: 'Where the answer appears', cells: { send: 'In the original chat.', alarm: 'In the same chat, under a prompt marked **This machine · Reports**.' } },
       { label: 'Model', cells: { send: 'The chat’s current model.', alarm: 'The chat’s current model.' } },
-      { label: 'Project files', cells: { send: 'No project is attached.', alarm: 'The same `Reports` folder. If Pilot can’t verify it, the run fails.' } },
+      { label: 'Project files', cells: { send: 'No project is attached.', alarm: 'The same `Reports` folder. If Pilot can’t verify it, the prompt doesn’t start and the chat says why.' } },
       { label: 'Editing the report', cells: { send: 'Pilot can’t edit it.', alarm: 'Pilot asks first, even if YOLO was on before the switch.' } }
     ]} />
 </Figure>
@@ -179,7 +179,7 @@ Open **Workspace** beside the chat title, choose **No workspace**, then confirm 
 
 <Callout type="key" title="Files and routines stay where you left them">
 
-Switching changes where your next request can work. Files and running background jobs stay put. Each switch clears YOLO, even if you switch back. An existing [routine](/handbook/routines/) keeps its original workspace and needs fresh approval for edits and commands. <Source file="packages/core/test/runtime.test.ts" /> <Source file="docs/server.md" />
+Switching changes where your next request can work. Files and running background jobs stay put. Each switch clears YOLO, even if you switch back. An existing [routine](/handbook/routines/) keeps its original workspace and needs fresh approval for edits, commands and hidden files. <Source file="packages/core/test/runtime.test.ts" /> <Source file="docs/server.md" />
 
 </Callout>
 
@@ -193,7 +193,7 @@ Imagine one tab opening a project on **SSH machine** while another chooses **No 
 
 One commit saves the new binding, increments `workspaceRevision`, clears the old grant, configures the tools and appends `pilot.workspace-change`. Repeating the current location and project makes no change. For a new chat with a request ID, `createConversation()` saves the chosen location and YOLO default in a creation receipt. A retry uses those choices even if you’ve changed the defaults in Settings. <Source file="packages/core/src/index.ts" />
 
-`createChange()` saves the routine’s workspace when you create it, including an explicit **No workspace**. A routine with no saved binding can run only while the chat has no location. Otherwise `prepareRoutineAdmission()` refuses it before its prompt enters the chat. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
+`createChange()` saves the routine’s workspace when you create it, including an explicit **No workspace**. A routine with no saved binding can run only while the chat has no location. Otherwise `prepareRoutineAdmission()` refuses it before its prompt enters the chat. `showFailure()` then adds a message with the reason, and the chat is listed as failed. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 

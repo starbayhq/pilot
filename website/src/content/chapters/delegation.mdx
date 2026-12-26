@@ -86,7 +86,8 @@ The child inherits the parent’s saved browser time zone for interpreting local
     { label: 'Context', cells: { shared: 'The explicit task and shared agent instructions.', separate: 'A new transcript. Earlier parent messages are not copied.' } },
     { label: 'Runtime', cells: { shared: 'Model and thinking level on creation and after a model switch.', separate: 'Its own deadline and tool-round budget.' } },
     { label: 'Tools', cells: { shared: 'Enabled tools filtered for the inherited workspace.', separate: 'No delegation or routine-management tools.' } },
-    { label: 'Files', cells: { shared: 'The same selected workspace, if any.', separate: 'No automatic checkout or filesystem isolation.' } }
+    { label: 'Files', cells: { shared: 'The same selected workspace, if any.', separate: 'No automatic checkout or filesystem isolation.' } },
+    { label: 'Approvals', cells: { shared: 'YOLO, while the grant still matches the parent’s.', separate: 'Its own requests, which you decide in the parent chat. An MCP tool can ask even in YOLO.' } }
   ]} />
 </Figure>
 
@@ -100,7 +101,7 @@ When children edit a shared project, give them distinct files or independent rea
 
 <Aside>
 
-A task can report `running`, `waiting`, `stopping`, `completed`, `failed`, or `stopped`. `waiting` means its live tools include a saved workspace approval request. During cancellation the parent shows `stopping` in place of approval controls. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/view.ts" />
+A task can report `running`, `waiting`, `stopping`, `completed`, `failed`, or `stopped`. `waiting` means one of its tool calls waits for your approval. During cancellation the parent shows `stopping` in place of approval controls. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/view.ts" />
 
 </Aside>
 
@@ -130,13 +131,13 @@ With a tool-capable model and delegation enabled, ask Pilot for two independent 
 
 </Callout>
 
-The button posts to `POST /api/v1/conversations/:id/delegations/:child/cancel`. It sends the row’s `assignmentId` with the request. If the same child has since started a new assignment, the server returns 409 and leaves that work running. Sending a normal message, changing settings, or directly stopping an owned child through the main chat routes returns 409. Workspace approval decisions still go to the child ID and tool task that requested them. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/workers.ts" />
+The button posts to `POST /api/v1/conversations/:id/delegations/:child/cancel`. It sends the row’s `assignmentId` with the request. If the same child has since started a new assignment, the server returns 409 and leaves that work running. Sending a normal message, changing settings, or directly stopping an owned child through the main chat routes returns 409. Approval decisions still go to the child ID and tool task that requested them. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <DeepDive title="Results and downloads remain in the child’s records">
 
 As the child publishes each artifact, Pilot saves a reference in the child’s `pilot.chat` record. The supervisor copies those references to the parent’s task record when the job ends, including after a failure or cancellation. The bytes stay in the publishing conversation. A later assignment can include earlier downloads again. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/core/src/workers.ts" />
 
-A status or wait result reads the child’s saved `AssistantEntry` when its input completed. It puts any missing citation links before the answer. If the model hit its output limit, the task is marked `failed` and the result includes a warning and the partial text. The parent’s stream watches active children for approval changes even when no `wait_delegate` call is sleeping. This keeps a child’s approval reachable after the parent finishes its response. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+A status or wait result reads the child’s saved `AssistantEntry` when its input completed. It puts any missing citation links before the answer. If the model hit its output limit, the task is marked `failed` and the result includes a warning and the partial text. A last reply without text marks it `failed` too. The parent’s stream watches active children for approval changes even when no `wait_delegate` call is sleeping. This keeps a child’s approval reachable after the parent finishes its response. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 

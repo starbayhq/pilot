@@ -94,6 +94,8 @@ If you switch models between assignments, the next follow-up uses the parent’s
 
 If the model runs out of output space, the parent gets a warning and the text so far. The task counts as failed even when that text looks like an answer. The parent can inspect the result and use `continue_delegate` for the remaining checks. **Resume response** is available only in a top-level conversation. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/view.ts" />
 
+If the last reply has no text, or runs out of space inside a tool call, Pilot asks the model once to finish. A task whose last reply is still empty counts as failed. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/message-delivery.ts" />
+
 A turn limit works differently. A task can complete by using its reserved final reply to explain unfinished work. If the task reaches Pi’s hard turn limit, it fails. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <Aside>
@@ -108,7 +110,7 @@ A turn limit works differently. A task can complete by using its reserved final 
 
 The parent’s `delegationWait` stores waiter task IDs, their end times, and a shared start and end. On wake, the handler adds elapsed time up to that end to the parent deadline, removes its waiter, and updates the remaining reservation. `finishWait()` asks Core to check the adjusted deadline. The child’s own deadline is separate throughout. <Source file="packages/core/src/workers.ts" />
 
-Even with a `done` receipt, a reply cut short at the model’s output limit makes the assignment `failed`. Otherwise a `done` receipt means `completed`. A cancellation marker makes an unsettled or aborted assignment `stopped`. Other unanswered receipts become `failed`. When the reason is an abort and the child’s own `timeLimit` marker is set, it reports the time-limit error. Cancellation after completion leaves the completed record unchanged. <Source file="packages/core/src/workers.ts" />
+Even with a `done` receipt, `readAssistant()` can make the assignment `failed`: when the reply was cut short at the model’s output limit, or when it has no text. Otherwise a `done` receipt means `completed`. A cancellation marker makes an unsettled or aborted assignment `stopped`. Other unanswered receipts become `failed`. When the reason is an abort and the child’s own `timeLimit` marker is set, it reports the time-limit error. Cancellation after completion leaves the completed record unchanged. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/message-delivery.ts" />
 
 Core observes Pi’s commits and keeps one deadline timer per chat. On wake, `checkRunDeadline()` reads the saved budget again. At startup it checks each chat with pending work before `harness.resume()`. If the parent’s time is up, a child with time left can still finish, and vice versa. A recovered reply gets no extra time for text already on screen. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
@@ -116,9 +118,11 @@ Core observes Pi’s commits and keeps one deadline timer per chat. On wake, `ch
 
 ## Approvals and cancellation stay attached to the child
 
-A child can ask for workspace approval while the parent continues working or is idle. Its request appears in the parent’s delegation row, with the child ID used when you decide it. The child pauses its budget for the approval. A parent waiting on that child can also suspend expiry while the child waits for you. Other children keep their own clocks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
+A child can ask for approval while the parent continues working or is idle. Its request appears in the parent’s delegation row, with the child ID used when you decide it. The child pauses its budget for the approval. A parent waiting on that child can also suspend expiry while the child waits for you. Other children keep their own clocks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-At creation a child can inherit a matching YOLO grant. At execution Core checks the parent’s delegation permission, then requires the parent and child to agree on both the workspace revision and YOLO scope for automatic approval. That comparison uses the parent chat’s own revision. A scheduled run in an earlier workspace cannot revive a child’s old grant. <Source file="packages/core/src/index.ts" />
+At creation a child can inherit a matching YOLO grant. At execution Core checks the parent’s delegation permission, then requires the parent and child to agree on both the workspace revision and YOLO scope for automatic approval. That comparison uses the parent chat’s own revision. A scheduled run in an earlier workspace cannot revive a child’s old grant. YOLO covers only the project tools. In a child too, `service_logs` and [an MCP tool that isn’t declared read-only](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+With Telegram direct messages set up, a request that has waited for a minute sends you one alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/waiting-alerts.ts" />
 
 `cancel_delegate` and the parent’s HTTP cancellation endpoint both save a cancellation marker and wake the supervisor. The HTTP request must name the assignment you saw. If a follow-up has already started, Pilot returns 409 so you can review it before cancelling. The supervisor aborts the child’s active assignment and records the outcome. A separately managed service in the workspace can keep running. <Source file="packages/core/src/workers.ts" />
 

@@ -115,7 +115,7 @@ A parked call can wake, and a replay-safe call interrupted in progress can execu
 
 <DeepDive title="Where the current policy rejects a saved call">
 
-Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. Project `read` and local job inspection (`background_jobs`) run without approval. Other project tools need approval for the bound workspace or a matching YOLO grant. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" />
+Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. A project `read` of a visible file and local job inspection (`background_jobs`) run without approval. A `read` of a hidden file and the other project tools need approval for the bound workspace or a matching YOLO grant. A tool with an `approval` scope of its own asks in every chat, even with YOLO on. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
 
 `grants()` omits project extensions when the chat has no current binding. With a binding, it removes tools absent from that location’s `toolNames` from the model request. `createTurnContext()` describes the workspace for this turn. <Source file="packages/core/src/turn-budget.ts" /> On execution, Core supplies `executionLocation` and the project’s scope in `developmentProject`. The host’s `route()` rechecks the open location and scope, then calls that location’s implementation. The shared Bash, job and clone definitions live in `project-tool-definitions.ts`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
 
@@ -129,7 +129,7 @@ When the process dies in the middle of a tool invocation, Pi reruns it on recove
 | --- | --- |
 | `pilot.questions` (core) | `ask_user`. **Default on.** A client can allow the agent to ask questions during an interactive reply. |
 | `pilot.delegate` (core) | `delegate`, `continue_delegate`, `delegation_status`, `wait_delegate`, `cancel_delegate`. **Default on.** Top-level chats except OpenCode Go. |
-| `pilot.system-diagnostics` (server) | `system_overview`, `top_processes`, `service_status`, `listening_port`, `service_logs`. **Default on.** |
+| `pilot.system-diagnostics` (server) | `system_overview`, `top_processes`, `service_status`, `listening_port`, `service_logs`. **Default on.** `service_logs` asks before each call. |
 | `pilot.web-artifacts` (core) | `publish_web_artifact`, `read_web_artifact`. **Default on.** |
 | `pilot.workspace` (core) | `workspace_list`, `workspace_search`, `workspace_read`. **Default off.** |
 | `pilot.project-read` (server) | `read`, `ls`, `find`, `grep`. **Default off.** Enable without `pilot.coding`. |
@@ -139,9 +139,11 @@ When the process dies in the middle of a tool invocation, Pi reruns it on recove
 | `pilot.public-web` (server) | `search_public_web` offers Exa when hosted search is unavailable. `read_url` reads a page through Jina Reader. **Default on.** Pilot can use both without a web-service API key. |
 | `pilot.clock` (server) | `current_time`. **Default on.** A fresh UTC reading. |
 | `eclipse` (server) | **Default on.** Serves [Eclipse Notes](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) over HTTP to signed-in browsers. Adds no model tools. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> |
-| `codemode` (Pi Durable) | `codemode`. **Default off.** |
-| `pilot.routines` (core) | `create_routine`, `list_routines`, `update_routine`, `pause_routine`, `delete_routine`. **Default on.** Top-level chats except OpenCode Go. The alarm and channel notification task definitions stay installed when the tools are disabled. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" /> |
+| `codemode` (Pi Durable) | `codemode`. **Default off.** <Source file="packages/server/src/codemode.ts" /> |
+| `pilot.routines` (core) | `create_routine`, `list_routines`, `update_routine`, `pause_routine`, `delete_routine`. **Default on.** Top-level chats except OpenCode Go. Adding a routine or changing what it does [asks first](/handbook/routines/). The alarm and channel notification task definitions stay installed when the tools are disabled. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `pilot.direct-messages` (core) | **Installed by core.** Defines the background reply task for [Telegram private messages](/handbook/telegram/). The host enables the receiver with `telegram.dm_user_id`. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/server/src/host.ts" /> |
+| `pilot.waiting-alerts` (core) | **Installed by core.** With `telegram.dm_user_id` set, sends an alert when an approval or question has waited for a minute. <Source file="packages/core/src/waiting-alerts.ts" /> |
+| `pilot.chat-history` (core) | `chat_history`. **Installed by core.** Searches and reads saved text of the same chat, once Pilot has summarized it. <Source file="packages/core/src/chat-history.ts" /> |
 | `pilot.turn-budget` (core) | Model request and tool hooks. **Installed by core.** `grants()` attaches it when applying the conversation’s host grants. It warns as tool rounds run low and reserves a final text answer. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
 
 On a fresh installation the host starts with ten built-in extensions and the Eclipse notebook module. It then applies `add` and `disabled`. A strict `enabled` list replaces the defaults and logs a warning. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how to keep a separately installed Eclipse module. <Source file="packages/server/test/extension-config.test.ts" />
@@ -150,9 +152,9 @@ On a fresh installation the host starts with ten built-in extensions and the Ecl
 
 <Aside>
 
-Core reserves its delegation, question, routine, direct-message and turn-budget extension names and the tool name `ask_user`. [The core runtime](/handbook/the-core-runtime/#the-limits-count-different-kinds-of-work) explains what the budget hooks count. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
+Core reserves the names of the extensions it installs and the tool names `ask_user` and `chat_history`. [The core runtime](/handbook/the-core-runtime/#the-limits-count-different-kinds-of-work) explains what the budget hooks count. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/index.ts" />
 
-With **This machine**, project commands run as the Pilot service user and can read its files, including chats and the saved model login. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+With **This machine**, project commands run as the Pilot service user and can read its files, including chats, the saved model login, API keys and tokens. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 </Aside>
 
@@ -168,7 +170,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 </DeepDive>
 
-**Host diagnostics.** `system_overview` reads from Node’s system APIs. The other probes start fixed executables, such as `/bin/ps` for the process list on macOS and Linux. The model can choose memory or CPU as the sort order. Inputs such as a port number or service name are bounded by the tool schema. On macOS and Linux, the host also uses diagnostics to [check a service on a schedule](/handbook/routines/#a-service-check-can-leave-the-chat-quiet). <Source file="packages/server/src/system-diagnostics.ts" />
+**Host diagnostics.** `system_overview` reads from Node’s system APIs. The other probes start fixed executables, such as `/bin/ps` for the process list on macOS and Linux. A log can hold secrets, so `service_logs` asks before each call, and YOLO doesn’t cover it. Inputs such as a port number or service name are bounded by the tool schema. On macOS and Linux, the host also uses diagnostics to [check a service on a schedule](/handbook/routines/#a-service-check-can-leave-the-chat-quiet). <Source file="packages/server/src/system-diagnostics.ts" />
 
 <DeepDive title="How the diagnostics keep inputs inside a probe">
 
@@ -180,7 +182,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 <Aside>
 
-Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false` and sets the sandbox memory limit to 64 MiB. Only the model can call delegation tools. The same rule covers `pilot.coding` and `pilot.bash` tools other than `read`. It includes `background_jobs` even though inspecting a job skips approval. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. A script can use 64 MiB of memory and run for two minutes. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`. A script’s `read` of a hidden file fails unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 
@@ -211,7 +213,7 @@ Restart Pilot and ask for a fresh UTC reading with a tool-capable model. The age
 
 <Callout type="gotcha" title="Importing a module runs its code">
 
-Use code you trust with the service account’s privileges. The module runs on the host at startup as well as when its tools are called. The host grant controls invocation through the model. Startup imports the module before any chat asks to use it. <Source file="packages/server/src/extensions.ts" />
+Use code you trust with the service account’s privileges. The module runs on the host at startup as well as when its tools are called. The host grant controls invocation through the model. Startup imports the module before any chat asks to use it. Its tools run without an approval unless they declare one. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Callout>
 
@@ -221,9 +223,11 @@ In production, `start.mjs` checks the module names selected by `enabled` or `add
 
 A module can default-export its extension object, as the clock does, or a function that returns the object. The loader calls a function export with `{ dataDir }` pointing to `extensions/<name>/` inside the private data directory. It checks the export’s shape, requires the exported name to match the selected name, and reports the module and path on failure. <Source file="packages/server/src/extensions.ts" />
 
+Add `approval: { scope: 'example.publish' }` to a tool that can change or reveal something, and Pilot asks before each call. Pass `ctx.abortSignal` on to slow work. When a call hasn’t returned ten seconds after Stop or the deadline, Pilot ends it with an error. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+
 The bundled `eclipse` module returns a `fetch` handler. The server registers it in `extensionRoutes` and checks the browser session before forwarding notebook requests. Only modules that supply tools or prompt sections reach Core. Saving a note leaves the model’s prompt unchanged. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
 
-A module can also name a Code Mode namespace so scripts can discover its tools together. Pilot leaves `inlineBudget` at 0, so the prompt lists each namespace in one line and a script looks up a signature with `api()` instead of receiving every declaration. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+A module can also name a Code Mode namespace so scripts can discover its tools together. Pilot leaves `inlineBudget` at 0, so the prompt lists each namespace in one line and a script looks up a signature with `api()` instead of receiving every declaration. <Source file="packages/server/src/codemode.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
 </DeepDive>
 
@@ -249,7 +253,7 @@ OpenAI reports search items and annotations in its event stream or terminal resp
 
 Ask Pilot to check `https://nodejs.org/api/fs.html`. A link alone does not trigger a fetch. If the provider handles search, Pilot leaves Exa out of the request. If the sources it has still lack a detail, `read_url` can send the public URL to Jina Reader and return the page as Markdown. <Source file="packages/server/src/public-web.ts" />
 
-Both web extensions are on by default. When hosted search is unavailable or disabled, `search_public_web` lets the host send a query to Exa for titles, URLs and excerpts. Keep private details out of both queries and URLs. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/config.ts" />
+Both web extensions are on by default, and neither asks for approval. When hosted search is unavailable or disabled, `search_public_web` lets the host send a query to Exa for titles, URLs and excerpts. Keep private details out of both queries and URLs. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/config.ts" />
 
 Either web extension can work in a Docker chat. Bash and ordinary file calls still run offline. Both **Settings → Workspace** and **Runtime** show “Shell commands run without network access.” The separately gated `git_clone` uses its own networked stage to bring a repository into the [Docker project](/handbook/the-docker-project/). <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
