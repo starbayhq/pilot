@@ -4,7 +4,7 @@ import type { Context } from '@earendil-works/pi-ai';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import type { PilotRuntime, RoutineNotifier } from '../src/index.ts';
+import type { PilotRuntime, RoutineNotifier, RuntimeOptions } from '../src/index.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { runtimeFixture } from './runtime-fixture.ts';
 
@@ -175,24 +175,33 @@ it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, 
 });
 
 it('keeps the results that an earlier version stored', async () => {
-  const mockResponse = async (ctx: Context) => prompt(ctx) === 'Fail'
-    ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }) : fauxAssistantMessage('Done.');
+  const release = Promise.withResolvers<void>();
+  const mockResponse: RuntimeOptions['mockResponse'] = async (ctx, options) => {
+    if (prompt(ctx) === 'Wait') await Promise.race([release.promise, new Promise((_, reject) => options?.signal?.addEventListener('abort', () => reject(options.signal!.reason)))]);
+    return prompt(ctx) === 'Fail' ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' }) : fauxAssistantMessage('Done.');
+  };
   let runtime = await open({ mockResponse });
   const [report, broken] = [await run(runtime, 'Report'), await run(runtime, 'Broken', 'Fail')];
   const failure = last(broken);
+  const long = await runtime.create({ title: 'Long' });
+  const { id: steerId } = await runtime.submit(long.id, 'Wait', 'wait');
   await runtime.close();
   // It left out where a result ends until somebody asked, and only marked a failure.
   using db = new DatabaseSync(join(roots[0], 'durable.sqlite'));
   expect(db.prepare(`UPDATE document_revisions SET version = 1, content = ? WHERE document_id = (SELECT id FROM documents WHERE kind = 'pilot.unread-results')
     AND seq = (SELECT max(seq) FROM document_revisions r WHERE r.document_id = document_revisions.document_id)`).run(JSON.stringify({ chats: [
-    { id: Number(report.id) }, { id: Number(broken.id), entry: parseInt(failure.messageId, 10), failed: true }
+    { id: Number(report.id) }, { id: Number(long.id) }, { id: Number(broken.id), entry: parseInt(failure.messageId, 10), failed: true }
   ] })).changes).toBe(1);
   runtime = await open({ dataDir: roots[0], mockResponse });
   // An older position, from a device that lagged behind, leaves the failure as it is.
   await runtime.read([{ id: broken.id, messageId: broken.messages[0].id }]);
   expect(await unread(runtime)).toEqual(['Broken failed', 'Report']);
   await runtime.read([failure]);
-  expect(await unread(runtime)).toEqual(['Report']);
+  // It knew no IDs either, so the only one is that of a steer that the owner removes.
+  await runtime.removeSteer(long.id, (await runtime.submit(long.id, 'Never mind', 'steer', { steerId })).id);
+  release.resolve();
+  await settled(runtime, long.id);
+  expect(await unread(runtime)).toEqual(['Long', 'Report']);
 });
 
 it('finds a reply without loading its prompt', async () => {

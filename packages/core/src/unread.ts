@@ -51,8 +51,8 @@ async function settle(tx: Tx, item: Result) {
   // came too late for the reply it was meant for got a run of its own, and one that was withdrawn has no entry.
   let receipt: SubmissionRecord | undefined;
   for (const input of runFailure?.inputs.slice(0, 1) ?? run.toReversed()) {
-    receipt = await tx.submission(input);
-    if (receipt?.entry) break;
+    const record = await tx.submission(input);
+    if (record?.entry) { receipt = record; break; }
   }
   const reason = runFailure?.reason ?? receipt?.reason;
   if (reason === 'aborted' && !timeLimit) return;
