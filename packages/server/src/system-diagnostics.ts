@@ -3,6 +3,7 @@ import { arch, cpus, freemem, loadavg, platform, release, totalmem, uptime } fro
 import { posix, win32 } from 'node:path';
 import { defineExtension, defineTool, section } from '@earendil-works/pi-durable';
 import { int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
+import type { GuardedTool } from '@starbayhq/pilot-core';
 import { serviceNamePattern, type RoutineCheck, type RoutineCondition } from '@starbayhq/pilot-core/contracts';
 import { runDiagnosticCommand } from './diagnostics-command.ts';
 import { boundedJsonToolResult, jsonToolResult } from './extensions.ts';
@@ -163,6 +164,47 @@ const serviceFields = {
   scope: opt(oneOf(['system', 'user']))
 };
 
+// A log can hold secrets that a service wrote to it. Text that steers the model must not get them read unseen.
+const serviceLogs: GuardedTool = {
+  ...defineTool({
+    name: 'service_logs',
+    description: 'Recent host logs by systemd service (Linux, user scope supported) or executable name (macOS). The user approves each call.',
+    parameters: obj({
+      ...serviceFields,
+      lines: opt(int({ minimum: 1, maximum: 100 }))
+    }), replay: 'safe',
+    async execute({ name, scope = 'system', lines = 30 }, _api, ctx) {
+      let log: string;
+      if (platform() === 'linux') {
+        log = await runDiagnosticCommand('/usr/bin/journalctl', [
+          '--' + scope, '--no-pager', '--output=short-iso', '--unit=' + serviceUnit(name), '--lines=' + lines
+        ], ctx.abortSignal);
+      } else if (platform() === 'darwin') {
+        log = await runDiagnosticCommand('/usr/bin/log', [
+          'show', '--last', '5m', '--style', 'compact', '--predicate', `process == "${name}"`
+        ], ctx.abortSignal, false, 32 * 1024 * 1024);
+        // Walk back only as far as requested. The first line is a header.
+        log = log.trimEnd();
+        let start = log.length;
+        for (let i = 0; i < lines && start > 0; i++) {
+          const previous = log.lastIndexOf('\n', start - 1);
+          if (previous < 0) break;
+          start = previous;
+        }
+        log = log.slice(start + 1);
+      } else {
+        throw new Error('Service logs support macOS and Linux.');
+      }
+      log = log.trim();
+      return boundedJsonToolResult(log.length, count => ({
+        name, log: log.slice(log.length - count).replace(/^[\uDC00-\uDFFF]/, ''),
+        truncated: count < log.length || undefined
+      }));
+    }
+  }),
+  approval: { scope: 'pilot.service-logs' }
+};
+
 export const systemDiagnosticsExtension = defineExtension({
   name: 'pilot.system-diagnostics',
   sections: [section('diagnostics', () => 'Diagnostics measure the Pilot host. For an SSH machine or container, use evidence from that workspace. Report units and flag unavailable measurements.')],
@@ -199,41 +241,6 @@ export const systemDiagnosticsExtension = defineExtension({
         return jsonToolResult({ port, listeners: await listeningPort(port, ctx.abortSignal) });
       }
     }),
-    defineTool({
-      name: 'service_logs',
-      description: 'Recent host logs by systemd service (Linux, user scope supported) or executable name (macOS).',
-      parameters: obj({
-        ...serviceFields,
-        lines: opt(int({ minimum: 1, maximum: 100 }))
-      }), replay: 'safe',
-      async execute({ name, scope = 'system', lines = 30 }, _api, ctx) {
-        let log: string;
-        if (platform() === 'linux') {
-          log = await runDiagnosticCommand('/usr/bin/journalctl', [
-            '--' + scope, '--no-pager', '--output=short-iso', '--unit=' + serviceUnit(name), '--lines=' + lines
-          ], ctx.abortSignal);
-        } else if (platform() === 'darwin') {
-          log = await runDiagnosticCommand('/usr/bin/log', [
-            'show', '--last', '5m', '--style', 'compact', '--predicate', `process == "${name}"`
-          ], ctx.abortSignal, false, 32 * 1024 * 1024);
-          // Walk back only as far as requested. The first line is a header.
-          log = log.trimEnd();
-          let start = log.length;
-          for (let i = 0; i < lines && start > 0; i++) {
-            const previous = log.lastIndexOf('\n', start - 1);
-            if (previous < 0) break;
-            start = previous;
-          }
-          log = log.slice(start + 1);
-        } else {
-          throw new Error('Service logs support macOS and Linux.');
-        }
-        log = log.trim();
-        return boundedJsonToolResult(log.length, count => ({
-          name, log: log.slice(log.length - count).replace(/^[\uDC00-\uDFFF]/, ''),
-          truncated: count < log.length || undefined
-        }));
-      }
-    })
+    serviceLogs
   ]
 });

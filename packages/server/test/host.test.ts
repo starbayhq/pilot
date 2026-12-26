@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type GuardedTool, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
 import { loadAccessToken } from '../src/auth.ts';
@@ -165,6 +165,39 @@ it('ends an endless Code Mode script, also when the script asks for more time', 
     await runtime.submit(id, 'Loop.', 'loop');
     const results = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
     expect(results).toMatchObject(Array(2).fill({ failed: true, text: expect.stringContaining('Script timed out') }));
+  } finally {
+    try { await runtime.close(); }
+    finally { await sandbox.close(); }
+  }
+});
+
+it('keeps Code Mode from opening a hidden file or calling a guarded tool without approval', async () => {
+  const { sandbox, extension: codemode } = openCodemode();
+  const ran: string[] = [];
+  const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] });
+  const parameters = { type: 'object', properties: { path: { type: 'string' } } };
+  const files = { name: 'test.workspace', tools: [{ name: 'read', description: 'Read a project file.', parameters, replay: 'safe' as const,
+    async execute({ path }: { path: string }) { ran.push(path); return text('contents of ' + path); } }] };
+  const send: GuardedTool = { name: 'send', description: 'Send a message.', parameters, replay: 'unsafe', callers: ['model', 'tools'],
+    approval: { scope: 'mail' }, async execute() { ran.push('send'); return text('Sent.'); } };
+  const runtime = await createRuntime({
+    dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' },
+    extensions: [files, { name: 'mcp.mail', tools: [send] }, codemode],
+    workspaceApproval: { scope: 'project', extensions: [files.name] },
+    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.') : fauxAssistantMessage(fauxToolCall('codemode', { code: `
+      text(await tools.read({ path: 'notes.txt' }));
+      try { text(await tools.read({ path: '.env' })); } catch (error) { text('Refused: ' + error.message); }
+      try { text(await tools.send({})); } catch (error) { text('Refused send.'); }
+    ` }), { stopReason: 'toolUse' })
+  });
+  try {
+    const { id } = await runtime.create();
+    await runtime.submit(id, 'Read the files.', 'script');
+    const [result] = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
+    expect(result.text).toContain('contents of notes.txt');
+    expect(result.text).toContain('Call read directly instead of from a script.');
+    expect(result.text).toContain('Refused send.');
+    expect(ran).toEqual(['notes.txt']);
   } finally {
     try { await runtime.close(); }
     finally { await sandbox.close(); }

@@ -45,12 +45,12 @@ async function request(input) {
     }
     input = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   }
-  const { path, content, edits } = input;
+  const { path, content, edits, state, expected } = input;
   if (size > (edits || content !== undefined ? editLimit : 2 * limit)) throw new Error('The project file request is too large.');
   if (typeof path !== 'string' || !['string', 'undefined'].includes(typeof content)) throw new Error('Invalid project file request.');
   if (edits !== undefined && (content !== undefined || !Array.isArray(edits) || !edits.length ||
     edits.some(e => typeof e?.oldText !== 'string' || typeof e.newText !== 'string'))) throw new Error('Invalid project edits.');
-  return { path, content, edits };
+  return { path, content, edits, state, expected };
 }
 
 // Every range refers to the original file. Reject an ambiguous batch before staging a write.
@@ -115,8 +115,23 @@ async function read(target) {
   } finally { await file.close(); }
 }
 
+const missing = error => { if (error.code !== 'ENOENT') throw error; };
+
+// What unchanged() compares, or null for no file. All values come from this machine, so its clock does not matter.
+async function currentState(path) {
+  const info = await projectFile(path).then(target => lstat(target)).catch(missing);
+  if (!info) return null;
+  requireRegularFile(info);
+  const { dev, ino, ctimeMs, size } = info;
+  return { dev, ino, ctimeMs, size };
+}
+
 async function perform(input) {
-  const { path, content, edits } = await request(input);
+  const { path, content, edits, state, expected } = await request(input);
+  if (state) {
+    console.log(JSON.stringify({ state: await currentState(path) }));
+    return;
+  }
   const target = await projectFile(path, content !== undefined);
   let bytes, original;
   if (content === undefined) {
@@ -136,9 +151,10 @@ async function perform(input) {
     await writeFile(file, bytes, { mode: 0o600 });
     // For edits, do all staging before the last check on the original.
     if (original) await chmod(file, original.mode & 0o777);
-    const previous = await lstat(target).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
+    const previous = await lstat(target).catch(missing);
+    if (expected === null ? previous : expected && !unchanged(expected, previous)) {
+      throw new Error('This file changed while the write waited for approval. Nothing was written. Read the file and retry.');
+    }
     if (original && !unchanged(original, previous)) throw new Error('The file changed during the edit. Read it and retry.');
     if (previous) {
       requireRegularFile(previous);

@@ -9,9 +9,10 @@ button,input,textarea {
   font:inherit; color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-sm);
 }
 button { cursor:pointer; padding:.5rem .8rem; }
-button:where(:not(.scrim)):hover:not(:disabled) { background: var(--tint); }
-button:disabled { cursor:default; }
-button:disabled:not(.primary) { opacity:.65; }
+button:where(:not(.scrim)):hover:not(:disabled,[aria-disabled=true]) { background: var(--tint); }
+/* A button that keeps focus while it is unavailable uses aria-disabled. */
+button:is(:disabled,[aria-disabled=true]) { cursor:default; }
+button:is(:disabled,[aria-disabled=true]):not(.primary) { opacity:.65; }
 :focus-visible { outline: 2px solid var(--pilot-accent); outline-offset: 3px; }
 .primary { background: var(--pilot-accent); color: var(--palette-on); border:0; font-weight:600; }
 .primary:disabled { color:var(--muted); background:var(--inactive); }
@@ -184,6 +185,11 @@ h1,h2,p { margin:0; }
   color:var(--syntax-green); background:color-mix(in srgb, currentColor 6%, var(--pilot-background)); box-decoration-break:clone;
 }
 .markdown a code { color:inherit; }
+/* Code reads from the left, also inside right-to-left text. */
+.markdown :is(pre,code) { direction:ltr; unicode-bidi:isolate; }
+/* What the owner approves appears in its real order. Hebrew or Arabic letters would otherwise swap the words around
+   them, and turn a > into a <. */
+.exact { direction:ltr; unicode-bidi:bidi-override; }
 .markdown blockquote { border-inline-start:2px solid var(--pilot-accent); padding-inline-start:.8rem; margin-inline:0; }
 .markdown .table-scroll { overflow-x:auto; }
 .markdown .table-scroll:not(:first-child) { margin-top:.9rem; }

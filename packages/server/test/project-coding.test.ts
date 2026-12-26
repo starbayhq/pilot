@@ -20,7 +20,7 @@ afterEach(() => rm(root, { recursive: true, force: true }));
 async function tools(signal?: AbortSignal) {
   const { coding } = await createProjectTools(config);
   const api = { agent: async () => ({}) };
-  return (name: string, args: object) => coding.tools!.find(tool => tool.name === name)!.execute(args as never, api as never, { abortSignal: signal } as never);
+  return (name: string, args: object) => coding.tools!.find(tool => tool.name === name)!.execute(args as never, api as never, { abortSignal: signal, value() {} } as never);
 }
 
 async function run(...calls: ReturnType<typeof fauxToolCall>[]) {

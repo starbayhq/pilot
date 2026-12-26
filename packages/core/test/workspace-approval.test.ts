@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { approvalDetails, approvalKey, approvalPark } from '../src/workspace-approval.ts';
 import { visibleArguments } from '../src/contracts.ts';
 
@@ -7,19 +7,55 @@ const escape = (...units: number[]) => units.map(unit => '\\' + 'u' + unit.toStr
 it('shows invisible, separating and direction-changing characters as escapes without changing the JSON value', () => {
   const codes = [
     0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0xfeff,
-    0x2028, 0x2029, 0xa0, 0x1680, 0x2000, 0x2005, 0x200a, 0x202f, 0x205f, 0x3000, 0x7f, 0x85, 0x9f, 0xe0041
+    0x2028, 0x2029, 0xa0, 0x1680, 0x2000, 0x2005, 0x200a, 0x202f, 0x205f, 0x3000, 0x7f, 0x85, 0x9f,
+    0x34f, 0x115f, 0x1160, 0x17b4, 0x2065, 0x2800, 0x2d7f, 0x3164, 0xfe0f, 0xffa0, 0xe000, 0xffff, 0x1d159, 0xe0100, 0xe0041
   ];
   const command = codes.map(code => String.fromCodePoint(code)).join('|');
   const shown = visibleArguments(JSON.stringify({ command }, null, 2));
   expect(shown.hiddenCharacters).toBe(true);
   expect(shown.arguments).toMatch(/^[\x20-\x7e\n]*$/);
   expect(JSON.parse(shown.arguments)).toEqual({ command });
-  for (const code of codes.slice(0, -1)) expect(shown.arguments).toContain(escape(code));
+  for (const code of codes.filter(code => code < 0x10000)) expect(shown.arguments).toContain(escape(code));
   // A character outside the Basic Multilingual Plane becomes its surrogate pair.
   expect(shown.arguments).toContain(escape(0xdb40, 0xdc41));
   expect(visibleArguments('a' + String.fromCharCode(1) + 'b\n\tc')).toEqual({ arguments: 'a' + escape(1) + 'b\n\tc', hiddenCharacters: true });
   const visible = JSON.stringify({ path: 'src/' + String.fromCodePoint(0xe9, 0x65e5, 0x672c) + ' ok', note: 'tab\tline\nend' }, null, 2);
   expect(visibleArguments(visible)).toEqual({ arguments: visible });
+});
+
+it('escapes every character that Unicode ignores, separates or leaves without a meaning', () => {
+  const hidden = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cn}\p{Co}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
+  const characters: string[] = [];
+  // Sample the unassigned and private planes, which fill most of the range.
+  const step = (code: number) => (code >= 0x30000 && code < 0xe0000) || code >= 0xf0000 ? 97 : 1;
+  for (let code = 0x80; code <= 0x10ffff; code += step(code)) {
+    const character = String.fromCodePoint(code);
+    if (hidden.test(character)) characters.push(character);
+  }
+  expect(visibleArguments(characters.join('')).arguments.replace(/[\x20-\x7e]+/g, '')).toBe('');
+});
+
+it('keeps standard emoji readable and still escapes their invisible parts anywhere else', () => {
+  const emoji = '❤️ ✔️ 1️⃣ 👍🏽 🇮🇳 👨‍👩‍👧 🏳️‍🌈 🏴󠁧󠁢󠁥󠁮󠁧󠁿';
+  expect(visibleArguments(emoji)).toEqual({ arguments: emoji });
+  const selector = escape(0xfe0f), joiner = escape(0x200d);
+  expect(visibleArguments('a\ufe0f 1\ufe0f 😀\ufe0f\u200d ❤️\ufe0f')).toEqual({
+    arguments: `a${selector} 1${selector} 😀${selector}${joiner} ❤️${selector}`, hiddenCharacters: true
+  });
+});
+
+it('escapes the invisible parts of emoji too in a browser without the v flag', async () => {
+  vi.resetModules();
+  vi.stubGlobal('RegExp', class extends RegExp {
+    constructor(source: string, flags?: string) {
+      if (flags?.includes('v')) throw new SyntaxError('Invalid flags');
+      super(source, flags);
+    }
+  });
+  try {
+    const older = await import('../src/contracts.ts');
+    expect(older.visibleArguments('ok ❤️\u200b')).toEqual({ arguments: 'ok ❤' + escape(0xfe0f, 0x200b), hiddenCharacters: true });
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('requires a positive saved park in approval details, with or without a request time', () => {

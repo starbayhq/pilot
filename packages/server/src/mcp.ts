@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { section, type Extension, type ToolRegistration } from '@earendil-works/pi-durable';
+import { section, type Extension } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
   createMcpToolName, isJsonRpcNotification, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpTimeoutError,
@@ -10,6 +11,7 @@ import {
   type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
+import type { GuardedTool } from '@starbayhq/pilot-core';
 import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -145,7 +147,9 @@ async function discover(server: McpServer, allowSearch: boolean): Promise<Extens
       if (!client.serverCapabilities?.tools) return { name };
       const catalog = await listCatalog(client, signal);
       const remoteNames = new Set<string>();
-      const tools = catalog.map(({ name: remoteName, description, inputSchema }): ToolRegistration => {
+      // A request that waited while the operator moved the server to another address asks again.
+      const approval = { scope: 'mcp:' + createHash('sha256').update(server.url).digest('base64url') };
+      const tools = catalog.map(({ name: remoteName, description, inputSchema, annotations }): GuardedTool => {
         const input = normalizeMcpInputSchema(inputSchema);
         if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
           throw new CatalogError('invalid or duplicate tool definition');
@@ -160,6 +164,7 @@ async function discover(server: McpServer, allowSearch: boolean): Promise<Extens
         return {
           name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
           parameters: input, callers: ['model'], replay: 'unsafe',
+          ...(server.approval !== 'never' && annotations?.readOnlyHint !== true && { approval }),
           // execute() bounds the text itself: 20 KiB of it, and the 32,768 characters that a PDF can have.
           outputLimits: { maxBytes: 128 * 1024, maxLines: Infinity },
           async execute(args, api, ctx) {

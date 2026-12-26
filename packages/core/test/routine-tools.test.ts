@@ -12,6 +12,7 @@ import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite
 import type { Routine, RoutineInput } from '../src/contracts.ts';
 import { createRoutines, hasRoutines, routineReader } from '../src/routines.ts';
 import { Chat } from '../src/chat.ts';
+import type { GuardedTool } from '../src/workspace-approval.ts';
 
 // Keep real task addresses alive so their receipts survive reopening the SQLite store.
 const Invocation = defineTask<null, { phase: 'wait' }, null>({
@@ -134,6 +135,29 @@ it('reuses the active routine when the model retries with a fresh task after reo
   await test.routines.remove(String(test.chat.id), created.id);
   expect(await retry()).toEqual(created);
   expect(await test.list()).toEqual([]);
+});
+
+it('reuses a routine that the owner pauses or removes before an unapproved call runs', async () => {
+  const test = await open();
+  const chat = String(test.chat.id);
+  const review = async (api: ToolExecutionApi) =>
+    (test.routines.extension.tools as GuardedTool[]).find(tool => tool.name === 'create_routine')!.approval!.review!(definition as never, api, context);
+  const pending = await test.invocation();
+  // Nothing exists to reuse yet, so the user decides. The check itself leaves nothing behind.
+  expect(await review(pending)).toMatchObject({ prompt: definition.prompt });
+  expect(await test.hasRoutines()).toBe(false);
+  const created = await test.call('create_routine', definition, pending);
+  const paused = await test.invocation(), removed = await test.invocation();
+  for (const api of [paused, removed]) expect(await review(api)).toBeUndefined();
+  await test.routines.setPaused(chat, created.id, true);
+  expect(await test.call('create_routine', definition, paused)).toEqual(created);
+  expect(await test.list()).toMatchObject([{ id: created.id, state: 'paused' }]);
+  await test.routines.remove(chat, created.id);
+  await test.reopen();
+  expect(await test.call('create_routine', definition, removed)).toEqual(created);
+  expect(await test.list()).toEqual([]);
+  // A new call finds nothing to reuse and asks.
+  expect(await review(await test.invocation())).toMatchObject({ prompt: definition.prompt });
 });
 
 it('matches equivalent one-off times on retry without rounding or bypassing validation', async () => {

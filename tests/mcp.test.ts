@@ -128,6 +128,53 @@ it.each([
   }
 }, 15_000);
 
+it.each([
+  ['asks', 'without annotations', {}, undefined],
+  ['asks', 'declared as writing', { readOnlyHint: false, destructiveHint: false }, undefined],
+  ['asks', 'with a hint of the wrong type', { readOnlyHint: 'true' }, undefined],
+  ['does not ask', 'declared read-only', { readOnlyHint: true }, undefined],
+  ['does not ask', 'of a server with approval = never', {}, 'never']
+])('%s before it calls a tool %s in a chat without a workspace', async (expected, _label, annotations, approval) => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const server = await serveMcp({ annotations });
+  try {
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', approval } }));
+    const runtime = await createRuntime({ ...config, extensions: await loadMcpExtensions(config.mcpServers),
+      mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Finished.')
+        : fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'guide\u200b' }), { stopReason: 'toolUse' }) });
+    try {
+      const { id } = await runtime.create({ location: 'none' });
+      const next = async () => {
+        for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
+          if (view.status !== 'running' || view.liveTools[0]?.approval) return view;
+        }
+        throw new Error('The chat ended.');
+      };
+      await runtime.submit(id, 'Look up the guide.', 'first');
+      const asked = (await next()).liveTools[0]?.approval;
+      if (expected === 'asks') {
+        expect(asked).toEqual({ taskId: expect.any(String), park: 1, external: true,
+          arguments: '{\n  "topic": "guide\\u200b"\n}', hiddenCharacters: true });
+        expect(server.calls).toEqual([]);
+        await runtime.approveWorkspace(id, asked!.taskId, false, asked!.park);
+        await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+        expect(server.calls).toEqual([]);
+        await runtime.submit(id, 'Look it up after all.', 'second');
+        const { taskId, park } = (await next()).liveTools[0].approval!;
+        await runtime.approveWorkspace(id, taskId, true, park);
+      } else expect(asked).toBeUndefined();
+      await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+      expect(server.calls).toEqual([{ name: remoteTool, arguments: { topic: 'guide\u200b' } }]);
+    } finally { await runtime.close(); }
+  } finally { await server.close(); }
+}, 15_000);
+
+it('rejects any other approval setting for an MCP server', async () => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const path = await writeMcpConfig(root.path, { docs: { url: 'https://docs.example.com/mcp', approval: false } });
+  await expect(loadConfig(path)).rejects.toThrow(/mcp\.docs.*set it to "never"/);
+});
+
 it('discovers a large catalog once per chat and honors explicit direct exposure', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp({ description: 'Look up a documentation page.\n' + '界'.repeat(8300) });

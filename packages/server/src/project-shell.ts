@@ -183,8 +183,9 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
     ...cloneDefinition,
     async execute({ url, directory }, api, ctx) {
       const remote = URL.parse(url);
-      if (!remote || !/^https?:\/\//i.test(url) || /[\s\\]/u.test(url) || remote.username || remote.password || /[?#]/.test(url)) {
-        throw new Error('Use an HTTP(S) repository URL without credentials, a query, or a fragment.');
+      // Git gets the parsed URL. In plain ASCII, the host on the approval card is the one it contacts.
+      if (!remote || !/^https?:\/\/[!-~]+$/i.test(url) || /[\\?#]/.test(url) || remote.username || remote.password) {
+        throw new Error('Use an HTTP(S) repository URL in plain ASCII, without credentials, a query, or a fragment. Write an internationalized host in its xn-- form.');
       }
       if (!directory.trim() || directory === '.' || directory === '..' || directory.toLowerCase() === '.git'
           || /[/\\\x00-\x1f\x7f]/.test(directory) || Buffer.byteLength(directory) > 255) {

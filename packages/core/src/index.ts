@@ -1,9 +1,11 @@
 import {
-  approvalDetails, approvalKey, approvalPark, awaitingApproval, waitingForUser, WorkspaceDecision, type ApprovalPark
+  approvalDetails, approvalKey, approvalPark, awaitingApproval, hiddenPath, requestedFile, waitingForUser, WorkspaceDecision,
+  type ApprovalPark, type GuardedTool
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
 import { resolve } from 'node:path';
 import { BACKGROUND_CONTEXT as context, createContextKey, withAbortSignal, withContextValue, type Context } from '@earendil-works/chord/context';
+import type { JsonValue } from '@earendil-works/chord/json';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
 import { measureContext } from './context-window.ts';
@@ -51,6 +53,7 @@ export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
+export { requestedFile, type GuardedTool } from './workspace-approval.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -79,6 +82,8 @@ export interface WorkspaceBinding {
   projects?: readonly { id: string; directory: string; scope: string }[];
   openProject?(name: string): Promise<void>;
   toolNames?: readonly string[];
+  /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
+  fileState?(path: string, ctx: Context): Promise<JsonValue>;
 }
 export interface WorkspaceLocations {
   settings(): WorkspaceSettings;
@@ -264,22 +269,23 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
     writable, exclusive, prepare: prepareRoutineAdmission
   });
-  registry.install(routines.extension);
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
   const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : [])];
   const direct = createDirectMessages(options.directMessenger);
   registry.install(direct.extension);
   // Pi calls execute again on a parked wake or a replay-safe recovery, without
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
-  for (const extension of extensions) {
-    if ([routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
+  const externalScopes = new Map<string, string | undefined>();
+  for (const extension of [routines.extension, ...extensions]) {
+    if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
     if (extension.tools?.some(tool => tool.name === questionTool)) throw new Error(questionTool + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
+    for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);
     registry.install({
       ...extension,
-      tools: extension.tools?.map(tool => ({
+      tools: extension.tools?.map(({ approval, ...tool }: GuardedTool) => ({
         ...tool,
-        ...(scope !== undefined && tool.name !== 'read' && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
+        ...((approval || (scope !== undefined && tool.name !== 'read')) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
         async execute(args, api, ctx) {
           const wake = api.wake;
           let approved: ApprovalPark | undefined;
@@ -289,12 +295,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             approved = approvalPark(api.checkpoint, wake.key);
             const decision = approved && await api.readSignal(WorkspaceDecision, wake.key, ctx);
             if (decision?.kind !== 'value') throw new Error('Invalid workspace decision.');
-            if (decision.value.allow !== true) throw new Error('The user denied this workspace action.');
+            if (decision.value.allow !== true) throw new Error(approval ? 'The user denied this action.' : 'The user denied this workspace action.');
           }
-          const chat = scope === undefined ? undefined : await api.snapshot(Chat, api.conversationId, ctx);
+          const chat = scope === undefined && !approval ? undefined : await api.snapshot(Chat, api.conversationId, ctx);
+          if (approval && !chat) throw new Error('This tool requires a Pilot chat.');
           const meta = chat && executionWorkspace(chat);
           // Read cancellation and the parent's current grant together before each execution.
-          const { location, bound, autoScope } = await api.commit(async tx => {
+          const { location, backend, bound, autoScope } = await api.commit(async tx => {
             const parent = await delegationParent(tx, api.conversationId);
             if (parent?.stopping) {
               throw new Error('This delegated task has been cancelled.');
@@ -314,19 +321,35 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             // A routine in an older workspace can never revive a child's pre-switch grant.
             const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && parent.meta.yoloScope === meta.yoloScope);
             const autoScope = inherited ? meta.yoloScope : undefined;
-            return { location, bound, autoScope };
+            return { location, backend, bound, autoScope };
           }, ctx);
-          const readOnly = tool.name === 'read' || (extension.name === 'pilot.bash' && tool.name === 'background_jobs');
-          const gate = readOnly ? undefined : bound;
+          const { path } = args as { path: string };
+          const directory = backend?.projects?.find(project => project.scope === bound)?.directory;
+          // Projects keep credentials in hidden files. Text that steers the model must not get them read unseen.
+          const readOnly = bound !== undefined && (tool.name === 'read' ? !hiddenPath(path, directory)
+            : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
+          const gate = approval ? approval.scope : readOnly ? undefined : bound;
           let toolContext = bound ? withContextValue(developmentProject, bound, ctx) : ctx;
           if (bound && location && location !== 'none') toolContext = withContextValue(executionLocation, location, toolContext);
           // An approval given under a previous workspace never runs here: the call asks again, on a key of its own.
-          if (gate !== undefined && autoScope !== gate && approved?.workspaceScope !== gate) {
+          const undecided = gate !== undefined && approved?.workspaceScope !== gate && (approval !== undefined || autoScope !== gate);
+          const routine = undecided ? await approval?.review?.(args as never, api, ctx) : undefined;
+          if (undecided && (routine || !approval?.review)) {
+            // The transcript shows direct calls only. A script's call would wait for a decision that nobody can give.
+            const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
+            if (!live?.tools?.some(slot => slot.taskId === api.taskId)) throw new Error('The user has to approve this call. Call ' + tool.name + ' directly instead of from a script.');
+            // Hours can pass before the decision. The write then refuses to replace a file that has changed.
+            const file = tool.name === 'write' ? await backend?.fileState?.(path, toolContext) : undefined;
+            ctx.abortSignal?.throwIfAborted(); // A check that ends after Stop asks for nothing.
             // The details name the park, so a decision applies only to the request that the user saw.
             const park = (approved?.parks ?? 0) + 1;
-            await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park }, ctx);
-            return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))], checkpoint: { workspaceScope: gate, parks: park } };
+            await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
+              ...(approval && { external: true }), ...(routine && { routine }) }, ctx);
+            return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
+              checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
+          if (approved?.file !== undefined && approved.workspaceScope === gate) toolContext = withContextValue(requestedFile, approved.file, toolContext);
+          ctx.abortSignal?.throwIfAborted();
           return tool.execute(args, api, withContextValue<ToolTime>(workspaceToolTime,
             (limitMs, operation) => runOnToolTime(api, ctx, limitMs, operation), toolContext));
         }
@@ -390,16 +413,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return !!workspace && extensions.some(extension => workspace.extensions.includes(extension.name)
       && !!extension.tools?.some(tool => tool.name === name));
   }
-  // A call parked under a previous workspace, or for a host that disabled the tool, is stale. It can still
+  // A call parked under a previous workspace or MCP server, or for a host that disabled the tool, is stale. It can still
   // be decided: deny ends it, and approve makes it ask again or fail.
   function approvalRequest(meta: Metadata, slot: ToolSlot): WorkspaceApprovalRequest | undefined {
     if (slot.status !== 'sleeping' || slot.taskId === undefined) return;
     const request = approvalDetails(slot.details);
     if (!request) return;
     const pin = executionWorkspace(meta);
-    const current = request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
+    const { external, routine } = request;
+    const current = external ? request.workspaceScope === externalScopes.get(slot.name)
+      : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
     return { taskId: String(slot.taskId), park: request.park, ...visibleArguments(request.arguments),
-      ...(pin.location && { location: pin.location, workspaceName: workspaceName(pin.location, pin.project) }),
+      ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
+      ...(external ? { external } : pin.location && { location: pin.location, workspaceName: workspaceName(pin.location, pin.project) }),
       ...(!current && { stale: true }) };
   }
   const databasePath = resolve(options.dataDir, 'durable.sqlite');

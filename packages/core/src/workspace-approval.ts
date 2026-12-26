@@ -1,17 +1,44 @@
-import { LiveDoc, defineSignal, type ConversationId, type ToolSlot, type Tx } from '@earendil-works/pi-durable';
+import { posix } from 'node:path';
+import { createContextKey, type Context } from '@earendil-works/chord/context';
+import type { JsonValue } from '@earendil-works/chord/json';
+import {
+  LiveDoc, defineSignal, type ConversationId, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
+} from '@earendil-works/pi-durable';
 import { bool, obj } from '@earendil-works/pi-schema';
 import { Chat } from './chat.ts';
+import type { RoutineReview } from './contracts.ts';
 
 export const WorkspaceDecision = defineSignal({
   name: 'pilot.workspace-decision', version: 1, schema: obj({ allow: bool() })
 });
+
+/** A tool that acts outside the project workspace. It asks the user in every chat, whatever the chat's YOLO grant. */
+export type GuardedTool = ToolRegistration & {
+  approval?: {
+    /** What a decision covers, such as one MCP server. A request made under another scope asks again. */
+    scope: string;
+    /** What to show with the request, or undefined for a call that needs no approval. Omit to ask for every call. */
+    review?(args: never, api: ToolExecutionApi, ctx: Context): Promise<RoutineReview | undefined>;
+  };
+};
+
+/** The state of the file that a write replaces, as it was when the user was asked. */
+export const requestedFile = createContextKey<JsonValue>('pilot.requested-file');
+
+/** Whether a project path has a hidden part, such as .env or .ssh/config. The file tools refuse links, so the name decides. */
+export function hiddenPath(path: string, root = '/') {
+  return posix.relative(root, posix.resolve(root, path)).split('/').some(part => part.startsWith('.') && part !== '..');
+}
 
 function validPark(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 /** What a parked workspace call keeps in its tool details until the user decides. */
-type ApprovalDetails = { workspaceScope: string; arguments: string; requestedAt?: number; park: number };
+type ApprovalDetails = {
+  workspaceScope: string; arguments: string; requestedAt?: number; park: number;
+  external?: true; routine?: RoutineReview;
+};
 
 export function approvalDetails(details: unknown): ApprovalDetails | undefined {
   if (!details || typeof details !== 'object' || !('workspaceScope' in details) || typeof details.workspaceScope !== 'string' ||
@@ -19,20 +46,24 @@ export function approvalDetails(details: unknown): ApprovalDetails | undefined {
   const requestedAt = 'requestedAt' in details && typeof details.requestedAt === 'number' ? details.requestedAt : undefined;
   return {
     workspaceScope: details.workspaceScope, arguments: details.arguments, park: details.park,
-    ...(requestedAt !== undefined && { requestedAt })
+    ...(requestedAt !== undefined && { requestedAt }),
+    ...('external' in details && details.external === true && { external: true as const }),
+    ...('routine' in details && { routine: details.routine as RoutineReview })
   };
 }
 
 /** A task's signal keys are single-use, even when the workspace changes back. */
 export const approvalKey = (workspaceScope: string, park: number) => `${workspaceScope}#${park}`;
 
-export type ApprovalPark = { workspaceScope: string; parks: number };
+/** `file` is absent for a request that an earlier version of Pilot made. */
+export type ApprovalPark = { workspaceScope: string; parks: number; file?: JsonValue };
 
 /** A decision can wake only the park that asked for it. */
 export function approvalPark(checkpoint: unknown, key: string): ApprovalPark | undefined {
   if (!checkpoint || typeof checkpoint !== 'object' || !('workspaceScope' in checkpoint) || typeof checkpoint.workspaceScope !== 'string'
       || !('parks' in checkpoint) || !validPark(checkpoint.parks) || key !== approvalKey(checkpoint.workspaceScope, checkpoint.parks)) return;
-  return { workspaceScope: checkpoint.workspaceScope, parks: checkpoint.parks };
+  return { workspaceScope: checkpoint.workspaceScope, parks: checkpoint.parks,
+    ...('file' in checkpoint && { file: checkpoint.file as JsonValue }) };
 }
 
 export function awaitingApproval(tools: readonly ToolSlot[] = []) {

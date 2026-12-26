@@ -61,8 +61,8 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
         asked.push(tool.name);
         const approve = tool.name === 'git_clone' && JSON.parse(tool.approval.arguments).directory === 'requested';
         if (approve) {
-          // The ungated read is the only call that reached Docker before this approval.
-          expect(creates()).toHaveLength(1);
+          // Only the ungated read, and the look at the file that the write would replace, reached Docker before this approval.
+          expect(creates()).toHaveLength(2);
           expect(shell).not.toHaveBeenCalled();
         }
         await runtime.approveWorkspace(id, tool.approval.taskId, approve, tool.approval.park);
@@ -295,7 +295,9 @@ it('clones on demand into an isolated staging mount and publishes only completed
     await writeFile(join(root, mount.split('volume-subpath=')[1], 'README'), 'fixture');
     return { ok: true, value: { exitCode } };
   });
-  for (const remote of ['file:///tmp/repo', 'https://user:secret@code.example/repo']) {
+  // The last three name another host than they seem to: Cyrillic i, a full-width dot and an invisible character.
+  for (const remote of ['file:///tmp/repo', 'https://user:secret@code.example/repo', 'https://code.example\\@evil.example/repo',
+    'https://g\u0456thub.com/acme/app', 'https://code\uff0eexample/repo', 'https:///code\u200b.example/repo']) {
     await expect(checkout('sample', remote)).rejects.toThrow('repository URL');
   }
   await expect(checkout('../outside')).rejects.toThrow('directory name');

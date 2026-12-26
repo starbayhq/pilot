@@ -81,6 +81,8 @@ export type Routine = RoutineInput & {
   lastCheck?: RoutineCheck;
   lastRun: RoutineRun | null;
 };
+/** A routine as it would be saved, for the user to approve before a tool saves it. */
+export type RoutineReview = RoutineInput & Pick<Routine, 'workspaceName'>;
 export type RoutineGroup = {
   conversationId: string; title: string; archived: boolean; routines: Routine[];
 };
@@ -204,11 +206,15 @@ export interface Delegation {
   /** On the parent's live delegate call: the workspace actions the specialist waits on, which belong to its conversation. */
   approvals?: { name: string; approval: WorkspaceApprovalRequest }[];
 }
-/** A workspace action waiting for the user's decision in the conversation that owns `taskId`. */
+/** An action waiting for the user's decision in the conversation that owns `taskId`. */
 export interface WorkspaceApprovalRequest {
   /** The action's execution location, which may differ from the chat's current selection. */
   location?: WorkspaceChoice;
   workspaceName?: string;
+  /** The action works outside the project, such as an MCP tool, a routine or a read of service logs. YOLO never approves it. */
+  external?: true;
+  /** The routine that this action would save, with invisible characters shown as in `arguments`. */
+  routine?: RoutineReview;
   taskId: string;
   /** Which request of the task this is. A decision names it, so a request the user has not seen is never decided. */
   park: number;
@@ -216,7 +222,7 @@ export interface WorkspaceApprovalRequest {
   arguments: string;
   /** The arguments contained characters that were escaped for display. */
   hiddenCharacters?: true;
-  /** Requested under a previous workspace or grant. Deny ends it; approving asks again under the current workspace. */
+  /** Requested under a previous workspace, grant or MCP server. Deny ends it; approving asks again under the current one. */
   stale?: true;
 }
 export type WebArtifactRef = {
@@ -331,16 +337,24 @@ export interface ConversationPatch extends Omit<ConversationInput, 'autoTitle'> 
   workspaceRevision?: number;
 }
 
-// Format characters (bidi controls, zero-width characters), line and paragraph separators,
-// non-ASCII whitespace, and controls other than newline and tab.
-const hiddenCharacters = /[\p{Cf}\p{Zl}\p{Zp}\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]|[^\P{Cc}\n\t]/gu;
+// Whatever Unicode gives no visible shape: controls other than newline and tab, format, unassigned and private-use
+// characters, spaces other than U+0020, ignorable characters such as fillers and variation selectors, and blank
+// glyphs that Unicode does not mark as ignorable. A complete standard emoji stays, since its joiners and selectors
+// change only how it looks. The same characters anywhere else are escaped.
+const shapeless = String.raw`[^\P{C}\n\t]|[^\P{Z}\x20]|[\p{Default_Ignorable_Code_Point}\u2800\u2d7f\u{1107f}\u{13441}\u{13442}\u{16fe4}\u{1d159}]`;
+function hiddenPattern() {
+  // Firefox 115 and Safari 16 lack the v flag that the emoji set needs. They escape the invisible parts of emoji too.
+  try { return new RegExp(String.raw`(\p{RGI_Emoji})|` + shapeless, 'gv'); }
+  catch { return new RegExp('((?!))|' + shapeless, 'gu'); }
+}
+const hiddenCharacters = hiddenPattern();
 
 /**
  * JSON text with the characters that can hide or reorder what a reader sees replaced by \u escapes.
  * They occur only inside JSON strings, so the text keeps its meaning.
  */
 export function visibleArguments(text: string) {
-  const shown = text.replace(hiddenCharacters, character =>
+  const shown = text.replace(hiddenCharacters, (character, emoji?: string) => emoji ??
     character.split('').map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`).join(''));
   return { arguments: shown, ...(shown !== text && { hiddenCharacters: true as const }) };
 }

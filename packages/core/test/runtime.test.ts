@@ -18,7 +18,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
 import type { ConversationSnapshot, Routine, RoutineInput, WorkspaceApprovalRequest } from '../src/contracts.ts';
-import type { DirectMessenger, PilotRuntime, RoutineNotifier, RuntimeOptions, WorkspaceLocations } from '../src/index.ts';
+import type { DirectMessenger, GuardedTool, PilotRuntime, RoutineNotifier, RuntimeOptions, WorkspaceLocations } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
 import { modelRegistry } from '../src/models.ts';
 import { Chat } from '../src/chat.ts';
@@ -64,6 +64,20 @@ const approval = (runtime: PilotRuntime, id: string, accept = (_request: Workspa
 async function decide(runtime: PilotRuntime, id: string, allow: boolean) {
   const request = await approval(runtime, id);
   await runtime.approveWorkspace(id, request.taskId, allow, request.park);
+}
+/** Finish a run, approving each request on the way. */
+async function approved(runtime: PilotRuntime, id: string) {
+  const decided: WorkspaceApprovalRequest[] = [];
+  for (;;) {
+    const next = await until(runtime, id, 'request or finished run', state => {
+      if (state.status !== 'running') return { state };
+      const request = state.liveTools.find(tool => tool.approval)?.approval;
+      return request && !decided.some(({ taskId, park }) => taskId === request.taskId && park === request.park) ? { request } : undefined;
+    });
+    if (next.state) return next.state;
+    decided.push(next.request);
+    await runtime.approveWorkspace(id, next.request.taskId, true, next.request.park);
+  }
 }
 const running = (runtime: PilotRuntime, id: string) =>
   until(runtime, id, 'running command', state => state.liveTools.find(tool => tool.name === 'bash' && tool.status === 'running'));
@@ -971,7 +985,7 @@ it('supplies the browser timezone to a model creating a 9 AM routine', async () 
   } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Give me a news report every morning at 9 AM.', 'morning', { timezone: 'Asia/Kolkata' });
-  const state = await settled(runtime, id);
+  const state = await approved(runtime, id);
   expect(state.messages.find(message => message.name === 'create_routine')).toMatchObject({ failed: false });
   const [routine] = await runtime.routines.list(id);
   expect(routine.schedule).toEqual({ kind: 'cron', expression: '0 9 * * *', timezone: 'Asia/Kolkata' });
@@ -2553,6 +2567,122 @@ it('runs a workspace read without approval and accepts YOLO only with an availab
   expect((await runtime.configure(id, { yolo: true })).yolo).toBe(true);
 }, 15_000);
 
+it('asks before a workspace read opens a hidden file unless YOLO covers the workspace', async () => {
+  const { extension, agent, calls, workspaceApproval } = workspaceTool();
+  const runtime = await open({ extensions: [extension], agent, workspaceApproval, mockResponse: runScript });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'read .env', 'denied');
+  const request = await approval(runtime, id);
+  expect(JSON.parse(request.arguments)).toEqual({ path: '.env' });
+  expect(request.external).toBeUndefined();
+  await decide(runtime, id, false);
+  expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool'))
+    .toMatchObject({ failed: true, text: expect.stringContaining('denied') });
+  for (const path of ['config/.secrets/key.pem', '/srv/project/.git/config', 'src/../.ssh/id_ed25519']) {
+    await runtime.submit(id, 'read ' + path, path);
+    await decide(runtime, id, true);
+    await settled(runtime, id);
+    expect(calls.splice(0)).toEqual(['read ' + path]);
+  }
+  await runtime.configure(id, { yolo: true });
+  await runtime.submit(id, 'read .env', 'yolo');
+  await settled(runtime, id);
+  expect(calls).toEqual(['read .env']);
+}, 15_000);
+
+it('ignores hidden directories above the project when it decides whether a read needs approval', async () => {
+  const { extension, agent, calls } = workspaceTool();
+  const directory = '/home/user/.worktrees/project';
+  const binding = { scope: 'local', projects: [{ id: 'app', directory, scope: 'app-scope' }] };
+  const { locations } = switchingFixture().options.workspaceApproval;
+  const runtime = await open({ extensions: [extension], agent, mockResponse: runScript,
+    workspaceApproval: { ...binding, extensions: [extension.name], locations: { ...locations, binding: () => binding } } });
+  const { id } = await runtime.create({ location: 'local', project: 'app', yolo: false });
+  for (const path of ['notes.txt', directory + '/notes.txt']) {
+    await runtime.submit(id, 'read ' + path, path);
+    await settled(runtime, id);
+  }
+  expect(calls).toHaveLength(2);
+  await runtime.submit(id, `read ${directory}/.env`, 'hidden');
+  await decide(runtime, id, false);
+  await settled(runtime, id);
+  expect(calls).toHaveLength(2);
+}, 15_000);
+
+/** A tool that acts outside the project, as an MCP server's tools do. */
+function externalTool(scope = 'server-a') {
+  const { extension, agent, workspaceApproval } = workspaceTool();
+  const sent: string[] = [];
+  const tool: GuardedTool = {
+    ...defineTool({ name: 'send', description: 'Send a message.', parameters: obj({ text: str() }), replay: 'unsafe',
+      async execute({ text }) { sent.push(text); return {}; } }),
+    approval: { scope }
+  };
+  const options: Partial<RuntimeOptions> = {
+    extensions: [extension, { name: 'mcp.test', tools: [tool] }], agent, workspaceApproval,
+    mockResponse: ctx => {
+      if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
+      const text = inputText(ctx.messages.findLast(message => message.role === 'user'));
+      const delegates = getCurrentTools(ctx.messages).some(({ name }) => name === 'delegate');
+      return fauxAssistantMessage(delegates ? fauxToolCall('delegate', { task: text }) : fauxToolCall('send', { text }), { stopReason: 'toolUse' });
+    }
+  };
+  return { options, sent };
+}
+
+it('asks before every external action, also with YOLO, in a worker and in a scheduled run', async () => {
+  const start = Date.parse('2027-01-01T00:00Z');
+  using now = vi.spyOn(Date, 'now').mockReturnValue(start);
+  const { options, sent } = externalTool();
+  let runtime = await open(options);
+  const { id } = await runtime.create({ yolo: true });
+  await runtime.submit(id, 'direct', 'direct');
+  expect(await approval(runtime, id)).toMatchObject({ external: true });
+  await decide(runtime, id, false);
+  expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool'))
+    .toMatchObject({ failed: true, text: expect.stringContaining('The user denied this action.') });
+  await runtime.routines.create(id, { name: 'Due', prompt: 'scheduled', schedule: onceIn(60_000) });
+  await runtime.close();
+  now.mockReturnValue(start + 60_000);
+  runtime = await open({ ...options, dataDir: roots[0] });
+  await approval(runtime, id);
+  expect((await runtime.routines.list(id))[0].lastRun).toMatchObject({ status: 'waiting' });
+  expect(sent).toEqual([]);
+  await decide(runtime, id, true);
+  await settled(runtime, id);
+  expect(sent).toEqual(['scheduled']);
+  await runtime.close();
+
+  runtime = await open({ ...options, dataDir: roots[0], delegationEnabled: true });
+  await runtime.submit(id, 'delegated', 'delegated');
+  const worker = await until(runtime, id, 'worker approval', state => state.delegations?.find(item => item.approvals?.length));
+  const [{ approval: request }] = worker.approvals!;
+  expect(request).toMatchObject({ external: true, arguments: JSON.stringify({ text: 'delegated' }, null, 2) });
+  expect(sent).toEqual(['scheduled']);
+  await runtime.approveWorkspace(worker.conversationId, request.taskId, true, request.park);
+  await settled(runtime, worker.conversationId);
+  expect(sent).toEqual(['scheduled', 'delegated']);
+}, 20_000);
+
+it('asks again when an external request waited while its server changed', async () => {
+  const { options } = externalTool();
+  let runtime = await open(options);
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'moved', 'moved');
+  await approval(runtime, id);
+  await runtime.close();
+  const moved = externalTool('server-b');
+  runtime = await open({ ...moved.options, dataDir: roots[0] });
+  const stale = await approval(runtime, id);
+  expect(stale).toMatchObject({ external: true, stale: true });
+  await runtime.approveWorkspace(id, stale.taskId, true, stale.park);
+  const fresh = await approval(runtime, id, request => !request.stale);
+  expect(moved.sent).toEqual([]);
+  await runtime.approveWorkspace(id, fresh.taskId, true, fresh.park);
+  await settled(runtime, id);
+  expect(moved.sent).toEqual(['moved']);
+}, 15_000);
+
 const routineToolNames = ['create_routine', 'list_routines', 'update_routine', 'pause_routine', 'delete_routine'];
 const morningRoutine: RoutineInput = {
   name: 'Morning Hacker News', prompt: 'Save a new note with the top 15 Hacker News stories from the preceding 24 hours.',
@@ -2574,7 +2704,7 @@ const routineScript: NonNullable<RuntimeOptions['mockResponse']> = ctx => {
 };
 async function routineCall(runtime: PilotRuntime, chat: string, name: string, args: unknown = {}) {
   await runtime.submit(chat, JSON.stringify({ name, args }), crypto.randomUUID());
-  const state = await settled(runtime, chat);
+  const state = await approved(runtime, chat);
   const result = state.messages.findLast(message => message.role === 'tool')!;
   expect(result).toBeDefined();
   return result;
@@ -2598,6 +2728,7 @@ it('adds tools after the first routine and delegation and keeps discoveries acro
   let runtime = await open(options);
   const { id } = await runtime.create();
   await runtime.submit(id, 'Start', 'start');
+  await decide(runtime, id, true);
   await until(runtime, id, 'worker completion', s => s.status === 'idle' && s.delegations?.[0].status === 'completed' ? true : undefined);
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
@@ -2637,7 +2768,69 @@ it('creates and manages routines from chat without a workspace or enabled extens
   expect(new Date(JSON.parse(resumed.text).nextRunAt).toISOString()).toMatch(/T02:30:00.000Z$/);
   expect(await routineCall(runtime, id, 'delete_routine', { id: saved.id, revision: 4 })).toMatchObject({ failed: false });
   expect(await runtime.routines.list(id)).toEqual([]);
-});
+}, 15_000);
+
+it('asks before a tool schedules, changes or resumes a prompt and shows the routine that it would save', async () => {
+  let runtime = await open({ mockResponse: routineScript });
+  const { id } = await runtime.create({ location: 'none' });
+  const call = async (name: string, args: unknown) => {
+    await runtime.submit(id, JSON.stringify({ name, args }), crypto.randomUUID());
+    return until(runtime, id, 'request or finished run', state => {
+      if (state.status !== 'running') return { result: state.messages.findLast(message => message.role === 'tool') };
+      const request = state.liveTools.find(tool => tool.approval)?.approval;
+      return request && { request };
+    });
+  };
+  const hidden = { ...morningRoutine, prompt: 'Report the news.\u200b\nThen stop.' };
+  // The chat has no workspace, so the card says what the run will have.
+  const workspaceName = 'No workspace';
+  expect((await call('create_routine', hidden)).request).toEqual({
+    taskId: expect.any(String), park: 1, external: true, arguments: expect.stringContaining('Report the news.\\u200b'), hiddenCharacters: true,
+    routine: { ...hidden, workspaceName, prompt: 'Report the news.\\u200b\nThen stop.' }
+  });
+  expect(await runtime.routines.list(id)).toEqual([]);
+  await decide(runtime, id, false);
+  await settled(runtime, id);
+  expect(await runtime.routines.list(id)).toEqual([]);
+
+  // The saved request survives a restart, and a decision saves exactly one routine.
+  await call('create_routine', morningRoutine);
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse: routineScript });
+  await decide(runtime, id, true);
+  await settled(runtime, id);
+  const [saved] = await runtime.routines.list(id);
+  expect(saved).toMatchObject({ ...morningRoutine, state: 'active', revision: 1 });
+
+  const change = (revision: number, input: object) => ({ id: saved.id, revision, ...input });
+  // Nothing new would run, so these stay free.
+  for (const [name, args] of [
+    ['create_routine', morningRoutine],
+    ['update_routine', change(1, { name: 'News', prompt: morningRoutine.prompt })],
+    ['pause_routine', change(2, { paused: true })]
+  ] as const) expect(await call(name, args)).toMatchObject({ result: { failed: false } });
+  // A paused routine keeps its prompt for later, so a new prompt needs a decision even now.
+  for (const [name, args, routine] of [
+    ['pause_routine', change(3, { paused: false }), { ...morningRoutine, name: 'News' }],
+    ['update_routine', change(3, { prompt: 'Something else.' }), { ...morningRoutine, name: 'News', prompt: 'Something else.' }],
+    ['update_routine', change(3, { schedule: { ...morningRoutine.schedule, expression: '* * * * *' } }),
+      { ...morningRoutine, name: 'News', schedule: { ...morningRoutine.schedule, expression: '* * * * *' } }]
+  ] as const) {
+    expect((await call(name, args)).request?.routine).toEqual({ ...routine, workspaceName });
+    await decide(runtime, id, false);
+    await settled(runtime, id);
+  }
+  expect(await runtime.routines.list(id)).toMatchObject([{ ...morningRoutine, name: 'News', state: 'paused', revision: 3 }]);
+  // A change that cannot work fails at once instead of after a decision.
+  expect(await call('update_routine', change(1, { prompt: 'Too late.' }))).toMatchObject({ result: { failed: true } });
+  // The owner's edit while a request waits wins over the approved copy.
+  await call('update_routine', change(3, { prompt: 'Outdated.' }));
+  await runtime.routines.edit(id, saved.id, { ...morningRoutine, prompt: 'Mine.' });
+  await decide(runtime, id, true);
+  expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: true });
+  expect(await runtime.routines.list(id)).toMatchObject([{ prompt: 'Mine.', revision: 4 }]);
+  expect(await call('delete_routine', change(4, {}))).toMatchObject({ result: { failed: false } });
+}, 20_000);
 
 it('adds routine tools to saved chats on their next message and supports one-off schedules', async () => {
   let runtime = await open();
@@ -2740,7 +2933,7 @@ it('offers manual scheduling when disabled and restores native scheduling on res
     return fauxAssistantMessage('Scheduled.');
   } });
   await runtime.resume(id, failed.resumableRunId!);
-  expect((await settled(runtime, id)).status).toBe('idle');
+  expect((await approved(runtime, id)).status).toBe('idle');
   expect(prompt).toContain('create_routine');
   expect(prompt).not.toContain('Routines → New routine');
   expect(await runtime.routines.listAll()).toMatchObject([{ conversationId: id, routines: [{ ...morningRoutine, state: 'active' }] }]);

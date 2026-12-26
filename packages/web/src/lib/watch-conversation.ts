@@ -71,8 +71,13 @@ const search = shape({
   id: string, status: oneOf('running', 'completed', 'failed', 'interrupted'), action: optional(string),
   query: optional(string), queries: optional(list(string)), url: optional(string), pattern: optional(string)
 });
+const routineReview = shape({
+  name: string, prompt: string, schedule: shape({ kind: oneOf('once', 'cron'), timezone: string, localTime: optional(string), expression: optional(string) }),
+  condition: optional(shape({ name: string, scope: optional(string) })), workspaceName: optional(string)
+});
 const approval = shape({
   taskId: string, location: optional(oneOf(...workspaceLocations, 'none')), workspaceName: optional(string),
+  external: optional(flag), routine: optional(routineReview),
   park: index, arguments: string, hiddenCharacters: optional(flag), stale: optional(flag)
 });
 const artifact = shape({ id: string, conversationId: string, title: string, revises: optional(string) });

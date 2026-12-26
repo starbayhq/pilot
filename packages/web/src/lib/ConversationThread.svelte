@@ -3,6 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import type { Delegation } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
+  import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
   import type { ChatWorkspace } from './chat-workspace.svelte';
@@ -58,10 +59,7 @@
   function focusApproval() {
     scrollToLatest();
     // The dialog that held the focused button is gone, so focus moves to the request.
-    const card = transcript.querySelector<HTMLElement>('section[aria-label="Workspace approval"]');
-    if (!card) return onmissing();
-    card.tabIndex = -1;
-    card.focus({ preventScroll: true });
+    if (!focusRequest(transcript)) onmissing();
   }
 
   type HistorySource = 'earlier' | 'gap' | 'link';

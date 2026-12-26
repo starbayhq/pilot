@@ -2,14 +2,15 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BACKGROUND_CONTEXT as context, type Context } from '@earendil-works/chord/context';
+import { copyJson } from '@earendil-works/chord/json';
 import {
   AgentDoc, LiveDoc, defineDoc, defineExtension, defineSignal, defineTask, defineTool, type Conversation, type ConversationHandle, type ConversationId, type Harness, type SubmissionId,
-  type TaskId, type TaskInspection, type ToolExecutionApi, type Tx
+  type TaskId, type TaskInspection, type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
-import { bool, lit, num, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { bool, lit, num, obj, oneOf, opt, str, union, type Static } from '@earendil-works/pi-schema';
 import {
   workspaceName, messageLimit, requiresInteractiveSession, sameRoutineCondition, sameSchedule, serviceNamePattern, timeLimitError,
-  type Routine, type RoutineCheck, type RoutineCondition, type RoutineGroup, type RoutineInput, type RoutineRun
+  type Routine, type RoutineCheck, type RoutineCondition, type RoutineGroup, type RoutineInput, type RoutineReview, type RoutineRun
 } from './contracts.ts';
 import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { readAssistant } from './message-delivery.ts';
@@ -18,7 +19,7 @@ import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
 import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
 import { Chat, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { topLevelPages } from './view.ts';
-import { waitingForUser } from './workspace-approval.ts';
+import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 
 type StoredRoutine = Omit<Routine, 'lastRun'> & {
   workspace?: WorkspacePin;
@@ -315,8 +316,8 @@ export function createRoutines(options: {
     if (at === undefined) delete state.alarm;
     else state.alarm = { id: await arm(tx, conversationId, at), at };
   }
-  async function changeIn(tx: Tx, id: ConversationId, apply: Change, fromTool = false, expectedModel?: string) {
-    const state = await tx.doc(Routines, id);
+  /** Apply a change to the chat's routines, or to a copy that shows its result without saving it. */
+  async function applyTo(state: RoutineState, tx: Tx, id: ConversationId, apply: Change, fromTool: boolean, expectedModel?: string) {
     const chat = await tx.doc(Chat, id);
     const count = state.items.length;
     const item = apply(state, chat.archived, fromTool && chat.routineWorkspace ? chat.routineWorkspace : chat, fromTool);
@@ -325,8 +326,14 @@ export function createRoutines(options: {
       const agent = await tx.doc(AgentDoc, id);
       if (state.items.length > count) selectedModel(agent, expectedModel);
       if (requiresInteractiveSession(agent.model?.provider)) throw new RuntimeError(409, 'Choose another model to schedule prompts.');
-      if (!count) revealControls(agent, controls);
     }
+    return item;
+  }
+  async function changeIn(tx: Tx, id: ConversationId, apply: Change, fromTool = false, expectedModel?: string) {
+    const state = await tx.doc(Routines, id);
+    const count = state.items.length;
+    const item = await applyTo(state, tx, id, apply, fromTool, expectedModel);
+    if (!count && item?.state === 'active') revealControls(await tx.doc(AgentDoc, id), controls);
     const result = item && await present(tx, id, item);
     await rearm(tx, id, state);
     return result;
@@ -424,15 +431,46 @@ export function createRoutines(options: {
       return output(receipt.text);
     }, ctx);
   }
+  /** What a tool call would schedule, for the user to approve. Undefined when it adds or changes no prompt that will run. */
+  async function review(api: ToolExecutionApi, ctx: Context, apply: Change): Promise<RoutineReview | undefined> {
+    await requireToolChat(api, ctx);
+    // Opening the document would create it in a chat without routines.
+    const exists = await api.snapshot(Routines, api.conversationId, ctx) !== undefined;
+    return api.commit(async tx => {
+      await authorize(tx, api.conversationId);
+      const receipt = await tx.doc(ToolResult, api.taskId);
+      if (receipt.text !== undefined) return;
+      const saved = exists ? (await tx.doc(Routines, api.conversationId)).items : [];
+      const item = await applyTo({ items: saved.map(item => copyJson(item) as StoredRoutine) }, tx, api.conversationId, apply, true);
+      const before = item && saved.find(({ id }) => id === item.id);
+      if (!item || (before && before.prompt === item.prompt && sameSchedule(before.schedule, item.schedule)
+          && sameRoutineCondition(before.condition, item.condition) && (before.state === 'active' || item.state !== 'active'))) {
+        // Save the result of reusing a routine with the decision not to ask. If the owner pauses or removes that routine
+        // before the call runs, the call must not add another one. Every other change names a revision.
+        if (item && before?.revision === item.revision) receipt.text = JSON.stringify(toolRoutine(await present(tx, api.conversationId, item)));
+        return;
+      }
+      const { name, prompt, schedule, condition, workspace } = item;
+      return { name, prompt, schedule, ...(condition && { condition }),
+        ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }) };
+    }, ctx);
+  }
+  // A scheduled prompt runs later with nobody watching, so text that steers the model must not be able to add one.
+  function schedulingTool<T extends object>(tool: Omit<ToolRegistration<T>, 'execute'>, change: (args: Static<T>) => Change): GuardedTool {
+    return {
+      ...defineTool({ ...tool, execute: (args, api, ctx) => mutate(api, ctx, change(args)) } as ToolRegistration<T>),
+      approval: { scope: 'pilot.routines', review: (args, api, ctx) => review(api, ctx, change(args)) }
+    };
+  }
   const updateParameters: typeof withCondition = options.checkService ? withCondition : obj(patchFields);
   const extension = defineExtension({ name: 'pilot.routines', tasks: [Alarm, Notify.task], tools: [
-    defineTool({ name: 'create_routine', replay: 'safe', callers: ['model'],
+    schedulingTool({ name: 'create_routine', replay: 'safe', callers: ['model'],
       // Update always has create alongside it. Describe the shared formats once and validate both calls in full.
-      description: 'Schedule a self-contained prompt in this chat even with the browser closed. Runs with the current model in the workspace selected now. Switching workspaces resets automatic approvals. Reuses an identical active routine in this workspace revision. Confirm only on success using nextRunLocal.'
+      description: 'Schedule a self-contained prompt in this chat even with the browser closed. The user approves its schedule and prompt first. Runs with the current model in the workspace selected now. Switching workspaces resets automatic approvals. Reuses an identical active routine in this workspace revision. Confirm only on success using nextRunLocal.'
         + ' Use an IANA timezone (e.g. Asia/Kolkata). For once, set a future unambiguous localTime (YYYY-MM-DDTHH:mm, no offset). For cron, use five numeric fields (minute hour day-of-month month day-of-week, e.g. 0 7 * * * for 7 AM daily).'
         + (options.checkService ? ' Service conditions require cron. Watch a host systemd service or launchd label (default scope system). Run on active/inactive changes after the first stable check.' : ''),
-      parameters: options.checkService ? obj({ ...definitionFields, condition: opt(serviceCondition) }) : obj(definitionFields),
-      execute: (input, api, ctx) => mutate(api, ctx, createChange(input)) }),
+      parameters: options.checkService ? obj({ ...definitionFields, condition: opt(serviceCondition) }) : obj(definitionFields) },
+    input => createChange(input)),
     defineTool({ name: 'list_routines', replay: 'safe', callers: ['model'],
       description: 'List routines in this chat. For a full prompt pass readPrompt with id and revision. Pass next back as arguments to continue either result.',
       parameters: obj({ after: opt(reference.id), readPrompt: opt(obj({
@@ -461,18 +499,18 @@ export function createRoutines(options: {
           return output(JSON.stringify({ routines: page.map(toolRoutine), next }));
         }, ctx);
       } }),
-    defineTool({ name: 'update_routine', replay: 'safe', callers: ['model'],
-      description: 'Use id and revision from list_routines. Send only changes in create_routine format. Never copy promptPreview into prompt. Paused stays paused.'
+    schedulingTool({ name: 'update_routine', replay: 'safe', callers: ['model'],
+      description: 'Use id and revision from list_routines. Send only changes in create_routine format. The user approves a new prompt or schedule. Never copy promptPreview into prompt. Paused stays paused.'
         + (options.checkService ? ' Set condition to false to remove the service check.' : ''),
-      parameters: updateParameters,
-      execute: ({ id, revision, condition, ...changes }, api, ctx) => mutate(api, ctx, editChange(id, revision, current => {
-        if (condition === undefined && !Object.keys(changes).length) throw new RuntimeError(400, 'Specify a routine change.');
-        return { ...current, ...changes, condition: condition === false ? undefined : condition ?? current.condition };
-      })) }),
-    defineTool({ name: 'pause_routine', replay: 'safe', callers: ['model'],
-      description: 'Set true to pause or false to resume at the next occurrence. Reschedule expired one-offs with update_routine.',
-      parameters: obj({ ...reference, paused: bool() }),
-      execute: ({ id, revision, paused }, api, ctx) => mutate(api, ctx, pauseChange(id, paused, revision)) }),
+      parameters: updateParameters },
+    ({ id, revision, condition, ...changes }) => editChange(id, revision, current => {
+      if (condition === undefined && !Object.keys(changes).length) throw new RuntimeError(400, 'Specify a routine change.');
+      return { ...current, ...changes, condition: condition === false ? undefined : condition ?? current.condition };
+    })),
+    schedulingTool({ name: 'pause_routine', replay: 'safe', callers: ['model'],
+      description: 'Set true to pause or false to resume at the next occurrence. The user approves a resume. Reschedule expired one-offs with update_routine.',
+      parameters: obj({ ...reference, paused: bool() }) },
+    ({ id, revision, paused }) => pauseChange(id, paused, revision)),
     defineTool({ name: 'delete_routine', replay: 'safe', callers: ['model'],
       description: 'Delete on user request. Stops future runs only.',
       parameters: obj(reference), execute: ({ id, revision }, api, ctx) => mutate(api, ctx, removeChange(id, revision), id) })

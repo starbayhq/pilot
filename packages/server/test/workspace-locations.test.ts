@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ConversationSnapshot, PilotRuntime, WorkspaceLocation } from '@starbayhq/pilot-core';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { workspaceTools, type WorkspaceConfig } from './fixtures/workspace.ts';
@@ -111,6 +111,64 @@ localTest('enables local execution through Settings, revokes outstanding approva
   await runtime.close();
   await open();
   expect(await runtime.create({})).toMatchObject({ location: 'local', project: 'pilot-scratch' });
+}, 60_000);
+
+localTest('returns the output of a command whose detached process keeps its output open', async () => {
+  await open();
+  expect((await save(['local'], 'local')).status).toBe(200);
+  const { id } = await runtime.create({ yolo: true });
+  const command = `"${process.execPath}" -e 'const child = require("child_process").spawn("sleep", ["60"], { detached: true, stdio: "inherit" }); console.log(child.pid); child.unref()'`;
+  const output = await run(id, 'bash', { command, timeout: 10 });
+  const pid = Number(output.match(/\d+/)?.[0]);
+  onTestFinished(() => { process.kill(pid, 'SIGKILL'); });
+  expect(pid).toBeGreaterThan(1);
+  expect((await runtime.get(id)).status).toBe('idle');
+}, 30_000);
+
+localTest('refuses an approved write when its file changed or appeared while the request waited, also across a restart', async () => {
+  await open();
+  await save(['local'], 'local');
+  const { id } = await runtime.create({ location: 'local', project: 'app' });
+  const project = join(dataDir, 'projects', 'app');
+  const draft = join(project, 'draft.txt'), added = join(project, 'new', 'notes.txt');
+  const write = (path: string) => start(id, 'write', { path, content: 'from the model' });
+  async function approve() {
+    const { taskId, park } = await approval(id);
+    await runtime.approveWorkspace(id, taskId, true, park);
+    return (await settled(id)).messages.findLast(msg => msg.role === 'tool')!;
+  }
+  const refused = { failed: true, text: expect.stringContaining('changed while the write waited for approval') };
+
+  await writeFile(draft, 'first');
+  await write('draft.txt');
+  await approval(id);
+  await writeFile(draft, 'owner');
+  expect(await approve()).toMatchObject(refused);
+  expect(await readFile(draft, 'utf8')).toBe('owner');
+
+  await write('new/notes.txt');
+  await approval(id);
+  await runtime.close();
+  await mkdir(join(project, 'new'));
+  await writeFile(added, 'owner');
+  await open();
+  expect(await approve()).toMatchObject(refused);
+  expect(await readFile(added, 'utf8')).toBe('owner');
+
+  // Nothing else changed the file, so the approved write runs, also after a restart.
+  await write('draft.txt');
+  await approval(id);
+  await runtime.close();
+  await open();
+  expect(await approve()).toMatchObject({ failed: false });
+  await rm(join(project, 'new'), { recursive: true });
+  await write('new/notes.txt');
+  expect(await approve()).toMatchObject({ failed: false });
+  for (const file of [draft, added]) expect(await readFile(file, 'utf8')).toBe('from the model');
+
+  // A write that can never work fails without a request.
+  await symlink(draft, join(project, 'link.txt'));
+  await run(id, 'write', { path: 'link.txt', content: 'from the model' }, { failed: true });
 }, 60_000);
 
 localTest('persists the YOLO default and applies it only when creating eligible chats', async () => {

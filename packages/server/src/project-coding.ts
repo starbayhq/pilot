@@ -1,17 +1,19 @@
 import { isUtf8 } from 'node:buffer';
 import { posix } from 'node:path';
 import type { Context } from '@earendil-works/chord/context';
+import type { JsonValue } from '@earendil-works/chord/json';
 import { defineExtension, defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable';
 import { FileError, ok, startsWithBom, type BinaryReader, type ExecutionEnv } from '@earendil-works/pi-durable/env';
 import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from '@earendil-works/pi-durable/tools';
 import { obj, opt, str } from '@earendil-works/pi-schema';
+import { requestedFile } from '@starbayhq/pilot-core';
 import { artifactId, publishProjectFile } from '@starbayhq/pilot-core/web-artifacts';
 import { projectCodingName } from './extension-names.ts';
 import { images } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
-type Change = { edits: EditToolInput['edits'] } | { content: string };
+type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true };
 type Workspace = {
   root?(ctx: Context): string;
   file(path: string, ctx: Context, change?: Change): Promise<{ stdout: string; stderr: string }>;
@@ -98,7 +100,7 @@ export function projectCoding({ file, root }: Workspace) {
     } });
     return execute(args, Object.create(api, { env: { value: env } }) as ToolExecutionApi, ctx);
   }
-  return defineExtension({
+  const extension = defineExtension({
     name: projectCodingName,
     tools: [defineTool({
       ...reader,
@@ -117,7 +119,8 @@ export function projectCoding({ file, root }: Workspace) {
       async execute({ path, content }, _api, ctx) {
         if (!content.isWellFormed() || content.includes('\0')) throw new Error('Use UTF-8 text without NUL.');
         if (Buffer.byteLength(content) > 512 * 1024) throw new Error('The file exceeds the 512 KiB write limit. Use bash for larger files.');
-        await request(path, ctx, { content });
+        const expected = ctx.value(requestedFile);
+        await request(path, ctx, { content, ...(expected !== undefined && { expected }) });
         return { output: [{ type: 'text', text: 'Successfully wrote to ' + path }] };
       }
     }), defineTool({
@@ -131,4 +134,5 @@ export function projectCoding({ file, root }: Workspace) {
       }
     })]
   });
+  return { ...extension, async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; } };
 }

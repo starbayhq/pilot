@@ -4,9 +4,11 @@ import { validateMcpServerConfig, type McpHttpServerConfig } from '@earendil-wor
 export type McpServer = Pick<McpHttpServerConfig, 'url' | 'headers' | 'timeout' | 'protocol'> & {
   name: string;
   exposure?: 'direct';
+  /** The operator lets this server's tools change data without asking the user. */
+  approval?: 'never';
 };
 
-const fields = new Set(['url', 'type', 'headers', 'timeout', 'protocol', 'enabled', 'description', 'exposure']);
+const fields = new Set(['url', 'type', 'headers', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval']);
 const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
   'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'
@@ -40,6 +42,9 @@ export async function loadMcpConfig(path: string, names: readonly string[]): Pro
         || (entry.exposure !== undefined && entry.exposure !== 'direct') || 'toolExposure' in entry) {
       throw invalid('Omit exposure for automatic tool loading or set it to "direct" on the server entry.');
     }
+    if (entry.approval !== undefined && entry.approval !== 'never') {
+      throw invalid('Omit approval to ask before tools that are not declared read-only, or set it to "never".');
+    }
     if ('oauth' in entry || 'command' in entry || (entry.type !== undefined && entry.type !== 'http' && entry.type !== 'streamable-http')) {
       throw invalid('Use a Streamable HTTP URL with optional static headers.');
     }
@@ -70,7 +75,7 @@ export async function loadMcpConfig(path: string, names: readonly string[]): Pro
       return [key, expanded] as const;
     });
     return [{
-      name, url, ...(entry.exposure && { exposure: entry.exposure }), ...(headers && { headers: Object.fromEntries(expandedHeaders) }),
+      name, url, ...(entry.exposure && { exposure: entry.exposure }), ...(entry.approval && { approval: entry.approval }), ...(headers && { headers: Object.fromEntries(expandedHeaders) }),
       ...(timeout !== undefined && { timeout }), ...(protocol !== undefined && { protocol })
     }];
   });

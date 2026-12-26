@@ -44,13 +44,14 @@ interface Request {
   };
 }
 
-export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content }: {
+export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, annotations = { readOnlyHint: true } }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
   responseDelay?: (method: string) => number;
   description?: string;
   content?: object[];
+  annotations?: object;
 } = {}) {
   const requests: { id?: Request['id']; path?: string; method: string; authorization?: string; language?: string | string[] }[] = [];
   const calls: ToolCall[] = [];
@@ -131,6 +132,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
         return reply({ result: { tools: [{
           name: remoteTool,
           description,
+          annotations,
           inputSchema: {
             type: 'object',
             properties: { topic: { type: 'string', ...(stateless && { 'x-mcp-header': 'Topic' }) } },

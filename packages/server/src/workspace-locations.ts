@@ -97,7 +97,8 @@ export async function loadWorkspaceLocations(config: Config) {
       for (const ext of [shell, coding]) {
         if (names.includes(ext.name)) for (const tool of ext.tools ?? []) tools.set(tool.name, tool);
       }
-      return { binding: { ...binding, toolNames: [...tools.keys()] }, tools, lifetime };
+      return { binding: { ...binding, toolNames: [...tools.keys()],
+        fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime };
     } catch (error) {
       lifetime.abort();
       const message = error instanceof Error ? error.message : String(error);
