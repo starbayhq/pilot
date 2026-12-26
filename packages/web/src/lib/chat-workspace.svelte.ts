@@ -12,7 +12,12 @@ import { workspaceSettingsKey } from './workspace-choice';
 type MessageTarget = { messageId: string; top?: number };
 type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
-export type ChatMark = 'approval' | 'question' | 'running' | 'new';
+export type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
+const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
+type ReadMark = { id: string; messageId: string };
+
+/** Pi numbers entries across all chats, so a later message always has a larger number. */
+const entryOf = (messageId: string) => parseInt(messageId, 10);
 type Preview = { text: string; files: string[]; previousUser?: string; messageId?: string };
 
 function delegationNotice(child: Delegation) {
@@ -34,6 +39,8 @@ class ActiveConversation {
   busy = $state(false);
   current = $derived(this.transcript.snapshot);
   running = $derived(this.current?.status === 'running');
+  /** This stream showed a run or new messages that nobody has reported as read. */
+  replied = false;
   archived = $derived(!!this.current?.archived);
   latestUser = $derived(this.current?.messages.findLast(item => item.role === 'user')?.id);
   // Text-only deltas retain both arrays, so they need no new approval announcement.
@@ -57,7 +64,7 @@ class ActiveConversation {
   reached(messageId: string) {
     // Entry IDs increase even if a busy run pushes the input out of the latest page.
     const tail = this.current?.messages.at(-1);
-    return tail && Number(tail.id.split('.')[0]) >= Number(messageId.split('.')[0]);
+    return tail && entryOf(tail.id) >= entryOf(messageId);
   }
 
   close() {
@@ -96,11 +103,21 @@ export class ChatWorkspace {
   // The activity poll marks chats that are not open. The open chat follows its own stream, which a hidden tab closes.
   #marks = new SvelteMap<string, ChatMark>();
   #polled = $state(false);
-  #running = new Set<string>();
+  // The server knows which results the owner has seen on any device. Each poll replaces the list.
+  #unread = $state.raw<ReadonlyMap<string, { messageId: string; mark: ChatMark }>>(new Map());
+  // The last entry reported as read per chat. A poll that left before the report still lists it.
+  #read = new Map<string, number>();
   #places = new Map<string, MessageTarget>();
-  waiting = $derived.by(() => {
-    const ids = new Set([this.active.id, ...this.#marks.keys()]);
-    return [...ids].filter(id => ['approval', 'question'].includes(this.mark(id)!)).length;
+  hasUnread = $derived(this.#unread.size > 0);
+  /** The chats that need the owner, most urgent first and then by the newest result. */
+  attention = $derived.by(() => {
+    const found: { row: ConversationSummary; rank: number }[] = [];
+    for (const id of new Set([...this.#marks.keys(), ...this.#unread.keys(), this.active.id])) {
+      const row = this.byId.get(id), mark = this.mark(id);
+      const rank = mark ? attentionOrder.indexOf(mark) : -1;
+      if (row && rank >= 0) found.push({ row, rank });
+    }
+    return found.sort((a, b) => a.rank - b.rank).map(item => item.row);
   });
   search = $state('');
   searchRevision = $state(0);
@@ -147,35 +164,54 @@ export class ChatWorkspace {
   }
 
   mark(id: string) {
-    return id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
+    const mark = id === this.active.id && this.active.current && !this.#polled ? this.active.mark : this.#marks.get(id);
+    return mark ?? this.#unread.get(id)?.mark;
   }
-  updateActivity({ waiting, asking, running }: ConversationActivity) {
+  updateActivity({ waiting, asking, running, unread }: ConversationActivity) {
     this.#polled = document.hidden;
     const marks = new Map<string, ChatMark>();
-    const live = new Set(running.map(row => row.id));
-    for (const [id, mark] of this.#marks) if (mark === 'new') marks.set(id, mark);
-    for (const id of this.#running) if (!live.has(id) && id !== this.active.id) marks.set(id, 'new');
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
       for (const row of rows) {
         marks.set(row.id, mark);
         if (!this.byId.has(row.id)) this.remember(row);
       }
     }
-    this.#running = live;
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
+    const results = unread.filter(row => entryOf(row.messageId) > (this.#read.get(row.id) ?? 0));
+    for (const row of results) if (!this.byId.has(row.id)) this.remember(row);
+    this.#unread = new Map(results.map(({ id, messageId, failed }) => [id, { messageId, mark: failed ? 'failed' : 'new' }]));
+  }
+
+  /** The end of the open chat is on screen. Report a result that ends there as read, so every device drops its mark. */
+  seen(messageId: string) {
+    const { active } = this;
+    const result = this.#unread.get(active.id);
+    if (!active.replied && !(result && active.reached(result.messageId))) return;
+    active.replied = false;
+    // Without a connection, the next poll lists the result again.
+    void this.#markRead([{ id: active.id, messageId }]).catch(() => {});
+  }
+  markAllRead() {
+    return this.#markRead([...this.#unread].map(([id, { messageId }]) => ({ id, messageId }))).catch(this.report);
+  }
+  async #markRead(chats: ReadMark[]) {
+    for (const { id, messageId } of chats) this.#read.set(id, entryOf(messageId));
+    this.#unread = new Map([...this.#unread].filter(([id, { messageId }]) => entryOf(messageId) > (this.#read.get(id) ?? 0)));
+    try { await api('conversations/read', 'POST', { chats }); }
+    catch (cause) {
+      for (const { id, messageId } of chats) if (this.#read.get(id) === entryOf(messageId)) this.#read.delete(id);
+      throw cause;
+    }
   }
 
   #reset(id = '') {
-    const { current, id: previous, mark, running } = this.active;
+    const { current, id: previous, mark } = this.active;
+    // The stream can know more than the last poll.
     if (current) {
       if (mark) this.#marks.set(previous, mark);
       else this.#marks.delete(previous);
-      // The stream can know more than the last poll. A reply that ends before the next one is still new.
-      if (running) this.#running.add(previous);
-      else this.#running.delete(previous);
     }
-    if (this.#marks.get(id) === 'new') this.#marks.delete(id);
     const place = this.active.place?.();
     if (place) this.#places.set(previous, place);
     else this.#places.delete(previous);
@@ -190,7 +226,8 @@ export class ChatWorkspace {
     this.runtime.invalidate(true);
     this.rows = [];
     this.#marks.clear();
-    this.#running.clear();
+    this.#unread = new Map();
+    this.#read.clear();
     this.#places.clear();
     this.search = '';
     this.#outbox.clear();
@@ -268,6 +305,7 @@ export class ChatWorkspace {
     const chat = this.active;
     const apply = (snapshot: ConversationSnapshot) => {
       this.#polled = false;
+      if (snapshot.status === 'running' || (chat.current && chat.current.messages.at(-1)?.id !== snapshot.messages.at(-1)?.id)) chat.replied = true;
       chat.transcript.apply(snapshot, !chat.follow);
       if (chat.accepted?.messageId && chat.reached(chat.accepted.messageId)) chat.accepted = undefined;
       // An updated stream can retire a form before the answer POST returns.

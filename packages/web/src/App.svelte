@@ -58,6 +58,8 @@
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
   let currentTitle = $derived(current?.title);
   let hasConversation = $derived(!!current);
+  // Phones show the list only in the drawer, so its button points out the chats behind it.
+  let elsewhere = $derived(workspace.attention.filter(row => row.id !== selected).length);
   let drawer = $state(false);
   let visibility = $state<DocumentVisibilityState>();
   let sidebarWidth = $state(260);
@@ -294,7 +296,7 @@
   const selection = document.getSelection();
   if (selection && event.target.contains(selection.anchorNode)) selection.removeAllRanges();
 }} />
-<svelte:head><title>{workspace.waiting ? `(${workspace.waiting}) ` : ''}{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
+<svelte:head><title>{workspace.attention.length ? `(${workspace.attention.length}) ` : ''}{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
 
 {#if stage === 'locked'}
   {#await loadAccess() then Access}
@@ -317,7 +319,10 @@
     </Sidebar>
     <main class={['work', { untitled: !selected, 'new-conversation': !selected && !preview }]} inert={drawer}>
       <header data-pilot-region="header">
-        <button class="menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={drawer} bind:this={menuButton} onclick={() => setDrawer(true)}><Icon name="menu" /></button>
+        <button class="menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={drawer} bind:this={menuButton}
+          aria-describedby={elsewhere ? 'menu-attention' : undefined} onclick={() => setDrawer(true)}><Icon name="menu" />
+          {#if elsewhere}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 other chat needs' : elsewhere + ' other chats need'} attention</span></span>{/if}
+        </button>
         {#if title !== undefined}
           <form class="rename" onsubmit={(e) => { e.preventDefault(); void finishRename(true); }}>
             <input aria-label="Conversation title" maxlength="160" required bind:this={titleInput} bind:value={title} readonly={busy}/>
@@ -332,7 +337,7 @@
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} onmissing={() => heading?.focus({ preventScroll: true })}>
+        <ConversationThread bind:this={thread} {workspace} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome">
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />

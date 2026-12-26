@@ -24,7 +24,9 @@ New web chats start with the first line of your message or an attachment name. A
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
-The sidebar marks chats that **need approval**, **have a question** for you or have a **new reply**. A dot marks a chat that is still working. The number in the browser tab’s title counts the chats waiting for an approval or an answer.
+**Needs attention** at the top of the sidebar gathers what happened while you were away: chats that **need approval**, **have a question** for you, **failed** or have a **new reply**, including replies to routines. The number in the browser tab’s title counts them, and on a phone a dot on the menu button points them out. A dot beside a chat’s title marks one that is still working.
+
+Pilot keeps this list on the server, so it is the same on every device. A reply counts as read once its end has been on your screen. One that arrives in a background tab, or below the part of the chat you are reading, stays in the list. Choose **Mark all read** to clear the replies and failures without opening them. Approvals and questions stay until you deal with them. Replies you get in Telegram and replies you stop yourself never enter the list.
 
 When two chats share a title, a short date or time appears beside each one. Hover over the title, focus the link with the keyboard or open **Chat options** to see the full creation time.
 
@@ -76,9 +78,9 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 - **Schedule a message** by typing in an existing chat and selecting the calendar beside Send. Edit the suggested name and pick a date and time. Only text is scheduled. If you attach files, the original draft stays in the composer. The quick switcher also offers **Schedule message**. Enter `/schedule` for a blank prompt.
 - **Repeat a prompt** daily, on weekdays or with five-field cron. Open **Chat options → Routines → New routine** or enter `/routines`. Choose **Weekly** to pick one or more days. Check the timezone and expand **More runs** to see upcoming dates.
+- **Try a routine** with **Run now** in its chat’s routines. Pilot sends the prompt at once and leaves the schedule as it is.
 - **Find a result** under **Routines** in the sidebar, including for archived chats. Select **View in chat** to jump to the reply, **Open chat** to review a pending approval, or the chat title to manage its schedules.
 
-- **Try a routine** with **Run now** in its chat’s routines. Pilot sends the prompt at once and leaves the schedule as it is.
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
 Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed.

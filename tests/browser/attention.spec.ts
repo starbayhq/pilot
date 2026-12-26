@@ -1,0 +1,201 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { Context } from '@earendil-works/pi-ai';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
+import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
+import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
+import { openWorkspace, send } from './actions.ts';
+
+type Host = Parameters<Parameters<typeof withBrowserHost>[1]>[0];
+const asked = (ctx: Context) => contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
+const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join('\n\n');
+
+async function reply(ctx: Context) {
+  const text = asked(ctx);
+  if (text.endsWith('Ask')) {
+    return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' });
+  }
+  if (text.endsWith('Fail')) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+  return fauxAssistantMessage(text.endsWith('Long') ? long : 'All done.');
+}
+
+// What another device does, over the same API.
+function device(page: Page, { url }: Host) {
+  const headers = { Origin: new URL(url).origin };
+  const activity = async (): Promise<ConversationActivity> => (await page.request.get(url + 'api/v1/conversations/activity')).json();
+  return {
+    activity,
+    async start(title: string, text: string) {
+      const created = await page.request.post(url + 'api/v1/conversations', { headers, data: { title } });
+      const { id } = await created.json();
+      await this.say(id, text);
+      return id as string;
+    },
+    async say(id: string, text: string) {
+      await expect(await page.request.post(url + 'api/v1/conversations/' + id + '/messages',
+        { headers, data: { text, requestId: crypto.randomUUID(), allowQuestions: true } })).toBeOK();
+      await expect.poll(async () => (await activity()).running.length).toBe(0);
+    }
+  };
+}
+async function setVisibility(page: Page, state: DocumentVisibilityState) {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+/** Returning to the page asks for the activity at once. */
+async function refresh(page: Page) {
+  await setVisibility(page, 'hidden');
+  await setVisibility(page, 'visible');
+}
+const openList = async (page: Page, isMobile: boolean) => {
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+};
+const list = (page: Page) => page.getByRole('navigation', { name: 'Conversations' });
+/** The list as text: its headings, and each chat with its mark. */
+const outline = (page: Page) => list(page).locator('h2, .chat-row > a').evaluateAll(items => items.map(item =>
+  item.tagName === 'H2' ? '# ' + item.textContent : [...item.querySelectorAll('.nav-title, .nav-mark')].map(part => part.textContent).join(': ')));
+
+test('gathers what happened while the owner was away, and clears it on every device once read', async ({ page, browser, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openWorkspace(page, host);
+    await expect(page).toHaveTitle(/^Starbay Pilot/);
+    const other = device(page, host);
+    // Nothing here saw these chats run.
+    await page.route('**/conversations/activity', route => route.abort());
+    await other.start('Quiet', 'Hello');
+    const { unread: [quiet] } = await other.activity();
+    await page.request.post(host.url + 'api/v1/conversations/read',
+      { headers: { Origin: new URL(host.url).origin }, data: { chats: [{ id: quiet.id, messageId: quiet.messageId }] } });
+    await other.start('Report', 'Work');
+    await other.start('Broken', 'Fail');
+    await other.start('Plan', 'Ask');
+    await other.start('Notes', 'Work');
+    await page.unroute('**/conversations/activity');
+    await page.goto(host.url);
+    const badge = page.getByRole('button', { name: 'Open navigation' });
+    if (isMobile) await expect(badge).toHaveAccessibleDescription('3 other chats need attention');
+    await openList(page, isMobile);
+    // The page opened the latest chat, whose reply is now on screen.
+    const away = ['# Needs attention', 'Plan: Has a question', 'Broken: Reply failed', 'Report: New reply', '# Today', 'Notes', 'Quiet'];
+    await expect.poll(() => outline(page)).toEqual(away);
+    await expect(page).toHaveTitle('(3) Notes · Pilot');
+
+    // The second device is a desktop, also when the first is a phone.
+    const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false });
+    const second = await context.newPage();
+    await openWorkspace(second, host);
+    await expect.poll(() => outline(second)).toEqual(away);
+
+    await list(page).getByRole('link', { name: /^Report/ }).click();
+    await expect(page.getByText('All done.', { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle('(2) Report · Pilot');
+    await openList(page, isMobile);
+    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', 'Broken: Reply failed', '# Today', 'Notes', 'Report', 'Quiet']);
+    await expect.poll(async () => { await refresh(second); return outline(second); }).toEqual(await outline(page));
+
+    // A failure is read once it was on screen. A question stays until it has an answer.
+    for (const name of [/^Broken/, /^Plan/, /^Quiet/]) {
+      await list(second).getByRole('link', { name }).click();
+      await expect(second.locator('.thread')).toBeVisible();
+      await expect(second.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect.poll(async () => (await other.activity()).unread.length).toBe(name.source === '^Broken' ? 1 : 0);
+    }
+    await expect.poll(async () => { await refresh(page); return outline(page); })
+      .toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Notes', 'Broken', 'Report', 'Quiet']);
+    await context.close();
+  });
+});
+
+test('keeps a reply unread until its end was on screen', async ({ page, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openWorkspace(page, host);
+    await send(page, 'Long');
+    await expect(page.getByText('Line 80', { exact: true })).toBeInViewport();
+    const other = device(page, host);
+    const unread = async () => (await other.activity()).unread.length;
+    await expect.poll(unread).toBe(0);
+    const [{ id }] = await (await page.request.get(host.url + 'api/v1/conversations')).json();
+
+    // The reader is further up, so the next reply is out of sight.
+    const transcript = page.locator('[data-pilot-region="transcript"]');
+    await transcript.evaluate(element => { element.scrollTop = 0; });
+    await expect(page.getByRole('button', { name: 'Latest message' })).toBeVisible();
+    await other.say(id, 'Work');
+    await expect(page.getByText('All done.', { exact: true })).toBeAttached();
+    expect(await unread()).toBe(1);
+    await page.getByRole('button', { name: 'Latest message' }).click();
+    await expect.poll(unread).toBe(0);
+
+    // The same goes for a tab in the background and for a panel over the chat.
+    await setVisibility(page, 'hidden');
+    await other.say(id, 'Work');
+    expect(await unread()).toBe(1);
+    await page.keyboard.press('Control+K');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await setVisibility(page, 'visible');
+    await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
+    expect(await unread()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(unread).toBe(0);
+    await openList(page, isMobile);
+    await expect.poll(() => outline(page)).toEqual(['# Today', 'Long']);
+  });
+});
+
+test('marks everything as read at once, and lists it again if that fails', async ({ page, isMobile }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openWorkspace(page, host);
+    const other = device(page, host);
+    await other.start('Report', 'Work');
+    await other.start('Broken', 'Fail');
+    await other.start('Plan', 'Ask');
+    await openList(page, isMobile);
+    await refresh(page);
+    const button = list(page).getByRole('button', { name: 'Mark all read' });
+    await page.route('**/conversations/read', route => route.abort());
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await expect(page.getByText('Could not reach Pilot.')).toBeAttached();
+    await refresh(page);
+    await expect(button).toBeVisible();
+    await page.unroute('**/conversations/read');
+    if (isMobile) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await button.press('Enter');
+    await expect(list(page).getByRole('link', { name: /^Plan/ })).toBeFocused();
+    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Broken', 'Report']);
+    await expect.poll(async () => (await other.activity()).unread.length).toBe(0);
+    await refresh(page);
+    await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', '# Today', 'Broken', 'Report']);
+  });
+});
+
+test('runs a routine now from its list', async ({ page, isMobile }) => {
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Two trains are late.'); } }, async host => {
+    try {
+      await openWorkspace(page, host);
+      const headers = { Origin: new URL(host.url).origin };
+      const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Trains' } })).json();
+      await expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`, { headers, data: {
+        name: 'Morning', prompt: 'Check the trains.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } } })).toBeOK();
+      await page.goto(host.url + 'chats/' + id);
+      await openList(page, isMobile);
+      await page.getByRole('button', { name: 'All routines', exact: true }).click();
+      await page.getByRole('button', { name: 'Manage routines in Trains' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Routines', exact: true });
+      const run = dialog.getByRole('button', { name: 'Run now' });
+      await run.press('Enter');
+      await expect(dialog).toContainText(/Last run .* running/);
+      await expect(run).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Edit' })).toBeFocused();
+      release.resolve();
+      await expect(dialog).toContainText(/Last run .* completed/);
+      await expect(run).toBeEnabled();
+      await dialog.getByRole('button', { name: 'View in chat' }).click();
+      await expect(page.getByText('Two trains are late.', { exact: true })).toBeVisible();
+    } finally { release.resolve(); }
+  });
+});

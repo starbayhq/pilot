@@ -340,7 +340,9 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     padding-inline:12px; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
   .shell > aside.open { display:flex; }
   .scrim { display:block; position:fixed; inset:0; z-index:2; border:0; border-radius:0; background:var(--overlay); }
-  .menu { display:inline-grid; place-items:center; } :where(.work) > header { padding:0 .35rem; gap:.25rem; }
+  .menu { display:inline-grid; place-items:center; position:relative; }
+  .menu-mark { position:absolute; inset-block-start:.7rem; inset-inline-end:.6rem; width:.5rem; height:.5rem; border-radius:50%; background:var(--pilot-accent); }
+  :where(.work) > header { padding:0 .35rem; gap:.25rem; }
   .drawer-close { padding:0; }
   .thread,.dock-inner,.welcome { width:calc(100% - 1.6rem); }
   .welcome-title:only-child { margin-block:auto; align-items:center; text-align:center; }

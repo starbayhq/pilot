@@ -26,6 +26,9 @@ function jsonBody(c: Context, value: object) {
 const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
 const cancelAssignment = compileRequest(obj({ assignmentId: taskId }));
+const readChats = compileRequest(obj({
+  chats: arr(obj({ id: taskId, messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.[0-9]{1,9}$' }) }), { minItems: 1, maxItems: 100 })
+}));
 // The sandbox gives the preview an opaque origin without storage, cookies, popups or top-level navigation.
 // default-src 'none' blocks fetches and external subresources. No directive stops WebRTC.
 const artifactPreviewPolicy = "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
@@ -182,7 +185,11 @@ export function createApp(options: {
   });
   api.put('/settings/workspace', async c => c.json(await runtime.setWorkspaceSettings(await body(c, workspacePreferences))));
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
-  api.get('/conversations/activity', async c => c.json(await runtime.activity()));
+  api.get('/conversations/activity', compress(), async c => jsonBody(c, await runtime.activity()));
+  api.post('/conversations/read', async c => {
+    await runtime.read((await body(c, readChats)).chats);
+    return c.json({ ok: true });
+  });
   api.get('/conversations/awaiting-approval', async c => c.json((await runtime.activity()).waiting));
   api.post('/conversations', async c => {
     const { requestId, firstMessage, ...input } = await body(c, conversation);

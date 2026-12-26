@@ -2430,7 +2430,7 @@ it('leaves workspace approvals untouched when pinning an active chat', async () 
   const pinned = await runtime.configureSummary(id, { pinned: true });
   expect(await runtime.get(id)).toEqual({ ...before, pinnedAt: pinned.pinnedAt });
   await expect(runtime.configureSummary(id, { pinned: false, yolo: true })).rejects.toMatchObject({ status: 409 });
-  expect(await runtime.activity()).toEqual({ waiting: [pinned], asking: [], running: [pinned] });
+  expect(await runtime.activity()).toEqual({ waiting: [pinned], asking: [], running: [pinned], unread: [] });
   await runtime.approveWorkspace(id, pending.taskId, false, pending.park);
   expect((await settled(runtime, id)).pinnedAt).toBe(pinned.pinnedAt);
 });

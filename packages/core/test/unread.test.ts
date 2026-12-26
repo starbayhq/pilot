@@ -1,0 +1,192 @@
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
+import type { Context } from '@earendil-works/pi-ai';
+import { expect, it, vi } from 'vitest';
+import type { PilotRuntime, RoutineNotifier } from '../src/index.ts';
+import { manualClock } from '../../../tests/manual-clock.ts';
+import { runtimeFixture } from './runtime-fixture.ts';
+
+const { open, roots } = runtimeFixture({ delegationEnabled: false });
+// The model also gets the time of each request.
+const prompt = ({ messages }: Context) => contentText(messages.findLast(message => message.role === 'user')?.content ?? '')
+  .replace(/^<pilot_request_time>.*\n/, '');
+
+async function settled(runtime: PilotRuntime, id: string) {
+  for await (const state of runtime.watch(id, AbortSignal.timeout(4000))) if (state.status !== 'running') return state;
+  throw new Error('Still running.');
+}
+async function run(runtime: PilotRuntime, title: string, text = title) {
+  const { id } = await runtime.create({ title });
+  await runtime.submit(id, text, title);
+  return settled(runtime, id);
+}
+async function unread(runtime: PilotRuntime) {
+  return (await runtime.activity()).unread.map(({ title, failed }) => failed ? title + ' failed' : title);
+}
+const last = ({ id, messages }: Awaited<ReturnType<typeof settled>>) => ({ id, messageId: messages.at(-1)!.id });
+
+it('lists replies and failures that no browser saw, also after a restart', async () => {
+  const mockResponse = async (ctx: Context) => {
+    if (prompt(ctx) === 'Fail') return fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' });
+    return fauxAssistantMessage('Done.');
+  };
+  let runtime = await open({ mockResponse });
+  await runtime.create({ title: 'Empty' });
+  const report = await run(runtime, 'Report');
+  const broken = await run(runtime, 'Broken', 'Fail');
+  expect(broken.status).toBe('failed');
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse });
+  const { unread: rows } = await runtime.activity();
+  expect(rows).toMatchObject([{ ...last(broken), title: 'Broken', failed: true, archived: false }, { ...last(report), title: 'Report' }]);
+  expect(rows[1]).not.toHaveProperty('failed');
+
+  await runtime.read([last(report)]);
+  expect(await unread(runtime)).toEqual(['Broken failed']);
+  // A new prompt replaces the failure with its own result.
+  await runtime.submit(broken.id, 'Again', 'again');
+  await settled(runtime, broken.id);
+  expect(await unread(runtime)).toEqual(['Broken']);
+});
+
+it('counts a reply that Pilot finishes after a restart', async () => {
+  const started = Promise.withResolvers<void>();
+  let runtime = await open({ mockResponse: (_ctx, options) => new Promise((_, reject) => {
+    started.resolve();
+    options?.signal?.addEventListener('abort', () => reject(options.signal!.reason));
+  }) });
+  const { id } = await runtime.create({ title: 'Long' });
+  await runtime.submit(id, 'Work', 'work');
+  await started.promise;
+  expect(await unread(runtime)).toEqual([]);
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], mockResponse: () => fauxAssistantMessage('Done.') });
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual(['Long']);
+});
+
+it('keeps a result that arrived after the messages a device showed', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const first = await run(runtime, 'Report');
+  await runtime.submit(first.id, 'More', 'more');
+  const second = await settled(runtime, first.id);
+  await runtime.read([last(first)]);
+  expect(await unread(runtime)).toEqual(['Report']);
+  // Two devices can report the same reply, and one can lag behind.
+  await runtime.read([last(second)]);
+  await runtime.read([last(second), last(first), { id: '999999', messageId: '999999.0' }]);
+  expect(await unread(runtime)).toEqual([]);
+  await runtime.submit(first.id, 'Even more', 'even');
+  await settled(runtime, first.id);
+  await runtime.read([last(second)]);
+  expect(await unread(runtime)).toEqual(['Report']);
+});
+
+it('leaves out a stopped reply but lists one that reached its time limit', async () => {
+  const clock = manualClock();
+  const calls: PromiseWithResolvers<void>[] = [Promise.withResolvers(), Promise.withResolvers()];
+  let started = 0;
+  const runtime = await open({ clock, runTimeoutMs: 60_000, mockResponse: (_ctx, options) => new Promise((_, reject) => {
+    options?.signal?.addEventListener('abort', () => reject(options.signal!.reason));
+    calls[started++].resolve();
+  }) });
+  const { id } = await runtime.create({ title: 'Report' });
+  await runtime.submit(id, 'Stop me', 'stop');
+  await calls[0].promise;
+  await runtime.stop(id);
+  expect((await settled(runtime, id)).status).toBe('stopped');
+  expect(await unread(runtime)).toEqual([]);
+  await runtime.submit(id, 'Take too long', 'slow');
+  await calls[1].promise;
+  await clock.advance(60_000);
+  expect((await settled(runtime, id)).status).toBe('failed');
+  expect(await unread(runtime)).toEqual(['Report failed']);
+});
+
+it('treats archiving as reading, unless the chat is back before its reply ends', async () => {
+  const release = Promise.withResolvers<void>();
+  const runtime = await open({ mockResponse: async ctx => {
+    if (prompt(ctx) === 'Wait') await release.promise;
+    return fauxAssistantMessage('Done.');
+  } });
+  const { id } = await run(runtime, 'Report');
+  expect(await unread(runtime)).toEqual(['Report']);
+  for (const archived of [true, false]) await runtime.configureSummary(id, { archived });
+  expect(await unread(runtime)).toEqual([]);
+  const busy: string[] = [];
+  for (const title of ['Restored', 'Archived']) {
+    busy.push((await runtime.create({ title })).id);
+    await runtime.submit(busy.at(-1)!, 'Wait', title);
+    await runtime.configureSummary(busy.at(-1)!, { archived: true });
+  }
+  await runtime.configureSummary(busy[0], { archived: false });
+  release.resolve();
+  for (const chat of busy) await settled(runtime, chat);
+  expect(await unread(runtime)).toEqual(['Restored']);
+});
+
+it('keeps Telegram replies out, since the owner gets them there, and lists the same chat once the owner uses it here', async () => {
+  const send = vi.fn(async () => {});
+  const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse: () => fauxAssistantMessage('Hello.') });
+  await runtime.receiveDirectMessage(1, 'Hi');
+  const [{ id }] = await runtime.list();
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual([]);
+  await runtime.submit(id, 'And here?', 'web');
+  await settled(runtime, id);
+  expect(await unread(runtime)).toEqual(['Telegram']);
+});
+
+it('lists a question as asking even after it was read', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage(
+    fauxToolCall('ask_user', { questions: [{ question: 'Which format?', options: [] }] }), { stopReason: 'toolUse' }) });
+  const { id } = await runtime.create({ title: 'Plan' });
+  await runtime.submit(id, 'Plan it', 'plan', { allowQuestions: true });
+  const state = await settled(runtime, id);
+  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [last(state)] });
+  await runtime.read([last(state)]);
+  expect(await runtime.activity()).toMatchObject({ asking: [{ id }], unread: [] });
+});
+
+it('keeps the newest hundred results', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  for (let i = 0; i <= 100; i++) await run(runtime, String(i));
+  const titles = await unread(runtime);
+  expect(titles).toHaveLength(100);
+  expect([titles[0], titles.at(-1)]).toEqual(['100', '1']);
+}, 30_000);
+
+it('runs a routine now, in any state, without touching its schedule', async () => {
+  const prompts: string[] = [];
+  const release = Promise.withResolvers<void>();
+  const routineNotifier = { destination: 'test', send: vi.fn<RoutineNotifier['send']>(async () => {}) };
+  const runtime = await open({ routineNotifier, routineServiceCheck: async () => 'active', mockResponse: async ctx => {
+    prompts.push(prompt(ctx));
+    await release.promise;
+    return fauxAssistantMessage('Two trains are late.');
+  } });
+  const { id } = await runtime.create({ title: 'Trains' });
+  const schedule = { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } as const;
+  const routine = await runtime.routines.create(id, { name: 'Morning', prompt: 'Check the trains.', schedule });
+  await expect(runtime.routines.run(id, routine.id, routine.revision + 1)).rejects.toMatchObject({ status: 409, code: 'routine_revision_conflict' });
+  await expect(runtime.routines.run(id, crypto.randomUUID())).rejects.toMatchObject({ status: 404 });
+  const started = await runtime.routines.run(id, routine.id, routine.revision);
+  expect(started).toMatchObject({ ...routine, lastRun: { status: 'running' } });
+  // A second press meets the run that the first one started.
+  await expect(runtime.routines.run(id, routine.id, routine.revision)).rejects.toMatchObject({ status: 409 });
+  release.resolve();
+  const state = await settled(runtime, id);
+  expect(state.messages[0]).toMatchObject({ routineName: 'Morning', text: 'Check the trains.' });
+  expect(await runtime.routines.list(id)).toMatchObject([{ ...routine, lastRun: { status: 'completed', messageId: last(state).messageId } }]);
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
+  expect(routineNotifier.send.mock.calls[0][0]).toMatchObject({ name: 'Morning', status: 'completed', detail: 'Two trains are late.' });
+  expect(await unread(runtime)).toEqual(['Trains']);
+
+  const watch = await runtime.routines.create(id, { name: 'Watch', prompt: 'Explain.', schedule, condition: { kind: 'service', name: 'nginx' } });
+  await runtime.routines.setPaused(id, watch.id, true);
+  expect(await runtime.routines.run(id, watch.id)).toMatchObject({ state: 'paused', nextRunAt: null, lastRun: { status: 'running' } });
+  await settled(runtime, id);
+  expect(prompts.at(-1)).toBe('Explain.\n\nThe owner started this run. Pilot did not observe a change of the system service nginx.');
+  await runtime.configureSummary(id, { archived: true });
+  await expect(runtime.routines.run(id, routine.id)).rejects.toMatchObject({ status: 409 });
+});

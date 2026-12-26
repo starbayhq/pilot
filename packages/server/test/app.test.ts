@@ -741,7 +741,7 @@ it.each(['', '/ai'])('preserves routine request validation and guard ordering at
   const routine = await runtime.routines.create(id, report);
   const route = routes + '/' + routine.id;
   const mutations = [
-    ['POST', '/routines/preview'], ['POST', routes], ['PUT', route], ['PATCH', route]
+    ['POST', '/routines/preview'], ['POST', routes], ['PUT', route], ['PATCH', route], ['POST', '/conversations/read']
   ] as const;
   for (const [method, path] of mutations) {
     const raw = (value: string, contentType: string | undefined, authenticated = true, from = origin) => host.request(api + path, {
@@ -1104,8 +1104,35 @@ it('decides a workspace request only for the park its card showed', async () => 
   expect([decided.status, await decided.json()]).toEqual([200, { ok: true }]);
   for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
   expect(calls).toBe(1);
-  expect(await (await request('GET', '/conversations/activity')).json()).toEqual({ waiting: [], asking: [], running: [] });
+  const { messages } = await runtime.get(id);
+  const { unread, ...rest } = await (await request('GET', '/conversations/activity')).json();
+  expect(rest).toEqual({ waiting: [], asking: [], running: [] });
+  expect(unread).toMatchObject([{ id, messageId: messages.at(-1)!.id }]);
   expect((await request('POST', route, { allow: true, park })).status).toBe(409);
+});
+
+it('marks results as read up to the message a browser showed', async () => {
+  await restart({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Hello', 'hello');
+  let messageId = '';
+  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
+    if (view.status === 'running') continue;
+    messageId = view.messages.at(-1)!.id;
+    break;
+  }
+  const unread = async () => (await (await request('GET', '/conversations/activity')).json()).unread;
+  const row = { id, messageId };
+  for (const chats of [undefined, [], [{ id }], [{ ...row, messageId: '0.0' }], [{ ...row, messageId: 7 }], [{ ...row, id: 'x' }],
+    [{ ...row, failed: true }], Array.from({ length: 101 }, () => row)]) {
+    expect([chats, (await request('POST', '/conversations/read', { chats })).status]).toEqual([chats, 400]);
+  }
+  expect((await request('POST', '/conversations/read', { chats: [row] }, { Origin: 'https://other.example' })).status).toBe(403);
+  expect((await request('POST', '/conversations/read', { chats: [{ id, messageId: '1.0' }] })).status).toBe(200);
+  expect(await unread()).toMatchObject([row]);
+  const read = await request('POST', '/conversations/read', { chats: [row, { id: '999999', messageId: '999999.0' }] });
+  expect([read.status, await read.json()]).toEqual([200, { ok: true }]);
+  expect(await unread()).toEqual([]);
 });
 
 it('validates sidebar pins, returns optional summaries and sends live pin and unpin deltas', async () => {

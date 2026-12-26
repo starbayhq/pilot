@@ -174,6 +174,13 @@ export interface ConversationActivity {
   asking: ConversationSummary[];
   /** A reply or a delegated task is running. */
   running: ConversationSummary[];
+  /** The last run ended and the owner has not had its result on screen on any device. Newest first. */
+  unread: UnreadResult[];
+}
+/** `messageId` is the last message of the result. `failed` marks a run that ended with an error. */
+export interface UnreadResult extends ConversationSummary {
+  messageId: string;
+  failed?: true;
 }
 export interface ConversationSearchResult extends ConversationSummary {
   snippet: string | null;

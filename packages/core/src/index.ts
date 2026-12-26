@@ -45,6 +45,7 @@ import { createDirectMessages, type DirectMessenger } from './direct-messages.ts
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createWaitingAlerts, type WaitingNotifier } from './waiting-alerts.ts';
+import { dismissResult, expectResult, markRead, unreadResults } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
@@ -755,9 +756,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function chatSummary(tx: Tx, id: ConversationId, meta: Metadata) {
     return summary(id, meta, await tx.doc(AgentDoc, id), workspaceStatus(meta));
   }
-  // The chat list polls this. Read parked tasks, unsettled inputs and open questions, never every chat.
+  // The chat list polls this. Read parked tasks, unsettled inputs, open questions and unread results, never every chat.
   async function activity(): Promise<ConversationActivity> {
-    const { waiting, asking, running } = await harness.commit(async tx => {
+    const { waiting, asking, running, unread } = await harness.commit(async tx => {
       const waiting = new Set<ConversationId>(), running = new Set<ConversationId>();
       const mark = async (chats: Set<ConversationId>, id: ConversationId) => {
         const parent = await delegationParent(tx, id);
@@ -775,11 +776,21 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       } while (cursor);
       // Follow-ups can stay queued after Stop without a run.
       for (const id of new Set(pending.values())) if ((await tx.doc(LiveDoc, id)).run) await mark(running, id);
-      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [] };
+      return { waiting, running, asking: questionsEnabled ? await openQuestions(tx) : [], unread: await unreadResults(tx) };
     }, context);
     const summaries = async (ids: Iterable<ConversationId>) =>
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
-    return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running) };
+    const results = await Promise.all(unread.map(async ({ id, entry, failed }) => {
+      const row = await storedSummary(id);
+      return row && { ...row, messageId: entry + '.0', ...(failed && { failed }) };
+    }));
+    return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running),
+      unread: results.filter(item => item !== undefined) };
+  }
+  /** The owner has had these messages on screen. A result that arrived after them stays unread. */
+  async function read(chats: readonly { id: string; messageId: string }[]) {
+    const seen = new Map(chats.map(({ id, messageId }) => [Number(id) as ConversationId, parseInt(messageId, 10) as EntryId]));
+    await harness.commit(tx => markRead(tx, seen), context);
   }
   async function switchWorkspace(conv: Conversation, location: WorkspaceChoice, patch: ConversationPatch) {
     if (!locations || !workspaceAvailable()) throw new RuntimeError(400, 'Workspace selection is unavailable.');
@@ -844,6 +855,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
       if (patch.archived !== undefined) meta.archived = patch.archived;
       if (patch.archived === false) await restoreQuestion(tx, conv.id);
+      else if (patch.archived) await dismissResult(tx, conv.id);
       if (patch.pinned && meta.pinnedAt === undefined) {
         const pins = await tx.doc(PinClock);
         pins.last = Math.max(Date.now(), pins.last + 1);
@@ -1212,6 +1224,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       delete meta.delegationWait;
       beginRun(meta, runTimeoutMs);
       meta.replyGraceMs = Math.min(runTimeoutMs, 90_000);
+      // Telegram, which sends no request ID, delivers the reply there.
+      if (draft.requestId) await expectResult(tx, conv.id);
       return id;
     }
     return { model, meta, agent, live, place };
@@ -1565,7 +1579,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     routines: { list: async (id: string) => routineLists.list((await find(id)).id), listAll: routineLists.listAll,
       create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove, run: routines.run },
-    list, activity, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
+    list, activity, read, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
     async configure(id: string, changes: ConversationPatch) {
       const conv = await writable(id);
       await patch(conv, changes);

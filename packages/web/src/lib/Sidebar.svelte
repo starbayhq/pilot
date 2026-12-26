@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getAbortSignal, onMount, type Snippet } from 'svelte';
+  import { getAbortSignal, onMount, tick, type Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
   import { conversationHeartbeatMs, searchQueryLimit } from '@starbayhq/pilot-core/contracts';
@@ -51,16 +51,18 @@
   let previousSearch = '';
   let lastSearchableEntry = $derived(current?.messages.at(-1)?.id);
   let currentTitle = $derived(current?.title);
+  // A chat that needs the owner moves to the top of the recent chats, and back once it no longer does.
+  let attention = $derived(new Set(archived || chatQuery ? [] : workspace.attention));
   let visible: (ConversationSummary & Partial<ConversationSearchResult>)[] = $derived.by(() => {
     if (chatQuery) return searchResults;
     const pins: ConversationSummary[] = [];
     const recent: ConversationSummary[] = [];
     for (const row of rows) {
-      if (row.archived !== archived) continue;
+      if (row.archived !== archived || attention.has(row)) continue;
       if (!archived && row.pinnedAt !== undefined) pins.push(row);
       else recent.push(row);
     }
-    return pins.length ? pins.sort((a, b) => b.pinnedAt! - a.pinnedAt!).concat(recent) : recent;
+    return [...attention, ...pins.sort((a, b) => b.pinnedAt! - a.pinnedAt!), ...recent];
   });
   // Keep the full list for search and duplicate titles. Mount rows in batches, starting
   // when the sidebar first appears, and keep them when a phone drawer closes.
@@ -78,9 +80,19 @@
     if (limit < visible.length && nav.scrollHeight - nav.scrollTop - nav.clientHeight < 200) limit += batchSize;
   }
 
+  const needsAttention = 'Needs attention';
+  const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Reply failed', new: 'New reply' };
+  async function markAllRead({ currentTarget: button }: { currentTarget: HTMLElement }) {
+    const list = button.closest('nav')!;
+    void workspace.markAllRead();
+    // The button is gone, so focus moves to the list it belonged to.
+    await tick();
+    if (!list.contains(document.activeElement)) list.querySelector('a')?.focus();
+  }
   function group(row: ConversationSummary) {
     if (chatQuery) return 'Search results';
     if (archived) return 'Archived';
+    if (attention.has(row)) return needsAttention;
     if (row.pinnedAt !== undefined) return 'Pinned';
     return row.createdAt >= today ? 'Today' : 'Earlier';
   }
@@ -113,13 +125,16 @@
     };
   });
 
+  let polledAt = 0;
   $effect(() => {
-    if (mobile.current && !drawer) return;
-    // A hidden tab still shows in its title that a chat needs the owner.
-    const interval = documentVisible ? conversationHeartbeatMs : 60_000;
+    const listed = !mobile.current || drawer;
+    // A closed drawer still points out chats that need the owner, and a hidden tab does so in its title.
+    if (!listed && !documentVisible) { polledAt = 0; return; }
+    const interval = listed && documentVisible ? conversationHeartbeatMs : 60_000;
     const signal = getAbortSignal();
     let timer: number;
     async function refresh() {
+      polledAt = Date.now();
       try {
         const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
@@ -129,7 +144,7 @@
       }
       if (!signal.aborted) timer = window.setTimeout(refresh, interval);
     }
-    if (documentVisible) void refresh();
+    if (documentVisible && (listed || Date.now() - polledAt >= interval)) void refresh();
     else timer = window.setTimeout(refresh, interval);
     return () => window.clearTimeout(timer);
   });
@@ -227,7 +242,11 @@
     onscroll={loadOnApproach} onfocusin={loadOnApproach}>
     {#each visible.slice(0, limit) as row, i (row.id)}
       {const heading = $derived(group(row))}
-      {#if !i || heading !== group(visible[i - 1])}<h2 class="list-heading">{heading}</h2>{/if}
+      {#if !i || heading !== group(visible[i - 1])}
+        {#if heading === needsAttention && workspace.hasUnread}
+          <div class="attention-heading"><h2 class="list-heading">{heading}</h2><button onclick={markAllRead}>Mark all read</button></div>
+        {:else}<h2 class="list-heading">{heading}</h2>{/if}
+      {/if}
       {const format = $derived(duplicateFormat(row))}
       {const created = $derived(format && { label: format.format(row.createdAt), full: chatTimestamp.format(row.createdAt) })}
       {const mark = $derived(workspace.mark(row.id))}
@@ -244,7 +263,7 @@
             {/if}
           </span>
           {#if mark && mark !== 'running'}
-            <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'approval' ? 'Needs approval' : mark === 'question' ? 'Has a question' : 'New reply'}</span>
+            <span class={['nav-mark', { fresh: mark === 'new' }]}>{markLabels[mark]}</span>
           {/if}
           {#if row.snippet}<span class="nav-snippet">{row.snippet}</span>{/if}
         </a>
@@ -278,6 +297,9 @@
 
 <style>
   .sidebar-new small { margin-inline-start:auto; color:var(--muted); }
+  .attention-heading { display:flex; align-items:baseline; justify-content:space-between; }
+  .attention-heading button { padding:.2rem .5rem; border:0; background:none; color:var(--sidebar-accent); font-size:.72rem; }
+  @media (pointer:coarse), (max-width:760px) { .attention-heading button { min-height:44px; } }
   .nav-heading { display:flex; align-items:baseline; gap:.5rem; }
   .nav-title { min-width:0; flex:1; }
   .nav-running { flex:none; align-self:center; width:.45rem; height:.45rem; border-radius:50%; background:var(--sidebar-accent); }

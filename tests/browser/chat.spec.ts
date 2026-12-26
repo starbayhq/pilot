@@ -34,10 +34,12 @@ async function openSnapshot(page: Page, harness: Harness, snapshot: Conversation
   await page.goto(harness.url + '/chats/' + snapshot.id);
 }
 
+// Requests that create or change a chat. Reporting a reply as read does neither.
 function conversationPosts(page: Page) {
   const urls: string[] = [];
   page.on('request', request => {
-    if (request.method() === 'POST' && request.url().includes('/conversations')) urls.push(request.url());
+    const url = request.url();
+    if (request.method() === 'POST' && url.includes('/conversations') && !url.endsWith('/conversations/read')) urls.push(url);
   });
   return urls;
 }
@@ -661,7 +663,8 @@ test('keeps an in-flight follow-up locked while recovering a first receipt', asy
   await expect(page.getByText('Delivery is unconfirmed. Check recent chats before retrying.')).toBeVisible();
   await page.reload();
   if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
-  await page.getByRole('link', {name:title, exact:true}).click();
+  // The page never showed the reply, so its chat still says so.
+  await page.getByRole('link', {name:title + ' New reply', exact:true}).click();
   await expect(page.locator('.markdown')).toHaveText('Local echo: ' + title);
   const reply = Promise.withResolvers<void>();
   await page.route('**/conversations/*/messages', async route => {

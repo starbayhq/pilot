@@ -159,7 +159,7 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
 });
 
 test('counts the open chat in the title when it starts to wait in a hidden tab', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'A phone polls only while its chat list is open.');
+  test.skip(isMobile, 'A phone does not poll in the background unless its chat list is open.');
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async () => {
     await release.promise;
@@ -252,29 +252,5 @@ test('marks chats that run, have a new reply or ask something, and counts those 
     await expect(page).toHaveTitle('Plan · Pilot');
     await openList();
     await expect(plan).toHaveAccessibleName('Plan');
-  });
-});
-
-test('marks a reply that ends after the owner leaves its chat, even if no poll saw it run', async ({ page, isMobile }) => {
-  const release = Promise.withResolvers<void>();
-  await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('All done.'); } }, async host => {
-    try {
-      // Every poll falls outside the reply.
-      await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [] } }));
-      await openWorkspace(page, host);
-      await send(page, 'Write the report');
-      await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible();
-      const menu = page.getByRole('button', { name: 'Open navigation' });
-      if (isMobile) await menu.click();
-      await page.getByRole('button', { name: 'New chat', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Stop response' })).toHaveCount(0);
-      release.resolve();
-      for (const state of ['hidden', 'visible']) await page.evaluate(value => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
-        document.dispatchEvent(new Event('visibilitychange'));
-      }, state);
-      if (isMobile) await menu.click();
-      await expect(page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: /New reply$/ })).toBeVisible();
-    } finally { release.resolve(); }
   });
 });

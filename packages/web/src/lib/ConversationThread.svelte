@@ -15,7 +15,13 @@
   import WebArtifact from './WebArtifact.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { workspace, onmissing, children }: { workspace: ChatWorkspace; onmissing: () => void; children: Snippet } = $props();
+  let { workspace, onScreen, onmissing, children }: {
+    workspace: ChatWorkspace;
+    /** Whether the page is visible with nothing over the chat. */
+    onScreen: boolean;
+    onmissing: () => void;
+    children: Snippet;
+  } = $props();
   let { preview, report } = $derived(workspace);
   // Keyed by selection, so late callbacks always refer to the old chat.
   const owner = untrack(() => workspace.active);
@@ -41,6 +47,13 @@
     void tick().then(() => {
       if (!lifetime.signal.aborted && owner.follow) scrollToLatest();
     });
+  });
+
+  // A result counts as read once the reader is at its end. A reply that ends in a hidden page, or while the reader is
+  // further up, stays unread.
+  let result = $derived(chat.snapshot && chat.snapshot.status !== 'running' ? chat.snapshot.messages.at(-1)?.id : undefined);
+  $effect(() => {
+    if (onScreen && owner.follow && result) workspace.seen(result);
   });
 
   owner.place = () => {
