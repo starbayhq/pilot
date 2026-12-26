@@ -76,7 +76,7 @@ The harness commits the intent to do work before the work executes. A committed 
 
 </Callout>
 
-Suppose you send the message, but the connection drops before you see the <Term id="receipt">receipt</Term>, the response naming the accepted submission. The client can retry with the same <Term id="request-id">request ID</Term>. Pilot looks up the original submission in that conversation. An identical input gets the original receipt, even after restart. Reuse the ID with different content and Pilot returns HTTP 409. <Source file="packages/core/src/index.ts" />
+Suppose you send the message, but the connection drops before you see the <Term id="receipt">receipt</Term>, the response naming the accepted submission. The browser sends it again with the same <Term id="request-id">request ID</Term>. Pilot looks up the original submission in that conversation. An identical input gets the original receipt, even after restart. Reuse the ID with different content and Pilot returns HTTP 409. <Source file="packages/core/src/index.ts" />
 
 <Aside>
 

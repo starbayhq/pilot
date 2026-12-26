@@ -12,14 +12,14 @@ export const comparison = {
     { id: 'dev', label: 'Development workspace', sub: 'This machine or SSH machine' }
   ],
   rows: [
-    { label: 'Where tools run', cells: { host: 'In the Pilot host process, with a local helper and `rg` for checkout search.', docker: 'In a new container that Pilot creates for each Bash call or file operation.', dev: 'Directly on the Pilot host or through SSH to the configured Linux account.' } },
+    { label: 'Where tools run', cells: { host: 'In the Pilot host process, with a separate Node.js process for checkout search.', docker: 'In a new container that Pilot creates for each Bash call or file operation.', dev: 'Directly on the Pilot host or through SSH to the configured Linux account.' } },
     { label: 'Where files live', cells: { host: 'In a configured checkout or notes folder on the Pilot host.', docker: 'In a named volume on the selected Docker engine, mounted at `/workspace`.', dev: 'In a project under the host’s data directory or in a project folder on the SSH machine.' } },
     { label: 'What persists', cells: { host: 'Your existing files.', docker: 'Files saved in the volume.', dev: 'Files saved in the project, including the checkout and dependencies installed there.' } },
     { label: 'Attach a project file to a chat', cells: { host: 'Host reader tools only open and search files.', docker: 'Use `publish_file` with a coding grant and approval or YOLO.', dev: 'Use `publish_file` with a coding grant and approval or YOLO.' } },
     { label: 'Network for project work', cells: { host: 'Local reads and searches only.', docker: 'Bash and file calls run offline. Optional web lookups run outside the project. An enabled `git_clone` uses a separate networked container.', dev: 'Network access available to the account running Bash.' } },
     { label: 'What can keep running', cells: { host: 'No shell tool.', docker: 'Processes inside a tool container end with it.', dev: 'A service started under Docker or a user service manager can outlive the call.' } },
     { label: 'What bounds access', cells: { host: 'The configured root and each reader’s path and file checks.', docker: 'A restricted container and volume.', dev: 'Bash has the Pilot service user’s permissions on This machine, or the separate development account’s permissions over SSH.' } },
-    { label: 'What you set up', cells: { host: 'A directory and a host grant. `rg` for code search.', docker: 'Engine access, a Linux image, a writable volume, and tool grants. Enable Docker in Settings.', dev: 'For This machine, run Pilot as an unprivileged Linux or macOS user with `/bin/bash` available. For SSH machine, configure a separate Linux account, Bash, Node.js, SSH, and a project root or named folders. Enable the location in Settings.' } },
+    { label: 'What you set up', cells: { host: 'A directory and a host grant.', docker: 'Engine access, a Linux image, a writable volume, and tool grants. Enable Docker in Settings.', dev: 'For This machine, run Pilot as an unprivileged Linux or macOS user with `/bin/bash` available. For SSH machine, configure a separate Linux account, Bash, Node.js, SSH, and a project root or named folders. Enable the location in Settings.' } },
     { label: 'When to choose it', cells: { host: 'Read a checkout or look up shared notes.', docker: 'Edit and test offline.', dev: 'Install packages and keep apps running.' } }
   ]
 };
@@ -78,7 +78,7 @@ Choose a host reader for a round of questions, a Docker project for files you wa
 
 Suppose you want to inspect a host checkout without editing it. Set `extensions.coding_root` and add `pilot.project-read` to `extensions.add`. Put both `pilot.coding` and `pilot.bash` in `extensions.disabled`, then restart Pilot. The two readers share the name `read`, so the server rejects a configuration that enables both. A shell could still write files, which is why the example also disables Bash. The <Term id="coding-root">coding root</Term> bounds the host reader’s file access. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/coding.ts" />
 
-Ask where a function is used and Pilot can use `grep` to look for its name in file contents, then `read` to open one of the matches. `ls` lists the immediate entries in a directory. `find` gives you filenames that match a pattern such as `**/*.ts`. The host supplies those three navigation tools and runs Pi’s `read` with a restricted set of file operations. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-search.ts" />
+Ask where a function is used and Pilot can use `grep` to look for its name in file contents, then `read` to open one of the matches. `ls` lists the immediate entries in a directory. `find` gives you filenames that match a pattern such as `**/*.ts`. Pilot supplies those three navigation tools and runs Pi’s `read` with a restricted set of file operations. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-search.ts" />
 
 <Aside>
 
@@ -88,7 +88,7 @@ A *glob* matches filenames, such as `*.ts`. A *regular expression* matches text 
 
 <Callout type="gotcha" title="A missing search result can be an ignored file">
 
-`find` and `grep` use ripgrep, the `rg` program on the host. Directory searches respect its ignore rules, and `grep` skips files over 2 MiB. If you know the path, name the file directly in `grep` to bypass both filters. The reader’s path checks still apply. <Source file="packages/server/src/coding-environment.ts" /> <Source file="packages/server/src/coding-search.ts" />
+A directory search with `find` or `grep` follows the project’s `.gitignore` and `.ignore` files and skips hidden files. `grep` also skips binary files and files over 2 MiB. If you know the path, ask Pilot to search that file or folder by name. A named file can be ignored and up to 16 MiB large. The reader’s path checks still apply. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/server/src/coding-search.ts" />
 
 </Callout>
 
@@ -96,9 +96,9 @@ A *glob* matches filenames, such as `*.ts`. A *regular expression* matches text 
 
 `createProjectReadExtension` resolves the configured root to its real path and rejects hidden roots, roots containing the home directory, and roots in Pilot storage. If your checkout contains the data directory, individual reads and searches exclude that directory. The reader resolves each requested path under the root, walks the normalized path components, and rejects symlinks, special files, regular files with multiple hard links, and dot-prefixed names except for a regular `.gitignore`. It checks the real paths as well and asks Pi’s binary reader to open with `noFollow`. These checks assume operator control of the project and its parent directories. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-environment.ts" />
 
-`ls` stops on the 200th entry it visits, counting even entries it filters out. For `find` and `grep`, the host checks the starting path and starts `project-search.ts` with a 10-second deadline. The helper invokes `rg` with its external config disabled, using file enumeration for `find` and JSON match records for `grep`. It applies the glob to the basename unless the glob contains a slash, in which case it matches relative to the search base. It filters the returned paths again for visibility, storage, and file type before emitting them. <Source file="packages/server/src/coding-search.ts" /> <Source file="packages/server/src/project-search.ts" />
+For `ls`, `find` and `grep`, the host checks the starting path and runs `project-search.mjs` in a Node.js process with an empty environment. The worker moves into one directory at a time and compares its device and inode with the entry it checked, so a folder swapped for a link can’t lead it out of the project. It opens files with `O_NOFOLLOW` and leaves out links and files with several hard links. A glob applies to the file name unless it contains a slash, in which case it matches the path below the searched directory. After 10 seconds the worker returns what it has found, and the host ends it after 15. The same worker serves the development workspace and Docker. <Source file="packages/server/src/coding-search.ts" /> <Source file="packages/server/src/project-search.mjs" />
 
-`find` and `grep` each return at most 200 lines. If there’s a 201st result, you see 199 entries and a notice to narrow the search. `grep` shows up to 50 matching lines per file, taking up to 300 bytes around the first match on each line. It marks binary content, invalid UTF-8 and oversized match records it had to omit. <Source file="packages/server/src/project-search.ts" />
+Each search returns at most 200 lines and 48 KiB, including a last line that says if results were cut, time ran out or entries could not be read. `grep` shows up to 50 matching lines per file and up to 300 characters around the first match on each line. Searches take turns, so a script can’t start many at once. <Source file="packages/server/src/project-search.mjs" />
 
 </DeepDive>
 
@@ -141,7 +141,7 @@ The operator describes an SSH destination in `[extensions.development_workspace]
 
 <Aside>
 
-`pilot.coding` supplies `read`, `edit`, `write`, and `publish_file`. `pilot.bash` supplies `bash` at all three locations. It adds [background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) on **This machine** and `git_clone` in Docker when clones are enabled. The server routes each call to the run’s location. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+`pilot.coding` supplies `read`, `ls`, `find`, `grep`, `edit`, `write`, and `publish_file`. `pilot.bash` supplies `bash` at all three locations. It adds [background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) on **This machine** and `git_clone` in Docker when clones are enabled. The server routes each call to the run’s location. <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 </Aside>
 
@@ -151,7 +151,7 @@ The same panel has a separate **Start new chats in YOLO mode** checkbox. It star
 
 A new draft starts at the default location. Click the location in the composer to open **Workspace**. Choose a location and, where available, a **Project**. Choose **Use workspace** to update the draft. The first Send saves that choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before `read` opens a hidden file, such as `.env`. Reading a visible file or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
+By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before it opens a hidden file, such as `.env`, or searches a hidden folder. Reading and searching visible files or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
 A [delegated child](/handbook/delegation/) shares the workspace of the run that launched it. Give children separate files to work on and review the resulting changes. <Source file="packages/core/src/index.ts" />
 

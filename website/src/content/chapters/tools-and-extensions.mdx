@@ -117,7 +117,7 @@ A parked call can wake, and a replay-safe call interrupted in progress can execu
 
 <DeepDive title="Where the current policy rejects a saved call">
 
-Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. A project `read` of a visible file and local job inspection (`background_jobs`) run without approval. A `read` of a hidden file and the other project tools need approval for the bound workspace or a matching YOLO grant. A tool with an `approval` scope of its own asks in every chat, even with YOLO on. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
+Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. `read`, `ls`, `find` and `grep` on a visible project path and local job inspection (`background_jobs`) run without approval. The same tools on a hidden path and the other project tools need approval for the bound workspace or a matching YOLO grant. A tool with an `approval` scope of its own asks in every chat, even with YOLO on. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
 
 `grants()` omits project extensions when the chat has no current binding. With a binding, it removes tools absent from that location’s `toolNames` from the model request. `createTurnContext()` describes the workspace for this turn. <Source file="packages/core/src/turn-budget.ts" /> On execution, Core supplies `executionLocation` and the project’s scope in `developmentProject`. The host’s `route()` rechecks the open location and scope, then calls that location’s implementation. The shared Bash, job and clone definitions live in `project-tool-definitions.ts`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
 
@@ -135,7 +135,7 @@ When the process dies in the middle of a tool invocation, Pi reruns it on recove
 | `pilot.web-artifacts` (core) | `publish_web_artifact`, `read_web_artifact`. **Default on.** |
 | `pilot.workspace` (core) | `workspace_list`, `workspace_search`, `workspace_read`. **Default off.** |
 | `pilot.project-read` (server) | `read`, `ls`, `find`, `grep`. **Default off.** Enable without `pilot.coding`. |
-| `pilot.coding` (server) | `read`, `edit`, `write`, `publish_file`. **In the default list.** Pilot with a current workspace binding. <Source file="packages/server/src/project-coding.ts" /> |
+| `pilot.coding` (server) | `read`, `ls`, `find`, `grep`, `edit`, `write`, `publish_file`. **In the default list.** Pilot with a current workspace binding. <Source file="packages/server/src/project-coding.ts" /> |
 | `pilot.bash` (server) | `bash` at each location. **This machine** adds `bash_background`, `background_jobs` and `stop_background_job`. **Docker** adds `git_clone` if `allow_git_clone` is enabled. **In the default list.** Requires a current binding. <Source file="packages/server/src/project-tool-definitions.ts" /> |
 | `pilot.web-search` (core) | Provider request hook. **Default on.** Pilot, with a compatible model and request. |
 | `pilot.public-web` (server) | `search_public_web` offers Exa when hosted search is unavailable. `read_url` reads a page through Jina Reader. **Default on.** Pilot can use both without a web-service API key. |
@@ -184,7 +184,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 <Aside>
 
-Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. A script can use 64 MiB of memory and run for two minutes. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`. A script’s `read` of a hidden file fails unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. A script can use 64 MiB of memory and run for two minutes. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`, `ls`, `find` and `grep`. Those fail on a hidden path unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 

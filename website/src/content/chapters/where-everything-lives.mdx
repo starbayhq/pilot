@@ -64,7 +64,7 @@ You ask Pilot to fix a file and start the app. Then you close the tab. Later, yo
                   body: 'Each named local project has a folder under `projects/` in the data directory. Another chat can open the same folder.' }
               ] },
             { id: 'helpers', label: 'Host helpers', kind: 'process', layer: 'server',
-              body: 'The host starts a child process to prepare each PDF. Host project search starts ripgrep, and some diagnostics launch fixed executables.' },
+              body: 'The host starts a child process to prepare each PDF. Each host project search runs in a Node.js process of its own, and some diagnostics launch fixed executables.' },
             { id: 'local-runner', label: 'Local runner', kind: 'process', layer: 'server',
               body: 'For a local project tool call, the host starts a Node.js runner here. The runner checks the selected folder. It does file operations itself and starts Bash for shell commands.' }
           ] },
@@ -145,7 +145,7 @@ The host decodes images in a worker thread with Pi Durable’s `pi-images`. The 
 
 Optional Code Mode also runs scripts in a worker thread. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/codemode/README.md" />
 
-The host project reader starts `rg` (ripgrep) for `find` and `grep`. Diagnostics launch fixed executables such as `/bin/ps` and `/usr/bin/systemctl`. During ChatGPT sign-in, Pi AI owns the loopback callback at `127.0.0.1:1455` in the host process. Pilot can also pass the callback URL to Pi AI when you sign in from a browser on another device. <Source file="packages/server/src/project-search.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/core/src/chatgpt-callback.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" />
+The host project reader starts a separate Node.js process for each `ls`, `find` or `grep`. Diagnostics launch fixed executables such as `/bin/ps` and `/usr/bin/systemctl`. During ChatGPT sign-in, Pi AI owns the loopback callback at `127.0.0.1:1455` in the host process. Pilot can also pass the callback URL to Pi AI when you sign in from a browser on another device. <Source file="packages/server/src/coding-search.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/core/src/chatgpt-callback.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" />
 
 </DeepDive>
 

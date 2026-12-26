@@ -233,7 +233,7 @@ App keys `WorkspacePicker` by chat ID, location and workspace revision. A switch
 
 Switching chats closes the old watch. Hiding the tab closes the stream and clears the retry timer. Showing the tab opens a fresh stream for the same selection. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
 
-A fresh send shows a preview until the saved message arrives. If an accepted action such as a send, approval, Stop or Resume still hasn’t appeared after a second, Pilot can request one fresh stream. That can catch up before the usual 45-second silence timeout. <Source file="packages/web/src/lib/watch-conversation.ts" />
+A fresh send shows a preview until the saved message arrives. If an accepted action such as a send, approval, Stop or Resume still hasn’t appeared after a second, Pilot can request one fresh stream. That can catch up before the usual 24-second silence timeout. If a send gets no answer, the preview says “No answer yet. Sending again…” while the browser [repeats it](/handbook/follow-one-message/#retry-the-send-or-stop-the-work). <Source file="packages/web/src/lib/watch-conversation.ts" />
 
 The watcher waits 750 milliseconds before reporting **Reconnecting** and refreshing agent settings. A fresh snapshot ends recovery and refreshes those settings even if the interruption was too short to show a notice. A 401 locks the workspace. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
 

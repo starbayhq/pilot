@@ -19,7 +19,7 @@ export const pilot = {
   checked: '2026-12-26',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: 'fbf6dfa48590b3b1531b13a264a2952fea978c37',
+  commit: 'acc64487d4cd3b4dee1dd869d8a8f916f1982daf',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.10.0', repo: 'https://github.com/earendil-works/pi', commit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350' }
 } as const;
@@ -481,7 +481,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/coding.ts',
       'packages/server/src/coding-environment.ts',
       'packages/server/src/coding-search.ts',
-      'packages/server/src/project-search.ts',
+      'packages/server/src/project-search.mjs',
       'packages/server/src/project-coding.ts',
       'packages/server/src/project-shell.ts',
       'packages/core/src/workspace.ts',

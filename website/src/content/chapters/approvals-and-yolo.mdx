@@ -98,9 +98,9 @@ You ask Pilot to check why a project’s tests are failing. It reads a file, the
   <Walkthrough id="approval-flow" title="From proposed command to decision" {...approvalFlow} />
 </Figure>
 
-The card asks for <Term id="workspace-approval">workspace approval</Term>, your decision on one proposed action. Pilot puts a check around each tool in `pilot.coding` and `pilot.bash` before handing control to the implementation. The wrapper checks the host’s enablement, the run’s <Term id="workspace-location">location</Term> and project scope, and whether the location supports the tool. Pilot can read a visible file or inspect [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) without asking. Both calls still need a current binding. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+The card asks for <Term id="workspace-approval">workspace approval</Term>, your decision on one proposed action. Pilot puts a check around each tool in `pilot.coding` and `pilot.bash` before handing control to the implementation. The wrapper checks the host’s enablement, the run’s <Term id="workspace-location">location</Term> and project scope, and whether the location supports the tool. Pilot can read and search visible files or inspect [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) without asking. These calls still need a current binding. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-Projects often keep passwords and keys in hidden files. When a part of the path inside the project starts with a dot, such as `.env` or `.ssh/config`, `read` asks first. Pilot reads a visible file without asking even if Git ignores it, so keep credentials in hidden files or outside the project. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
+Projects often keep passwords and keys in hidden files. When a part of the path inside the project starts with a dot, such as `.env` or `.ssh/config`, `read`, `ls`, `find` and `grep` ask first. `find` and `grep` skip hidden and ignored files. Pilot reads a visible file without asking even if Git ignores it, so keep credentials in hidden files or outside the project. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
 
 A decision covers the workspace identity Pilot used when the tool asked. Pilot represents that identity with a fingerprint called a <Term id="workspace-scope">workspace scope</Term>. `boundWorkspace()` looks up the backend at the pinned location and checks the scope there. A replacement workspace can have a different scope even if you still call it by the same name. <Source file="packages/core/src/index.ts" />
 
@@ -191,7 +191,7 @@ On wake, the wrapper first handles a denial, then checks cancellation, the works
 The transcript shows no row for a call from a [Code Mode](/handbook/tools-and-extensions/#the-built-ins-cover-different-jobs) script, so nobody could decide it. A call that would have to ask fails there. For a `write`, the checkpoint also keeps the file’s device, inode, change time and size, or `null` if there was no file.
 
 ```ts title="packages/core/src/index.ts" source
-const readOnly = bound !== undefined && (tool.name === 'read' ? !hiddenPath(path, directory)
+const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !hiddenPath(path, directory)
   : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
 const gate = approval ? approval.scope : readOnly ? undefined : bound;
 // …

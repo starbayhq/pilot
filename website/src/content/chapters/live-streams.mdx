@@ -227,9 +227,9 @@ The first event carries the entire current window, including the partial reply. 
 
 </Callout>
 
-Even when the run has nothing new to show you, the server schedules a heartbeat after 15 seconds and schedules the next one after the write completes. In delta mode it sends `event: ping` with `data: {}`. Other modes send the SSE comment `: heartbeat`. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/conversation-events.ts" />
+Even when the run has nothing new to show you, the server schedules a heartbeat after eight seconds and schedules the next one after the write completes. In delta mode it sends `event: ping` with `data: {}`. Other modes send the SSE comment `: heartbeat`. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/conversation-events.ts" />
 
-The browser starts a 45-second silence timer when it opens the stream. A snapshot or delta refreshes that clock. A ping counts only after the client has a snapshot, and a stream error returns it to waiting for that baseline. When the tab becomes hidden, Pilot closes the stream. When it becomes visible, it opens a fresh one. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
+The browser starts a 24-second silence timer when it opens the stream. A snapshot or delta refreshes that clock. A ping counts only after the client has a snapshot, and a stream error returns it to waiting for that baseline. When the tab becomes hidden, Pilot closes the stream. When it becomes visible, it opens a fresh one. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="tests/sse-delta.test.ts" />
 
 The stream covers the open chat only. The sidebar learns about the others from [a separate poll](/handbook/the-svelte-workspace/#a-result-counts-as-read-when-you-reach-its-end). <Source file="packages/web/src/lib/Sidebar.svelte" />
 
@@ -245,7 +245,7 @@ A missing or expired session can give the events request a 401 before the stream
 
 A server error inside the stream loop, such as a serialization failure, can send `event: resync` with `data: {"version":1}` before closing. A request abort, session ending, or host shutdown closes the watch. <Source file="packages/server/src/conversation-events.ts" /> <Source file="tests/sse-delta.test.ts" />
 
-The watcher replaces the connection on a stream error, `resync`, invalid delta, revision gap or 45 seconds of silence. The first retry is immediate. If another failure follows in less than 15 seconds, the watcher waits 3 seconds. A fresh snapshot ends recovery. If recovery lasts 750 milliseconds, the workspace shows **Reconnecting**. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
+The watcher replaces the connection on a stream error, `resync`, invalid delta, revision gap or 24 seconds of silence. The first retry is immediate. If another failure follows in less than eight seconds, the watcher waits 3 seconds. A fresh snapshot ends recovery. If recovery lasts 750 milliseconds, the workspace shows **Reconnecting**. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 A malformed full snapshot or a version number other than 1 or 2 takes the incompatible path. The client stops watching, removes its visibility listener, and shows “Reload to use this server version.” in the main workspace. When the access check instead yields a 401, locking the workspace stops its watch and returns to the sign-in screen. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 

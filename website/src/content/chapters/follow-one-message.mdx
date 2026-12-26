@@ -185,7 +185,7 @@ In the browser’s Network panel, send a short question in a new chat. Look for 
 ## Retry the send or stop the work
 
 <Callout type="gotcha" title="A missing receipt leaves the outcome open">
-A connection can drop after Pilot commits the question. When Send is available again in that chat, sending the same payload lets the browser reuse the attempt’s saved request ID and recover its receipt.
+A connection can drop after Pilot commits the question. The browser then sends the same payload again with the same request ID for about 45 seconds. If it gives up, Send becomes available again, and an unchanged message reuses the saved ID to recover its receipt. <Source file="packages/web/src/lib/message-delivery.ts" />
 </Callout>
 
 Core compares the text and the ordered `attachments` list. Each item is an upload ID or a text file with a name and contents. A match returns the original submission’s receipt, even after the run ends. Different input under the same ID is a conflict. <Source file="packages/core/src/index.ts" />
@@ -202,7 +202,7 @@ You can see **Resume response** after Stop, a timeout, a turn limit or another f
 
 <DeepDive title="What a repeated request can recover">
 
-For an existing chat the tab saves a digest of the text and ordered files with the request ID. Retrying an unconfirmed send with the same digest keeps its model, workspace revision, time zone and steering target. Editing the message gives it a new ID. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/drafts.ts" />
+For an existing chat the tab saves a digest of the text and ordered files with the request ID. `untilAnswered()` repeats a send while no answer comes, and always makes at least two tries. Text gets eight seconds per try, and a message with files gets longer. An error from Pilot ends the attempts at once. Retrying an unconfirmed send with the same digest keeps its model, workspace revision, time zone and steering target. Editing the message gives it a new ID. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/drafts.ts" />
 
 On a text-only first Send, a lost 201 leaves both operations in doubt. A matching retry can recover both receipts. If you edit the question or change the workspace first, the browser warns that your original message may already have gone through. Check recent chats before you send again. <Source file="packages/web/src/lib/message-delivery.ts" />
 

@@ -258,7 +258,6 @@ A configured API-key model requires its key at startup. Put the model ID in TOML
 | `NODE_COMPILE_CACHE` | Node. Supplies an operator-managed compile cache directory. A nonempty value skips Pilot’s automatic cache setup. |
 | `NODE_DISABLE_COMPILE_CACHE` | Any value, including an empty string, skips Pilot’s automatic setup. The Linux deployment guide uses `1` to disable Node’s cache for the systemd service. |
 | `SystemRoot` | Windows diagnostics. Locates Windows executables and supplies `SystemRoot` and `WINDIR` to diagnostic commands. |
-| `PATH` | Coding search. Passed to the ripgrep runner, with `/usr/bin:/bin` as fallback when unset. |
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/start.mjs" /> <Source file="docs/deployment.md" /> <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/server/src/diagnostics-command.ts" /> <Source file="packages/server/src/coding-search.ts" />
 
