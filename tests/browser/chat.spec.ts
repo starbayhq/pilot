@@ -3219,7 +3219,19 @@ test('/login opens provider setup without submitting a chat message', async ({pa
   await page.route(provider+'login/test',route => { started=false; return route.fulfill({json:{ok:true}}); });
   await dialog.getByRole('button',{name:'Cancel sign-in'}).click();
   await expect(dialog).toBeHidden();
-  await expect(settings.getByRole('button',{name:'Connect ChatGPT'})).toBeFocused();
+  const connect = settings.getByRole('button',{name:'Connect ChatGPT'});
+  await expect(connect).toBeFocused();
+  // A status poll discovers a sign-in, but the owner disconnects before its models arrive.
+  const models = Promise.withResolvers<Route>();
+  await page.route('**/api/v1/models', route => models.resolve(route), {times:1});
+  connected = true;
+  await connect.click();
+  const late = await models.promise;
+  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  await dialog.getByRole('button',{name:'Continue with ChatGPT'}).waitFor();
+  await late.fulfill({json:[{id:model,name:'Test model',provider:'openai',reasoning:false,thinkingLevels:[]}]});
+  await dialog.getByRole('button',{name:'Close connection dialog'}).click();
+  await expect(connect).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(settings).toBeHidden();
   if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();

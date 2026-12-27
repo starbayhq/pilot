@@ -88,7 +88,7 @@
         callbackError = '';
       }
       if (pending) timer = setTimeout(update, 1000);
-      if (next.connected !== initial.connected) await updated(next);
+      if (action === 'disconnect' || next.connected !== initial.connected) await updated(next);
       if (action === 'cancel' && version === generation) dialog.close();
     } catch (e) {
       if (version !== generation || handleUnauthorized(e)) return;
