@@ -21,7 +21,7 @@ function element(name: string, children: (string | FixtureElement)[], attributes
 
 test('visits each element once while keeping literal code and choosing longer delimiters', () => {
   const row = element('article', [
-    element('p', ['See ', element('code', ['a`b'])]),
+    element('p', ['See ', element('code', ['a`b  c'])]),
     element('pre', [element('code', ['   ```\n', element('strong', ['literal ']), element('br', []), 'end\n'], { class: 'language-js' })])
   ]);
   const seen = new Set<FixtureElement>();
@@ -30,17 +30,17 @@ test('visits each element once while keeping literal code and choosing longer de
     seen.add(node);
     return false;
   } });
-  assert.equal(markdown, 'See `` a`b ``\n\n````js\n   ```\nliteral \nend\n````');
+  assert.equal(markdown, 'See `` a`b  c ``\n\n````js\n   ```\nliteral \nend\n````');
 });
 
 test('keeps whitespace outside marks and links while preserving deep code indentation', () => {
   const indent = ' '.repeat(8192);
   const row = element('article', [
     element('p', ['See', element('strong', [' x ']),
-      element('a', ['a', element('br', []), 'b '], { href: 'https://example.com/doc' }), 'here']),
+      element('a', ['a', element('br', []), 'b '], { href: 'https://example.com/a_(b)' }), 'here']),
     element('pre', ['\n' + indent + 'value  \n'])
   ]);
-  assert.equal(toMarkdown(row), 'See **x** [a b](https://example.com/doc) here\n\n```\n' + indent + 'value\n```');
+  assert.equal(toMarkdown(row), 'See **x** [a b](https://example.com/a_%28b%29) here\n\n```\n' + indent + 'value\n```');
 });
 
 test('retains exponents and subscripts when quoting a numbered step', () => {

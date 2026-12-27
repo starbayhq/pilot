@@ -140,7 +140,8 @@ const BLOCK = new Set([
   "P", "PRE", "SECTION", "SUMMARY", "TABLE", "UL",
 ]);
 
-const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+// Evens out the spaces, except in code.
+const oneLine = (text) => text.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[\t\n\r ]+/g, (m) => m[0] === "`" ? m : " ").trim();
 // Spaces around emphasis go outside its markers: "a<b> b </b>c" is "a **b** c".
 const innerText = /\S(?:.*\S)?/s;
 const wrapIn = (text, mark, end = mark) => text.replace(innerText, (inner) => mark + inner + end);
@@ -155,8 +156,7 @@ const codeSpan = (text) => {
   const ticks = backticks(t, 1);
   return ticks.length > 1 ? `${ticks} ${t} ${ticks}` : `${ticks}${t}${ticks}`;
 };
-// A paragraph's lines, each with its spaces evened out.
-const tidy = (text) => text.split("\n").map((line) => line.replace(/[ \t]+/g, " ").trim()).join("\n").trim();
+const tidy = (text) => text.split("\n").map(oneLine).join("\n").trim();
 
 /**
  * Serialize a selected transcript block. Keep the original ancestors for partial selections.
@@ -198,7 +198,7 @@ export function toMarkdown(root, {
       case "INPUT": return "";
       case "A": {
         const label = contents(n);
-        const to = linkTarget(n, "href");
+        const to = linkTarget(n, "href")?.replaceAll("(", "%28").replaceAll(")", "%29");
         if (!to) return label;
         return label.replace(innerText, (inner) => inner === to ? to : `[${inner.replace(/\n/g, " ")}](${to})`);
       }
