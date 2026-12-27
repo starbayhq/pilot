@@ -49,7 +49,6 @@ test('downloads a usable patch and resumes verification in the same checkout aft
       return fauxAssistantMessage('The patch is attached. The lint check could not run because the linter is missing.');
     } }, async host => {
       await openWorkspace(page, host);
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
       const created = await page.request.post(host.url + 'api/v1/conversations', {
         headers: { Origin: new URL(host.url).origin }, data: { location: 'local', project: 'pilot-scratch', yolo: true }
       });

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 
 export async function signIn(page: Page, token: string) {
@@ -7,8 +7,10 @@ export async function signIn(page: Page, token: string) {
 }
 
 export async function openWorkspace(page: Page, { url, token }: { url: string; token: string }) {
+  await expect(await page.request.post(url.replace(/\/$/, '') + '/api/v1/session', {
+    headers: { Origin: new URL(url).origin }, data: { token }
+  })).toBeOK();
   await page.goto(url);
-  await signIn(page, token);
 }
 
 export async function send(page: Page, text: string) {

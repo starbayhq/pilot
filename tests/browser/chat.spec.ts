@@ -17,14 +17,13 @@ async function seedChats(request: APIRequestContext, harness: Harness, titles: s
   for (const title of titles) {
     const response = await request.post(api + '/conversations', { headers, data: { title } });
     await expect(response).toBeOK();
-    const chat: ConversationSnapshot = await response.json();
+    let chat: ConversationSnapshot = await response.json();
     if (title === archivedTitle) {
       const archived = await request.patch(api + '/conversations/' + chat.id, { headers, data: { archived: true } });
       await expect(archived).toBeOK();
-      chats.push(await archived.json());
-    } else {
-      chats.push(chat);
+      chat = await archived.json();
     }
+    chats.push(chat);
   }
   return chats;
 }
