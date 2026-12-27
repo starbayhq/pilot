@@ -131,6 +131,8 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   blocked = false;
   await restarted.telegram.notifier.send(alert, owner);
   expect(restarted.telegram.status(owner)).toEqual(status);
+  await restarted.telegram.messenger.send({ messageId: 6, text: '**Report**.pdf', plain: true }, owner);
+  expect(sent.at(-1)).toMatchObject({ text: '**Report**.pdf' });
 
   silent = true;
   const unanswered = expect(restarted.telegram.notifier.send(alert, owner)).rejects.toThrow();
@@ -140,7 +142,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(menus).toEqual(['deleteMyCommands', 'setChatMenuButton']);
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(restarted.telegram.notifier.send(alert, owner)).rejects.toMatchObject({ code: 'telegram_disconnected' });
-  expect(sent).toHaveLength(3);
+  expect(sent).toHaveLength(4);
 });
 
 it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the owner %s while it is being saved', async how => {

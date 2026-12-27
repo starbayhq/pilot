@@ -296,7 +296,7 @@ it('uses web approvals and busy replies for DMs', async () => {
   const [{ id }] = await runtime.list();
   await approval(runtime, id);
   await runtime.receiveDirectMessage(12, 'Another question');
-  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.' }));
+  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.', plain: true }));
   expect(calls).toEqual([]);
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
@@ -1137,14 +1137,14 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   const [{ id }] = await runtime.list();
   expect((await runtime.get(id)).messages[0]).toMatchObject({ text: 'What is this?', attachments: [picture] });
   await runtime.receiveDirectMessage(2, '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
-  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.' }));
+  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.', plain: true }));
   await expect(runtime.receiveDirectMessage(3, '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
   // The file goes only to the model that was selected when it came, and nowhere once the bot is disconnected.
   await runtime.receiveDirectMessage(3, '', async () => {
     await runtime.configure(id, { model: 'deepseek/deepseek-v4-pro' });
     return prepare();
   });
-  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed') }));
+  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed'), plain: true }));
   await runtime.receiveDirectMessage(4, '', async () => {
     directMessenger.destination = undefined;
     return prepare();

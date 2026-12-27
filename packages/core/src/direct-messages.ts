@@ -12,7 +12,7 @@ import { AttachmentMessage, messages } from './view.ts';
 import { restoreQuestion } from './questions.ts';
 import { addResult, closeResult } from './unread.ts';
 
-export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string }>;
+export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string; plain?: boolean }>;
 type Answer = { submission: SubmissionId } | { notice: string };
 type ReplyInput = { destination: string; messageId: number; answer: Answer };
 /** The first chat with a bot and its owner keeps the receipts of all their messages, also after /new. */
@@ -41,7 +41,8 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
   const Reply = deliveryTask('pilot.direct-message-reply', sender,
     ({ answer }: ReplyInput) => 'submission' in answer ? answer.submission : undefined,
     async (tx, { messageId, answer }, receipt) => {
-      if ('notice' in answer) return { messageId, text: answer.notice };
+      // A notice can quote the name of a file that somebody else sent.
+      if ('notice' in answer) return { messageId, text: answer.notice, plain: true };
       const result = await readAnswer(tx, receipt);
       const text = 'text' in result ? result.text
         : (result.failure ?? 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + ').')
