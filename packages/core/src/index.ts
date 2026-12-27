@@ -457,7 +457,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       && !!extension.tools?.some(tool => tool.name === name));
   }
   // A call parked under a previous workspace or MCP server, or for a host that disabled the tool, is stale. It can still
-  // be decided: deny ends it, and approve makes it ask again or fail.
+  // be decided: deny ends it, and approve makes it ask again or fail, or run if the tool is back.
   function approvalRequest(meta: Metadata, slot: ToolSlot): WorkspaceApprovalRequest | undefined {
     if (slot.status !== 'sleeping' || slot.taskId === undefined) return;
     const request = approvalDetails(slot.details);

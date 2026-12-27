@@ -3892,7 +3892,7 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   await expect(cards.nth(0)).not.toContainText('hidden or direction-changing characters');
   await expect(cards.nth(1)).toContainText('Approve mcp__mail__send?');
   await expect(cards.nth(1)).toContainText('YOLO does not cover it.');
-  await expect(cards.nth(1)).toContainText('The tool has changed since this request.');
+  await expect(cards.nth(1)).toContainText('The tool has changed since this request, or is unavailable.');
   await expect(cards.nth(1).locator('pre')).toHaveText('{"to": "a@example.com"}');
 });
 

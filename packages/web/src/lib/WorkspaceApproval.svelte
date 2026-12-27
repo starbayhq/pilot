@@ -125,7 +125,7 @@
     <p class="note">This prompt has right-to-left text. Names, numbers and symbols beside it can appear in another order than Pilot sends them.</p>
   {/if}
   {#if approval.stale}
-    <p class="note">{approval.external ? 'The tool has changed since this request. Deny ends it. Approve asks again, if the tool is still available.'
+    <p class="note">{approval.external ? 'The tool has changed since this request, or is unavailable. Deny ends it. Approve can run the call at once, make Pilot ask again, or fail.'
       : 'The workspace has changed since this request, or is unavailable. Deny ends it. Approve runs nothing yet: Pilot asks again if it can, and otherwise the call fails.'}</p>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (The tool arguments must be keyboard-scrollable.) -->
