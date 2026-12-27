@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
+import { openWorkspace } from './actions.ts';
 
 test('offers a retry when a required asset fails during launch', async ({ page }) => {
   await withBrowserHost({}, async ({ url }) => {
@@ -12,6 +13,21 @@ test('offers a retry when a required asset fails during launch', async ({ page }
       await page.getByRole('link', { name: 'Try again' }).click();
       await expect(page.getByLabel('Access token')).toBeVisible();
     }
+  });
+});
+
+test('keeps a missing dialog warning on screen without losing the draft', async ({ page, isMobile }) => {
+  await withBrowserHost({}, async host => {
+    await openWorkspace(page, host);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('Check the timetable');
+    await page.route('**/assets/Settings-*.js', route => route.fulfill({ status: 404 }));
+    if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(message).toHaveValue('Check the timetable');
   });
 });
 

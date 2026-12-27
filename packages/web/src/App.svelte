@@ -289,8 +289,11 @@
   }
 </script>
 
-{#snippet dialogLoadError()}
-  <p role="alert">Pilot was updated. Reload to continue.</p>
+{#snippet dialogLoadError(close: () => void = () => panel = null)}
+  <dialog class="workspace-dialog" aria-label="Loading failed" {@attach dialog => dialog.showModal()} onclose={close}>
+    <p role="alert">Could not load this panel. Reload the page to try again.</p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
 {/snippet}
 
 {#snippet workspacePicker()}
@@ -323,7 +326,9 @@
 {#if stage === 'locked'}
   {#await loadAccess() then Access}
     <Access initial={loginOptions} {login} {unlocked} {error} {expired} />
-  {:catch}{@render dialogLoadError()}{/await}
+  {:catch}
+    <main class="waiting"><p role="alert">Could not load sign-in.</p><button onclick={() => location.reload()}>Try again</button></main>
+  {/await}
 {:else if stage !== 'ready'}
   <main class="waiting"><Mark /><p>{stage === 'loading' ? 'Opening workspace…' : error}</p>
   {#if stage === 'unavailable'}<button onclick={bootstrap}>Retry connection</button>{/if}</main>
@@ -408,11 +413,11 @@
   {#if showLogin}
     {#await loadChatGPTLogin() then ChatGPTLogin}
       <ChatGPTLogin initial={provider} updated={next => runtime.refreshCatalog(next)} close={() => showLogin = false}/>
-    {:catch}{@render dialogLoadError()}{/await}
+    {:catch}{@render dialogLoadError(() => showLogin = false)}{/await}
   {/if}
   {#if showTelegram}
     {#await loadTelegramSetup() then TelegramSetup}
       <TelegramSetup {runtime} {passkeyMode} close={() => showTelegram = false}/>
-    {:catch}{@render dialogLoadError()}{/await}
+    {:catch}{@render dialogLoadError(() => showTelegram = false)}{/await}
   {/if}
 {/if}
