@@ -38,7 +38,7 @@ p { margin: 0 0 1em; text-wrap: pretty; }
 
 a {
   color: var(--starbay-sea);
-  text-decoration: underline dashed 1px;
+  text-decoration: underline 1px color-mix(in srgb, currentColor 50%, transparent);
   text-underline-offset: 4px;
 }
 a:hover { color: var(--starbay-accent); }
