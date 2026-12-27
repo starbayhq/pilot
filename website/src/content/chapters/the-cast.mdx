@@ -27,7 +27,7 @@ export const pins = [
   {text: '"@earendil-works/chord": "catalog:",\n"@earendil-works/pi-ai": "catalog:",\n"@earendil-works/pi-codemode": "catalog:",\n"@earendil-works/pi-durable":\n  '},
   {text: '"catalog:"', id: 'catalog', label: 'Look up a version', body: '`pnpm-workspace.yaml` gives this package its exact version.'},
   {text: ',\n"@earendil-works/pi-mcp": "catalog:",\n"@earendil-works/pi-schema":\n  "catalog:",\n"@hono/node-server": '},
-  {text: '"2.1.13"', id: 'exact', label: 'Pin it here', body: 'The server manifest gives the Node adapter an exact version.'},
+  {text: '"2.2.0"', id: 'exact', label: 'Pin it here', body: 'The server manifest gives the Node adapter an exact version.'},
   {text: ',\n"@napi-rs/canvas": "1.2.1",\n"@simplewebauthn/server": "14.2.1",\n"@starbayhq/pilot-core": '},
   {text: '"workspace:*"', id: 'local', label: 'Use the local package', body: 'pnpm links to the core package in this checkout.'},
   {text: ','}
@@ -109,7 +109,7 @@ The other Pi packages show up at narrower boundaries. The app uses Pi Schema to 
 
 The root `package.json` gives `pnpm build` two jobs. Vite bundles the server into `packages/server/dist/server.mjs` and then builds the browser files in `packages/web/build/`. Run `pnpm start` to start the server bundle. It checks for the browser files before opening the workspace. <Source file="package.json" /> <Source file="packages/server/src/host.ts" />
 
-The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins all six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.3"` gives the exact version in the manifest itself. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
+The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins all six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.5"` gives the exact version in the manifest itself. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
 
 One of those entries, `pi-mcp`, lets the host talk to a service that offers tools. The two use the <Term id="mcp">Model Context Protocol (MCP)</Term>. For example, a documentation service can tell Pilot that it accepts a topic and returns a page. [Connecting tools with MCP](/handbook/mcp-tools/) follows that lookup from a chat. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp-fixture.ts" />
 

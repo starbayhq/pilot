@@ -144,7 +144,7 @@ The player uses `current_time`, a tool defined in the repository’s example clo
 
 Core’s `watch()` listens for changes to Pi’s conversation view, which includes recent saved entries and live run state. It also watches `pilot.chat`, the document that holds Pilot’s chat settings. A rename and a few new words in a reply can therefore wake the same loop. Pi’s watch can show a partial reply before that text reaches SQLite. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/CHANGELOG.md" />
 
-Pi publishes the first visible text as soon as it can. It batches later partial updates at the default interval of 100 milliseconds. A short reply can finish before the browser draws a separate partial row. <Source file="patches/pi-durable-1.10.0-runtime.patch" />
+Pi publishes the first visible text as soon as it can. It batches later partial updates at the default interval of 100 milliseconds. A short reply can finish before the browser draws a separate partial row. <Source file="patches/pi-durable-1.12.0-runtime.patch" />
 
 A quiet stream can still have progress to report. While Pi waits to retry a model request, the transcript counts down the remaining seconds, names the next attempt, and gives a short reason. The notice clears when the next attempt starts. A summary of earlier messages has its own line, including a countdown when that summary is waiting to try again. Reload during the wait and the new snapshot restores the schedule. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="tests/browser/run-status.spec.ts" />
 

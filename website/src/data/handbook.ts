@@ -19,9 +19,9 @@ export const pilot = {
   checked: '2026-12-26',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '60de3436c566e042a4acd4d753c8c5b777baf392',
+  commit: '9c7eda470e24d65639bded843c73d9471d233c46',
   /** The Pi packages in Pilot's pnpm catalog. */
-  pi: { version: '1.10.0', repo: 'https://github.com/earendil-works/pi', commit: '23b38e60d3506a7fefc2b31db65e680f4d7a8350' }
+  pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
 
 /** One color for each place where something runs or is kept. See --layer-* in tokens.css. */
@@ -180,8 +180,8 @@ export const chapters: Chapter[] = [
     slug: 'what-pi-gives-you', part: 'pi', title: 'What Pi gives you', level: 'beginner',
     summary: 'The harness underneath: conversations, tasks, tools, and a common API for chat models.',
     sources: [
-      'patches/pi-durable-1.10.0-runtime.patch',
-      'patches/pi-ai-1.10.0-openai.patch',
+      'patches/pi-durable-1.12.0-runtime.patch',
+      'patches/pi-ai-1.12.0-openai.patch',
       'node_modules/@earendil-works/pi-durable/README.md',
       'node_modules/@earendil-works/pi-ai/README.md',
       'node_modules/@earendil-works/chord/README.md',
@@ -201,7 +201,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/view.ts',
       'packages/core/src/store-lock.ts',
       'packages/core/test/runtime.test.ts',
-      'patches/pi-durable-1.10.0-runtime.patch',
+      'patches/pi-durable-1.12.0-runtime.patch',
       'packages/core/test/generation-retry.test.ts',
       'tests/recovery.test.ts',
       'tests/recovery-worker.ts',
@@ -265,7 +265,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/index.ts',
       'packages/core/src/chat.ts',
       'packages/core/src/questions.ts',
-      'patches/pi-durable-1.10.0-runtime.patch',
+      'patches/pi-durable-1.12.0-runtime.patch',
       'packages/core/src/turn-budget.ts',
       'packages/core/src/view.ts',
       'packages/core/src/web-artifacts.ts',
@@ -610,7 +610,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/fault-log.ts',
       'packages/core/src/view.ts',
       'packages/core/src/index.ts',
-      'patches/pi-durable-1.10.0-runtime.patch',
+      'patches/pi-durable-1.12.0-runtime.patch',
       'packages/server/src/app.ts',
       'packages/server/src/workspace-locations.ts',
       'packages/server/src/host.ts',
@@ -663,8 +663,8 @@ export const chapters: Chapter[] = [
       'docs/architecture.md',
       'docs/adr-development-workspace.md',
       'packages/server/src/workspace-locations.ts',
-      'patches/pi-durable-1.10.0-runtime.patch',
-      'patches/pi-ai-1.10.0-openai.patch',
+      'patches/pi-durable-1.12.0-runtime.patch',
+      'patches/pi-ai-1.12.0-openai.patch',
       'packages/core/src/index.ts'
     ]
   }

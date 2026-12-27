@@ -305,6 +305,7 @@ On **This machine**, ask Pilot to run the tests in the background and give you t
 | Start the tests | `bash_background` returns a job ID and initial status. |
 | List jobs | `background_jobs` lists up to 20 summaries without output, newest IDs first. |
 | Check a job | `background_jobs` with an ID returns the status and up to the last 16 KiB of output. `outputTruncated: true` means earlier output was dropped. |
+| Wait for a job | `background_jobs` with an ID and `wait` returns when the job ends, or after up to four minutes. The reply’s time limit pauses meanwhile. |
 | Stop the tests | `stop_background_job` returns the final summary if the job has ended. Otherwise it requests a stop. Check again with `background_jobs`. |
 
 </Figure>

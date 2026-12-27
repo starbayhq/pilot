@@ -121,7 +121,7 @@ After HTTP closes, the host removes its signal handlers and enters cleanup. It a
 
 ## The request passes through checks in order
 
-Pilot pins Hono 5.0.3 and its Node adapter 2.1.13. In the app, `request-guards.ts` defines the shared checks, `routine-routes.ts` mounts scheduling routes, and `conversation-events.ts` serves the event stream. These modules receive the runtime or session checker from `createApp()`. <Source file="packages/server/package.json" /> <Source file="packages/server/src/app.ts" />
+Pilot pins Hono 5.0.5 and its Node adapter 2.2.0. In the app, `request-guards.ts` defines the shared checks, `routine-routes.ts` mounts scheduling routes, and `conversation-events.ts` serves the event stream. These modules receive the runtime or session checker from `createApp()`. <Source file="packages/server/package.json" /> <Source file="packages/server/src/app.ts" />
 
 Code that runs around or before a route is called <Term id="middleware">middleware</Term>. `hostGuard()` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. It then checks the requested host against the configured origin’s host and the local listener’s host. An unrecognized host gets 403. That applies even to a health check or an app shell request. `GET /healthz` can answer `{"ok":true}` as soon as it passes that check. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
 

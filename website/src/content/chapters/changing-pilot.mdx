@@ -162,7 +162,7 @@ If the change is your own slash command, use the extension contract. `builtInAct
 
 <DeepDive title="Check both Pi patches before changing a dependency">
 
-The workspace pins Pi at 1.10.0 and applies two patches. `pi-durable-1.10.0-runtime.patch` lets Pilot stop a run with queued inputs, wait for earlier commits and decide whether a provider request can repeat. It also keeps a run’s turn count when Pilot asks the model to finish. `pi-ai-1.10.0-openai.patch` handles completion of an OpenAI reply and passes the ID token and nonce to Pilot for ChatGPT verification. Test those paths when updating Pi. <Source file="pnpm-workspace.yaml" /> <Source file="patches/pi-durable-1.10.0-runtime.patch" /> <Source file="patches/pi-ai-1.10.0-openai.patch" />
+The workspace pins Pi at 1.12.0 and applies two patches. `pi-durable-1.12.0-runtime.patch` lets Pilot stop a run with queued inputs, wait for earlier commits and decide whether a provider request can repeat. It also keeps a run’s turn count when Pilot asks the model to finish. `pi-ai-1.12.0-openai.patch` handles completion of an OpenAI reply and passes the ID token and nonce to Pilot for ChatGPT verification. Test those paths when updating Pi. <Source file="pnpm-workspace.yaml" /> <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="patches/pi-ai-1.12.0-openai.patch" />
 
 For a host module, check `tests/browser/host-module.spec.ts`. When the configuration selects a custom module, the production launcher imports `host.ts` from source so the host and module share Pi’s registries. This test exercises that choice through a real extension route. <Source file="packages/server/src/start.mjs" /> <Source file="tests/browser/host-module.spec.ts" />
 
