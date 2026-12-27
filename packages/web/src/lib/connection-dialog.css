@@ -1,0 +1,16 @@
+.connection-dialog {
+  padding:1.35rem 1.35rem calc(1.35rem + var(--dialog-bottom,0px));
+  .dialog-head, & > .actions { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+  .dialog-head h2 { font-size:.9rem; font-weight:700; }
+  .dismiss { background:transparent; border:0; font-size:1.35rem; line-height:1; }
+  p { color:var(--muted); line-height:1.55; font-size:.91rem; margin:.8rem 0; }
+  p strong { color:var(--pilot-foreground); }
+  p strong:not(.inline) { display:block; }
+  & > .actions { flex-wrap:wrap; gap:.6rem; margin-top:1rem; }
+  .steps { padding-left:1.4rem; margin:1rem 0; }
+  .steps li + li { margin-top:1rem; }
+  .steps p { margin:.4rem 0 .65rem; }
+  .continue { display:inline-block; border-radius:var(--radius-sm); padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
+  form label,form input { display:block; width:100%; }
+  form input { padding:.55rem; margin:.35rem 0 .65rem; }
+}
