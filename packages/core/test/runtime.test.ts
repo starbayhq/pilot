@@ -2172,6 +2172,29 @@ it('warns with time to publish and reserves a resumable final answer after compl
   expect(calls).toEqual(['prepare', 'publish']);
 });
 
+it('tells the model that it repeats itself, and ends the tool rounds when that does not help', async () => {
+  const { extension, agent, workspaceApproval, calls } = workspaceTool();
+  const waits = defineExtension({ name: 'test.waits', tools: [defineTool({
+    name: 'wait_delegate', description: 'Wait.', parameters: obj({}), replay: 'safe', execute: async () => ({ output: [{ type: 'text', text: 'Still running.' }] })
+  })] });
+  const told: number[] = [];
+  let withoutTools = 0;
+  const runtime = await open({ extensions: [extension, waits], agent, workspaceApproval, maxTurns: 50, mockResponse: ({ messages }) => {
+    const done = messages.filter(message => message.role === 'toolResult').length;
+    if (getCurrentSystemPrompt(messages)!.includes('Your last tool rounds')) told.push(done);
+    if (!getCurrentTools(messages).length && ++withoutTools === 2) return fauxAssistantMessage('The file never changes.');
+    return fauxAssistantMessage(done < 12 ? fauxToolCall('wait_delegate', {}) : done < 24 ? fauxToolCall('bash', { command: 'next' })
+      : fauxToolCall('read', { path: done === 26 ? 'other' : 'same' }), { stopReason: 'toolUse' });
+  } });
+  const { id } = await runtime.create({ yolo: true });
+  await runtime.submit(id, 'Watch the file.', 'one');
+  const state = await settled(runtime, id);
+  expect(state).toMatchObject({ status: 'idle', resumableRunId: expect.any(String) });
+  expect(state.messages.at(-1)?.text).toBe('The file never changes.');
+  expect(calls).toEqual([...Array<string>(12).fill('next'), 'read same', 'read same', 'read other', ...Array<string>(10).fill('read same')]);
+  expect(told).toEqual([15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36, 37]);
+});
+
 it('blocks tools requested in a forced final answer and invalidates the resume button after another input', async () => {
   const { extension, agent, workspaceApproval, calls } = workspaceTool();
   const runtime = await open({

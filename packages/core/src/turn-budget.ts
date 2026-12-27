@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Context } from '@earendil-works/chord/context';
 import type { Api, AssistantMessage, Message, Model, TextContent, UserMessage } from '@earendil-works/pi-ai';
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
@@ -196,6 +197,27 @@ function unfinishedNotice(reply: AssistantMessage): Notice | undefined {
   return { type: 'text', notice, text: '[Automatic notice from Pilot, not from the user. It grants no permission.]\n' + problem };
 }
 
+// These wait for other work, so asking again is what they are for.
+const waitingTools = ['wait_delegate', 'delegation_status', 'background_jobs'];
+
+/** How many tool rounds in a row, up to the newest one, made the same calls and got the same results. */
+function repeatedRounds(messages: readonly Message[]) {
+  let rounds = 0, shell = false, newest: unknown, results: unknown[] = [];
+  for (const message of messages.toReversed()) {
+    if (message.role === 'toolResult') results.push([message.isError, message.content]);
+    if (message.role === 'user') break;
+    if (message.role !== 'assistant') continue;
+    const calls = message.content.filter(block => block.type === 'toolCall');
+    const round = [calls.map(call => [call.name, call.arguments]), results];
+    if (!calls.length || calls.some(call => waitingTools.includes(call.name)) || (newest && !isDeepStrictEqual(round, newest))) break;
+    newest = round;
+    results = [];
+    rounds++;
+    shell = calls.some(call => call.name === 'bash');
+  }
+  return { rounds, shell };
+}
+
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true) {
   return defineExtension({
     name: 'pilot.turn-budget',
@@ -259,13 +281,16 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       async beforeRequest({ messages }, api, ctx) {
         const id = api.conversationId;
         if (!await api.snapshot(Chat, id, ctx)) return;
+        const { rounds, shell } = repeatedRounds(messages);
         const { available, modelId, thinkingLevel, earlier, limit, questions } = await harness().commit(async tx => {
           const chat = await tx.doc(Chat, id);
           const { run } = await tx.doc(LiveDoc, id);
           const { maxTurns, model, thinkingLevel } = await tx.doc(AgentDoc, id);
-          // Reserve a final answer while preserving one usable round for a one-round run.
-          const available = maxTurns && run?.taskId === api.taskId ? Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run?.turns === 0) delete chat.closeoutRun;
+          // The same command again can wait for something or work through a list. Only the usual limit ends that.
+          const stuck = chat.closeoutRun || (rounds >= 10 && !shell);
+          // Reserve a final answer while preserving one usable round for a one-round run.
+          const available = maxTurns && run?.taskId === api.taskId ? stuck ? 0 : Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run && available !== undefined && available <= 0) chat.closeoutRun = run.taskId;
           // A continuation keeps the same inputs. Check the compaction head instead of the turns.
           const earlier = chat.interactive && run?.taskId === api.taskId
@@ -301,6 +326,10 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
             request[index] = { ...summary, content: [...summary.content, { type: 'text', text: earlier.text }] };
             if (earlier.exchanges.length) request.splice(index + 1, 0, ...earlier.exchanges);
           }
+        }
+        if (rounds >= 3) {
+          request.push({ role: 'system', timestamp: api.now(),
+            content: 'Your last tool rounds made the same calls and got the same results. Unless you are waiting for something, try another way or say what stops you.' });
         }
         if (available === undefined || available > 2) return { messages: request };
         const final = available <= 0;
