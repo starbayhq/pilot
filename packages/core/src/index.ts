@@ -11,7 +11,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
 import { measureContext } from './context-window.ts';
 import {
-  AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, configure, createRegistry, defineDoc, defineDocFamily,
+  AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolTask, configure, createRegistry, defineDoc, defineDocFamily,
   type InboxItem, type InputSubmissionDraft, type AgentChange, type AgentState, type Conversation, type ConversationHandle, type ConversationView, type ConversationId,
   type Cursor, type DocumentWatch, type EntryId, type EntryRecord, type Extension, type LiveState, type SubmissionId, type SubmissionRecord, type TaskId, type TaskInspection, type ToolSlot, type Tx,
   type ToolExecutionApi, type ToolRegistration, type WatchCall
@@ -797,9 +797,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const calls: { chat: ConversationId; conversation: ConversationId; task: TaskId }[] = [];
     let cursor: Cursor | undefined;
     do {
-      const page = await tx.scanTasks({ status: 'sleeping' }, 100, cursor);
-      for (const { id: task, conversationId: conversation, abortRequested, state } of page.items) {
-        if (abortRequested || state.status !== 'sleeping' || !state.signals?.some(item => item.signal === WorkspaceDecision.name)) continue;
+      const page = await tx.scanTasks({ kind: ToolTask.definition.name, status: 'sleeping', abortRequested: false }, 100, cursor);
+      for (const { id: task, conversationId: conversation, state } of page.items) {
+        if (state.status !== 'sleeping' || !state.signals?.some(item => item.signal === WorkspaceDecision.name)) continue;
         const parent = await delegationParent(tx, conversation);
         if (!parent?.stopping) calls.push({ chat: parent?.id ?? conversation, conversation, task });
       }
