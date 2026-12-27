@@ -1772,6 +1772,8 @@ test('preserves selection and code controls when the running reply is saved', as
   await openSnapshot(page, harness, snapshot);
   const live = page.locator('.thread > article:not([data-message-id]) .markdown');
   await expect(live.locator('p')).toHaveText('Done');
+  await expect(page.getByRole('article').last()).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('heading', {level:2, name:'Pilot · generating'})).toBeVisible();
   const original = await live.evaluateHandle(root => {
     const [, wrap] = root.querySelectorAll<HTMLButtonElement>('[aria-label="Wrap long lines"]');
     wrap.click();
@@ -1789,6 +1791,8 @@ test('preserves selection and code controls when the running reply is saved', as
   snapshot.partial = '';
   const saved = page.locator('[data-message-id="2.0"]');
   await expect(saved.locator('p')).toHaveText('Done.');
+  await expect(saved).not.toHaveAttribute('aria-busy', 'true');
+  await expect(saved.getByRole('heading', {level:2, name:'Pilot', exact:true})).toBeVisible();
   await expect(saved.getByRole('button', {name:'Copy Markdown'})).toHaveCount(1);
   expect(await saved.evaluate((article, {root, wrap, code}) => ({
     retained:article.querySelector('.markdown') === root,

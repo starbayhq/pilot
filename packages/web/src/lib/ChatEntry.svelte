@@ -36,7 +36,8 @@
 {:else if msg.role === 'tool'}
   <ToolActivity name={msg.name ?? 'Tool'} status={msg.failed ? 'failed' : 'result'} output={msg.text}/>
 {:else}
-  <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user' }}>
+  <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user' }}
+    aria-busy={msg.id === undefined}>
     {#if msg.role === 'user'}
       <SentMessage {messageId} text={msg.text} timestamp={msg.timestamp} attachments={msg.attachments}
         speaker={msg.routineName ? ['Routine', msg.routineName, msg.workspaceName].filter(Boolean).join(' · ') : userName}/>
@@ -52,9 +53,9 @@
     {:else}
       <!-- Switching position on the same speaker suppresses scroll anchoring in Chromium. -->
       {#if msg.id === undefined}
-        <div class="speaker"><Mark size={20} />{assistantName} · generating</div>
+        <h2 class="speaker"><Mark size={20} />{assistantName} · generating</h2>
       {:else}
-        <div class="speaker assistant-name"><Mark size={20} /><span class="name">{assistantName}</span></div>
+        <h2 class="speaker assistant-name"><Mark size={20} /><span class="name">{assistantName}</span></h2>
       {/if}
       {#if msg.searches?.length}<SearchActivity searches={msg.searches}/>{/if}
       {#if msg.text && Markdown && !msg.questions}
