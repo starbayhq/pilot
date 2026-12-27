@@ -387,7 +387,7 @@ Leave a task running and close the tab. Pilot tells you in Telegram when it has 
 
 1. Open **Settings** and choose **Set up Telegram**. During a long reply, the chat offers the same.
 2. Choose **Open BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.
-3. Paste the token that BotFather answers with. You can paste the whole message.
+3. Paste the token or the whole message from BotFather and choose **Continue**. If you sign in with a passkey, Pilot asks for it again.
 4. Choose **Open @your_bot** and press **Start** in Telegram. If you use Telegram on another device, send the bot the message that Pilot shows.
 
 The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. An account that you connect again also gets what it missed in the last 24 hours. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
@@ -396,11 +396,11 @@ Closing the dialog cancels a pending setup. If Pilot cannot confirm cancellation
 
 Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
-Pilot keeps the token in `telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
+Pilot keeps the token in `telegram.json` in the data directory with permissions `0600`, and never sends it to a browser. Check the Telegram account in **Settings** after you recover passkey access or rotate the access token, since it stays connected. Messages between you and a bot are not end-to-end encrypted, so Telegram can read them.
 
 ### Telegram direct messages
 
-Send your bot a question in its private chat, with a photo or a PDF of up to 10 MB if you like. Only the connected account can use the bot this way. Whoever holds that account can have Pilot do everything that a chat does without asking you. The bot marks your message with 👀 once Pilot has it. It says so when it cannot read something, such as a voice message or an album. Pilot does not see edited messages. What you forward, or send through an inline bot, reaches the model marked as untrusted, with its text quoted. If you reply to a message, Pilot sees only what you write. The bot replies to the original message, with headings, lists, tables and code as in the web chat. A picture in a reply appears as a link, so that Telegram does not load it. If Telegram refuses the formatting, or a reply has more than 32,768 characters, its first 4,096 arrive as plain text. If a response is already running, it asks you to send your question again when the response finishes. With `/new` you can ask it in another chat at once.
+Send your bot a question in its private chat, with a photo or a PDF of up to 10 MB if you like. Only the connected account can use the bot this way. Whoever holds that account can have Pilot do everything that a chat does without asking you. The bot marks your message with 👀 once Pilot has it. It says so when it cannot read something, such as a voice message or an album. Pilot does not see edited messages. What you forward, or send through an inline bot, reaches the model marked as untrusted, with its text quoted. If you reply to a message, Pilot sees only what you write. The bot replies to the original message, with headings, lists, tables and code as in the web chat. A picture in a reply appears as a link, so that Telegram does not load it. If a reply is too complex to format, Telegram refuses the formatting, or the reply has more than 32,768 characters, its first 4,096 arrive as plain text. If a response is already running, it asks you to send your question again when the response finishes. With `/new` you can ask it in another chat at once.
 
 The bot’s menu has three commands. They also work during a response, and Pilot answers `/status` and `/help` itself, without the model:
 
@@ -461,7 +461,7 @@ Pilot saves delivery alongside each dispatch, so a restart or a later edit to th
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
 | DELETE | `/session` | End the current session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |
-| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion for addition with `{name}` or removal with `{remove}`. Verification completes removal or returns registration options |
+| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}` or `{"telegram":true}`. Verification returns registration options, removes the key or authorizes one Telegram setup |
 | POST | `/passkeys/add/verify` | Complete passkey addition for the current session |
 | GET | `/providers/openai/status` | Provider connection and pending sign-in state for the current session |
 | POST | `/providers/openai/login` | Start with `{}` for the most recent connection, `{"profile":1}` for a saved connection or `{"profile":null}` for a new one. Poll status for the authorization link |
@@ -470,7 +470,7 @@ Pilot saves delivery alongside each dispatch, so a restart or a later edit to th
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
 | GET | `/telegram` | Telegram connection, and the pending setup of the current session with its link |
-| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Poll `/telegram` until it is connected |
+| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
 | DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
