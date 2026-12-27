@@ -2947,8 +2947,9 @@ it.each(['live', 'restart'])('cancels a pending approval and queued input on wor
   const options = { extensions: [extension], agent, mockResponse: runScript, workspaceApproval: { ...workspaceApproval, locations } };
   let runtime = await open(options);
   const { id } = await runtime.create({ location: 'docker' });
-  await runtime.submit(id, 'pwd', 'before-restart');
+  const { id: steerId } = await runtime.submit(id, 'pwd', 'before-restart');
   const pending = await approval(runtime, id);
+  await runtime.submit(id, 'Then ls.', 'steer', { steerId });
   const harness: Harness = await opening.mock.results[0].value;
   const chat = (await harness.conversation(Number(id) as ConversationId, BACKGROUND_CONTEXT))!;
   await chat.submit({ type: 'input', content: 'Discard', whenBusy: 'followUp' }, BACKGROUND_CONTEXT);
@@ -2968,7 +2969,7 @@ it.each(['live', 'restart'])('cancels a pending approval and queued input on wor
   await expect(runtime.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });
   const result = await settled(runtime, id);
   expect(result.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['pwd']);
-  expect(result).toMatchObject({ location: 'docker', workspaceUnavailable: true, status: 'stopped' });
+  expect(result).toMatchObject({ location: 'docker', workspaceUnavailable: true, status: 'stopped', undelivered: [{ text: 'Then ls.', earlier: true }] });
   expect(calls).toEqual([]);
 });
 

@@ -1542,7 +1542,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           approvalDetails(slot.details) || workspaceToolGranted(slot.name) ||
           workers.extension.tools?.some(tool => tool.name === slot.name)
         ));
-        if (live.run && (hasWork || (await tx.conversation(id))?.owner)) result.push([id, live.run.taskId]);
+        if (!live.run || !(hasWork || (await tx.conversation(id))?.owner)) continue;
+        result.push([id, live.run.taskId]);
+        // Queued text stays on screen, unless Stop has already discarded it.
+        const { items } = await tx.doc(InboxDoc, id);
+        for (const steer of meta.steers ?? []) if (items.some(item => item.id === steer.id)) steer.lost = true;
       }
       return result;
     }, context);

@@ -344,7 +344,7 @@ export interface ConversationSnapshot extends ConversationSummary {
   /** The resumable run failed before it had any text or tool result. */
   unanswered?: true;
   /** Accepted steering that no request included, because its run failed first. Resume sends it, except `earlier` messages:
-   * another run has started since. */
+   * another run has started since, or their workspace was switched off. */
   undelivered?: { id: string; text: string; earlier?: true }[];
   delegations?: (Delegation & { assignmentId: string })[];
   partial: string;

@@ -101,7 +101,7 @@ export type Metadata = WorkspacePin & {
   retrySummary?: TaskId;
   /** The newest message about a routine that could not start, and the last entry before it that is not one. */
   startFailure?: { entry: EntryId; after: EntryId | 0 };
-  /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since. */
+  /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since, or its workspace was switched off. */
   steers?: Steer[];
 };
 export const Chat = defineDoc<Metadata>({
