@@ -1003,7 +1003,7 @@ test('keeps the Workspace tab available when an older server returns 404 and rec
   });
 });
 
-test('pins the displayed location and project and keeps stale drafts on their original machine', async ({ page, context }) => {
+test('pins the displayed location and project and keeps stale drafts on their original machine', async ({ page, context, isMobile }) => {
   await withBrowserHost(locationFixture(), async host => {
     await openWorkspace(page, host);
     const chip = page.getByRole('button', { name: /^Runtime settings/ });
@@ -1026,7 +1026,9 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await workspaceTab.click();
     await expect(local).toBeChecked();
     await expect(ssh).toBeChecked();
-    await expect(preferences.getByLabel('Default for new chats')).toHaveValue('local');
+    const location = preferences.getByLabel('Default for new chats');
+    await expect(location).toHaveValue('local');
+    if (isMobile) expect((await location.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await save.click();
     await expect(preferences.getByRole('status')).toHaveText('Workspace settings saved.');
     await page.getByRole('button', { name: 'Close settings' }).click();

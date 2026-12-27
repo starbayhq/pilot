@@ -29,7 +29,7 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
   });
 });
 
-test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page }) => {
+test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page, isMobile }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async ctx => {
     if (contentText(ctx.messages.at(-1)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**. See https://example.org/' + 'a'.repeat(120));
@@ -44,7 +44,9 @@ test('answers a side question while the response goes on, and keeps it out of th
       await message.fill('/side');
       await page.getByRole('option', { name: /\/side/ }).click();
       const dialog = page.getByRole('dialog', { name: 'Side question' });
-      await expect(dialog.getByLabel('Question', { exact: true })).toBeFocused();
+      const question = dialog.getByLabel('Question', { exact: true });
+      await expect(question).toBeFocused();
+      if (isMobile) expect((await question.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.keyboard.type('Which file?');
       await page.keyboard.press('Enter');
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');

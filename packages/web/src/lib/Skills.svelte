@@ -119,5 +119,5 @@
   textarea { resize:vertical; min-height:6rem; }
   .actions { display:flex; gap:.5rem; }
   .delete { margin-inline-start:auto; color:var(--danger); }
-  @media (pointer:coarse) { button,input { min-height:44px; } input,textarea { font-size:1rem; } }
+  @media (pointer:coarse) { input,textarea { font-size:1rem; } }
 </style>
