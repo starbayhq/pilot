@@ -234,7 +234,7 @@ This design targets a trusted operator with private local storage. The host sets
 
 New web chats opt into automatic titles. Local echo and OpenCode Go skip them. After the first and fifth complete interactive replies, the host sends short excerpts of recent prompts and the final answer to the same model without tools. These best-effort requests run outside the agent’s transcript and usage ledger. A restart can skip a title update. Renaming clears `autoTitleTurns` in `pilot.chat`, so a pending result cannot overwrite the chosen title.
 
-A side question also runs outside the transcript and the usage ledger, and no run waits for it. Core turns the chat’s current model context into plain text of up to 100,000 characters, with the newest messages in full and long tool results cut, as for a summary. It sends the text and the question to the chat’s model with its lowest thinking level and no tools. Nothing is saved, and closing the dialog cancels the request.
+A side question also runs outside the transcript and the usage ledger, and no run waits for it. Core excerpts the chat’s context as plain text, budgeting one character per two tokens of model capacity, up to about 100,000 characters. It shortens long tool results as for a summary. It sends the text and the question to the chat’s model with its lowest thinking level and no tools. Nothing is saved, and closing the dialog cancels the request.
 
 ### Retrying a send
 
@@ -530,7 +530,7 @@ One Node.js process does almost all the work on its main event loop. Pilot adds 
 | Mechanism | Code | What it serializes or bounds |
 | --- | --- | --- |
 | Admission queue | `exclusive()` in [index.ts](../packages/core/src/index.ts) | Every admission pass of every conversation, every deadline timer’s expiry, and every workspace approval decision, in arrival order. The wait for an expired run to end happens outside it. Attachment preparation runs between passes, outside it. `close()` waits for it. |
-| Search chain | `searches` in index.ts | Chat search requests, each of which lists chats, updates the index, and queries it. A failed request does not block the next one. `close()` waits for it. |
+| Search chain | `searches` in index.ts | Chat searches refresh the index as needed. A failed request does not block the next one. `close()` waits for it. |
 | Credential queue | `ChatGPTStore` in [credentials.ts](../packages/core/src/credentials.ts) | Registration changes, sign-in saves, token refreshes and logouts. The one-time device-ID write is synchronous and outside it. `close()` drains it. |
 | Preparation limit | `preparing` in [uploads.ts](../packages/server/src/uploads.ts) | At most two attachment batches at once, and a third gets 429. It is a counter, not a queue, and each batch prepares its files in order. |
 | Sign-in attempt | `attempt` in [provider-login.ts](../packages/server/src/provider-login.ts) and `loginAbort` in [models.ts](../packages/core/src/models.ts) | One ChatGPT sign-in per host. Another session’s start and any disconnect get 409 while it runs. |

@@ -520,7 +520,7 @@ To **send the first message** with the chat settings, include `firstMessage: {te
 
 Creation and submission commit separately. A rejected send can leave an empty chat. Retry the original body with the same UUID to recover the chat and its receipt. A fresh first send returns 409 if the chat has since run or its workspace, model, effort or approval mode has changed. For attachments, create the chat first and use its `/messages` route.
 
-Chat search returns up to 50 conversations. Title substring matches come first, followed by conversations ranked on their best matching message. After a host restart, the first search of recent or archived chats indexes their saved messages in memory using SQLite FTS5. Subsequent searches pick up new entries. Search includes user and assistant text and attached text files. Model-only PDF inputs, tool outputs and specialist transcripts are outside its scope.
+Chat search returns up to 50 conversations. Title substring matches come first, followed by conversations ranked on their best matching message. After a host restart, the first search of recent or archived chats indexes their saved messages in memory using SQLite FTS5. Subsequent searches pick up new entries. Search includes user and assistant text, questions and attached text files. It skips model-only PDF inputs, other tool results and specialist transcripts.
 
 History returns `messages` in chronological order from up to 24 entries. Use the snapshot’s `before` cursor as the inclusive upper bound. A plain request reads backward. The optional response field `before` is the cursor for the next older page.
 
