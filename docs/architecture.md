@@ -358,10 +358,10 @@ Pilot adds no tables to `durable.sqlite`. A chat is a Pi Durable conversation pl
 | `pi.user` entry | Pi, for a plain text submission | One user message |
 | `pilot.attachment-message` entry | Pilot, through the `entry` option of `conv.admit()`, for a message with uploads, text files or an interrupted reply excerpt | `data` holds `{text, attachments}`, and the user message holds the prepared content. |
 | `pilot.resume` entry | Pilot, through the `entry` option of `conv.admit()`, when the user resumes a run | Optional `data` holds `unanswered` and the undelivered `steers` that the request includes. The user message holds the request to continue. |
-| `pilot.routine-message` entry | Pilot, through the `entry` option of `conv.admit()`, for a scheduled prompt | `data` holds `{routineId, name, scheduledAt}`, and the user message holds the prompt. |
+| `pilot.routine-message` entry | Pilot, through the `entry` option of `conv.admit()`, for a scheduled prompt | `data` holds `{routineId, name, scheduledAt, workspaceName?}`. The user message holds the prompt. |
 | `pilot.routine-failure` entry | Pilot, in the dispatch commit, for a scheduled prompt that could not start, unless the owner has not yet seen the same failure of that routine | `data` holds `{name, error, scheduledAt, after}`. The entry is for display only, so the model never sees it. An open question and **Resume** look past it, as they do for a summary. `after` is the last entry before it that is not such a failure, or 0, so one read gets past any number of them. |
 | `pilot.report` entry | Pilot, when a delegated task finishes or fails after the run that assigned it and no later run waits for it, or when Telegram did not get a message. An archived chat gets none | `data` holds `{text, failed?, delegation?}`, and `delegation` names the task. The browser shows each task below the last turn that mentions it, and at the end of the chat until something there says how it ended. The entry is for display only, like a routine failure, and counts as a result in `pilot.unread-results`. |
-| `pilot.web-artifact` entry | The `publish_web_artifact` tool | `data` holds `{title, html, revises?}`, where `revises` is the ID of the artifact it replaces. The entry has no model message, so the model sees only the tool result. |
+| `pilot.web-artifact`, `pilot.file-artifact` entries | `publish_web_artifact`, `publish_file` | `data` holds `title`, optional `revises` and either `html` or `base64`. The model sees only the tool result. |
 | `pi.assistant` entry | Pi’s generation task, for every response, failed and cut-off attempts included | The assistant message: text, thinking, tool calls, usage, `stopReason`, `durationMs`, and Pilot’s `pilot` search metadata |
 | `pi.tool-result` entry | Pi’s tool tasks | The tool result with `isError`, `details`, and `durationMs`. Pi renders its diagnostics, such as a thrown error’s text or a shell’s exit code, at the end of its content. A rejected call keeps its validation error. Pilot removes a trailing argument dump only when it exactly repeats the assistant’s call. A workspace call’s stored details no longer carry its arguments once it has been decided. |
 | `pi.system` entry | Pi’s generation, when the prompt sections or tool set change | A system message that declares the instructions and tools. Snapshots and search skip it, and session statistics count it. |
@@ -376,7 +376,7 @@ Compaction hides older entries from the model but deletes nothing. From its firs
 
 Pi also stores submissions, tasks, checkpoints, and signals. Pilot seeds pending submission and conversation IDs with one `inspect()` at startup, then tracks them through Pi commit notifications. Before counting active runs, `tx.waitForPriorCommits()` waits for Pi to publish any earlier commits. Retries look up their own receipt by request ID. Delegation supervisors wait for `SubmissionSettled`. The approval route checks the waiting task and sends it `{allow}` through `pilot.workspace-decision`. Routines check their last submission and the `pi.live` records of the chat and any child it is waiting for to identify pending approvals. A routine change sends `pilot.routines-changed` to the alarm it replaces.
 
-Pi AI messages have four roles. `messages()` drops Pi’s own `system` messages, and `chatMessage()` maps the other three to `ChatMessage` roles. A `user` message stays `user`, except a compaction summary, which becomes `system`. `assistant` stays `assistant`, and `toolResult` becomes `tool`.
+`messages()` skips Pi’s `system` messages. `chatMessage()` shows summaries and automatic notices as `system`, successful `ask_user` results as `assistant` and other tool results as `tool`.
 
 ### Passkey records
 
@@ -397,8 +397,8 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 | --- | --- | --- |
 | Conversation ID | Positive integer, a decimal string in JSON | Pi’s counter. Routes accept only `^[1-9]\d*$` within the safe-integer range, and anything else returns 404. |
 | Entry ID | Positive integer | Pi’s counter, so entry IDs order a conversation’s history. The `before` cursor is an entry ID. |
-| Message ID | `<entryId>.<index>` | `index` is the message’s position in the entry’s `model` array, counting dropped system messages. A `pilot.web-artifact` entry has no model messages, and its card message uses index 0. |
-| Artifact ID | Positive integer, a decimal string in JSON | The `pilot.web-artifact` entry ID. Tools and routes accept it only within the delegation tree of the conversation that published it. |
+| Message ID | `<entryId>.<index>` | `index` is the message’s position in the entry’s `model` array, counting dropped system messages. Artifact cards use index 0. |
+| Artifact ID | Positive integer, a decimal string in JSON | The web or file artifact’s entry ID. Tools and routes accept it only within the delegation tree of the conversation that published it. |
 | Task ID | Positive integer | Pi’s counter. A tool reads its own as `api.taskId`, which stays the same across reruns. A waiting workspace call exposes its task ID as `liveTools[].approval.taskId`, which the approval route takes. |
 | Approval park | Positive integer | The number of times a waiting workspace call has parked for a decision, kept in its checkpoint and its slot’s details and exposed as `liveTools[].approval.park`. Each park sleeps on its own signal key, `<scope>#<park>`. The approval route takes it and decides only the park that the call sleeps on. |
 | Submission receipt | `{id, requestId, messageId?}` | `id` is Pi’s submission ID as a decimal string. Ordinary sends include the user message ID. |
@@ -417,7 +417,7 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 
 ### Snapshot and message shapes
 
-`snapshot()` and `chatMessage()` in `view.ts` build these objects. `GET /conversations` returns the fields from `id` through `offline` as a `ConversationSummary`, and chat search adds a `snippet`.
+`snapshot()` and `chatMessage()` in `view.ts` build these objects. `GET /conversations` returns [conversation summaries](../packages/core/src/contracts.ts), including pin and workspace settings. Chat search adds a `snippet`.
 
 | `ConversationSnapshot` field | Meaning | Derived from |
 | --- | --- | --- |
@@ -440,22 +440,22 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 | `undelivered` | Accepted steering as `{id, text, earlier?}` that no request included before its run failed. `earlier` marks steering from before the last run, which Resume leaves out | `pilot.chat` `steers` |
 | `partial` | Text of the in-flight response, `''` when none | `pi.live.generation.message` |
 | `liveSearches` | Hosted searches of the in-flight response, present only when nonempty | `pilot` metadata on that partial |
-| `liveTools` | The current tool round as `{name, status, output, approval?}`, with `status` one of `pending`, `running`, `sleeping`, `waiting`, or `done`. `approval` is a `WorkspaceApprovalRequest`, `{taskId, park, arguments, hiddenCharacters?, stale?}`, on a workspace call of this conversation that waits for a decision. A `read_web_artifact` slot has empty `output`. | `pi.live.tools` |
+| `liveTools` | The current tool round as `{callId?, name, status, output, approval?}`, with `status` one of `pending`, `running`, `sleeping`, `waiting`, or `done`. A call awaiting a decision carries a [workspace or external approval request](server.md#http-interface). A `read_web_artifact` slot has empty `output`. | `pi.live.tools` |
 | `contextWindow` | `{used, limit, source}`, as [Context and usage](#context-and-usage) describes | `readSnapshot()` in `index.ts` |
 
 | `ChatMessage` field | Present on | Meaning and source |
 | --- | --- | --- |
 | `id`, `role`, `text` | Every message | The message ID, the mapped role, and Pi AI’s `contentText()` of the content. For an attachment entry, `text` is the prompt alone. A successful `read_web_artifact` result shows a fixed line in place of the HTML, and a failed `publish_web_artifact` result drops the arguments that a validation error repeats. |
-| `timestamp` | Every message except a workspace change | Milliseconds, from the Pi message, or the scheduled time of a routine that could not start |
-| `attachments` | User messages from `pilot.attachment-message` | Inline files have `name` and `text`. Uploads have `id`, `name`, `mimeType` and, for a PDF, `mode`. |
+| `timestamp` | Pi messages and routine failures | Milliseconds, from the Pi message, or the scheduled time of a routine that could not start |
+| `attachments` | User messages from `pilot.attachment-message` | Inline files have `name` and `text`. Uploads have `id`, `name`, `mimeType` and optional `mode` for images and PDFs. |
 | `routineName` | User messages from `pilot.routine-message` | The routine’s name when it sent the prompt |
 | `notice` | System messages that stand in for Pilot’s automatic request to finish a reply | `true`, with the notice as `text` |
-| `calls` | Assistant messages | Tool calls as `{id, name, arguments}`, with arguments as indented JSON, and `[]` when none. A `publish_web_artifact` call shows only its `title` and `revises`. |
-| `failed` | Assistant, tool and system messages | `stopReason` `error` or `aborted` for an assistant, `isError` for a tool, and `true` for a system message from `pilot.routine-failure` |
+| `calls` | Model replies | Tool calls other than `ask_user` as `{id, name, arguments}` with indented JSON arguments. A `publish_web_artifact` call shows only its `title` and `revises`. |
+| `failed` | Assistant, tool and system messages | `stopReason` `error` or `aborted` for an assistant, `isError` for a tool, and `true` for routine failures and failed reports |
 | `searches`, `sources` | Assistant messages with search metadata | `readSearchMetadata()`, with a saved `running` search reported as `interrupted` |
-| `name` | Tool messages | The tool name |
-| `delegation` | `delegate` results, and the notice of a task that ended after its reply | `{conversationId, title, status, artifacts?}` from the result’s `details` or the notice, where `artifacts` lists the cards for the artifacts that the specialist published |
-| `artifact` | Tool messages for `pilot.web-artifact` entries, with empty `text` and ID `<entryId>.0` | A `WebArtifactRef`, `{id, conversationId, title, revises?}`, from the entry’s ID, its conversation, and its `data` |
+| `name`, `callId` | Tool results | The tool name and provider call ID |
+| `delegation` | Delegation, follow-up, status and wait results, and completion notices | `{conversationId, title, status, artifacts?}` from the result’s `details` or the notice, where `artifacts` lists the cards for the artifacts that the specialist published |
+| `artifact` | Artifact cards, with role `tool`, empty `text` and ID `<entryId>.0` | `{id, conversationId, title, revises?}` plus `kind: 'file'` for project files |
 
 ## State ownership and recovery
 
