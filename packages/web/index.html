@@ -13,7 +13,12 @@
   </head>
   <body>
     <div id="app">
-      <main class="waiting"><span class="brand-mark" aria-hidden="true"></span><p>Opening workspace…</p></main>
+      <main class="waiting">
+        <span class="brand-mark" aria-hidden="true"></span><p>Opening workspace…</p>
+        <!-- Appears after ten seconds, even if every script and stylesheet failed. -->
+        <style>@keyframes retry { from { visibility:hidden; } } .waiting a { animation:retry 10s step-end; }</style>
+        <a href="">Try again</a>
+      </main>
     </div>
   </body>
 </html>

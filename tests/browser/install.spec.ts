@@ -1,6 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
+test('offers a retry when a required asset fails during launch', async ({ page }) => {
+  await withBrowserHost({}, async ({ url }) => {
+    for (const asset of ['*', 'index-*.css']) {
+      const path = '**/assets/' + asset;
+      await page.route(path, route => route.abort());
+      await page.goto(url + 'chats/new');
+      await page.unroute(path);
+      await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
+      await page.getByRole('link', { name: 'Try again' }).click();
+      await expect(page.getByLabel('Access token')).toBeVisible();
+    }
+  });
+});
+
 test('discovers the installable workspace from a chat link and retries an offline launch', async ({ page, context }) => {
   await withBrowserHost({}, async ({ url }) => {
     // A workspace may sit behind a cookie-authenticated access gateway.
