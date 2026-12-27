@@ -18,7 +18,27 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
  import { endedByCrashes } from "./scheduler.js";
  import { appendToolResult, harnessError, ToolTask } from "./tool.js";
  import { recordUsage } from "./usage.js";
-@@ -145,16 +145,18 @@
+@@ -63,6 +63,19 @@
+                     return failModelError(runtime, compactionFailure(outcome), context);
+                 }
+             }
++            // A steer sent during the summary belongs before the request that waited for it, unless that is the last turn.
++            if (compacted !== undefined) {
++                await runtime.commit(async (tx) => {
++                    const boundary = await prepareBoundary(tx, conversationId, settings);
++                    const { run } = await tx.doc(LiveDoc, conversationId);
++                    const { items } = boundary.inbox;
++                    if (run?.taskId !== runtime.taskId || run.turns + 1 >= (agent.maxTurns ?? Infinity) ||
++                        !items.some((item) => item.mode === "steer") || hasQueuedReset(items))
++                        return;
++                    const { users } = await applyBoundary(tx, boundary, "postTools", runtime.now());
++                    run.inputs.push(...users);
++                }, context);
++            }
+             const view = await runtime.context(conversationId, context);
+             // The model owes an answer only to a context ending in a user message or tool results; system messages say
+             // nothing it answers. Otherwise, as for a continue after an answer or in an empty conversation, end the run
+@@ -145,16 +158,18 @@
                  if (replaced !== undefined)
                      messages = replaced.messages;
              });
@@ -39,7 +59,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
              await classify(runtime, request, message, context);
          },
          /** After the backoff's sleep; a run before `until` (an early wake, or a record of an earlier version) sleeps again. */
-@@ -544,14 +546,19 @@
+@@ -544,14 +559,19 @@
      return current;
  }
  /**
@@ -61,7 +81,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      let pending;
      let timer;
      let inFlight;
-@@ -559,6 +566,7 @@
+@@ -559,6 +579,7 @@
      const changes = new PartialChanges();
      const flush = () => {
          timer = undefined;
@@ -69,7 +89,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
          const partial = pending;
          pending = undefined;
          if (partial === undefined || stopped)
-@@ -589,22 +597,31 @@
+@@ -589,22 +610,31 @@
              .finally(() => {
              inFlight = undefined;
              if (pending !== undefined && !stopped)
@@ -104,7 +124,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      }
      finally {
          stopped = true;
-@@ -650,7 +667,9 @@
+@@ -650,7 +680,9 @@
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
@@ -115,7 +135,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      const compaction = overflow && compacted === undefined
          ? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)
          : undefined;
-@@ -671,13 +690,10 @@
+@@ -671,13 +703,10 @@
      }
      const policy = settings.retry;
      // An overflow is never retried: only a compaction can make the next request fit.
@@ -132,7 +152,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      await runtime.commit(async (tx) => {
          // Read before the first table write; only a failure uses it.
          const failure = retry ? undefined : await prepareFailure(tx, runtime);
-@@ -765,9 +781,7 @@
+@@ -765,9 +794,7 @@
      if (continues !== undefined) {
          const user = { role: "user", content: continues, timestamp: runtime.now() };
          await tx.appendEntry(UserEntry, conversationId, { model: [user] });
@@ -143,7 +163,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
          handOver(live, runtime.taskId, await createGeneration(tx, conversationId));
          delete live.generation;
          return result;
-@@ -913,7 +927,7 @@
+@@ -913,7 +940,7 @@
  /**
   * Whether an answer's `onYield` continuation is taken (spec §8.3), decided from the inbox before the final boundary
   * places anything: only when it holds no user item, of which the boundary would select one, and no reset, which would
