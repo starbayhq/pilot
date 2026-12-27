@@ -2948,6 +2948,8 @@ test('/session opens session info without adding a conversation or message', asy
   await trigger.click();
   const card = page.getByRole('dialog', {name:'Context window'});
   await expect(card).toContainText('In context');
+  await expect(trigger).toHaveAccessibleDescription(/tokens in context/);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(card).toContainText('faux-1');
   await card.getByRole('button', {name:'Session stats'}).click();
   await expect(messages.locator('dd').first()).toHaveText('3');

@@ -47,9 +47,9 @@
   .trigger { display:flex; align-items:center; gap:.4rem; height:var(--composer-control); padding:0 .5rem; background:transparent; border-color:transparent; color:var(--muted); white-space:nowrap; font:600 .75rem var(--pilot-font); anchor-name:--pilot-context; }
   .trigger:focus-visible,.meter:has(:popover-open) .trigger { border-color:var(--control-border); color:var(--accent-text); }
   .trigger i { width:1rem; height:1rem; border-radius:50%; background:conic-gradient(var(--pilot-accent) var(--fill), var(--control-border) 0); mask:radial-gradient(closest-side,transparent 57%,black 62%); }
-  .hint { position:absolute; z-index:1; bottom:calc(100% + .4rem); right:0; padding:.4rem .65rem; width:max-content; max-width:min(17rem,60vw); color:var(--pilot-foreground); border:1px solid var(--control-border); background:var(--surface); font-size:.72rem; pointer-events:none; opacity:0; }
-  .meter:not(:has(:popover-open)) .trigger:focus-visible + .hint { opacity:1; }
-  @media (hover:hover) { .meter:not(:has(:popover-open)) .trigger:hover + .hint { opacity:1; } }
+  .hint { position:absolute; z-index:1; bottom:calc(100% + .4rem); right:0; padding:.4rem .65rem; width:max-content; max-width:min(17rem,60vw); color:var(--pilot-foreground); border:1px solid var(--control-border); background:var(--surface); font-size:.72rem; pointer-events:none; visibility:hidden; }
+  .meter:not(:has(:popover-open)) .trigger:focus-visible + .hint { visibility:visible; }
+  @media (hover:hover) { .meter:not(:has(:popover-open)) .trigger:hover + .hint { visibility:visible; } }
   .context-panel { width:min(19.5rem,calc(100vw - 2rem)); max-height:calc(100dvh - 1rem); padding:1rem; border:2px solid var(--control-border); border-radius:var(--radius); color:var(--pilot-foreground); background:var(--surface); }
   @supports (bottom:anchor(top)) {
     .context-panel { position-anchor:--pilot-context; inset:.5rem anchor(right) calc(anchor(--pilot-composer top) + 8px) auto; margin:0; align-self:safe end; }
