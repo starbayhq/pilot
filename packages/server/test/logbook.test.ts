@@ -148,9 +148,8 @@ it('asks for the tag only if the agent can write to Logbook', async () => {
 
 it('adds the tag after tool discovery when Logbook recovers with a large catalog', async () => {
   const missing: MissingServer[] = [];
-  const down = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 502 }));
+  vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 502 }));
   await loadMcpExtensions([{ name: 'logbook', url: url + '/large' }], [], missing);
-  down.mockRestore();
   const found = await missing[0]!.find(AbortSignal.timeout(5000));
   expect(found?.find(ext => ext.name === 'mcp.logbook')?.sections?.map(s => s.key)).toEqual(['mcp_discovery_logbook', 'logbook_tag']);
 });

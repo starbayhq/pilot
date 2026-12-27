@@ -429,17 +429,6 @@ it('replaces a stalled stream on demand once and cancels pending notices on hide
   expect(reconnecting).not.toHaveBeenCalled();
 });
 
-it('replaces a silent stream as soon as the network returns', () => {
-  const { Source, stop } = watchTestConversation();
-  Source.opened[0].send('snapshot', { version: 1, snapshot: first });
-  window.dispatchEvent(new Event('online'));
-  expect(Source.opened[0].readyState).toBe(Source.CLOSED);
-  expect(Source.opened).toHaveLength(2);
-  stop();
-  window.dispatchEvent(new Event('online'));
-  expect(Source.opened).toHaveLength(2);
-});
-
 it('requires a first snapshot and recovers a silent visible stream while leaving hidden tabs idle', async () => {
   const { Source, setHidden, reconnecting, views, refresh, stop } = watchTestConversation();
   const timeout = 3 * conversationHeartbeatMs;
@@ -478,9 +467,14 @@ it('requires a first snapshot and recovers a silent visible stream while leaving
     await advance(1000);
     expect(reconnecting).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledOnce();
+    // The network can return while the old stream only looks open.
+    window.dispatchEvent(new Event('online'));
+    expect(Source.opened[3].readyState).toBe(Source.CLOSED);
+    expect(Source.opened).toHaveLength(5);
   } finally { stop(); }
+  window.dispatchEvent(new Event('online'));
   await advance(timeout * 2);
-  expect(Source.opened).toHaveLength(4);
+  expect(Source.opened).toHaveLength(5);
 });
 
 it.each(['{', '{"version":1,"snapshot":null}'])('treats a malformed snapshot payload as incompatible (%s)', data => {

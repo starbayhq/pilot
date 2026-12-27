@@ -383,8 +383,7 @@ it('remembers a text delta even if the provider later clears that text block', a
   runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
-  await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('failed'), { timeout: 4000 });
-  expect((await runtime.get(id)).failureReason).toBe('interrupted');
+  await vi.waitFor(async () => expect(await runtime!.get(id)).toMatchObject({ status: 'failed', failureReason: 'interrupted' }), { timeout: 4000 });
   expect(requests).toHaveLength(1);
 });
 
