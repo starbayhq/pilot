@@ -50,14 +50,14 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-1. Open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
+1. Wait for `ready` in the terminal, then open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
 2. Unlock Pilot with the token from `data/access-token`.
 3. Open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or [add an API key](docs/server.md#api-models).
-4. Say hello.
-5. Choose **Set up Telegram** in **Settings**. Pilot then tells you on your phone when a task that you left has ended or needs you.
+4. Ask “How does a passkey work?”
+5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
 
-No account at hand? Skip step 3. Pilot starts with **Local echo** as the
-model. It repeats what you send, so you can look around without one.
+No model account at hand? Skip step 3. **Local echo** repeats your
+message for testing. Connect a model to get an answer.
 
 <details>
 <summary>Sign in with a passkey</summary>
@@ -89,8 +89,9 @@ again at the next start. There is nothing to set up. On a Mac, set
 
 Pilot has one agent for all of this, so a single chat can go from a web
 search to a code change. To work on your projects, create the folder
-`data/projects` and put them in it. Then turn on **This machine** in
-**Settings → Workspace**. [Everything Pilot can do →](docs/using-pilot.md)
+`data/projects` and put them in it. Turn on **This machine** in
+**Settings → Workspace**, save, then [choose your project](docs/using-pilot.md#project-access) in a new chat.
+[Everything Pilot can do →](docs/using-pilot.md)
 
 ## Always on board
 

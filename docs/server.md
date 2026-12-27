@@ -263,7 +263,7 @@ With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers
 
 ### Connect Logbook
 
-[Starbay Logbook](https://logbook.starbayhq.com/) keeps your notes as Markdown files ([source code](https://github.com/starbayhq/logbook)). Make a key for Pilot in Logbook under **Settings → Agents**, name the server `logbook` in `mcp.json`, and add `"mcp.logbook"` to `extensions.add`.
+[Starbay Logbook](https://logbook.starbayhq.com/) keeps your notes as Markdown files ([source code](https://github.com/starbayhq/logbook)). Make a key under **Settings → Agents** in Logbook and set `LOGBOOK_KEY` in Pilot’s environment. In `config.toml`, set `config = "mcp.json"` under `[mcp]` and add `"mcp.logbook"` to `extensions.add`. Put this entry in `mcp.json` beside `config.toml`, then restart Pilot.
 
 ```json
 {
@@ -383,7 +383,7 @@ For a conditional routine, `nextRunAt` is the next check. `lastCheck` gives its 
 
 ### Connect Telegram
 
-Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart.
+Leave a task running and close the tab. Pilot tells you in Telegram when it has ended, or when it needs you. You need no configuration file and no restart. To open chat links on your phone, [set up remote access](deployment.md) first. The default address works only on the Pilot host.
 
 1. Open **Settings** and choose **Set up Telegram**. During a long reply, the chat offers the same.
 2. Choose **Open BotFather** and send `/newbot`. Give your bot a name, and a username that ends in “bot”.

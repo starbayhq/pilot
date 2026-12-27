@@ -121,11 +121,11 @@ Some things stay as they are. The provider of your model still receives the chat
 
 ## Project access
 
-To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can then use projects under `<storage.data_dir>/projects/`. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
+To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can use folders directly under `<storage.data_dir>/projects/`. Pilot lists names of up to 64 ASCII letters, digits, internal spaces, hyphens or underscores, starting with a letter or digit. Rename folders such as `my.site` to `my-site` before adding them. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
-In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** before sending the first message.
+In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
 
 To switch during a conversation, finish or stop the reply and any delegated tasks. Click the workspace name beside the chat title, choose a destination and click **Switch workspace**. Pilot keeps the conversation, draft and model, records the switch in the chat and resets approvals to manual. Files, background jobs and existing routines stay in their original workspace. The default for new chats stays the same.
 
@@ -145,7 +145,7 @@ The Docker project uses a named volume that can start empty. Use rootless Docker
 
 You can grant a dedicated, read-only directory through `pilot.workspace`.
 
-1. Create a dedicated directory of shareable text files outside the data directory.
+1. Create a dedicated directory of shareable text files outside the data directory. Avoid hidden folders anywhere in its path.
 2. Add `"pilot.workspace"` to `extensions.add` and set `extensions.workspace_root` to that directory in TOML. This preserves the default tools. If you use a strict `extensions.enabled` list, add it there instead.
 3. Restart Pilot. Existing chats pick up the enabled workspace tools on the next message.
 4. Ask “Where is this function called?” The tools can list directories, search for literal text with line numbers, and read UTF-8 files up to 16 KiB. For a review of staged or uncommitted changes, attach the diff.
@@ -158,11 +158,11 @@ Use an operator-controlled workspace. Keep credentials outside it and prevent un
 
 A skill is a text that tells Pilot how you want one kind of work done, such as your weekly review or the release notes of your app. Open **Settings → Skills** and choose **New skill**. Say in the first line when to use it, then write the steps in your own words. The model sees the names and first lines of your skills in every chat, and is told to read the whole text when a request fits. To be sure, name the skill in your message. Chats have a new skill from their next message. Text that you have not saved yet waits in the same browser tab, also when you close Settings.
 
-Each skill is a folder with a `SKILL.md` file in `skills` in Pilot’s data directory, the same format that other agents use. You can copy a skill from elsewhere into that folder. Read it first, because Pilot follows it like your own words. If the file has a `description` at the top, Pilot uses that instead of the first line. Open **Settings → Skills** once, or restart Pilot, so that it finds the new folder. A skill can hold other text files, and Pilot can read them when the skill mentions them. Each file can have up to 128 KiB. Pilot leaves out hidden files and links that lead out of the folder, and does not run scripts from there. Skills work in all chats, also with web access off, and approvals still apply. Their text goes to the model that you chose for the chat.
+To copy a skill into Pilot, put its folder under `skills` in the data directory, for example `data/skills/weekly-review/SKILL.md`. Use letters and digits in the folder name, with single spaces, hyphens or underscores between words. Read the skill first, because Pilot follows it like your own words. If the file has a `description` at the top, Pilot uses that instead of the first line. Open **Settings → Skills** once, or restart Pilot, so that it finds the new folder. A skill can hold other text files, and Pilot can read them when the skill mentions them. Each file can have up to 128 KiB. Pilot leaves out hidden files and links that lead out of the folder, and does not run scripts from there. Skills work in all chats, also with web access off, and approvals still apply. Their text goes to the model that you chose for the chat.
 
 ## Instructions and tools
 
-Every conversation uses **Pilot**, one agent for research, writing, planning, coding, review, and host diagnostics. It calls the enabled tools directly, so a request that combines research and another action stays in the same conversation. Open **Starters** in the composer toolbar for editable prompts, or type `/starter` to insert one.
+Every conversation uses **Pilot**, one agent for research, writing, planning, coding, review, and host diagnostics. It calls the enabled tools directly, so a request that combines research and another action stays in the same conversation. In a new chat, open **Starters** in the composer toolbar for editable prompts, or type `/starter` to insert one.
 
 Pilot’s instructions live in the plain Markdown file `agents/chat.md`, configured by `[agent] instructions`. It receives the host’s enabled tools, including custom modules and MCP servers. Editing the file takes effect after restart; existing chats adopt the instructions and tools on their next message. Host configuration controls capabilities, workspace access requires setup, and command approvals still apply. Actions in another app require that app’s configured tool extension or MCP connection.
 
