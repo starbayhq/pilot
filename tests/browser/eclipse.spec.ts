@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Route } from '@playwright/test';
 import { openWorkspace, send, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
@@ -271,10 +271,27 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await page.getByRole('combobox', { name: /Search chats/ }).fill('Packing');
   await page.getByRole('option', { name: 'Packing list', exact: true }).click();
   await expect(notes.getByRole('region', { name: 'Note preview' })).toBeFocused();
-  await notes.getByRole('button', { name: 'Insert into message' }).click();
+  const insert = notes.getByRole('button', { name: 'Insert into message' });
+  await insert.click();
   if (isMobile) await expect(notes).toBeHidden();
   await expect(message).toHaveValue('Review this\n\n# Packing list\n- [x] Check **tickets**\n- [ ] Bring passport');
   await expect(message).toBeFocused();
+  if (!isMobile) return;
+
+  await send(page, 'Other chat');
+  await page.locator('.transcript .markdown').waitFor();
+  await send(page, '/new');
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await notes.getByRole('button', { name: 'Edit', exact: true }).click();
+  const save = Promise.withResolvers<Route>();
+  await page.route('**/extensions/eclipse/notes/*', route => save.resolve(route), { times: 1 });
+  await editor.fill('Private note');
+  await insert.click();
+  await page.goBack();
+  await page.locator('.transcript .markdown').waitFor();
+  await (await save.promise).continue();
+  await notes.waitFor({ state: 'hidden' });
+  await expect(message).toHaveValue('');
 });
 
 test('opening Notes leaves room for chat and preserves the preferred sidebar width', async ({ page, harness }) => {

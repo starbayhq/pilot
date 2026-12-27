@@ -208,12 +208,13 @@
 
   async function insert() {
     if (!context.canEditDraft || !draft) return;
+    const { setDraft } = context;
     const body = draft.body;
     if (narrow) {
       if (!await close()) return;
       await tick();
     }
-    context.setDraft(context.draft ? context.draft + '\n\n' + body : body);
+    setDraft(context.draft ? context.draft + '\n\n' + body : body);
     if (open) message = 'Inserted into message.';
   }
 
