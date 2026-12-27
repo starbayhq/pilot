@@ -172,6 +172,7 @@ test('a press on Stop still counts after a tool round, but not for the next repl
   const stopped: (string | null)[] = [];
   await page.route('**/stop?*', route => {
     stopped.push(new URL(route.request().url()).searchParams.get('runId'));
+    if (stopped.length === 2) return route.abort();
     return route.fulfill({ status: 202, json: { ok: true } });
   });
   const stop = page.getByRole('button', { name: 'Stop response' });
@@ -190,6 +191,11 @@ test('a press on Stop still counts after a tool round, but not for the next repl
   // The dropped press sends nothing. A new one does.
   await stop.click();
   await expect.poll(() => stopped).toEqual(['9', '12']);
+  // A later snapshot confirms the stop even though the POST reply was lost.
+  await expect(page.getByRole('alert')).toContainText('Could not reach Pilot.');
+  Object.assign(snapshot, { status: 'stopped', runId: undefined, responseId: undefined, partial: '' });
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('keeps the header buttons in place while the first message creates a chat', async ({ page, harness, message }) => {

@@ -47,7 +47,8 @@
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let runtimePicker: ReturnType<typeof RuntimePicker>;
   const removingSteers = new SvelteSet<string>();
-  let { active, runtime, pending, question, busy, composingDisabled, controlsDisabled, report, change, error } = $derived(workspace);
+  let { active, runtime, pending, question, busy, composingDisabled, controlsDisabled, report, change } = $derived(workspace);
+  let error = $derived(workspace.error || active.controlError?.());
   let { id: selected, current, running, archived: chatArchived, connection, delegations, loadingFiles } = $derived(active);
   let { draft, agent, models: catalog, model, thinkingLevel, activeModel, provider, location: workspaceChoice,
     locations, project, yolo, offline, offlineByDefault, unavailableReason, invalidProject, draftOutdated } = $derived(runtime);
@@ -152,13 +153,17 @@
   async function runControl(request: () => Promise<unknown>, outstanding: () => boolean) {
     const owner = active, trigger = document.activeElement;
     workspace.error = '';
+    owner.controlError = undefined;
     try {
       await request();
       if (owner === active) onMissingUpdate(owner.watch?.resync, outstanding);
     } catch (e) {
-      // A lost HTTP reply can arrive after the stream has already confirmed the change.
-      if (owner === active && (e instanceof ApiError || outstanding())) report(e);
-      if (owner === active && e instanceof Unreachable) owner.watch?.resync();
+      // The stream can confirm the change before or after the HTTP request fails.
+      if (owner !== active) return;
+      if (e instanceof Unreachable) {
+        if (outstanding()) owner.controlError = () => outstanding() ? e.message : '';
+        owner.watch?.resync();
+      } else if (e instanceof ApiError || outstanding()) report(e);
     } finally {
       if (!touch.matches || editing) await restoreFocus(owner, trigger);
     }

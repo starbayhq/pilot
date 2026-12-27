@@ -53,6 +53,7 @@ class ActiveConversation {
   place?: () => MessageTarget | undefined;
   loadingFiles = $state(false);
   busy = $state(false);
+  controlError = $state<() => string>();
   current = $derived(this.transcript.snapshot);
   running = $derived(this.current?.status === 'running');
   archived = $derived(!!this.current?.archived);
