@@ -1,5 +1,5 @@
-import { Hooks, Marked } from 'marked';
-import { markdownEmphasisLimit } from '@starbayhq/pilot-core/contracts';
+import { runInNewContext } from 'node:vm';
+import { Marked } from 'marked';
 
 // Telegram knows only these named entities.
 const entity = /&(?!(?:lt|gt|amp|quot|apos|nbsp|hellip|[mn]dash|[lr][sd]quo|#\d+|#x[\da-fA-F]+);)/g;
@@ -29,8 +29,7 @@ export function telegramHtml(markdown: string, heading = '') {
   // Telegram takes no more text in one message.
   if (heading.length + markdown.length > 32_768) return;
   try {
-    const hooks = new Hooks();
-    hooks.emStrongMask = markdownEmphasisLimit();
-    return (heading && '<p>' + escape(heading).replaceAll('\n', '<br>') + '</p>') + parser.parse(markdown, { async: false, hooks });
+    const format = () => parser.parse(markdown, { async: false });
+    return (heading && '<p>' + escape(heading).replaceAll('\n', '<br>') + '</p>') + runInNewContext('format()', { format }, { timeout: 1000 });
   } catch { /* Too deeply nested or too expensive to format. */ }
 }
