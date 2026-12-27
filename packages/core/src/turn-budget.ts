@@ -4,10 +4,10 @@ import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
-  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ToolTask, UserEntry, defineExtension, hook, section,
+  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolTask, UserEntry, defineExtension, hook, section,
   type ConversationId, type EntryId, type Cursor, type Harness, type HookApi, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
-import { Chat, keepSteers, type InteractiveRun } from './chat.ts';
+import { Chat, keepSteers, type InteractiveRun, type Metadata } from './chat.ts';
 import { modelFilename } from './attachments.ts';
 import { AttachmentMessage, ResumeMessage, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
@@ -122,29 +122,25 @@ export function attachmentInstruction(id: SubmissionId, { text, attachments }: A
 }
 
 // Record guidance only after Pi places it. Queued steers can still be withdrawn.
-export function rememberInputs(active: InteractiveRun, placed: SubmissionId[]) {
-  const last = active.inputs.at(-1)!;
-  const newest = placed.at(-1);
-  if (!newest || newest === last || newest === active.continuationId) return;
-  const recent = placed.slice(-4);
-  const start = active.continuationId ? recent.indexOf(active.continuationId) : -1;
-  if (start < 0) active.inputs = recent;
-  else {
-    // Resume and answers already retain the earlier task. Append only new steering.
-    const next = Math.max(start, recent.indexOf(last)) + 1;
-    active.inputs = [...active.inputs, ...recent.slice(next)].slice(-4);
-  }
+export function rememberInputs(active: InteractiveRun, placed: SubmissionId[], steers: Metadata['steers']) {
+  const known = Math.max(placed.lastIndexOf(active.inputs.at(-1)!), placed.lastIndexOf(active.continuationId!));
+  const added = placed.slice(known + 1);
+  if (!added.length) return;
+  // A steer sent during the final answer starts a run of its own. The request before it still counts.
+  const follows = known >= 0 || steers?.some(steer => steer.id === placed[0]);
+  active.inputs = [...follows ? active.inputs : [], ...added].slice(-4);
 }
-
-const reference = (entry: EntryId) => `\n\n[A message too long to repeat. Read it with chat_history, entry ${entry}, before you go on.]`;
 
 // Restore only complete, recent user instructions from the active run. Pi may
 // summarize them away while keeping the corresponding assistant/tool round.
-async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, active: InteractiveRun) {
+async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, active: InteractiveRun, { steers, closeoutRun }: Metadata) {
+  const reference = (entry: EntryId) => '\n\n[A message too long to repeat. '
+    + (closeoutRun === run.taskId ? 'Rely on the summary.]' : `Read it with chat_history, entry ${entry}, before you go on.]`);
   if (active.questionInputs && active.questionRun !== run.inputs[0]) active.questionRun = run.inputs[0];
-  rememberInputs(active, run.inputs);
   const marker = await tx.latestHeadMarker(id);
-  if (!CompactionEntry.is(marker) || (!active.continuationId && run.first && run.first >= marker.head)) return;
+  // An extension’s reset drops the request before it.
+  rememberInputs(active, run.inputs, ResetEntry.is(marker) ? undefined : steers);
+  if (!CompactionEntry.is(marker)) return;
   const { inputs, attachment } = active;
   let remaining = instructionBytes - Buffer.byteLength(reference(marker.head));
   let context = '';
@@ -271,10 +267,10 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const available = maxTurns && run?.taskId === api.taskId ? Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run?.turns === 0) delete chat.closeoutRun;
           if (run && available !== undefined && available <= 0) chat.closeoutRun = run.taskId;
-          keepSteers(chat, steer => !run?.inputs.includes(steer.id));
           // A continuation keeps the same inputs. Check the compaction head instead of the turns.
           const earlier = chat.interactive && run?.taskId === api.taskId
-            ? await earlierInstructions(tx, id, run, chat.interactive) : undefined;
+            ? await earlierInstructions(tx, id, run, chat.interactive, chat) : undefined;
+          keepSteers(chat, steer => !run?.inputs.includes(steer.id));
           const limit = earlier && model ? api.models.getModel(model.provider, model.modelId)?.contextWindow : undefined;
           const questions = questionsEnabled && run?.taskId === api.taskId && canAsk(chat, run);
           return { earlier, limit, available, questions, modelId: model && `${model.provider}/${model.modelId}`, thinkingLevel };

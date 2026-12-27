@@ -1263,7 +1263,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
       // Admission clears the failure, which can include guidance placed just before Stop.
       const first = live.runFailure?.inputs[0] ?? (continued && continued.questionRun);
-      if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs);
+      if (continued && live.runFailure) rememberInputs(continued, live.runFailure.inputs, meta.steers);
       await closeResult(tx, conv.id, !!draft.requestId && !draft.requestId.startsWith('routine:'));
       // The user has seen undelivered steering before sending again. A scheduled or Telegram prompt keeps it on screen,
       // and Resume sends only what its own run has missed.

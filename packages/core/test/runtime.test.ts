@@ -438,7 +438,8 @@ it('keeps summarized corrections in order through Resume but clears them for a n
   expect(requests[6].map(inputText).join('\n')).not.toContain('Earlier user messages');
 });
 
-it.each([false, true])('keeps the active request through compaction before onYield (files: %s)', async files => {
+it.each(['a hook', 'a hook after files', 'a late steer'])('keeps the active request through compaction before %s goes on', async cause => {
+  const files = cause.endsWith('files');
   let runtime = await open();
   const { id } = await runtime.create();
   await runtime.close();
@@ -447,19 +448,26 @@ it.each([false, true])('keeps the active request through compaction before onYie
   const requests: string[][] = [];
   const extension = defineExtension({ name: 'test.yield', hooks: [hook(GenerationTask, {
     onYield() {
-      if (requests.length === 1) return { kind: 'continue', continue: 'Finish the report.' };
+      if (requests.length === 1 && cause !== 'a late steer') return { kind: 'continue', continue: 'Finish the report.' };
     }
   })] });
-  runtime = await open({ dataDir: roots[0], extensions: [extension], mockResponse: ({ messages }) => {
-    if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) return fauxAssistantMessage('Draft saved.');
+  runtime = await open({ dataDir: roots[0], extensions: [extension], mockResponse: async ({ messages }) => {
+    const steer = async (text: string) => runtime.submit(id, text, text, { steerId: (await first).id });
+    if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) {
+      if (requests.length === 1 && cause === 'a hook') await steer('Add a chart.');
+      return fauxAssistantMessage('Draft saved.');
+    }
     requests.push(messages.filter(m => m.role === 'user').map(inputText));
+    if (requests.length === 1 && cause === 'a late steer') await steer('Finish the report.');
     return fauxAssistantMessage('Done.');
   } });
   const instruction = 'Do not edit any files. Report as JSON.';
   const attachments = files ? [{ name: 'export.csv', text: 'private file contents' }] : [];
-  await runtime.submit(id, instruction, 'first', { attachments });
+  const first = runtime.submit(id, instruction, 'first', { attachments });
+  await first;
   await settled(runtime, id);
-  expect(requests[1]).toEqual([expect.stringContaining('Draft saved.'), 'Finish the report.']);
+  // What the user sends during the summary is part of the next request.
+  expect(requests[1]).toEqual([expect.stringContaining('Draft saved.'), 'Finish the report.', ...cause === 'a hook' ? ['Add a chart.'] : []]);
   expect(requests[1][0]).toContain(instruction);
   if (files) {
     expect(requests[1][0]).toContain('"export.csv"');
