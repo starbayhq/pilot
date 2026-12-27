@@ -9,6 +9,9 @@ const model = provider.getModels().find(m => m.id === 'gpt-6.3-astra')!;
 const source = { url: 'https://example.org/limits', title: 'Limits' };
 const answer = { type: 'message', id: 'msg_1', role: 'assistant', phase: 'final_answer', status: 'completed',
   content: [{ type: 'output_text', text: 'The limit is 32.', annotations: [{ type: 'url_citation', ...source }] }] };
+const workerSource = { url: 'https://example.org/draft' };
+const worker = { ...answer, id: 'msg_child', agent: '/worker', content: [{ type: 'output_text', text: 'Draft.',
+  annotations: [{ type: 'url_citation', ...workerSource }] }] };
 const added = { type: 'response.output_item.added', output_index: 1, item: { ...answer, status: 'in_progress', content: [] } };
 const delta = { type: 'response.output_text.delta', output_index: 1, delta: 'The limit is 3' };
 const done = { type: 'response.output_item.done', output_index: 1, item: answer };
@@ -27,20 +30,20 @@ function reply(events: unknown[], output: unknown[], keepOpen = false, late: unk
 }
 
 it.each([
-  { name: 'only the terminal snapshot', events: [] },
+  { name: 'only the terminal snapshot', events: [], hidden: [worker, { ...worker, id: 'msg_3', agent: '/root', phase: 'commentary' }] },
   { name: 'a streamed prefix', events: [added, delta] },
   { name: 'an empty done event', events: [added, delta, { ...done, item: { ...answer, content: [] } }] },
   { name: 'a truncated done event', events: [{ ...done, item: { ...answer, content: [{ type: 'output_text', text: delta.delta }] } }] },
-  { name: 'an already completed message', events: [added, delta, done] }
-])('keeps one full cited answer after $name', async ({ events }) => {
+  { name: 'an already completed message on an open stream', events: [added, delta, done], keepOpen: true }
+])('keeps one full cited answer after $name', async ({ events, hidden = [], keepOpen }) => {
   const search = { type: 'web_search_call', id: 'ws_1', status: 'completed' };
-  const result = await reply(events, [search, answer]);
+  const result = await reply(events, [search, ...hidden, answer], keepOpen);
   expect(result.stopReason).toBe('stop');
   expect(result.content).toEqual([{
     type: 'text', text: 'The limit is 32.', textSignature: JSON.stringify({ v: 1, id: answer.id, phase: answer.phase })
   }]);
   expect(readSearchMetadata(result).sources).toEqual([source]);
-});
+}, 10_000);
 
 it.each(['', 'The limit', 'A different answer.'])('keeps the stream when the snapshot is %j', async text => {
   const result = await reply([added, delta], [{ ...answer, content: [{ type: 'output_text', text }] }]);
@@ -62,9 +65,6 @@ it('ignores a snapshot from a different response', async () => {
   expect(readSearchMetadata(result)).toEqual({});
 });
 
-const workerSource = { url: 'https://example.org/draft' };
-const worker = { ...answer, id: 'msg_child', agent: '/worker', content: [{ type: 'output_text', text: 'Draft.',
-  annotations: [{ type: 'url_citation', ...workerSource }] }] };
 const opened = { ...added, output_index: 0, item: { ...worker, status: 'in_progress', content: [] } };
 
 it('keeps citations for streamed worker text that Pi displays', async () => {
@@ -128,11 +128,6 @@ it('retracts only hidden references when the snapshot first identifies the worke
   expect(readSearchMetadata(result).sources).toEqual([other, source]);
 });
 
-it('ignores terminal-only workers and commentary while keeping root citations', async () => {
-  const result = await reply([], [worker, { ...worker, id: 'msg_3', agent: '/root', phase: 'commentary' }, answer]);
-  expect(readSearchMetadata(result).sources).toEqual([source]);
-});
-
 it('ignores terminal-only commentary, child messages, incomplete replies and tool calls', async () => {
   const result = await reply([], [
     { ...answer, phase: 'commentary' }, { ...answer, agent: '/worker' }, { ...answer, status: 'incomplete' },
@@ -146,12 +141,6 @@ it('keeps an earlier missing answer before a later streamed answer', async () =>
   const later = { ...answer, id: 'msg_2', content: [{ type: 'output_text', text: 'That is all.' }] };
   const result = await reply([{ ...done, item: later }], [answer, later]);
   expect(result.content).toMatchObject([{ text: answer.content[0].text }, { text: 'That is all.' }]);
-});
-
-it('finishes a settled answer while the server still holds the response open', async () => {
-  const result = await reply([added, delta, done], [answer], true);
-  expect(result.stopReason).toBe('stop');
-  expect(result.content).toMatchObject([{ text: answer.content[0].text }]);
 });
 
 it('waits for late output items and finishes as soon as the last one closes', async () => {

@@ -807,7 +807,8 @@ test('preserves the end of an oversized paste until the user shortens it', async
   const path = '/api/v1/conversations/' + chat.id;
   const posts = conversationPosts(page);
   const send = page.getByRole('button', { name:'Send', exact:true });
-  const text = 'x'.repeat(messageLimit) + 'DO NOT RELEASE.';
+  const ordinary = 'Review this text.\n\nFile: README.md\n' + 'Archiving guide\n'.repeat(100) + 'End.';
+  const text = ordinary.padStart(messageLimit, 'x') + 'DO NOT RELEASE.';
   await page.goto(harness.url + '/chats/' + chat.id);
   await page.context().grantPermissions(['clipboard-write']);
   await message.fill('Pending review');
@@ -839,6 +840,8 @@ test('preserves the end of an oversized paste until the user shortens it', async
   await expect(message).toHaveValue('');
   const saved: ConversationSnapshot = await (await page.request.get(harness.url + path)).json();
   expect(saved.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual([corrected]);
+  await expect(page.locator('article.user .plain')).toHaveText(corrected);
+  await expect(page.locator('article.user .text-file')).toHaveCount(0);
   expect(posts.filter(url => url.endsWith('/messages'))).toHaveLength(1);
 });
 
@@ -908,15 +911,6 @@ test('sends a text diff to the model and keeps its contents collapsed in chat af
   expect(user.text).toBe(prompt);
   expect(user.attachments).toEqual([{name:'fix.diff', text:patch}]);
   expect(assistant.text).toBe('Local echo: ' + prompt + '\n\nFile: "fix.diff"\n<file>\n' + patch + '\n</file>');
-});
-
-test('keeps File: lines in ordinary message text', async ({page,harness}) => {
-  const [snapshot] = await seedChats(page.request, harness, ['README discussion']);
-  const text = 'Review this text.\n\nFile: README.md\n' + 'Archiving guide\n'.repeat(100) + 'End.';
-  snapshot.messages = [{id:'1', role:'user', text}];
-  await openSnapshot(page, harness, snapshot);
-  await expect(page.locator('article.user .plain')).toHaveText(text);
-  await expect(page.locator('article.user .text-file')).toHaveCount(0);
 });
 
 test('keeps the instruction and image together when pasting over a selection', async ({page,harness,message}) => {
