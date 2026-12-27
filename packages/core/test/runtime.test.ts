@@ -4189,17 +4189,20 @@ it('keeps a worker and its approvals across short waits and restarts, then conti
   expect(done.messages.filter(m => m.role === 'system')).toEqual([]);
   expect(calls).toEqual(['compile']);
 
+  await runtime.configure(parent.id, { yolo: true });
   await runtime.submit(parent.id, 'follow up', 'continue');
   const next = await settled(runtime, parent.id);
   expect(next.delegations?.[0]?.conversationId).toBe(handle);
-  await decide(runtime, handle, true);
+  expect((await runtime.get(handle)).yolo).toBe(true);
   await until(runtime, parent.id, 'worker completion', s => s.delegations?.[0]?.status === 'completed' ? true : undefined);
   expect(calls).toEqual(['compile', 'health check']);
   expect((await runtime.get(handle)).messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['compile', 'health check']);
 
+  await runtime.configure(parent.id, { yolo: false });
   await runtime.submit(parent.id, 'follow up', 'another-assignment');
   await settled(runtime, parent.id);
   await approval(runtime, handle);
+  expect((await runtime.get(handle)).yolo).toBeUndefined();
   await runtime.submit(parent.id, 'collect', 'last-wait');
   const run = await until(runtime, parent.id, 'waiting parent', s =>
     s.liveTools.some(t => t.name === 'wait_delegate' && t.status === 'sleeping') ? s.runId : undefined);

@@ -175,6 +175,9 @@ export function createWorkers(options: {
         }
         const next = 'next-' + key(existing);
         if (await tx.signal(existing.owner, Changed, next, {}) !== 'delivered') throw new Error('This delegated task can no longer accept a follow-up.');
+        // A new assignment takes the current grant. A routine pinned to an earlier workspace has none.
+        if (!parent.routineWorkspace && parent.yoloScope) child.yoloScope = parent.yoloScope;
+        else delete child.yoloScope;
         child.title = existing.title = title;
         existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running'; existing.askedBy = askedBy;
         delete existing.submission; delete existing.error; delete existing.artifacts;
