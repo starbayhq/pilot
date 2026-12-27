@@ -2556,7 +2556,16 @@ test('sidebar search filters chats in the current view and survives opening the 
   await search.fill('design');
   await expect(rows).toHaveCount(0);
   await page.getByRole('button', {name:'Back to recent', exact:true}).click();
-  // The quick switcher passes on what no title has.
+  // The quick switcher passes on what no title has, keeping the quotation marks.
+  await switcher.click();
+  await dialog.getByRole('combobox').fill('"design notes"');
+  await expect(dialog.getByRole('option', { name: /Design notes/ })).toBeVisible();
+  await dialog.getByRole('combobox').fill('“fallback palette”');
+  await dialog.getByRole('option', {name:'Search messages for “fallback palette”'}).click();
+  await expect(search).toHaveValue('“fallback palette”');
+  await expect(rows).toContainText(['fallback palette']);
+  await search.fill('"palette fallback"');
+  await expect(rows).toHaveCount(0);
   await switcher.click();
   await dialog.getByRole('combobox').fill('ultramarine');
   await dialog.getByRole('option', {name:'Search messages for “ultramarine”'}).click();

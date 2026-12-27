@@ -7,6 +7,11 @@ export const messageLimit = 32_768;
 export const conversationHeartbeatMs = 8_000;
 export const searchQueryLimit = 256;
 export const searchResultLimit = 50;
+
+export function searchPhrase(query: string) {
+  if (/^(?:".+"|“.+”)$/s.test(query)) return query.slice(1, -1).trim() || undefined;
+}
+
 export const defaultDevelopmentProject = 'pilot-scratch';
 export const workspaceLocations = ['local', 'ssh', 'docker'] as const;
 export type WorkspaceLocation = typeof workspaceLocations[number];

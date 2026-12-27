@@ -23,7 +23,7 @@ it('searches other chats after the user approves, and never finds one without we
     if (last.role === 'user' && contentText(last.content).includes('Delegate the lookup')) {
       return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Look up zebra-4821' }), { stopReason: 'toolUse' });
     }
-    const [, archived, query] = last.role === 'user' && /Look (up|in the archive for) (\S+)/.exec(contentText(last.content)) || [];
+    const [, archived, query] = last.role === 'user' && /Look (up|in the archive for) (“[^”]+”|\S+)/.exec(contentText(last.content)) || [];
     if (query) return fauxAssistantMessage(fauxToolCall('search_chats', { query, ...(archived !== 'up' && { archived: true }) }), { stopReason: 'toolUse' });
     const n = messages.filter(message => message.role === 'toolResult' && message.toolName === 'step').length;
     if (n < rounds && messages.some(message => message.role === 'user' && contentText(message.content).includes('We take'))) return fauxAssistantMessage(fauxToolCall('step', { n }), { stopReason: 'toolUse' });
@@ -61,6 +61,8 @@ it('searches other chats after the user approves, and never finds one without we
     const found = await look(id, 'Look up zebra-4821');
     expect(found.chats).toMatchObject([{ title: 'Release', messages: [{ from: 'assistant', text: 'Noted.' }, { from: 'user', text: expect.stringMatching(/^….+zebra-4821\.$/) }, { from: 'assistant', text: 'Agreed.' }] }]);
     expect((await look(id, 'Look in the archive for zebra-4821')).chats.map(chat => chat.title)).toEqual(['Old']);
+    expect((await look(id, 'Look up “take zebra-4821”')).chats).toMatchObject([{ title: 'Release' }]);
+    expect((await look(id, 'Look up “zebra-4821 take”')).chats).toEqual([]);
     expect((await look(id, 'Delegate the lookup of zebra-4821')).chats).toEqual(found.chats);
 
     // Its owner can turn web access on later, so a chat without it finds no other one either.

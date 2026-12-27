@@ -1,4 +1,4 @@
-import type { ConversationSummary } from '@starbayhq/pilot-core/contracts';
+import { searchPhrase, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import type { SwitcherItem } from './CommandSwitcher.svelte';
 import { chatDate } from './dates';
 
@@ -73,6 +73,8 @@ export function switcherItems(actions: Action[], rows: ConversationSummary[], se
   let chats: SwitcherItem[] | undefined;
   return (needle: string) => {
     if (!needle) return rows.slice(0, 6).map(chat).concat(commands);
+    const phrase = searchPhrase(needle);
+    if (phrase) return (chats ??= rows.map(chat)).filter(item => item.label.toLowerCase().includes(phrase) || item.detail?.toLowerCase().includes(phrase));
     const groups = needle.startsWith('/') ? [commands.filter(item => item.detail?.startsWith('/'))]
       : [chats ??= rows.map(chat), commands];
     // The strongest match leads. A tie between groups keeps chats first.

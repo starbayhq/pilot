@@ -55,7 +55,7 @@ export function createOtherChats(started: () => Promise<Pick<PilotRuntime, 'sear
   const searchChats: GuardedTool = {
     ...defineTool({
       name: 'search_chats', replay: 'safe',
-      description: 'Search the user’s other chats, when they mention one or ask about something of theirs that this chat does not say. The user approves each search. Give up to eight words that the chat may have used, including synonyms. One match is enough. Add English words only if the question is in another language. Returns the best chats, each with the messages around the match. Set archived to search archived chats instead.',
+      description: 'Search the user’s other chats, when they mention one or ask about something of theirs that this chat does not say. The user approves each search. Give up to eight words that the chat may have used, including synonyms. One match is enough. Put the whole query in double quotes to require the words together in order. Add English words only if the question is in another language. Returns the best chats, each with the messages around the match. Set archived to search archived chats instead.',
       parameters: obj({ query: str({ minLength: 1, maxLength: searchQueryLimit }), archived: opt(bool()) }),
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute({ query, archived }, api, ctx) {

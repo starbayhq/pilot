@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { CompactionEntry, ResetEntry, type Conversation, type ConversationId, type EntryId, type EntryRecord, type Harness } from '@earendil-works/pi-durable';
-import { formatMessageText, searchResultLimit } from './contracts.ts';
+import { formatMessageText, searchPhrase, searchResultLimit } from './contracts.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { Chat } from './chat.ts';
 import { AttachmentMessage, ResumeMessage, messageId, noticeText, resumeText, chatPageSize, readPages, topLevelPages } from './view.ts';
@@ -220,20 +220,21 @@ function createScope(harness: Harness, archived: boolean) {
       if (added) chats = new Map([...chats].sort(([a], [b]) => b - a));
       cache.chats = chats;
     }
-    const needle = query.toLowerCase();
+    const phrase = searchPhrase(query);
+    const needle = (phrase ?? query).toLowerCase();
     const results = new Map<ConversationId, ReturnType<typeof hit> | null>();
     for (const [id, title] of chats) {
       if (title.includes(needle)) results.set(id, null);
       if (results.size === searchResultLimit) break;
     }
     // JS folds newer scripts that unicode61 keeps distinct. Include the original spelling too.
-    const words = /[^\p{ASCII}]/u.test(query)
+    const words = phrase ? [...new Set([phrase, needle])] : /[^\p{ASCII}]/u.test(query)
       ? terms.all((query + ' ' + needle).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')).map(row => row.token)
       : [...new Set(needle.match(/[a-z0-9]+/g))];
     if (words.length && chats.size) {
-      // Untrusted query text becomes literal prefixes. FTS operators and punctuation
-      // never reach the parser. Rank partial matches to handle remembered questions.
-      const expression = words.map(word => `"${word}"*`).join(' OR ');
+      // Keep repetitions and word order in a phrase. Double embedded quotes and keep NUL from cutting it short.
+      const expression = words.map(word => phrase
+        ? '"' + String(word).replaceAll('\0', ' ').replaceAll('"', '""') + '"' : `"${word}"*`).join(' OR ');
       count = 0;
       try {
         for (const _row of matches.iterate(expression)) {
@@ -253,7 +254,7 @@ function createScope(harness: Harness, archived: boolean) {
             signal?.throwIfAborted();
           }
           let yieldAt = performance.now() + 5;
-          for (const row of snippets.iterate(Number(words.length === 1), expression, JSON.stringify(winners))) {
+          for (const row of snippets.iterate(Number(!!phrase || words.length === 1), expression, JSON.stringify(winners))) {
             results.set(owners.get(Number(row.rowid))!, hit(row));
             if (performance.now() >= yieldAt) {
               await setImmediate();

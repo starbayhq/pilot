@@ -36,6 +36,13 @@ it.each([3, 50])('links low-ranked messages when %i results match by title', asy
       }
       return notes;
     }, context);
+    for (const query of ['"the lighthouse"', '“THE LIGHTHOUSE”']) {
+      expect([...await index.search(query)]).toEqual([[ids[0], { snippet: best, messageId: entry.id + '.1' }]]);
+    }
+    expect([...await index.search('“Lighthouse walk”')]).toEqual([[ids[1], null]]);
+    expect((await index.search('"walk lighthouse"')).size).toBe(0);
+    expect((await index.search('"lighthouse OR trail"')).size).toBe(0);
+    expect((await index.search('"lighthouse trail"')).get(ids[1])?.snippet).toBe('Lighthouse trail.');
     const results = await index.search('lighthouse');
     expect(results.get(ids[0])).toEqual({ snippet: best, messageId: entry.id + '.1' });
     expect(results.get(ids[1])?.snippet).toBe('Lighthouse trail.');
@@ -64,6 +71,12 @@ it('keeps BM25 independent of searches in the other tab and removes chats that m
     }, context);
     const recent = async () => [...await index.search('alpha beta')];
     const before = await recent();
+    expect([...await index.search('"alpha" beta')]).toEqual(before);
+    expect([...await index.search('alpha “beta”')]).toEqual(before);
+    expect((await index.search('"alpha beta"')).size).toBe(0);
+    expect((await index.search('"alpha alpha alpha"')).size).toBe(0);
+    expect((await index.search('“alpha filler”', true)).size).toBe(9);
+    expect((await index.search('""')).size).toBe(0);
     for (const repeated of ['BETA', 'BÉTA']) expect([...await index.search('alpha beta ' + repeated)]).toEqual(before);
     expect(before.map(([id]) => id)).toEqual([ids[1], ids[0]]);
     expect((await index.search('alpha beta', true)).size).toBe(9);
@@ -78,6 +91,19 @@ it('keeps BM25 independent of searches in the other tab and removes chats that m
     await move(true);
     expect(await recent()).toEqual(before);
     expect((await index.search('alpha beta', true)).size).toBe(9);
+
+    const content = 'earlier beta and alpha. '.repeat(100) + 'Use “alpha” OR "beta" (NOT *) after lunch.';
+    const entry = await harness.commit(tx => tx.appendEntry(ids[0], {
+      kind: 'test.note', model: [{ role: 'user', content, timestamp: 2 }]
+    }), context);
+    const hit = { snippet: expect.stringContaining('“alpha” OR "beta" (NOT *)'), messageId: entry.id + '.0' };
+    expect([...await index.search('"“alpha” OR "beta" (NOT *)"')]).toEqual([[ids[0], hit]]);
+    expect((await index.search('"alpha" OR "unrelated"')).size).toBe(0);
+    const path = '/Home/pilot/work/app/packages/web/src/lib/extensions/eclipse/appearance/themes/variants/generated/assets/styles/colors/day.css';
+    await harness.commit(tx => tx.appendEntry(ids[0], { kind: 'test.note', model: [{ role: 'user', content: 'A build log. '.repeat(150) + 'Wrote ' + path, timestamp: 3 }] }), context);
+    expect([...(await index.search(`"${path}"`)).values()]).toMatchObject([{ snippet: expect.stringContaining('day.css') }]);
+    expect((await index.search('"alpha\0beta"')).size).toBe(0);
+    expect((await index.search('"() * :"')).size).toBe(0);
   } finally {
     index.close();
     await harness.close(context);

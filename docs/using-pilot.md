@@ -18,7 +18,7 @@ Press **⌘K** (Mac) or **Ctrl+K** (Windows/Linux) to open the quick switcher. S
 
 Type `/` at the start of an empty message to see available commands above the composer. Keep typing to filter the list, then use ↑ or ↓ to highlight a command. Enter or a tap runs it, Tab fills it in, and Escape dismisses the list while preserving your text.
 
-Use **Search chats** in the sidebar to find a conversation by its title or by words in a saved message. Message matches show an excerpt. Pilot searches recent chats on the server, or the archive after you choose **Archived** at the foot of the sidebar. The shortcut button at the right of **Search chats** opens the quick switcher.
+Use **Search chats** in the sidebar to find a conversation by its title or by words in a saved message. Put the whole search in double quotes, like “release plan”, to find those words together in order. Message matches show an excerpt. Pilot searches recent chats on the server, or the archive after you choose **Archived** at the foot of the sidebar. The shortcut button at the right of **Search chats** opens the quick switcher.
 
 Pilot can also look something up in your other chats. Ask, for example, “What did we decide about the backup in the other chat?” Pilot shows you what it wants to search for and waits for your approval, each time and also in YOLO mode. It gets up to five chats, with the messages around the match, and their text goes to the model of the chat you are in. It searches archived chats when you ask for that. Chats with [web access off](#keep-a-chat-off-the-web) are never found this way.
 

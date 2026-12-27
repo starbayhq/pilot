@@ -76,4 +76,7 @@ it('groups by the strongest match and preserves ties, substrings and subsequence
     'Plan launch', 'Plan review', 'Begin plan', 'P-l-a-n', 'Plan', 'Open plan'
   ]);
   expect(search('🪴')).toEqual([]);
+  expect(search('"plan review"').map(item => item.label)).toEqual(['Plan review']);
+  expect(search('“plan”').map(item => item.label)).not.toContain('P-l-a-n');
+  expect(search('“plan view”')).toEqual([]);
 });

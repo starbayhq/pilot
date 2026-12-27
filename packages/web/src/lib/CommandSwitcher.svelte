@@ -13,6 +13,7 @@
 
 <script lang="ts">
   import { getAbortSignal, onMount, tick } from 'svelte';
+  import { searchPhrase } from '@starbayhq/pilot-core/contracts';
   import { chatClock } from './dates';
   import Icon from './Icon.svelte';
 
@@ -43,7 +44,7 @@
   let found = $derived(extra.length ? ranked.concat(extra) : ranked);
   // Chats are listed by title. The sidebar also searches their messages.
   let visible = $derived<SwitcherItem[]>(found.length || !needle || needle.startsWith('/') ? found : [{ id: 'search', group: 'Actions',
-    label: `Search messages for “${query.trim()}”`, run: () => searchMessages(query.trim()) }]);
+    label: `Search messages for “${searchPhrase(query.trim()) ?? query.trim()}”`, run: () => searchMessages(query.trim()) }]);
   const batchSize = 48;
   let start = $state(0);
   let end = $state(batchSize);
