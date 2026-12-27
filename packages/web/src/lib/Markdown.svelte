@@ -11,9 +11,24 @@
   // Markdown would drop the backslashes around \( \) and \[ \] and format the math inside. Keep the LaTeX source.
   // \[text\](url) is an escaped link. The limit bounds the search in a reply full of openings.
   const math = /^(?:\\\([\s\S]{1,2000}?\\\)|\\\[[\s\S]{1,2000}?\\\](?![([]))/;
-  function tokenizeMath(source: string) {
-    const raw = source[0] === '\\' && math.exec(source)?.[0];
-    if (raw) return { type: 'text', raw, text: raw };
+  let deadline = 0;
+  function checkTime() {
+    if (performance.now() >= deadline) throw new RangeError('Markdown formatting timed out.');
+  }
+  // Marked calls these two again and again, also for nested blocks. A block extension would turn tabs in lists into spaces.
+  parser.use({
+    tokenizer: { heading() { checkTime(); return false; } },
+    extensions: [{ name: 'math', level: 'inline', tokenizer(source) {
+      checkTime();
+      const raw = source[0] === '\\' && math.exec(source)?.[0];
+      if (raw) return { type: 'text', raw, text: raw };
+    } }]
+  });
+  function lex(source: string) {
+    deadline = performance.now() + 1000;
+    const tokens = parser.lexer(source);
+    checkTime();
+    return tokens;
   }
   // Cache the allowlist on a private instance. Passing it to sanitize also selects
   // the DocumentFragment overload, even though setConfig fixes the policy at runtime.
@@ -241,19 +256,6 @@
     if (rows.firstChild instanceof Text) rows.firstChild.remove(); // Opening newline of a list.
     while (rows.firstChild) parent.append(rows.firstChild);
     return bars;
-  }
-
-  function lex(source: string) {
-    const deadline = performance.now() + 1000;
-    function check(): undefined {
-      if (performance.now() >= deadline) throw new RangeError('Markdown formatting timed out.');
-    }
-    // Check between tokens, including nested blocks, and after the last token.
-    const tokens = parser.lexer(source, { ...parser.defaults, extensions: {
-      block: [check], inline: [check, tokenizeMath], renderers: {}, childTokens: {}
-    } });
-    check();
-    return tokens;
   }
 
   function needsFullRender(source: string, tokens: ReturnType<typeof parser.lexer>) {
