@@ -133,6 +133,12 @@ terminal and a Markdown notebook beside the chat.
 | --- | --- |
 | ![Eclipse’s welcome screen with the Starship Dawn dark palette and the Local echo model.](packages/web/src/extensions/eclipse/screenshots/welcome.png) | ![A Markdown checklist open beside the workspace in Starship Day.](packages/web/src/extensions/eclipse/screenshots/notes.png) |
 
+The notebook is there for quick notes. For notes you want to keep, we recommend
+[Logbook](https://logbook.starbayhq.com/). It stores them as Markdown files,
+works offline, and lets Pilot search and read them. Pilot asks before it changes
+one. Once you [connect it](docs/server.md#connect-logbook), it takes the
+notebook’s place.
+
 Prefer it plain? Turn Eclipse off in **Settings → Extensions**. Pilot then
 follows your device, with Starship Dawn in dark mode and Starship Day in
 light mode.
