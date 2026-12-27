@@ -22,7 +22,7 @@ Use **Search chats** in the sidebar to find a conversation by its title or by wo
 
 Pilot can also look something up in your other chats. Ask, for example, “What did we decide about the backup in the other chat?” Pilot shows you what it wants to search for and waits for your approval, each time and also in YOLO mode. It gets up to five chats, with the messages around the match, and their text goes to the model of the chat you are in. It searches archived chats when you ask for that. Chats with [web access off](#keep-a-chat-off-the-web) are never found this way.
 
-New web chats start with the first line of your message or an attachment name. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Rename a chat to keep your own title. Local echo skips title generation.
+New web chats start with the first line of your message or an attachment name. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Rename a chat to keep your own title. Local echo and OpenCode Go skip title generation.
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
