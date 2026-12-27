@@ -17,8 +17,8 @@ describe('scroll following', () => {
     expect(follow(scroller(490))).toBe(false);
     expect(follow(scroller(489))).toBe(false);
     expect(follow(scroller(490))).toBe(true);
-    expect(follow(scroller(489))).toBe(false);
-    expect(follow(scroller(489))).toBe(true);
+    expect(follow(scroller(487))).toBe(false);
+    expect(follow(scroller(487))).toBe(true);
     expect(follow(scroller(480))).toBe(false);
     expect(follow(scroller(480))).toBe(false);
   });
@@ -29,6 +29,14 @@ describe('scroll following', () => {
     expect(follow(scroller(400, 902))).toBe(false);
     expect(follow(scroller(399.5, 901))).toBe(true);
     expect(follow(scroller(300, 800))).toBe(true);
+  });
+
+  it('keeps following when a late font shifts the text, but not when a reader scrolls slowly', () => {
+    const follow = createScrollFollower(20);
+    expect(follow(scroller(500))).toBe(true);
+    expect(follow(scroller(499, 1010))).toBe(true);
+    expect(follow(scroller(498, 1010))).toBe(true);
+    expect(follow(scroller(497))).toBe(false);
   });
 
   it('keeps separate history for each scroller', () => {
