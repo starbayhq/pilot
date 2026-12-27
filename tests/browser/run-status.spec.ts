@@ -292,7 +292,7 @@ test('shows the scheduled provider retry and clears it while the next attempt is
       await openWorkspace(page, host);
       await send(page, 'Continue.');
       await expect(page.getByText('Waiting for response…')).toBeVisible();
-      const retry = page.getByRole('status').filter({ hasText: 'Retrying the model request' });
+      const retry = page.getByRole('timer').filter({ hasText: 'Retrying the model request' });
       const backoff = expect(retry).toContainText('(attempt 2). The provider received too many requests.');
       fail.resolve();
       await backoff;

@@ -93,10 +93,10 @@
   {/if}
   {#if connected}
     {#if snapshot.retry}
-      <div class="waiting-response" role="status"><Mark size={20} /> {describeRetry(snapshot.retry, snapshot.retry.attempt, 'Retrying the model request', now)}</div>
+      <div class="waiting-response" role="timer"><Mark size={20} /> {describeRetry(snapshot.retry, snapshot.retry.attempt, 'Retrying the model request', now)}</div>
     {/if}
     {#each snapshot.compactions ?? [] as task}
-      <div class="waiting-response" role="status"><Mark size={20} /> {describeCompaction(task, now)}</div>
+      <div class="waiting-response" role={task.retry ? 'timer' : 'status'}><Mark size={20} /> {describeCompaction(task, now)}</div>
     {/each}
   {/if}
   {#each snapshot.liveTools as tool, index (transcript.liveToolKey(index))}

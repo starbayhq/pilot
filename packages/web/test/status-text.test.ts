@@ -47,5 +47,8 @@ describe('status text', () => {
     expect(describeCompaction({ ...task, retry }, 5_000)).toBe('Retrying the background summary now (attempt 2). The provider received too many requests.');
     expect(describeCompaction({ ...task, retry }, -10_000)).toBe('Retrying the background summary in 5 seconds (attempt 2). The provider received too many requests.');
     expect(describeCompaction({ ...task, attempt: 2 })).toBe('Summarizing earlier messages in the background (attempt 2)…');
+    expect(describeChatStatus({ status: 'running', messages: [], retry: { ...retry, attempt: 1 } })).toBe('Trying again. The provider received too many requests.');
+    expect(describeChatStatus({ status: 'running', messages: [], compactions: [{ ...task, blocking: true, retry }] })).toBe('Trying again. The provider received too many requests.');
+    expect(describeChatStatus({ status: 'running', messages: [], compactions: [{ ...task, retry }] })).toBe('Replying…');
   });
 });

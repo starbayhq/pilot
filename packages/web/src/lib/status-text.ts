@@ -52,8 +52,11 @@ export function describeToolStatus(status: string) {
 }
 
 /** What a screen reader hears when the open chat changes state. */
-export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 'messages' | 'pendingQuestionId'>) {
+export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 'messages' | 'pendingQuestionId' | 'retry' | 'compactions'>) {
   if (!chat) return 'Opening chat…';
+  // The visible countdown changes every second, so it stays silent.
+  const retry = chat.retry ?? chat.compactions?.find(task => task.blocking && task.retry)?.retry;
+  if (retry) return 'Trying again. ' + modelFailureReasons[retry.reason];
   if (chat.status === 'running') return 'Replying…';
   if (chat.pendingQuestionId) return 'Waiting for your answer';
   if (chat.status === 'failed') return 'Response failed';
