@@ -7,14 +7,14 @@ import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
 import { arr, bool, int, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads } from './uploads.ts';
-import { providerLogin } from './provider-login.ts';
+import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
-import type { Telegram } from './telegram-connection.ts';
+import { mountTelegram, type Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
 import { conversationEvents } from './conversation-events.ts';
 
@@ -52,9 +52,6 @@ function webArtifactDisposition(title: string) {
   const unicode = slug(title.normalize('NFC'), /[^\p{L}\p{M}\p{N}]+/gu);
   return attachmentDisposition(unicode + '.html', ascii + '.html');
 }
-const startLogin = compileRequest(obj({ profile: opt(nullable(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))) }));
-const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
-const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
 const name = boundedText(1, 160, true);
 const resumeRun = compileRequest(obj({ runId: taskId, expectedModel, offline }));
 const sideQuestion = compileRequest(obj({ question: boundedText(1, 4000, true), expectedModel }));
@@ -141,31 +138,8 @@ export function createApp(options: {
     return c.json({ ok: true });
   });
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
-  const provider = api.basePath('/providers/openai');
-  provider.get('/status', c => c.json(login.status(session(c))));
-  provider.post('/login', async c => {
-    const { profile } = await body(c, startLogin);
-    return c.json(login.start(session(c), profile), 202);
-  });
-  provider.post('/login/:id/callback', async c => {
-    const { callback } = await body(c, loginCallback);
-    return c.json(login.callback(session(c), c.req.param('id'), callback), 202);
-  });
-  provider.delete('/login/:id', async c => {
-    await login.cancel(session(c), c.req.param('id'));
-    return c.json({ ok: true });
-  });
-  provider.delete('/profiles/:id', async c => c.json(await login.unlink(session(c), Number(c.req.param('id')))));
-  provider.delete('/connection', async c => c.json(await login.unlink(session(c))));
-  if (telegram) {
-    api.get('/telegram', c => c.json(telegram.status(session(c))));
-    api.post('/telegram/connection', async c => c.json(await telegram.start(session(c), (await body(c, botToken)).token), 202));
-    api.delete('/telegram/connection', async c => c.json(await telegram.disconnect(session(c))));
-    api.delete('/telegram/attempts/:id', async c => {
-      await telegram.cancel(session(c), c.req.param('id'));
-      return c.json({ ok: true });
-    });
-  }
+  mountProviderLogin(api, login, session);
+  if (telegram) mountTelegram(api, telegram, session);
   api.post('/uploads', async c => {
     const info = await uploads.save(c.req.header('X-Filename'), c.req.header('Content-Type'), Buffer.from(await c.req.arrayBuffer()));
     return c.json(info, 201);

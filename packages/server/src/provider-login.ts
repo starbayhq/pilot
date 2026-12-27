@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { int, nullable, obj, opt } from '@earendil-works/pi-schema';
+import type { Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { ChatGPTAccountMismatch, NoEligibleModels, type PilotRuntime } from '@starbayhq/pilot-core';
 import { chatgptRedirect, parseChatGPTCallback } from '@starbayhq/pilot-core/chatgpt-callback';
+import { body, boundedText, compileRequest } from './request.ts';
 
 const authorize = 'https://auth.openai.com/api/accounts/authorize';
 const lifetime = 10 * 60_000;
+const startLogin = compileRequest(obj({ profile: opt(nullable(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))) }));
+const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
 
 interface Attempt {
   id: string;
@@ -23,18 +28,11 @@ function endpointUrl(input: string, endpoint: string) {
 
 function loginFailure(error: unknown, expired: boolean) {
   if (expired) return 'Sign-in expired. Start a new sign-in to retry.';
-  if (error instanceof ChatGPTAccountMismatch) {
-    return 'That account doesn’t match the saved connection. Choose a different account and retry.';
-  }
-  if (error instanceof Error && /\binvalid_grant\b/.test(error.message)) {
-    return 'That sign-in code expired. Start a new sign-in with the saved connection.';
-  }
-  if (error instanceof NoEligibleModels) {
-    return 'No eligible models match this Pi installation. Check the ChatGPT workspace or update Pi and retry.';
-  }
-  if (error instanceof Error && error.message.includes('Port 1455 is in use')) {
-    return 'Port 1455 on the Pilot host is in use. Finish the other sign-in and retry.';
-  }
+  if (error instanceof ChatGPTAccountMismatch) return 'That account doesn’t match the saved connection. Choose a different account and retry.';
+  const message = error instanceof Error ? error.message : '';
+  if (/\binvalid_grant\b/.test(message)) return 'That sign-in code expired. Start a new sign-in with the saved connection.';
+  if (error instanceof NoEligibleModels) return 'No eligible models match this Pi installation. Check the ChatGPT workspace or update Pi and retry.';
+  if (message.includes('Port 1455 is in use')) return 'Port 1455 on the Pilot host is in use. Finish the other sign-in and retry.';
   return 'Sign-in did not complete. Check account access and retry.';
 }
 
@@ -54,9 +52,7 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
   }
 
   function own(owner: AbortSignal, id: string) {
-    if (!attempt || attempt.owner !== owner || attempt.id !== id) {
-      throw new HTTPException(404, { message: 'Sign-in attempt not found.' });
-    }
+    if (!attempt || attempt.owner !== owner || attempt.id !== id) throw new HTTPException(404, { message: 'Sign-in attempt not found.' });
     return attempt;
   }
 
@@ -120,9 +116,7 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
   function callback(owner: AbortSignal, id: string, input: string) {
     const current = own(owner, id);
     const prompt = current.prompt;
-    if (!prompt?.deliver) {
-      throw new HTTPException(409, { message: 'Sign-in is not waiting for a callback.' });
-    }
+    if (!prompt?.deliver) throw new HTTPException(409, { message: 'Sign-in is not waiting for a callback.' });
     const result = parseChatGPTCallback(input, prompt.url.searchParams.get('state'), prompt.url.searchParams.get('client_id'));
     if ('error' in result) throw new HTTPException(400, { message: result.error });
     prompt.deliver(result.url.href);
@@ -159,4 +153,23 @@ export function providerLogin(provider: Pick<PilotRuntime['chatgpt'], 'status' |
     attempt = undefined;
   }
   return { status, start, callback, cancel, unlink, close };
+}
+
+export function mountProviderLogin(api: Hono, login: ReturnType<typeof providerLogin>, session: (c: Context) => AbortSignal) {
+  const provider = api.basePath('/providers/openai');
+  provider.get('/status', c => c.json(login.status(session(c))));
+  provider.post('/login', async c => {
+    const { profile } = await body(c, startLogin);
+    return c.json(login.start(session(c), profile), 202);
+  });
+  provider.post('/login/:id/callback', async c => {
+    const { callback } = await body(c, loginCallback);
+    return c.json(login.callback(session(c), c.req.param('id'), callback), 202);
+  });
+  provider.delete('/login/:id', async c => {
+    await login.cancel(session(c), c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  provider.delete('/profiles/:id', async c => c.json(await login.unlink(session(c), Number(c.req.param('id')))));
+  provider.delete('/connection', async c => c.json(await login.unlink(session(c))));
 }

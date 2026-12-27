@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { obj } from '@earendil-works/pi-schema';
+import type { Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
@@ -8,12 +10,13 @@ import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 import { telegramHtml } from './telegram-format.ts';
 import type { IncomingFile } from './uploads.ts';
 import { commandAnswer, configuredBot, deliveryError, newChat, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
+import { body, boundedText, compileRequest } from './request.ts';
 
 const linkMs = 15 * 60_000;
-const refusals: Record<number, string> = {
-  409: 'Another app reads the messages of this bot. Create a bot for Pilot alone.'
-};
-const refusal = (status: number) => refusals[status] ?? 'Telegram no longer accepts the token of this bot. Copy the current one from BotFather.';
+const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
+const refusal = (status: number) => status === 409
+  ? 'Another app reads the messages of this bot. Create a bot for Pilot alone.'
+  : 'Telegram no longer accepts the token of this bot. Copy the current one from BotFather.';
 
 type Saved = { token: string; userId: number; bot: string; account: string };
 type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number; unsent?: boolean };
@@ -202,4 +205,14 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       await connection?.polling;
     }
   };
+}
+
+export function mountTelegram(api: Hono, telegram: Telegram, session: (c: Context) => AbortSignal) {
+  api.get('/telegram', c => c.json(telegram.status(session(c))));
+  api.post('/telegram/connection', async c => c.json(await telegram.start(session(c), (await body(c, botToken)).token), 202));
+  api.delete('/telegram/connection', async c => c.json(await telegram.disconnect(session(c))));
+  api.delete('/telegram/attempts/:id', async c => {
+    await telegram.cancel(session(c), c.req.param('id'));
+    return c.json({ ok: true });
+  });
 }
