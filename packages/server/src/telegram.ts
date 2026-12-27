@@ -169,7 +169,10 @@ type Message = {
   media_group_id?: string; forward_origin?: object; via_bot?: object;
 };
 /** What else a person can send. Telegram also reports events as messages, and those need no answer. */
-const unreadable = ['document', 'voice', 'audio', 'video', 'video_note', 'animation', 'sticker', 'location', 'contact', 'poll', 'rich_message'];
+const otherKinds = ['document', 'voice', 'audio', 'video', 'video_note', 'animation', 'sticker', 'location', 'contact', 'poll', 'dice', 'game', 'checklist',
+  'story', 'paid_media', 'widget', 'rich_message'];
+/** The refusal goes out like any other answer, so it arrives, and only once. */
+const unreadable = (notice: string): IncomingFile => ({ name: '', type: '', load: async () => { throw new RuntimeError(415, notice); } });
 
 /** A message that a person sent to the bot in their private chat with it. */
 function privateMessage(message: any): Message | undefined {
@@ -247,9 +250,6 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
     const results = await Promise.allSettled(Object.entries(settings).map(([method, body]) => bot.post(method, body, signal, 15_000)));
     if (!signal.aborted && !results.every(result => result.status === 'fulfilled' && result.value.ok)) console.warn(JSON.stringify({ event: 'telegram_menu_failed' }));
   }
-  /** It also takes away the buttons that another program left below the message field. */
-  const say = (text: string, signal: AbortSignal, replyTo?: number, html?: string) =>
-    bot.send(userId, text, signal, { html, replyTo, reply_markup: { remove_keyboard: true } });
   function attached({ photo, document }: Message, signal: AbortSignal): IncomingFile | undefined {
     // The last size of a photo is the largest.
     if (photo?.length) return { name: 'photo.jpg', type: 'image/jpeg', load: () => bot.download(photo.at(-1)!.file_id, signal) };
@@ -257,11 +257,13 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
     if (file_id && /^(?:image\/(?:png|jpeg|webp|gif)|application\/pdf)$/.test(type) && file_size <= uploadLimit) return { name, type, load: () => bot.download(file_id, signal) };
   }
   return {
-    destination: 'telegram:dm:' + bot.id + ':' + userId, say,
+    destination: 'telegram:dm:' + bot.id + ':' + userId,
+    /** It also takes away the buttons that another program left below the message field. */
+    say: (text: string, signal: AbortSignal, replyTo?: number, html?: string) => bot.send(userId, text, signal, { html, replyTo, reply_markup: { remove_keyboard: true } }),
     /** Show at once that Pilot has the message. The answer can take minutes. */
     seen: (messageId: number, signal: AbortSignal) =>
       bot.post('setMessageReaction', { chat_id: userId, message_id: messageId, reaction: [{ type: 'emoji', emoji: '👀' }] }, signal, 15_000),
-    /** The next program that uses the bot gets its own menu back. */
+    /** The next program that uses the bot can then show its own. */
     removeMenu: (signal: AbortSignal) => setMenu(false, signal),
     alert: (alert: OwnerAlert, signal: AbortSignal) =>
       bot.send(userId, alertText(alert, chatUrl(alert.conversationId) + (alert.entry ? '#end-' + alert.entry : '')), signal),
@@ -271,19 +273,15 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
       const { refused } = await readMessages(bot, async message => {
         if (message.from.id !== userId) return;
         const { message_id, media_group_id: group, text = message.caption ?? '' } = message;
-        const file = attached(message, signal);
-        let notice: string | undefined;
-        if (group) {
-          // Each picture of an album is a message.
-          if (group !== album) notice = 'Send one photo or file per message. Pilot does not see albums.';
-          album = group;
-        } else if (!file && unreadable.some(kind => kind in message)) {
-          notice = 'Pilot reads text, photos and PDFs here, up to 10 MB each.';
-        } else if (text.trim() || file) {
-          // An inline bot writes the text that the owner sends "via" it.
-          await receive(message_id, message.forward_origin || message.via_bot ? forwardedText(text, !!file) : text, file);
-        }
-        if (notice) await say(notice, signal, message_id).catch(() => {});
+        // Each picture of an album is a message.
+        if (group && group === album) return;
+        album = group;
+        let file = attached(message, signal);
+        if (group) file = unreadable('Send one photo or file per message. Pilot does not see albums.');
+        else if (!file && otherKinds.some(kind => kind in message)) file = unreadable('Pilot reads text, photos and PDFs here, up to 10 MB each.');
+        if (!file && !text.trim()) return;
+        // An inline bot writes the text that the owner sends "via" it.
+        await receive(message_id, message.forward_origin || message.via_bot ? forwardedText(text, !!file) : text, file);
       }, signal, offset, () => void setMenu(true, signal));
       if (refused) console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: refused }));
       return refused;

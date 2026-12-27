@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import {
   AgentDoc, GenerationTask, Harness, ToolTask, configure, createRegistry, defineDoc, defineExtension, defineTool, hook, section,
@@ -302,9 +302,9 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   expect(await runtime.list()).toHaveLength(3);
   // The account can change while the delivery of an answer is being saved, after its first look at the destination.
   let looks = 0;
-  Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 2 ? '777' : '555') });
+  Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 3 ? '777' : '555') });
   await runtime.receiveDirectMessage(8, 'read file');
-  await vi.waitFor(() => expect(looks).toBe(3));
+  await vi.waitFor(() => expect(looks).toBe(4));
   expect(send).toHaveBeenCalledTimes(2);
 });
 
@@ -1060,11 +1060,15 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   const picture = { id: 'pic', name: 'photo.jpg', mimeType: 'image/jpeg' };
   const received: unknown[] = [];
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
-  const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse(context) {
+  const directMessenger = { destination: 'test' as string | undefined, send };
+  vi.stubEnv('DEEPSEEK_API_KEY', 'local-test');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  const runtime = await open({ agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro', directMessenger, mockResponse(context) {
     received.push(withoutRequestTime(context.messages.findLast(message => message.role === 'user')!));
     return fauxAssistantMessage('A cat.');
   } });
   const prepare = vi.fn(async () => [{ ...picture, parts: [image] }]);
+  await runtime.receiveDirectMessage(1, 'What is this?', prepare);
   await runtime.receiveDirectMessage(1, 'What is this?', prepare);
   await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toEqual([{ messageId: 1, text: 'A cat.' }]));
   expect(prepare).toHaveBeenCalledExactlyOnceWith(true);
@@ -1074,6 +1078,17 @@ it('answers a file from Telegram, and says there why one is refused', async () =
   await runtime.receiveDirectMessage(2, '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
   await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.' }));
   await expect(runtime.receiveDirectMessage(3, '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  // The file goes only to the model that was selected when it came, and nowhere once the bot is disconnected.
+  await runtime.receiveDirectMessage(3, '', async () => {
+    await runtime.configure(id, { model: 'deepseek/deepseek-v4-pro' });
+    return prepare();
+  });
+  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 3, text: expect.stringContaining('The model changed') }));
+  await runtime.receiveDirectMessage(4, '', async () => {
+    directMessenger.destination = undefined;
+    return prepare();
+  });
+  expect((await runtime.get(id)).messages).toHaveLength(2);
   expect(received).toHaveLength(1);
 });
 

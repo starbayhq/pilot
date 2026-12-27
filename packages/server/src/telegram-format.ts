@@ -12,13 +12,11 @@ const parser = new Marked({ breaks: true, renderer: {
   html: ({ text }) => /^<br ?\/?>$/i.test(text) ? '<br>' : escape(text),
   text(token) { return 'tokens' in token && token.tokens ? this.parser.parseInline(token.tokens) : escape(token.text); },
   link({ href, tokens }) {
-    const text = this.parser.parseInline(tokens);
-    return /^(?:https?:\/\/|mailto:)/i.test(href) ? '<a href="' + escape(href) + '">' + text + '</a>' : text;
+    const target = escape(href), text = this.parser.parseInline(tokens) || target;
+    if (/^(?:https?:\/\/|mailto:)/i.test(href)) return '<a href="' + target + '">' + text + '</a>';
+    return text === target ? text : text + ' (' + target + ')';
   },
-  image({ href, text }) {
-    text ||= href;
-    return this.link({ type: 'link', raw: text, href, text, tokens: [{ type: 'text', raw: text, text }] });
-  },
+  image({ href, text }) { return this.link({ type: 'link', raw: text, href, text, tokens: [{ type: 'text', raw: text, text }] }); },
   checkbox: ({ checked }) => '<input type="checkbox"' + (checked ? ' checked>' : '>'),
   table({ header, rows }) {
     return '<table bordered>' + [header, ...rows].map(row => '<tr>' + row.map(cell => this.tablecell(cell)).join('') + '</tr>').join('') + '</table>';

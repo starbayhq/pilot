@@ -111,7 +111,10 @@ export function createUploads(dataDir: string) {
   const receive = ({ name, type, load }: IncomingFile) => async (vision: boolean) => {
     const bytes = await load();
     try { return await prepare([(await save(encodeURIComponent(name.toWellFormed()), type, bytes)).id], vision); }
-    catch (error) { throw error instanceof RuntimeError ? error : new RuntimeError(400, 'Pilot could not read this file.'); }
+    catch (error) {
+      // A full disk can have space again at the next try. A broken file stays broken.
+      throw error instanceof RuntimeError || (error as NodeJS.ErrnoException).syscall ? error : new RuntimeError(400, 'Pilot could not read this file.');
+    }
   };
   return { save, metadata, original, prepare, receive };
 }

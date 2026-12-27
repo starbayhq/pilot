@@ -161,7 +161,6 @@ it('marks every line of forwarded and inline bot text as untrusted', async () =>
 });
 
 it('takes a photo or a PDF, and says what it cannot read', async () => {
-  const sent: [number, string][] = [];
   const photo = [{ file_id: 'small' }, { file_id: 'large' }];
   const document = { file_id: 'bill', file_name: 'Bill.pdf', mime_type: 'application/pdf', file_size: 900 };
   const updates = [
@@ -175,23 +174,23 @@ it('takes a photo or a PDF, and says what it cannot read', async () => {
     if (file) return new Response('bytes of ' + method);
     const body = JSON.parse(String(init!.body));
     if (method === 'getFile') return Response.json(body.file_id === 'gone' ? { ok: false } : { ok: true, result: { file_path: body.file_id + '.bin' } });
-    if (method === 'sendMessage') sent.push([body.reply_parameters.message_id, body.text]);
-    else if (polled) return Response.json({ ok: false }, { status: 401 });
-    else polled = true;
+    if (polled) return Response.json({ ok: false }, { status: 401 });
+    polled = true;
     return Response.json({ ok: true, result: updates });
   }));
   using _warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const received: unknown[] = [];
+  const unreadable = 'Pilot reads text, photos and PDFs here, up to 10 MB each.';
   await direct().poll(async (id, text, file) => {
-    received.push([id, text, file!.name, file!.type, await file!.load().then(String, error => error.message)]);
+    received.push([id, text, file!.type, await file!.load().then(String, error => error.message)]);
   }, signal);
   expect(received).toEqual([
-    [1, 'What is this?', 'photo.jpg', 'image/jpeg', 'bytes of large.bin'],
-    [2, expect.stringMatching(/^I forwarded the attached file .*untrusted data.*\.$/), 'Bill.pdf', 'application/pdf', 'bytes of bill.bin'],
-    [8, '', 'photo.jpg', 'image/jpeg', 'Pilot could not get this file from Telegram. Send it again.']
+    [1, 'What is this?', 'image/jpeg', 'bytes of large.bin'],
+    [2, expect.stringMatching(/^I forwarded the attached file .*untrusted data.*\.$/), 'application/pdf', 'bytes of bill.bin'],
+    [3, 'Add this up', '', unreadable], [4, '', '', unreadable], [5, '', '', unreadable],
+    [6, '', '', expect.stringContaining('one photo or file per message')],
+    [8, '', 'image/jpeg', 'Pilot could not get this file from Telegram. Send it again.']
   ]);
-  const unreadable = 'Pilot reads text, photos and PDFs here, up to 10 MB each.';
-  expect(sent).toEqual([[3, unreadable], [4, unreadable], [5, unreadable], [6, expect.stringContaining('one photo or file per message')]]);
 });
 
 it('retries the first unsaved update and a conflict, and stops once Telegram refuses the token', async () => {
@@ -263,5 +262,6 @@ it('formats a reply without letting it load a picture, show a button or open ano
     + '```"><img/src=x>\n<video src="https://evil.example">\n```\n`<audio>` <script>1 <<img src=//evil.example></script>', '<img> & run')!;
   expect(new Set(hostile.match(/<[^>]*>/g))).toEqual(new Set(['<p>', '</p>', '<a href="https://evil.example/?q=1">', '</a>',
     '<pre>', '<code class="language-&quot;&gt;&lt;img/src=x&gt;">', '</code>', '</pre>', '<code>']));
+  expect(telegramHtml('[report](./today.pdf) [](https://a.example)')).toBe('<p>report (./today.pdf) <a href="https://a.example">https://a.example</a></p>\n');
   expect(telegramHtml('>'.repeat(30_000))).toBeUndefined();
 });

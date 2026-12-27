@@ -11,7 +11,7 @@ type Answer = { submission: SubmissionId } | { notice: string };
 type ReplyInput = { destination: string; messageId: number; answer: Answer };
 type Incoming = { destination: string; messageId: number };
 type Admit = (tx: Tx) => Promise<SubmissionId>;
-const Received = defineDocFamily<{ received?: true }, null>({
+export const Received = defineDocFamily<{ received?: true }, null>({
   kind: 'pilot.direct-message', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });

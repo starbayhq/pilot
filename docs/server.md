@@ -403,7 +403,7 @@ The bot’s menu has two commands. Pilot answers them itself, without the model 
 - `/status` lists the chats that wait for you, have a new or failed reply, or are running, each with its title and a link. It shows up to five and counts the rest.
 - `/help` tells you what you can do in Telegram.
 
-Any other command gets a pointer to `/help`. If another program used the bot before, Pilot’s menu replaces its menu in your private chat, and Pilot’s next answer removes the buttons it left below the message field. **Disconnect** gives the bot its earlier menu back.
+Any other command gets a pointer to `/help`. If another program used the bot before, Pilot’s menu replaces its menu in your private chat, and Pilot’s next answer removes the buttons it left below the message field. **Disconnect** removes Pilot’s menu again.
 
 In the web sidebar, open **Telegram** to see your questions and full answers, choose a model, or approve an action, such as a routine that you asked for. The first question creates this chat in the default workspace. If that workspace is unavailable, the chat starts without one so you still get an answer. You can switch it to a workspace later. The chat keeps its history after a rename or restart. If you archive it, your next question restores it. An open sidebar shows it when you return to the page. Messages you send from the web receive their answers there.
 

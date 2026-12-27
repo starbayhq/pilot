@@ -323,5 +323,5 @@ export function createApp(options: {
     console.error(JSON.stringify({ event: 'request_failed', method: c.req.method }));
     return c.json({ error: isDiskFull(error) ? 'The disk of the Pilot server is full. Free some space and try again.' : 'Internal server error.' }, 500);
   });
-  return Object.assign(app, { closeProviderLogin: login.close });
+  return Object.assign(app, { closeProviderLogin: login.close, uploads });
 }
