@@ -15,11 +15,11 @@ export const handbook = {
 
 /** The version of Pilot that every explanation, quote and source link was checked against. */
 export const pilot = {
-  version: '0.1.0',
+  version: '0.2.0',
   checked: '2026-12-27',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '76b89169545e4b846da0065dcd1c0e12da7e0868',
+  commit: '579db2be57f2196dcb35ce53b0809628cc0281b8',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
