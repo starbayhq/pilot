@@ -223,6 +223,12 @@ test('marks everything as read at once, and lists it again if that fails', async
     await other.start('Later', 'Work');
     await refresh(page);
     await expect.poll(() => outline(page)).toEqual(['# Needs attention', 'Plan: Has a question', 'Later: New reply', '# Today', 'Ideas', 'Mended', 'Report']);
+    // So does an open search.
+    await page.getByRole('searchbox', { name: 'Search chats' }).fill('mended');
+    await expect.poll(() => outline(page)).toEqual(['# Search results', 'Mended']);
+    await expect(await page.request.patch(chats + '/' + broken, { headers, data: { archived: true } })).toBeOK();
+    await refresh(page);
+    await expect.poll(() => outline(page)).toEqual([]);
   });
 });
 

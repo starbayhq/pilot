@@ -3,7 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { innerHeight } from 'svelte/reactivity/window';
   import { searchQueryLimit, searchResultLimit } from '@starbayhq/pilot-core/contracts';
-  import type { ConversationActivity, ConversationPatch, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
+  import type { ConversationActivity, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
   import { getUnauthorizedHandler, request } from './api';
   import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
@@ -142,11 +142,11 @@
     returning = true;
     async function refresh() {
       polledAt = Date.now();
-      const asked = performance.now();
+      const asked = performance.now(), before = untrack(() => workspace.byId);
       try {
         const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
-        if (!workspace.updateActivity(activity, asked)) return void refresh();
+        if (!workspace.updateActivity(activity, asked, before)) return void refresh();
       } catch (e) {
         if (!signal.aborted) handleUnauthorized(e);
       }
@@ -167,10 +167,9 @@
       searchStatus = 'loading';
     }
     if (!query) return;
-    // Refresh an open search after a persisted entry or rename, including changes received over SSE.
-    void workspace.searchRevision;
+    // Refresh an open search after a persisted entry or a change to a chat, also from another device.
+    void workspace.rows;
     void lastSearchableEntry;
-    void currentTitle;
     if (!changed && selected && currentTitle === undefined) return;
     const params = new URLSearchParams({ q: query, archived: String(archived) });
     const signal = getAbortSignal();
@@ -189,16 +188,6 @@
     }, 180);
     return () => clearTimeout(timer);
   });
-
-  async function save(id: string, patch: ConversationPatch) {
-    const saved = await workspace.saveConversation(id, patch);
-    // Pinning leaves the ranking and snippets intact, so reuse the open search.
-    if (saved && chatQuery && patch.pinned !== undefined) {
-      const pinnedAt = workspace.byId.get(id)?.pinnedAt;
-      searchResults = searchResults.map(hit => hit.id === id ? { ...hit, pinnedAt } : hit);
-    }
-    return saved;
-  }
 
   function openChatLink(event: MouseEvent, row: ConversationSummary, hash: string) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -279,7 +268,7 @@
         <SidebarChatActions row={chatQuery && row.id === selected && current ? workspace.byId.get(row.id) ?? row : row}
           {busy} created={created?.full} running={row.id === selected && running}
           routines={() => openChatRoutines(row)}
-          save={patch => save(row.id, patch)} />
+          save={patch => workspace.saveConversation(row.id, patch)} />
       </div>
     {/each}
     {#if limit && visible.length > limit}

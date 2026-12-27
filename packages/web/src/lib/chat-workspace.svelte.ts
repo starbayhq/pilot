@@ -148,7 +148,6 @@ export class ChatWorkspace {
     return found.sort((a, b) => a.rank - b.rank).map(item => item.row);
   });
   search = $state('');
-  searchRevision = $state(0);
   readonly drafts = new Drafts();
   readonly runtime = new ChatRuntime(this);
   active = $state.raw(new ActiveConversation());
@@ -209,20 +208,20 @@ export class ChatWorkspace {
     const unread = this.#unread.get(id);
     return unread && { replies: unread.replies.length, first: Math.min(...[...unread.replies, ...unread.failures].map(entryOf)) };
   }
-  /** `asked` is when the poll left, by the page's clock. Returns false for one that is out of date and changes nothing. */
-  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number) {
+  /**
+   * `asked` is when the poll left, by the page's clock, and `before` the chats at that moment. Returns false for one that is
+   * out of date and changes nothing.
+   */
+  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number, before = this.byId) {
     if (asked < this.#confirmedAt) return false;
     this.#polled = document.hidden;
+    for (const row of [...running, ...asking, ...waiting, ...unread]) if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
-      for (const row of rows) {
-        marks.set(row.id, mark);
-        if (!this.byId.has(row.id)) this.remember(row);
-      }
+      for (const row of rows) marks.set(row.id, mark);
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    for (const row of unread) if (!this.byId.has(row.id)) this.remember(row);
     this.#listed = unread.map(({ id, replies = [], failures = [] }) => [id, { replies, failures }]);
     void this.#report();
     return true;
@@ -501,10 +500,12 @@ export class ChatWorkspace {
         if (this.#marks.get(id) === 'question') this.#marks.delete(id);
         this.#confirmedAt = performance.now();
       }
+      // Even if the chat already had these values here, an open search refreshes and a poll under way is out of date.
+      this.rows = this.rows.map(row => row.id === id ? { ...row } : row);
       if (owner === this.active && id === owner.id && patch.archived !== undefined) {
         this.archived = result.archived;
         this.#write(id, true);
-      } else if (id !== this.active.id && patch.pinned === undefined && this.search.trim()) this.searchRevision++;
+      }
       return true;
     } catch (e) {
       if (owner === this.active) this.report(e);

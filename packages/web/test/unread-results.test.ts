@@ -1,4 +1,4 @@
-import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
+import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadSvelteModule } from './svelte-module.ts';
 
@@ -21,13 +21,19 @@ const answer = (index: number, status = 200) => requests[index].resolve(Response
 /** `poll` lists a reply in two chats, the first of them at `messageId` and perhaps with failures. It returns whether the page takes them over. */
 function open() {
   const workspace = new ChatWorkspace(() => {}, () => false);
-  return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = [], failures?: string[]) =>
-    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', replies: [messageId], failures }, { id: '2', title: 'Notes', replies: ['8.0'] }] } as unknown as ConversationActivity, asked) };
+  return { workspace, marks: () => [workspace.mark('1'), workspace.mark('2')], poll: (messageId = '7.0', asked = performance.now(), asking: { id: string }[] = [], failures?: string[], before?: typeof workspace.byId) =>
+    workspace.updateActivity({ waiting: [], asking, running: [], unread: [{ id: '1', title: 'Trains', replies: [messageId], failures }, { id: '2', title: 'Notes', replies: ['8.0'] }] } as unknown as ConversationActivity, asked, before) };
 }
 
 it('hides a result once it was seen, until a server that has heard of it lists it again', async () => {
   const { workspace, marks, poll } = open();
+  workspace.remember({ id: '1', title: 'Before a rename elsewhere' } as ConversationSummary);
   poll();
+  expect(workspace.byId.get('1')!.title).toBe('Trains');
+  const before = workspace.byId;
+  workspace.remember({ id: '1', title: 'Renamed since the poll left' } as ConversationSummary);
+  poll('7.0', undefined, [], undefined, before);
+  expect(workspace.byId.get('1')!.title).toBe('Renamed since the poll left');
   expect(marks()).toEqual(['new', 'new']);
   workspace.seen('1', '6.0', '5');
   workspace.seen('1', '7.0', '5');
