@@ -284,13 +284,18 @@ it.each([
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
       expect(prompt).toContain(instructions);
       if (description) expect(prompt).toContain('The MCP server mcp.docs has more tools.');
+      down = true;
+      const lost = await ask('Look it up after the server stops.');
+      expect(lost?.messages.findLast(msg => msg.role === 'tool')).toMatchObject({
+        failed: true, text: expect.stringContaining('Check that it is running.')
+      });
       requests.length = 0;
       await runtime.configure(id, { offline: true });
       await ask('Look it up without web access.');
       expect(requests).toEqual([[]]);
       expect(prompt).not.toContain('mcp.docs');
       // Attempts that find the server still down log nothing more.
-      expect(warn.mock.calls).toEqual([['MCP mcp.docs: HTTP 502.']]);
+      expect(warn.mock.calls).toEqual([['MCP mcp.docs: server unavailable (HTTP 502). Check that it is running.']]);
     } finally { await runtime.close(); }
   } finally { await server.close(); }
 });
@@ -306,7 +311,10 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
     const missing: MissingServer[] = [];
     await loadMcpExtensions(config.mcpServers, [], missing);
     expect(missing.map(item => item.name)).toEqual(['mcp.offline']);
-    expect(warn.mock.calls.flat().sort()).toEqual(['MCP mcp.docs: HTTP 401.', 'MCP mcp.offline: HTTP 503.']);
+    expect(warn.mock.calls.flat().sort()).toEqual([
+      'MCP mcp.docs: access denied (HTTP 401). Check the credentials and permissions for this server.',
+      'MCP mcp.offline: server unavailable (HTTP 503). Check that it is running.'
+    ]);
     const stop = new AbortController();
     const install = vi.fn();
     const waiting = awaitMcpServers(missing, install, stop.signal, 5);
