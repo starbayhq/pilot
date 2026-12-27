@@ -5,7 +5,7 @@ port = 1969
 # Set this to the exact HTTPS origin when using a reverse proxy.
 # origin = "https://home.example.com"
 # To serve the app under /ai/, run pnpm build --base=/ai/.
-# Optional passkey sign-in. Set origin to localhost for local HTTP, or an HTTPS hostname.
+# For passkeys, set origin to "http://localhost:1969" or your exact HTTPS origin with a hostname.
 # auth = "passkey"
 
 [storage]
@@ -22,12 +22,11 @@ instructions = "./agents/chat.md"
 
 [runtime]
 max_concurrent_runs = 2
-# Chats default to 50 tool rounds if pilot.coding or pilot.bash is enabled, and to 20 if neither is.
-# Set a global limit to override those defaults.
+# New chats get 50 turns with pilot.coding or pilot.bash enabled, otherwise 20.
+# Pilot reserves the last turn for the answer unless max_turns is 1.
 # max_turns = 50
-# New and resumed chats each get 20 minutes by default. Approval waits pause the clock. Git clones and Bash
+# Each reply gets 20 minutes by default. Approval waits pause the clock. Git clones and Bash
 # use their own command timeouts. A reply already streaming gets one extra window of up to 90s.
-# After a timeout or Stop, choose Resume response to continue in the same chat.
 # run_timeout_ms = 1200000
 # Independent delegated tasks have their own time and turn budgets.
 # worker_timeout_ms = 1200000
@@ -45,10 +44,10 @@ max_concurrent_runs = 2
 # ]
 
 [extensions]
-# Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, coding, Bash and Eclipse Notes.
+# Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search, coding, Bash and Eclipse Notes.
 # Add "eclipse" to disabled to turn off the notebook for all signed-in clients.
 # Settings → Extensions controls the Eclipse interface in each browser.
-# Add capabilities without copying the defaults; future defaults are inherited.
+# Use add to keep current and future defaults. Codemode combines and filters diagnostics.
 # add = ["codemode"]
 # Explicitly opt out of a default capability.
 # disabled = ["pilot.system-diagnostics"]
@@ -61,7 +60,6 @@ max_concurrent_runs = 2
 # "pilot.web-search" enables search through a compatible model provider.
 # "pilot.public-web" enables public URL reading with Jina Reader and search
 # with Exa when hosted search is unavailable. Both tools work without API keys.
-# Set add = ["codemode"] to combine and filter diagnostics.
 # Include "mcp.docs" in add to grant Pilot tools
 # from the docs server in mcp.json. See docs/server.md for the JSON format.
 # Relative paths are resolved from this configuration file.
@@ -94,6 +92,6 @@ max_concurrent_runs = 2
 # [extensions.modules]
 # "example.clock" = "./examples/tools/clock.mjs"
 
-# Paths are relative to this file. Only servers selected in add (or strict enabled) are contacted.
+# Only servers selected in add (or strict enabled) are contacted.
 # [mcp]
 # config = "mcp.json"
