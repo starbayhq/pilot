@@ -103,7 +103,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(sent).toEqual([expect.objectContaining({ chat_id: 321, text: expect.stringContaining('connected to Pilot') })]);
   write(4, { id: 456, username: 'stranger' }, 'Let me in');
   write(5, { id: 321, username: 'owner' }, 'What is due?');
-  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[5, 'What is due?', undefined]]));
+  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[5, 'What is due?', undefined, false]]));
   expect(menus).toEqual(['setMyCommands', 'setChatMenuButton']);
 
   const file = join(directory, 'telegram.json');
@@ -115,7 +115,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(restarted.telegram.status(owner)).toEqual(status);
   expect(restarted.telegram.messenger.destination).toBe('telegram:dm:123456789:321');
   write(6, { id: 321 }, 'And after that?');
-  await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?', undefined]]));
+  await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?', undefined, false]]));
 
   const alert = { conversationId: '7', title: 'Report' };
   blocked = true;
@@ -164,7 +164,7 @@ it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the o
     expect(JSON.parse(await readFile(join(directory, 'telegram.json'), 'utf8'))).toMatchObject({ userId: 321 });
     write(3, { id: 456 }, 'Is this still mine?');
     write(4, { id: 321 }, 'And mine?');
-    await vi.waitFor(() => expect(receive.mock.calls).toEqual([[4, 'And mine?', undefined]]));
+    await vi.waitFor(() => expect(receive.mock.calls).toEqual([[4, 'And mine?', undefined, false]]));
   } else {
     const cancelled = how === 'cancels' ? telegram.cancel(signedIn.signal, first.id) : signedIn.abort();
     written.resolve();
@@ -215,14 +215,20 @@ it('answers commands without the model, and works on when Telegram refuses the m
   write(4, { id: 321 }, '/model gpt');
   write(5, { id: 456 }, '/status');
   write(6, { id: 321 }, '/var/log is full. Why?');
-  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[6, '/var/log is full. Why?', undefined]]));
+  write(7, { id: 321 }, '/new');
+  write(8, { id: 321 }, '/new@my_pilot_bot What is due?');
+  write(9, { id: 321 }, '/news');
+  await vi.waitFor(() => expect(sent).toHaveLength(5));
+  expect(receive.mock.calls).toEqual([
+    [6, '/var/log is full. Why?', undefined, false], [7, '', undefined, true], [8, 'What is due?', undefined, true]
+  ]);
   expect(sent.map(({ chat_id, text }) => [chat_id, text])).toEqual([
     [321, ['Release · waiting for approval\nhttps://pilot.example/chats/7', 'Trip · waiting for your answer\nhttps://pilot.example/chats/6',
       'Backup · did not finish\nhttps://pilot.example/chats/9#end-51', 'Report · new reply\nhttps://pilot.example/chats/8#end-42',
       'Research · running\nhttps://pilot.example/chats/10', 'And 1 more in Pilot.'].join('\n\n')],
-    [321, expect.stringMatching(/^Send your question as text[^]*\/status · [^]*\/help · /)], [321, sent[1]?.text],
-    [321, expect.stringContaining('doesn’t know this command')]
+    [321, expect.stringMatching(/^Send your question as text[^]*\/new · [^]*\/status · [^]*\/help · /)], [321, sent[1]?.text],
+    [321, expect.stringContaining('doesn’t know this command')], [321, sent[3]?.text]
   ]);
   expect(warn.mock.calls).toEqual([['{"event":"telegram_menu_failed"}']]);
-  await vi.waitFor(() => expect(seen).toEqual([6]));
+  await vi.waitFor(() => expect(seen).toEqual([6, 7, 8]));
 });

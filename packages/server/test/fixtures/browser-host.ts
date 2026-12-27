@@ -28,7 +28,7 @@ export async function withBrowserHost(options: Omit<RuntimeOptions, 'dataDir'>, 
       const token = 'browser-fixture-token';
       const app = createApp({ origin, token, dataDir, webRoot, basePath, runtime, telegram, shutdown: shutdown.signal });
       server.on('request', getRequestListener(app.fetch));
-      telegram.listen({ receive: (id, text) => runtime.receiveDirectMessage(id, text), activity: runtime.activity, connecting: runtime.connectAlerts });
+      telegram.listen({ receive: (id, text, _file, fresh) => runtime.receiveDirectMessage(id, text, undefined, fresh), activity: runtime.activity, connecting: runtime.connectAlerts });
       await use({ url: origin + base, token });
     } finally {
       shutdown.abort();

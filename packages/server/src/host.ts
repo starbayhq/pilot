@@ -131,7 +131,7 @@ export async function start(file?: ConfigFile) {
     server.listen(config.port, config.host);
     await listening;
     const { uploads } = app, { receiveDirectMessage } = runtime;
-    telegram.listen({ receive: (id, text, file) => receiveDirectMessage(id, text, file && uploads.receive(file)), activity: runtime.activity, connecting: runtime.connectAlerts });
+    telegram.listen({ receive: (id, text, file, fresh) => receiveDirectMessage(id, text, file && uploads.receive(file), fresh), activity: runtime.activity, connecting: runtime.connectAlerts });
     if (config.openaiModel || runtime.chatgpt.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }

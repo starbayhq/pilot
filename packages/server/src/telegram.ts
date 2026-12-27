@@ -127,6 +127,7 @@ function alertText({ title, ended, tool, workspace }: OwnerAlert, url: string) {
 }
 
 const commands = [
+  { command: 'new', description: 'Start a new chat, with a question after it if you like' },
   { command: 'status', description: 'See what is running and what needs you' },
   { command: 'help', description: 'See what you can do here' }
 ];
@@ -161,6 +162,12 @@ export async function commandAnswer(text: string, activity: () => Promise<Conver
   if (command === 'status') return statusText(await activity(), chatUrl);
   if (command === 'help' || command === 'start') return help;
   if (command) return 'Pilot doesn’t know this command. Send /help to see what works here.';
+}
+
+/** The question behind /new, which can be empty, or nothing for another message. */
+export function newChat(text: string) {
+  const command = /^\/new(?:@\w+)?(?:\s+|$)/i.exec(text)?.[0];
+  if (command) return text.slice(command.length);
 }
 
 type Message = {

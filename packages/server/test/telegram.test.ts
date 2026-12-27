@@ -125,7 +125,7 @@ it('polls only for messages and acknowledges an owner DM after it is saved', asy
   expect(fetch).toHaveBeenCalledTimes(1);
   // Set for this one chat, Pilot's commands stand before those that another program left on the bot.
   expect(menu).toEqual([
-    ['setMyCommands', { commands: [expect.objectContaining({ command: 'status' }), expect.objectContaining({ command: 'help' })], scope: { type: 'chat', chat_id: 321 } }],
+    ['setMyCommands', { commands: [expect.objectContaining({ command: 'new' }), expect.objectContaining({ command: 'status' }), expect.objectContaining({ command: 'help' })], scope: { type: 'chat', chat_id: 321 } }],
     ['setChatMenuButton', { chat_id: 321, menu_button: { type: 'commands' } }]
   ]);
   saved.resolve();

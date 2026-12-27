@@ -43,7 +43,7 @@ import { historyText } from './history-excerpt.ts';
 import { taskFaultEvent } from './fault-log.ts';
 import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type RoutineServiceCheck } from './routines.ts';
 import { routineDeadline, type RoutineNotifier } from './routine-notifications.ts';
-import { createDirectMessages, Received, type DirectMessenger } from './direct-messages.ts';
+import { createDirectMessages, CurrentChat, directTitle, Received, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
 import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './owner-alerts.ts';
@@ -1640,18 +1640,30 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }
   let dmChat: { destination: string; conv: Promise<Conversation> } | undefined;
+  /** A new chat with the settings of this one. A chat that nobody has used yet is new already. */
+  async function nextDirectChat(conv: Conversation, requestId: string) {
+    const meta = (await harness.snapshot(Chat, conv.id, context))!, agent = (await harness.snapshot(AgentDoc, conv.id, context))!;
+    const { items } = await conv.entries({ order: 'ascending' }, 20, undefined, context);
+    const question = messages(items).find(message => message.role === 'user');
+    if (!question && !(await harness.snapshot(LiveDoc, conv.id, context))?.run) return { conv };
+    const settings = { title: directTitle, model: selectedModel(agent) || undefined, thinkingLevel: agent.thinkingLevel ?? null, offline: meta.offline };
+    const next = await createConversation({ ...settings, location: meta.location, project: meta.project }, requestId)
+      .catch(() => createConversation(settings, requestId, true));
+    const text = question?.text.replace(/\s+/g, ' ').trim().slice(0, 60).toWellFormed();
+    return { conv: next, former: { id: conv.id, title: directTitle + ' · ' + (text || 'earlier chat') } };
+  }
   return {
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, goUsage: providers.goUsage,
-    /** `prepare` reads the file that came with the message. */
-    async receiveDirectMessage(messageId: number, text: string, prepare?: (supportsImages: boolean) => Promise<readonly PreparedAttachment[]>) {
+    /** `prepare` reads the file that came with the message. A `fresh` message starts a new chat, also without a question. */
+    async receiveDirectMessage(messageId: number, text: string, prepare?: (supportsImages: boolean) => Promise<readonly PreparedAttachment[]>, fresh = false) {
       const destination = options.directMessenger?.destination;
       if (!destination) throw new RuntimeError(400, 'Direct messages are disabled.');
-      if (!Number.isSafeInteger(messageId) || messageId <= 0 || (!text.trim() && !prepare) || text.length > messageLimit) {
+      if (!Number.isSafeInteger(messageId) || messageId <= 0 || (!text.trim() && !prepare && !fresh) || text.length > messageLimit) {
         throw new RuntimeError(400, 'Invalid text message.');
       }
       // Keep one handle per bot and owner, even when its first messages arrive together.
       // Without the default workspace, start a standalone chat. The owner still gets a reply, and can pick a workspace later.
-      const start = (standalone?: boolean) => createConversation({ title: 'Telegram' }, destination, standalone);
+      const start = (standalone?: boolean) => createConversation({ title: directTitle }, destination, standalone);
       if (dmChat?.destination !== destination) {
         const opening = { destination, conv: start().catch(() => start(true)).catch(error => {
           if (dmChat === opening) dmChat = undefined;
@@ -1659,34 +1671,40 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         }) };
         dmChat = opening;
       }
-      const conv = await dmChat.conv;
+      const home = await dmChat.conv;
+      // Telegram can deliver a message again after a restart.
+      if ((await harness.snapshot(Received, home.id, String(messageId), context))?.received) return;
+      const current = (await harness.snapshot(CurrentChat, home.id, context))?.id;
+      let chat: Awaited<ReturnType<typeof nextDirectChat>> = { conv: current === undefined ? home : (await harness.conversation(current, context))! };
       let chosen: string | undefined;
-      let files: readonly PreparedAttachment[] | RuntimeError | undefined;
-      if (prepare) {
-        // Telegram can deliver a message again after a restart.
-        if ((await harness.snapshot(Received, conv.id, String(messageId), context))?.received) return;
-        // Reading a file can take a while, so other chats do not wait for it. The owner hears why one is refused.
-        try {
-          const agent = (await harness.snapshot(AgentDoc, conv.id, context))!;
+      let files: readonly PreparedAttachment[] | undefined;
+      let refusal: RuntimeError | undefined;
+      // Opening a project or reading a file can take a while, so other chats do not wait for it. The owner hears why one is refused.
+      try {
+        if (fresh) chat = await nextDirectChat(chat.conv, destination + ':' + messageId);
+        if (prepare) {
+          const agent = (await harness.snapshot(AgentDoc, chat.conv.id, context))!;
           chosen = selectedModel(agent);
           files = await prepare(submissionModel(agent).input.includes('image'));
-        } catch (error) {
-          if (!(error instanceof RuntimeError)) throw error;
-          files = error;
         }
+      } catch (error) {
+        if (!(error instanceof RuntimeError)) throw error;
+        refusal = error;
       }
+      const { conv, former } = chat;
       await exclusive(async () => {
         checkOpen();
         // The owner can disconnect the bot in the meantime.
         if (options.directMessenger?.destination !== destination) return;
-        const id = await direct.receive(conv, { destination, messageId }, async tx => {
-          if (files instanceof RuntimeError) throw files;
+        const id = await direct.receive(home.id, conv, { destination, messageId }, async tx => {
+          if (refusal) throw refusal;
+          if (!files && !text.trim()) return { notice: 'This is a new chat.' + (former ? ' The earlier one stays in Pilot.' : '') };
           const { agent, place } = await admission(tx, conv);
-          if (!files) return place({ content: text });
+          if (!files) return { submission: await place({ content: text }) };
           selectedModel(agent, chosen);
           const { prompt, attachments } = attachmentMessage(text, files.map(file => file.id), files);
-          return place({ content: prompt, entry: { kind: AttachmentMessage.kind, data: { text, attachments } } });
-        });
+          return { submission: await place({ content: prompt, entry: { kind: AttachmentMessage.kind, data: { text, attachments } } }) };
+        }, former);
         if (id) await checkRunDeadline(conv.id);
       });
     },
