@@ -33,19 +33,18 @@ async function sendRequest<T>(ms: number, timeoutMessage: string, request: (sign
  */
 export async function untilAnswered<T>(send: (restart: () => void) => Promise<T>, active: () => boolean, retrying?: () => void) {
   let end = performance.now() + giveUpAfter;
-  for (let tries = 1, wait = 500;; tries++, wait = Math.min(wait * 2, 4000)) {
+  for (let tries = 1;; tries++) {
     try {
       return await send(() => {
         end = performance.now() + giveUpAfter;
         tries = 1;
-        wait = 500;
       });
     } catch (cause) {
       // A phone can suspend the page during the first try. Always make a second one.
       if (!(cause instanceof Unreachable) || (tries > 1 && performance.now() > end)) throw cause;
     }
     retrying?.();
-    await new Promise(resolve => setTimeout(resolve, wait));
+    await new Promise(resolve => setTimeout(resolve, Math.min(500 * 2 ** (tries - 1), 4000)));
     if (!active()) return;
   }
 }
