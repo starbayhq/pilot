@@ -183,7 +183,7 @@ function validateRunId(id: string) {
 
 /** Acquire exclusive ownership before loading host modules or opening any store. */
 export async function createRuntime(options: RuntimeOptions,
-  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'workspaceApproval'>>) {
+  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'workspaceApproval' | 'routineServiceCheck'>>) {
   const release = acquireStoreLock(options.dataDir);
   let providers: ReturnType<typeof modelRegistry> | undefined;
   try {

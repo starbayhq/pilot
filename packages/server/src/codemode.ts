@@ -6,5 +6,5 @@ export function openCodemode(limitMs = 120_000) {
   const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
   const start = sandbox.start.bind(sandbox);
   sandbox.start = (code, options) => start(code, { ...options, timeoutMs: Math.min(options.timeoutMs ?? limitMs, limitMs) });
-  return { sandbox, extension: createCodemodeExtension({ sandbox, models: false }) };
+  return { extension: createCodemodeExtension({ sandbox, models: false }), close: () => sandbox.close() };
 }

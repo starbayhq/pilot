@@ -47,7 +47,10 @@ const defaults = [
 const eclipse = { name: 'eclipse', file: resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs') };
 
 it('makes the same default extensions available locally and remotely', async () => {
-  expect((await load()).enabledExtensions).toEqual(defaults);
+  expect(await load()).toMatchObject({
+    enabledExtensions: defaults, extensionModules: [eclipse],
+    delegationEnabled: true, routinesEnabled: true, questionsEnabled: true, hostedSearchEnabled: true
+  });
   expect((await load('[server]\norigin="https://pilot.example.test"')).enabledExtensions).toEqual(defaults);
   expect(await load('[extensions]\ncoding_root="./project"')).toMatchObject({
     codingRoot: join(root, 'project'), extensionModules: [eclipse], enabledExtensions: defaults
@@ -97,6 +100,12 @@ it('enables delegation and workspace access independently', async () => {
     expect(config).toMatchObject({
       delegationEnabled, workspaceRoot: filesEnabled ? join(root, 'files') : undefined
     });
+  }
+});
+
+it('keeps the two opt-in readers and Code Mode reserved even when disabled', async () => {
+  for (const name of ['pilot.workspace', 'pilot.project-read', 'codemode']) {
+    await expect(load(`[extensions.modules]\n"${name}"="./override.mjs"`)).rejects.toThrow(`Cannot replace built-in extension ${name}.`);
   }
 });
 

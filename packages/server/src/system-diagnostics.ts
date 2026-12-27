@@ -142,11 +142,6 @@ async function readServiceStatus(name: string, scope: 'system' | 'user', signal?
   throw new Error('Service lookup requires launchd on macOS or systemd on Linux.');
 }
 
-export function supportsServiceChecks() {
-  const os = platform();
-  return os === 'linux' || os === 'darwin';
-}
-
 export async function checkRoutineService({ name, scope = 'system' }: RoutineCondition, signal: AbortSignal): Promise<RoutineCheck['status']> {
   const status = await readServiceStatus(name, scope, signal);
   if (status.manager === 'launchd') {
@@ -268,3 +263,7 @@ export const systemDiagnosticsExtension = defineExtension({
     serviceLogs
   ]
 });
+
+export function openDiagnostics() {
+  return { extension: systemDiagnosticsExtension, routineServiceCheck: ['linux', 'darwin'].includes(platform()) ? checkRoutineService : undefined };
+}

@@ -96,7 +96,7 @@ it('offers no tools under an empty allowlist', async () => {
 
 it('adds Code Mode to saved chats while enabled and removes it when disabled', async () => {
   const path = join(root, 'settings.toml');
-  const { sandbox, extension: codemode } = openCodemode();
+  const { close, extension: codemode } = openCodemode();
   const offered = new Map<string, string[]>();
   const start = async (enabled: boolean) => {
     const names = enabled ? [systemDiagnosticsExtension.name, codemode.name] : [systemDiagnosticsExtension.name];
@@ -148,12 +148,12 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
     expect(offered.get('after opt-out')).toEqual(diagnostics);
   } finally {
     try { await runtime.close(); }
-    finally { await sandbox.close(); }
+    finally { await close(); }
   }
 });
 
 it('ends an endless Code Mode script, also when the script asks for more time', async () => {
-  const { sandbox, extension } = openCodemode(300);
+  const { close, extension } = openCodemode(300);
   const scripts = ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}'];
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [extension],
@@ -169,12 +169,12 @@ it('ends an endless Code Mode script, also when the script asks for more time', 
     expect(results).toMatchObject(Array(2).fill({ failed: true, text: expect.stringContaining('Script timed out') }));
   } finally {
     try { await runtime.close(); }
-    finally { await sandbox.close(); }
+    finally { await close(); }
   }
 });
 
 it('keeps Code Mode from opening a hidden file or calling a guarded tool without approval', async () => {
-  const { sandbox, extension: codemode } = openCodemode();
+  const { close, extension: codemode } = openCodemode();
   const ran: string[] = [];
   const text = (value: string) => ({ output: [{ type: 'text' as const, text: value }] });
   const parameters = { type: 'object', properties: { path: { type: 'string' } } };
@@ -202,7 +202,7 @@ it('keeps Code Mode from opening a hidden file or calling a guarded tool without
     expect(ran).toEqual(['notes.txt']);
   } finally {
     try { await runtime.close(); }
-    finally { await sandbox.close(); }
+    finally { await close(); }
   }
 });
 

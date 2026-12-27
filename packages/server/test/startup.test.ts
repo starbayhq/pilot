@@ -1,11 +1,14 @@
 import { EventEmitter } from 'node:events';
+import { resolve } from 'node:path';
+import type { HostExtension } from '@starbayhq/pilot-core';
 import { afterEach, expect, it, vi } from 'vitest';
 import pilot from '../../../package.json' with { type: 'json' };
 
-const { createServer, createRuntime, loadConfig } = vi.hoisted(() => ({
+const { createServer, createRuntime, loadConfig, closeSandbox } = vi.hoisted(() => ({
   createServer: vi.fn(),
   createRuntime: vi.fn(),
-  loadConfig: vi.fn()
+  loadConfig: vi.fn(),
+  closeSandbox: vi.fn()
 }));
 
 vi.mock('node:http', async importOriginal => ({ ...await importOriginal<typeof import('node:http')>(), createServer }));
@@ -14,16 +17,23 @@ vi.mock('node:fs/promises', async importOriginal => ({
   access: async () => {},
   mkdir: async () => {},
   realpath: async (path: string) => path,
+  stat: async () => ({ isDirectory: () => true }),
   readFile: async () => '/'
 }));
 vi.mock('@starbayhq/pilot-core', async importOriginal => ({ ...await importOriginal<typeof import('@starbayhq/pilot-core')>(), createRuntime }));
 vi.mock('../src/config.ts', () => ({ loadConfig }));
 vi.mock('../src/auth.ts', () => ({ loadAccessToken: async () => 'test-token' }));
-vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async () => ({ extensions: [] }) }));
+vi.mock('../src/clock.ts', () => { throw new Error('Imported the disabled built-in clock.'); });
+vi.mock('../src/codemode.ts', () => ({ openCodemode: () => ({ extension: { name: 'codemode' }, close: closeSandbox }) }));
+vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async () => ({
+  extensions: [{ name: 'pilot.bash' }], workspaceApproval: { scope: 'workspace-locations', extensions: ['pilot.bash'] }
+}) }));
+vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => [{ name: 'mcp.docs' }] }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 afterEach(() => {
   vi.restoreAllMocks();
+  closeSandbox.mockClear();
   vi.unstubAllEnvs();
   vi.doUnmock('@earendil-works/pi-ai/api/openai-responses');
   vi.doUnmock('@earendil-works/pi-ai/api/openai-completions');
@@ -77,12 +87,40 @@ it('finds a taken port before unfinished or overdue work starts', async () => {
   vi.spyOn(process, 'umask').mockReturnValue(0o077);
   const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', new Error('address in use'))); return server; } });
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], extensionModules: [], mcpServers: [], authMode: 'token' });
+  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], authMode: 'token' });
   const work = vi.fn();
   createRuntime.mockImplementation(async (_options, load) => { await load(); work(); });
   const { start } = await import('../src/host.ts');
   await expect(start()).rejects.toThrow('address in use');
   expect(work).not.toHaveBeenCalled();
+  expect(closeSandbox).toHaveBeenCalledOnce();
+});
+
+it('opens tools in host order and closes the runtime before Code Mode if listening fails', async () => {
+  vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
+  vi.spyOn(process, 'umask').mockReturnValue(0o077);
+  const probe = Object.assign(new EventEmitter(), {
+    listen() { queueMicrotask(() => probe.emit('listening')); return probe; }, close() {}
+  });
+  createServer.mockReturnValueOnce(probe).mockImplementationOnce(() => { throw new Error('listener failed'); });
+  const order = ['example.clock', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.public-web', 'pilot.skills',
+    'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
+  loadConfig.mockResolvedValue({
+    dataDir: '/tmp/pilot-startup-store', codingRoot: '/project', workspaceRoot: '/files', authMode: 'token',
+    enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }],
+    extensionModules: [{ name: 'example.clock', file: resolve('examples/tools/clock.mjs') }]
+  });
+  const close = vi.fn();
+  createRuntime.mockImplementation(async (_options, load) => {
+    const { extensions, routineServiceCheck } = await load();
+    expect(extensions.map((ext: HostExtension) => ext.name)).toEqual(order);
+    expect(!!routineServiceCheck).toBe(['linux', 'darwin'].includes(process.platform));
+    return { close };
+  });
+  const { start } = await import('../src/host.ts');
+  await expect(start()).rejects.toThrow('listener failed');
+  expect(close).toHaveBeenCalledBefore(closeSandbox);
+  expect(closeSandbox).toHaveBeenCalledOnce();
 });
 
 it('lets running work finish before it closes the store, and ends a stop that hangs before systemd does', async () => {

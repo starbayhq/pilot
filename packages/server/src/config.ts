@@ -3,24 +3,15 @@ import { dirname, posix, resolve } from 'node:path';
 import { arr, bool, compile, int, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import { readConfigFile, type ConfigFile } from './config-file.ts';
-import { developmentProjectName, hostedSearchExtensionName, questionExtensionName } from '@starbayhq/pilot-core/contracts';
-import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
-import { codemodeExtensionName, mcpExtensionPrefix, otherChatsExtensionName, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
+import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
+import { builtins, type RuntimeFlag } from './builtins.ts';
+import { mcpExtensionPrefix, projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
-import { clockExtension } from './clock.ts';
 
+const catalog = new Map(builtins.map(entry => [entry.name, entry]));
 const pathString = str({ pattern: '\\S' });
 const extensionList = opt(arr(pathString, { uniqueItems: true }));
 const timeout = opt(int({ minimum: 1000, maximum: 3_600_000 }));
-const workspaceExtensions: readonly string[] = [projectCodingName, projectShellName];
-const defaultExtensions = [
-  'pilot.delegate', 'pilot.routines', questionExtensionName, 'pilot.system-diagnostics', webArtifactsExtension.name, clockExtension.name,
-  hostedSearchExtensionName, publicWebExtensionName, skillsExtensionName, otherChatsExtensionName, ...workspaceExtensions
-];
-const defaultModules = new Map([
-  ['eclipse', resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs')]
-]);
-const builtins = new Set([...defaultExtensions, 'pilot.workspace', codemodeExtensionName, projectReadExtensionName]);
 const settings = compile(obj({
   server: opt(obj({
     host: opt(oneOf(['127.0.0.1', '::1'])),
@@ -123,22 +114,18 @@ export async function loadConfig(file?: string | ConfigFile) {
   const entries = Object.entries(selection?.modules ?? {});
   const modules = new Map(entries.map(([name, file]) => [name.trim(), file.trim()]));
   if (modules.size !== entries.length) throw invalid('extensions.modules Duplicate extension name');
-  // Configured modules keep their pinned paths and still require explicit enablement.
-  const defaults = [...defaultExtensions];
-  for (const [name, file] of defaultModules) {
-    if (modules.has(name)) continue;
-    modules.set(name, file);
-    defaults.push(name);
-  }
-  const enabled = allowlist ?? new Set([...defaults, ...additions]);
+  // Pinning a bundled module replaces its path and requires explicit enablement.
+  const defaults = builtins.filter(entry => !entry.optIn && !modules.has(entry.name));
+  const enabled = allowlist ?? new Set([...defaults.map(entry => entry.name), ...additions]);
   for (const name of disabled) {
-    if (!builtins.has(name) && !modules.has(name) && !(parsed.mcp && /^mcp\.[A-Za-z0-9_-]+$/.test(name))) {
+    if (!catalog.has(name) && !modules.has(name) && !(parsed.mcp && /^mcp\.[A-Za-z0-9_-]+$/.test(name))) {
       throw invalid(`Unknown extension ${name} in extensions.disabled.`);
     }
     enabled.delete(name);
   }
   for (const name of modules.keys()) {
-    if (builtins.has(name)) throw new Error(`Cannot replace built-in extension ${name}.`);
+    const builtin = catalog.get(name);
+    if (builtin && !builtin.file) throw new Error(`Cannot replace built-in extension ${name}.`);
     if (parsed.mcp && name.startsWith(mcpExtensionPrefix)) {
       throw new Error('extensions.modules cannot use the mcp. prefix when [mcp] is configured.');
     }
@@ -150,16 +137,16 @@ export async function loadConfig(file?: string | ConfigFile) {
     : [];
   const enabledMcp = new Set(mcpServers.map(server => mcpExtensionPrefix + server.name));
   for (const name of mcpNames) if (!enabledMcp.has(name)) enabled.delete(name);
-  const projectToolsEnabled = workspaceExtensions.some(name => enabled.has(name));
+  const projectToolsEnabled = enabled.has(projectCodingName) || enabled.has(projectShellName);
   // The configured backend is available to Settings; opening a location still requires an explicit save.
   if (projectShell && !projectToolsEnabled) {
     console.warn('Ignored extensions.project_shell: pilot.coding and pilot.bash are disabled. Enable at least one to make Docker available in Settings.');
   }
   const extensionModules = [...enabled].flatMap(name => {
-    if (builtins.has(name) || enabledMcp.has(name)) return [];
-    const file = modules.get(name);
-    if (!file) throw new Error(`Unknown extension ${name}. Set its path in extensions.modules.`);
-    return [{ name, file: resolve(root, file) }];
+    const file = modules.get(name) ?? catalog.get(name)?.file;
+    if (file) return [{ name, file: resolve(root, file) }];
+    if (catalog.has(name) || enabledMcp.has(name)) return [];
+    throw new Error(`Unknown extension ${name}. Set its path in extensions.modules.`);
   });
   const workspaceEnabled = enabled.has('pilot.workspace');
   const workspace = selection?.workspace_root?.trim();
@@ -171,18 +158,14 @@ export async function loadConfig(file?: string | ConfigFile) {
   if (allowlist !== undefined) {
     console.warn('extensions.enabled is a strict allowlist: it replaces defaults and will not inherit new capabilities. Use extensions.add and extensions.disabled to customize defaults, or keep enabled to retain the exact allowlist.');
   }
+  const flags: Partial<Record<RuntimeFlag, boolean>> = {};
+  for (const { name, flag } of builtins) if (flag) flags[flag] = enabled.has(name);
   return {
     host, port, origin: origin.origin, localOrigin, authMode,
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
-    enabledExtensions: [...enabled],
-    extensionModules,
-    mcpServers,
-    hostedSearchEnabled: enabled.has(hostedSearchExtensionName),
-    delegationEnabled: enabled.has('pilot.delegate'),
-    routinesEnabled: enabled.has('pilot.routines'),
-    questionsEnabled: enabled.has(questionExtensionName),
+    enabledExtensions: [...enabled], extensionModules, mcpServers, ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',
       ssh_config: dev.ssh_config && resolve(root, dev.ssh_config) } : undefined,
