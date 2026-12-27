@@ -20,7 +20,7 @@ const refusal = (status: number) => status === 409
 
 type Saved = { token: string; userId: number; bot: string; account: string };
 type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number; unsent?: boolean };
-type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
+type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; error?: string; done?: Promise<void> };
 type Handlers = {
   receive: (messageId: number, text: string, file: IncomingFile | undefined, fresh: boolean) => Promise<unknown>;
   activity: () => Promise<ConversationActivity>;
@@ -85,7 +85,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     } catch (error) { target.unsent = true; throw error; }
   }
 
-  function status(owner: AbortSignal) {
+  function status(owner: AbortSignal, url?: string) {
     const mine = attempt?.owner === owner ? attempt : undefined;
     return {
       connected: !!connection, ...(managed && { managed }),
@@ -93,7 +93,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       ...(connection?.refused ? { problem: refusal(connection.refused) } : connection?.unsent && {
         problem: 'Pilot’s last message may not have reached you. If you have blocked the bot in Telegram, unblock it. Pilot sends its alerts again until they arrive.'
       }),
-      ...(mine?.url && { attempt: { id: mine.id, bot: mine.bot, url: mine.url, error: mine.error } })
+      ...(mine?.bot && { attempt: { id: mine.id, bot: mine.bot, ...(url && { url }), error: mine.error } })
     };
   }
   function editable() {
@@ -129,7 +129,6 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     if (attempt !== current || signal.aborted) throw new HTTPException(409, { message: 'This setup has ended. Start again.' });
     const code = randomBytes(24).toString('base64url');
     current.bot = name;
-    current.url = 'https://t.me/' + name + '?start=' + code;
     current.done = (async () => {
       const { from: user, offset, refused } = await waitForStart(bot, code, signal);
       if (cancel.signal.aborted || owner.aborted || shutdown.aborted) return end();
@@ -154,7 +153,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       await through(target.stop.signal, (to, signal) => to.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, '
         + 'or when a reply that you left has ended. You can also send a question. /help shows what else you can do.', signal)).catch(() => {});
     })().catch(() => { current.error ??= 'Pilot could not save the connection. Check the storage of the server and try again.'; });
-    return status(owner);
+    return status(owner, 'https://t.me/' + name + '?start=' + code);
   }
   async function cancel(owner: AbortSignal, id: string) {
     if (attempt?.owner !== owner || attempt.id !== id) return;

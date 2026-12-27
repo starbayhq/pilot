@@ -89,7 +89,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   const link = new URL(started.attempt!.url!);
   expect(link.origin + link.pathname).toBe('https://t.me/my_pilot_bot');
   expect(JSON.stringify(started)).not.toContain(token);
-  // Only the session that asked gets the link.
+  expect(telegram.status(owner)).toEqual({ connected: false, attempt: { id: started.attempt!.id, bot: 'my_pilot_bot' } });
   expect(telegram.status(session())).toEqual({ connected: false });
   const code = link.searchParams.get('start')!;
   expect(menus).toEqual([]);

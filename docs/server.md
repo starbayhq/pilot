@@ -392,7 +392,7 @@ Leave a task running and close the tab. Pilot tells you in Telegram when it has 
 
 The bot confirms the connection. If a reply ends while you set this up, it tells you that too. Results from more than an hour before stay in **Needs attention**. An account that you connect again also gets what it missed in the last 24 hours. The link in the last step holds a random code that works once and expires after 15 minutes. The account that sends it is the only one that the bot answers from then on.
 
-Closing the dialog cancels a pending setup. If Pilot cannot confirm cancellation, you can close it again to leave. The link may still work until it expires.
+If you reload the page, paste the token again to replace the old link. Closing the dialog cancels a pending setup. If Pilot cannot confirm cancellation, you can close it again to leave. The link may still work until it expires.
 
 Create a bot for Pilot alone. Telegram delivers a message to one reader, so a bot that another app reads cannot answer you here. Settings shows when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. Choose **Disconnect** there to make Pilot forget the bot. To retire the bot itself, send `/deletebot` to BotFather.
 
@@ -469,8 +469,8 @@ Pilot saves delivery alongside each dispatch, so a restart or a later edit to th
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
-| GET | `/telegram` | Telegram connection, and the pending setup of the current session with its link |
-| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
+| GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
+| POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
 | DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |

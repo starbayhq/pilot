@@ -7,7 +7,7 @@
     account?: string;
     /** Why messages do not get through. */
     problem?: string;
-    attempt?: { id: string; bot: string; url: string; error?: string };
+    attempt?: { id: string; bot: string; url?: string; error?: string };
   }
 </script>
 <script lang="ts">
@@ -24,9 +24,10 @@
   let failedCancel = $state<string>();
   let status = $derived(runtime.telegram);
   let attempt = $derived(status?.attempt);
-  let waiting = $derived(!!attempt && !attempt.error);
+  let started = $state<TelegramStatus['attempt']>();
+  let waiting = $derived(!!started?.url && attempt?.id === started.id && !attempt.error);
   let setup = $derived(!!status && !status.connected && !waiting);
-  let command = $derived(attempt && '/start ' + new URL(attempt.url).searchParams.get('start'));
+  let command = $derived(started?.url && '/start ' + new URL(started.url).searchParams.get('start'));
 
   async function update(action: 'refresh' | 'start' | 'cancel' | 'disconnect' = 'refresh') {
     const current = begin(action);
@@ -47,7 +48,7 @@
       }
       if (!current()) return;
       runtime.telegram = next;
-      if (action === 'start') token = '';
+      if (action === 'start') { started = next.attempt; token = ''; }
     } catch (e) {
       if (!current() || handleUnauthorized(e)) return;
       request.error = confirming ? passkeyError(e) : e instanceof Error ? e.message : 'Could not reach Pilot.';
@@ -63,7 +64,7 @@
     const id = attempt?.id;
     if (id && id !== failedCancel) {
       await update('cancel');
-      if (request.error) { failedCancel = id; return; }
+      if (request.error) { failedCancel = id; request.error = ''; return; }
     }
     dialog.close();
   }
@@ -90,7 +91,7 @@
     </div>
   {:else if attempt && waiting}
     <p>Open your bot with your own Telegram account and press <strong class="inline">Start</strong>. Whoever uses the link first can give Pilot tasks, so do not share it.</p>
-    <a class="continue" href={attempt.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open @{attempt.bot} ↗</a>
+    <a class="continue" href={started?.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open @{attempt.bot} ↗</a>
     <details>
       <summary>Telegram is on another device</summary>
       <p>Find <strong class="inline">@{attempt.bot}</strong> there and send it this message:</p>

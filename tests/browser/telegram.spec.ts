@@ -29,7 +29,7 @@ function fakeTelegram() {
   };
 }
 
-test('offers Telegram once during a long reply, and connects it from Settings', async ({ page }) => {
+test('offers Telegram once during a long reply, and connects it from Settings', async ({ page, isMobile }) => {
   const telegram = fakeTelegram();
   const release = Promise.withResolvers<void>();
   try {
@@ -55,19 +55,31 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await expect(setUp).toBeHidden();
       release.resolve();
 
-      if (await page.getByRole('button', { name: 'Open navigation' }).isVisible()) await page.getByRole('button', { name: 'Open navigation' }).click();
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
       const setup = settings.getByRole('button', { name: 'Set up Telegram' });
-      await setup.click();
+      async function openSetup() {
+        if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await setup.click();
+      }
+      await openSetup();
       await dialog.getByLabel('Bot token').fill('Use this token to access the HTTP API:\n' + token);
       await dialog.getByRole('button', { name: 'Continue' }).click();
       const open = dialog.getByRole('link', { name: 'Open @my_pilot_bot' });
+      const first = (await open.getAttribute('href'))!;
+      await page.reload();
+      await openSetup();
+      await expect(dialog.getByLabel('Bot token')).toBeVisible();
       await page.route('**/telegram/attempts/*', route => route.abort());
       await close.click();
       await expect(dialog.getByRole('alert')).toContainText('Close again');
       await close.click();
       await setup.click();
+      await dialog.getByLabel('Bot token').fill(token);
+      await dialog.getByRole('button', { name: 'Continue' }).click();
+      await expect(open).toBeVisible();
+      await page.waitForResponse('**/api/v1/telegram');
+      await expect(open).not.toHaveAttribute('href', first);
       telegram.press((await open.getAttribute('href'))!);
       await expect(dialog.getByRole('status')).toContainText('Connected to @owner');
       await dialog.getByRole('button', { name: 'Done' }).click();
