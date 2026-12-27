@@ -23,6 +23,7 @@
 
   const loadSettings = lazyDialog(() => import('./lib/Settings.svelte'));
   const loadSessionDetails = lazyDialog(() => import('./lib/SessionDetails.svelte'));
+  const loadSideQuestion = lazyDialog(() => import('./lib/SideQuestion.svelte'));
   const loadRoutines = lazyDialog(() => import('./lib/Routines.svelte'));
   const loadAccess = lazyDialog(() => import('./lib/Access.svelte'));
   const loadChatGPTLogin = lazyDialog(() => import('./lib/ChatGPTLogin.svelte'));
@@ -30,7 +31,7 @@
 
   let showLogin = $state(false);
   let showTelegram = $state(false);
-  let panel = $state<'settings' | 'workspace-settings' | 'session' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
+  let panel = $state<'settings' | 'workspace-settings' | 'session' | 'side' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
@@ -96,6 +97,7 @@
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
+    { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: () => { panel = 'side'; } },
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
@@ -385,6 +387,10 @@
   {:else if panel === 'session'}
     {#await loadSessionDetails() then SessionDetails}
       <SessionDetails id={selected} window={current?.contextWindow} {model} close={() => panel = null}/>
+    {:catch}{@render dialogLoadError()}{/await}
+  {:else if panel === 'side' && selected}
+    {#await loadSideQuestion() then SideQuestion}
+      <SideQuestion id={selected} {model} close={() => panel = null}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'all-routines' || ((panel === 'routines' || panel === 'schedule') && selected)}
     {#key panel}

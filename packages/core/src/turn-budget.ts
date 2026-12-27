@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Context } from '@earendil-works/chord/context';
-import type { Api, AssistantMessage, Message, Model, TextContent, UserMessage } from '@earendil-works/pi-ai';
+import type { Api, AssistantMessage, Message, Model, TextContent, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai';
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
@@ -51,6 +51,11 @@ function assistantContext(source: Source, text: string): AssistantMessage {
     usage: { ...tokens, totalTokens: 0, cost: { ...tokens, total: 0 } } };
 }
 
+/** Pi adds this result to a call that has none: it waits, still runs or was interrupted. */
+function isMissing({ isError, details }: ToolResultMessage) {
+  return isError && !!details && typeof details === 'object' && 'reason' in details && details.reason === 'missing_result';
+}
+
 // Restore only visible assistant text for both generation and summarization.
 function modelMessages(messages: readonly Message[], project: (message: Message) => Message) {
   const result: Message[] = [];
@@ -62,9 +67,7 @@ function modelMessages(messages: readonly Message[], project: (message: Message)
       const calls = message.content.filter(block => block.type === 'toolCall');
       if (calls.length && calls.every((call, offset) => {
         const next = messages[i + 1 + offset];
-        if (next?.role !== 'toolResult' || !next.isError || next.toolCallId !== call.id || next.toolName !== call.name) return false;
-        const { details } = next;
-        return details && typeof details === 'object' && 'reason' in details && details.reason === 'missing_result';
+        return next?.role === 'toolResult' && next.toolCallId === call.id && next.toolName === call.name && isMissing(next);
       })) {
         const note = '[Tool requests in this reply were cut short. None ran. Recheck state before acting.]';
         const text = [contentText(message.content), note].filter(Boolean).join('\n\n');
@@ -95,8 +98,9 @@ function summaryToolResult(message: Message): Message {
   if (message.role !== 'toolResult') return message;
   const limit = 2000;
   const output = contentText(message.content);
-  if (!message.isError && output.length <= limit) return message;
-  const text = message.isError ? `[${message.toolName} failed]\n${output}` : output;
+  const failed = message.isError && !isMissing(message);
+  if (!failed && output.length <= limit) return message;
+  const text = failed ? `[${message.toolName} failed]\n${output}` : output;
   return { ...message, content: [{ type: 'text', text: excerpt(text, limit) }] };
 }
 
@@ -105,7 +109,8 @@ async function modelWindow(api: HookApi, ctx: Context) {
   return model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
 }
 
-function summarySource(messages: readonly Message[]) {
+/** Messages without what a summary cannot use, such as the middle of long tool results. */
+export function summarySource(messages: readonly Message[]) {
   const source = modelMessages(messages, summaryToolResult);
   addSummaryCitations(source);
   return source;

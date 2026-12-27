@@ -48,8 +48,13 @@ export function shortenHistory(messages: readonly Message[], limit: number): Mes
 }
 
 const labels = { user: 'User', assistant: 'Assistant', toolResult: 'Tool result', system: 'System' };
+/** A conversation as plain text of up to about `limit` characters. */
+export function historyText(messages: readonly Message[], limit: number) {
+  return shortenHistory(messages, limit).map(message => `${labels[message.role]}: ${visibleText(message)}`).join('\n\n');
+}
+
 /** A summary without a model, up to 45,000 characters and about an eighth of `window` tokens. */
 export function historyExcerpt(messages: readonly Message[], window = 90_000) {
-  return ['Excerpts of the earlier messages. No model summarized them. Read files again and check the current state before you rely on details.',
-    ...shortenHistory(messages, Math.min(45_000, window / 2)).map(message => `${labels[message.role]}: ${visibleText(message)}`)].join('\n\n');
+  return 'Excerpts of the earlier messages. No model summarized them. Read files again and check the current state before you rely on details.\n\n'
+    + historyText(messages, Math.min(45_000, window / 2));
 }

@@ -57,6 +57,7 @@ const loginCallback = compileRequest(obj({ callback: boundedText(1, 8192) }));
 const botToken = compileRequest(obj({ token: boundedText(1, 4096) }));
 const name = boundedText(1, 160, true);
 const resumeRun = compileRequest(obj({ runId: taskId, expectedModel, offline }));
+const sideQuestion = compileRequest(obj({ question: boundedText(1, 4000, true), expectedModel }));
 const timezone = boundedText(1, 128, true);
 const answer = compileRequest(obj({
   questionId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }),
@@ -231,6 +232,10 @@ export function createApp(options: {
   chat.get('/', compress(), async c => jsonBody(c, await runtime.get(c.req.param('id'))));
   mountRoutines(api, runtime);
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
+  chat.post('/side-questions', async c => {
+    const { question, expectedModel } = await body(c, sideQuestion);
+    return c.json(await runtime.askAside(c.req.param('id'), question, c.req.raw.signal, expectedModel));
+  });
   chat.patch('/', async c => {
     const configure = c.req.query('summary') === '1' ? runtime.configureSummary : runtime.configure;
     return c.json(await configure(c.req.param('id'), trimConversation(await body(c, patch))));

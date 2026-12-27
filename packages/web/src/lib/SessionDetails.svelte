@@ -58,7 +58,7 @@
       <div><dt>Tool time</dt><dd>{duration(info.timing.toolMs)}</dd></div>
       <div><dt>Estimated total cost</dt><dd>{dollars.format(info.cost + (info.specialists?.cost ?? 0))}</dd></div>
     </dl>
-    <p>Costs use reported charges or API prices. Totals exclude automatic chat titles.</p>
+    <p>Costs use reported charges or API prices. Totals exclude automatic chat titles and side questions.</p>
     <div class="groups">
       {#if usage}
         <section>

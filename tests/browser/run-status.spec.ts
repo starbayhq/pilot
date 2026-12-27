@@ -29,6 +29,35 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
   });
 });
 
+test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page }) => {
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async ctx => {
+    if (contentText(ctx.messages.at(-1)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**.');
+    await release.promise;
+    return fauxAssistantMessage('Original answer.');
+  } }, async host => {
+    try {
+      await openWorkspace(page, host);
+      await send(page, 'Explain this.');
+      await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeVisible();
+      const message = page.getByRole('textbox', { name: 'Message', exact: true });
+      await message.fill('/side');
+      await page.getByRole('option', { name: /\/side/ }).click();
+      const dialog = page.getByRole('dialog', { name: 'Side question' });
+      await expect(dialog.getByLabel('Question', { exact: true })).toBeFocused();
+      await page.keyboard.type('Which file?');
+      await page.keyboard.press('Enter');
+      await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(message).toHaveValue('');
+      release.resolve();
+      await expect(page.getByText('Original answer.')).toBeVisible();
+      await expect(page.locator('article')).toHaveCount(2);
+    } finally { release.resolve(); }
+  });
+});
+
 test('keeps steers across reload and removes one without interrupting the response', async ({ page, isMobile }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async ctx => {

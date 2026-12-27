@@ -138,6 +138,8 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   expect(sessions.every(Boolean)).toBe(true);
   expect(sessions[0]).toBe(sessions[1]);
   expect(sessions[2]).not.toBe(sessions[0]);
+  expect(await runtime.askAside(chat.id, 'Which tone?', AbortSignal.timeout(5000), go)).toEqual({ answer: 'Done' });
+  expect(requests.at(-1)!.headers.get('x-opencode-session')).toBe(sessions[0]);
 });
 
 it('saves a partial Go answer for explicit resume instead of replaying it on restart', async () => {
