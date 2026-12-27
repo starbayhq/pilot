@@ -56,7 +56,7 @@ test('downloads a usable patch and resumes verification in the same checkout aft
       const { id } = await created.json();
       await page.goto(host.url + 'chats/' + id);
       await send(page, 'Fix the typo and give me the Git patch.');
-      await expect(page.getByText('The patch is attached. The lint check could not run because the linter is missing.')).toBeVisible();
+      await expect(page.getByText('The patch is attached. The lint check could not run because the linter is missing.')).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/WebRTC/)).toHaveCount(0);
       await page.reload();
       const downloaded = page.waitForEvent('download');

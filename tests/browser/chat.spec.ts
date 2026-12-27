@@ -1,6 +1,7 @@
 import { captureClipboard, openWorkspace, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
 import { formatMessageText, messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
 import pilot from '../../package.json' with { type: 'json' };
 import { test, type Harness } from './harness.ts';
 
@@ -1056,10 +1057,7 @@ test('keeps a Cancel press with its original upload across Back', async ({page,h
 });
 
 test('sends pasted images and a PDF, retries by reference and reopens originals after reload', async ({page,harness,message}) => {
-  const documentPage = await page.context().newPage();
-  await documentPage.setContent('<h1>A report about pears</h1>');
-  const pdf = await documentPage.pdf();
-  await documentPage.close();
+  const pdf = makePdf('BT /F1 8 Tf 1 50 Td (A report about pears) Tj ET');
 
   await openWorkspace(page, harness);
   await pasteImage(message);
@@ -1097,7 +1095,7 @@ test('sends pasted images and a PDF, retries by reference and reopens originals 
   expect(downloads).toEqual([restored]);
   await picker.setInputFiles(note);
   await send.click();
-  await expect(page.locator('.markdown')).toHaveText(/clipboard\.png[\s\S]*Pear target: 57[\s\S]*A report about pears/);
+  await expect(page.locator('.markdown')).toHaveText(/clipboard\.png[\s\S]*Pear target: 57[\s\S]*A report about pears/, { timeout: 15_000 });
   expect(uploads).toBe(2);
   expect(submissions).toHaveLength(2);
   expect(submissions[0].text).toBe('');

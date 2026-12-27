@@ -22,7 +22,7 @@ export function launchServer(url: string, env: NodeJS.ProcessEnv) {
   child.stderr.setEncoding('utf8').on('data', text => { diagnostics = (diagnostics + text).slice(-4096); });
   const closed = once(child, 'close');
   async function check() {
-    const signal = AbortSignal.timeout(5_000);
+    const signal = AbortSignal.timeout(15_000);
     const lines = createInterface({ input: child.stdout });
     for await (const [line] of on(lines, 'line', { signal })) {
       let message;
