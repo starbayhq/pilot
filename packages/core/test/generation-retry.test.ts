@@ -301,7 +301,7 @@ it.each(['before output', 'after text', 'after OpenAI search', 'after DeepSeek s
     if (early) expect(requests[1].body.input).toEqual(requests[0].body.input);
     if (hosted) expect(requests[0].body.tools).toContainEqual({ type: deepseek ? 'deepseek_web_search' : 'web_search' });
     expect([!!settled.resumableRunId, !!settled.unanswered]).toEqual([!early, hosted]);
-    expect(settled).toMatchObject(early ? { status: 'idle' } : { status: 'failed', error: 'model error' });
+    expect(settled).toMatchObject(early ? { status: 'idle' } : { status: 'failed', error: 'model error', failureReason: 'interrupted' });
     expect(settled.messages.at(-1)).toMatchObject(early ? { text: 'Second attempt', failed: false }
       : { failed: true, calls: [], text: hosted ? '' : 'First words',
         ...(hosted && { searches: [{ id: 'search_1', status: 'interrupted' }] }) });
@@ -383,6 +383,7 @@ it('remembers a text delta even if the provider later clears that text block', a
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('failed'), { timeout: 4000 });
+  expect((await runtime.get(id)).failureReason).toBe('interrupted');
   expect(requests).toHaveLength(1);
 });
 

@@ -24,6 +24,7 @@ function failureReason(text: string, status: number | undefined, refresh: boolea
   if (/^Compaction failed:|^Compaction was aborted$/.test(text)) return 'compaction';
   if (/^Summarization (?:hit the token limit|attempted to call a tool|produced no text)/.test(text)) return 'incomplete_summary';
   if (/^The host stopped while |^Compaction was interrupted /.test(text)) return 'interrupted';
+  if (/^terminated(?::|$)|^(?:[\w -]+ )?stream ended (?:before|without) /i.test(text)) return 'interrupted';
   if (refresh && (status === 401 || status === 403 ||
       /"(?:code|error)"\s*:\s*"(?:invalid_grant|invalid_client|unauthorized_client|refresh_token_(?:reused|expired|revoked))"|does not contain an issued client ID/i.test(text))) return 'chatgpt_reconnect';
   if (status === 401 || /invalid[_ ]api[_ ]key|API_KEY_(?:INVALID|EXPIRED)|API key (?:expired|not valid|was reported as leaked)/i.test(text)) return 'authentication';
