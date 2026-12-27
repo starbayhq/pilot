@@ -26,7 +26,7 @@ function failureReason(text: string, status: number | undefined, refresh: boolea
   if (/^The host stopped while |^Compaction was interrupted /.test(text)) return 'interrupted';
   if (refresh && (status === 401 || status === 403 ||
       /"(?:code|error)"\s*:\s*"(?:invalid_grant|invalid_client|unauthorized_client|refresh_token_(?:reused|expired|revoked))"|does not contain an issued client ID/i.test(text))) return 'chatgpt_reconnect';
-  if (status === 401 || /invalid[_ ]api[_ ]key|API_KEY_INVALID|API key (?:not valid|was reported as leaked)/i.test(text)) return 'authentication';
+  if (status === 401 || /invalid[_ ]api[_ ]key|API_KEY_(?:INVALID|EXPIRED)|API key (?:expired|not valid|was reported as leaked)/i.test(text)) return 'authentication';
   if (status === 402 || /credit balance is too low|billing_error/i.test(text)) return 'quota';
   if (/insufficient_quota|quota exceeded|exceeded your current quota|billing limit|usage[_ -]?limit|free-models-per-day/i.test(text)) return 'quota';
   if (status === 429 || /rate[_ -]?limit|too many requests/i.test(text)) return 'rate_limit';
