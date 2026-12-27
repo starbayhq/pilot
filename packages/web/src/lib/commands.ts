@@ -4,6 +4,7 @@ import { chatDate } from './dates';
 
 export type Action = { label: string; command?: string; available?: boolean; run: () => void | Promise<void> };
 
+const machines = { local: 'Local', ssh: 'SSH', docker: 'Docker', none: '' };
 export const slashPrefix = /^\/[^\s/]*$/u;
 
 // Eclipse has a command for every palette, font and size. List those after everything else.
@@ -61,8 +62,10 @@ export function switcherItems(actions: Action[], rows: ConversationSummary[], se
       end = day.setHours(24, 0, 0, 0);
       date = chatDate.format(time);
     }
+    const workspace = [row.location && machines[row.location], row.project].filter(Boolean).join(' · ');
     return { id: 'chat:' + row.id, group: 'Chats', label: row.title, createdAt: time,
-      detail: (row.id === selected ? 'Current · ' : '') + (row.archived ? 'Archived · ' : '') + date,
+      detail: (workspace ? workspace + '\n' : '')
+        + (row.id === selected ? 'Current · ' : '') + (row.archived ? 'Archived · ' : '') + date,
       run: () => choose(row) };
   }
 

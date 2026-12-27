@@ -123,7 +123,7 @@
             <span class="label">{item.label}</span>
             {#if item.createdAt !== undefined && repeated.has(item)}
               <span class="detail timed">{item.detail} <bdi>{chatClock.format(item.createdAt)}</bdi></span>
-            {:else if item.detail}<span class="detail">{item.detail}</span>{/if}
+            {:else if item.detail}<span class={['detail', { chat: item.group === 'Chats' }]}>{item.detail}</span>{/if}
           </button>
         {/each}
       </div>
@@ -155,7 +155,8 @@
   .result :global(svg) { flex:none; color:var(--muted); }
   .label,.detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .detail { flex:none; max-width:47%; margin-left:auto; color:var(--muted); font-size:.72rem; }
-  .timed { text-align:end; white-space:normal; }
+  .chat { text-align:end; white-space:pre; }
+  .timed { text-align:end; white-space:pre-line; }
   .timed bdi { display:inline-block; font-variant-numeric:tabular-nums; }
   .empty { padding:1.3rem 1rem 2rem; color:var(--muted); font-size:.84rem; }
   .hints { display:flex; align-items:center; flex:none; gap:1.2rem; padding:.6rem 1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.71rem; }

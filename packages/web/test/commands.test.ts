@@ -31,6 +31,11 @@ it('keeps Eclipse appearance commands behind every other command in the quick sw
 
 it('defers hidden chats until text search and keeps their status, local date and selection', () => {
   const recent = Array.from({ length: 6 }, (_, i) => chat('Recent ' + i));
+  recent[0].location = 'none';
+  Object.assign(recent[1], { location: 'ssh', project: 'Orchard' });
+  Object.assign(recent[2], { location: 'local', project: 'Orchard' });
+  recent[3].location = 'docker';
+  recent[4].project = 'Old project';
   const time = recent[0].createdAt - 1;
   const createdAt = vi.fn(() => time);
   const older = { ...chat('/settings'), archived: true, get createdAt() { return createdAt(); } };
@@ -45,6 +50,12 @@ it('defers hidden chats until text search and keeps their status, local date and
   const [item] = search('current');
   expect(item.detail).toBe('Current · Archived · ' + date);
   expect(search('archived')).toEqual([item]);
+  expect(search('orchard').map(hit => hit.label)).toEqual(['Recent 1', 'Recent 2']);
+  expect(search('ssh').map(hit => hit.detail)).toEqual([expect.stringContaining('SSH · Orchard')]);
+  expect(search('local')[0].label).toBe('Recent 2');
+  expect(search('docker')[0].label).toBe('Recent 3');
+  expect(search('old project')[0].label).toBe('Recent 4');
+  expect(search('workspace')).toEqual([]);
   expect(search(date.toLowerCase())).toContain(item);
   expect(createdAt).toHaveBeenCalledOnce();
   item.run();

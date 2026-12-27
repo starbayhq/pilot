@@ -14,7 +14,7 @@ Click the model name in the composer to open **Runtime**, where you can change t
 
 ## Chats
 
-Press **⌘K** (Mac) or **Ctrl+K** (Windows/Linux) to open the quick switcher. Search recent and archived chats by title or choose an action. When nothing matches, it offers to search your messages instead. Use the arrow keys and Enter to open a result, or Escape to return to your draft. Actions with a slash command show the command beside their name. You can also enter it in the composer.
+Press **⌘K** (Mac) or **Ctrl+K** (Windows/Linux) to open the quick switcher. Search recent and archived chats by title, project or machine, or choose an action. When nothing matches, it offers to search your messages instead. Use the arrow keys and Enter to open a result, or Escape to return to your draft. Actions with a slash command show the command beside their name. You can also enter it in the composer.
 
 Type `/` at the start of an empty message to see available commands above the composer. Keep typing to filter the list, then use ↑ or ↓ to highlight a command. Enter or a tap runs it, Tab fills it in, and Escape dismisses the list while preserving your text.
 
