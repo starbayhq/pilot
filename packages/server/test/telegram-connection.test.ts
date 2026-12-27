@@ -2,9 +2,12 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createCanvas } from '@napi-rs/canvas';
+import type { PilotRuntime } from '@starbayhq/pilot-core';
 import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import * as privateFile from '../src/private-file.ts';
 import { createTelegram } from '../src/telegram-connection.ts';
+import { createUploads } from '../src/uploads.ts';
 
 const token = '123456789:AAEabcdefghijklmnopqrstuvwxyz-_12345';
 const session = () => new AbortController().signal;
@@ -12,6 +15,7 @@ const chatUrl = (id: string) => 'https://pilot.example/chats/' + id;
 let directory: string;
 let shutdown: AbortController;
 /** What the bot has received, and what Pilot has sent through it. */
+const files = new Map<string, Buffer>();
 let updates: { update_id: number; message: object }[];
 let sent: { chat_id: number; text: string }[];
 let refused: number | undefined;
@@ -28,6 +32,7 @@ let seen: number[];
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'pilot-telegram-'));
   shutdown = new AbortController();
+  files.clear();
   updates = [];
   sent = [];
   refused = undefined;
@@ -38,8 +43,10 @@ beforeEach(async () => {
   seen = [];
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const [, used, method] = /\/bot([^/]+)\/(\w+)$/.exec(String(url))!;
-    const input = JSON.parse(String(init!.body));
     if (used !== token) return Response.json({ ok: false }, { status: 401 });
+    if (String(url).includes('/file/bot')) return new Response(new Uint8Array(files.get(method!)!));
+    const input = JSON.parse(String(init!.body));
+    if (method === 'getFile') return Response.json(files.has(input.file_id) ? { result: { file_path: input.file_id } } : {});
     if (method === 'getMe') return Response.json({ ok: true, result: { username: 'my_pilot_bot' } });
     if (method === 'sendMessage') {
       if (blocked) return Response.json({ ok: false }, { status: 403 });
@@ -75,9 +82,9 @@ const quiet: ConversationActivity = { waiting: [], asking: [], running: [], unre
 async function open(user?: number, activity = quiet) {
   const telegram = createTelegram(user, chatUrl, shutdown.signal);
   await telegram.load(directory);
-  const handlers = { receive: vi.fn(async (_id: number, _text: string) => {}), activity: async () => activity, connecting: vi.fn(async (_destination: string) => {}) };
-  telegram.listen(handlers);
-  return { telegram, ...handlers };
+  const receive = vi.fn<PilotRuntime['receiveDirectMessage']>(async () => {}), connecting = vi.fn(async (_destination: string) => {});
+  telegram.listen({ receiveDirectMessage: receive, activity: async () => activity, connectAlerts: connecting }, createUploads(directory));
+  return { telegram, receive, connecting };
 }
 
 it('connects the account that opens the bot with the one-time link, keeps it across restarts and forgets it on request', async () => {
@@ -197,6 +204,24 @@ it('explains why a bot cannot be connected, and leaves a configured one alone', 
   await expect(configured.disconnect(owner)).rejects.toMatchObject({ status: 409 });
   vi.stubEnv('PILOT_TELEGRAM_BOT_TOKEN', undefined);
   expect(() => createTelegram(321, chatUrl, shutdown.signal)).toThrow('PILOT_TELEGRAM_BOT_TOKEN');
+});
+
+it('waits for admission before downloading a file and reports broken files to the chat', async () => {
+  vi.stubEnv('PILOT_TELEGRAM_BOT_TOKEN', token);
+  const { receive } = await open(321);
+  for (const [index, file_id] of ['image', 'broken', 'pdf', 'gone'].entries()) {
+    const id = index + 1;
+    updates.push({ update_id: id, message: { message_id: id, chat: { id: 321, type: 'private' }, from: { id: 321, is_bot: false },
+      document: { file_id, file_name: 'Bill \ud800.png', mime_type: file_id === 'pdf' ? 'application/pdf' : 'image/png' } } });
+  }
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(4));
+  const [image, broken, pdf, gone] = receive.mock.calls.map(([, , prepare]) => prepare!);
+  const png = createCanvas(2, 2).toBuffer('image/png');
+  files.set('image', png).set('broken', png.subarray(0, 40)).set('pdf', Buffer.from('%PDF-1.7 broken'));
+  expect(await image!(true)).toMatchObject([{ name: 'Bill \ufffd.png', mimeType: 'image/png', parts: [{ type: 'text' }, { type: 'image' }] }]);
+  await expect(broken!(true)).rejects.toMatchObject({ status: 400 });
+  await expect(pdf!(true)).rejects.toMatchObject({ status: 400 });
+  await expect(gone!(true)).rejects.toMatchObject({ status: 502 });
 });
 
 it('answers commands without the model, and works on when Telegram refuses the menu', async () => {

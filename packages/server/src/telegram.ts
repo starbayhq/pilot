@@ -2,7 +2,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { RuntimeError, type OwnerAlert, type RoutineNotification, type RoutineNotifier } from '@starbayhq/pilot-core';
 import { uploadLimit, type ConversationActivity, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import { telegramHtml } from './telegram-format.ts';
-import type { IncomingFile } from './uploads.ts';
 
 const textLimit = 4096;
 
@@ -170,6 +169,7 @@ export function newChat(text: string) {
   if (command) return text.slice(command.length);
 }
 
+export type IncomingFile = { name: string; type: string; load: () => Promise<Buffer> };
 type Message = {
   message_id: number; from: { id: number; username?: string; first_name?: string };
   text?: string; caption?: string; photo?: { file_id: string }[]; document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };

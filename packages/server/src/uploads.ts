@@ -7,7 +7,6 @@ import { attachmentBatchLimit, uploadLimit, type AttachmentInfo } from '@starbay
 import { imageInfo, processImage, type ImageInfo } from './images.ts';
 import { processPdf } from './pdf.ts';
 
-export type IncomingFile = { name: string; type: string; load: () => Promise<Buffer> };
 type Upload = AttachmentInfo & { size: number; image?: ImageInfo };
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
@@ -107,15 +106,5 @@ export function createUploads(dataDir: string) {
       return attachments;
     } finally { preparing--; }
   }
-  /** Save and prepare a file that did not come from a browser. */
-  const receive = ({ name, type, load }: IncomingFile) => async (vision: boolean) => {
-    const bytes = await load();
-    try { return await prepare([(await save(encodeURIComponent(name.toWellFormed()), type, bytes)).id], vision); }
-    catch (error) {
-      // A full disk can have space again at the next try. Later messages must not wait for anything else.
-      throw error instanceof RuntimeError || ['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code!) ? error
-        : new RuntimeError(400, 'Pilot could not read this file.');
-    }
-  };
-  return { save, metadata, original, prepare, receive };
+  return { save, metadata, original, prepare };
 }

@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { obj } from '@earendil-works/pi-schema';
 import type { Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
-import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
+import { RuntimeError, type DirectMessenger, type OwnerNotifier, type PilotRuntime } from '@starbayhq/pilot-core';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 import { telegramHtml } from './telegram-format.ts';
-import type { IncomingFile } from './uploads.ts';
-import { commandAnswer, configuredBot, deliveryError, newChat, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
+import type { createUploads } from './uploads.ts';
+import { commandAnswer, configuredBot, deliveryError, newChat, telegramBot, telegramOwner, waitForStart, type IncomingFile } from './telegram.ts';
 import { body, boundedText, compileRequest } from './request.ts';
 
 const linkMs = 15 * 60_000;
@@ -21,13 +20,20 @@ const refusal = (status: number) => status === 409
 type Saved = { token: string; userId: number; bot: string; account: string };
 type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number; unsent?: boolean };
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; error?: string; done?: Promise<void> };
-type Handlers = {
-  receive: (messageId: number, text: string, file: IncomingFile | undefined, fresh: boolean) => Promise<unknown>;
-  activity: () => Promise<ConversationActivity>;
-  /** Get ready to tell this account what happens. */
-  connecting: (destination: string) => Promise<void>;
-};
+type DirectChat = Pick<PilotRuntime, 'receiveDirectMessage' | 'activity' | 'connectAlerts'>;
+type Uploads = Pick<ReturnType<typeof createUploads>, 'save' | 'prepare'>;
 export type Telegram = ReturnType<typeof createTelegram>;
+
+/** Download only when the chat needs the file, after checking for a duplicate message. */
+const prepareTelegramFile = ({ save, prepare }: Uploads, { name, type, load }: IncomingFile) => async (vision: boolean) => {
+  const bytes = await load();
+  try { return await prepare([(await save(encodeURIComponent(name.toWellFormed()), type, bytes)).id], vision); }
+  catch (error) {
+    // A full disk can have space again at the next try. Later messages must not wait for anything else.
+    throw error instanceof RuntimeError || ['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code!) ? error
+      : new RuntimeError(400, 'Pilot could not read this file.');
+  }
+};
 
 function parseSaved(contents: string): Saved {
   let data: Partial<Saved> | undefined;
@@ -45,7 +51,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   let path: string | undefined;
   let connection: Connection | undefined;
   let attempt: Attempt | undefined;
-  let handlers: Handlers | undefined;
+  let handlers: { runtime: DirectChat; uploads: Uploads } | undefined;
   // The file and the connection change together, and one change at a time.
   let changes: Promise<unknown> = Promise.resolve();
   function exclusive<T>(change: () => Promise<T>) {
@@ -60,13 +66,13 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   }
   function poll(target: Connection, offset?: number) {
     if (!handlers) return;
-    const { receive, activity } = handlers;
+    const { runtime, uploads } = handlers;
     const signal = AbortSignal.any([shutdown, target.stop.signal]);
     target.polling = target.poll(async (messageId, text, file) => {
       const question = newChat(text), fresh = question !== undefined;
-      const answer = !file && !fresh && await commandAnswer(text, activity, chatUrl);
+      const answer = !file && !fresh && await commandAnswer(text, runtime.activity, chatUrl);
       if (!answer) {
-        await receive(messageId, question ?? text, file, fresh);
+        await runtime.receiveDirectMessage(messageId, question ?? text, file && prepareTelegramFile(uploads, file), fresh);
         return void target.seen(messageId, signal).catch(() => {});
       }
       // If this answer gets lost, the owner can send the command again.
@@ -143,7 +149,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
         // The owner can cancel or sign out until the file is there.
         if (!await replacePrivateFile(file, JSON.stringify(saved) + '\n', () => !over())) return;
         const target = connectionTo(saved);
-        try { await handlers.connecting(target.destination); }
+        try { await handlers.runtime.connectAlerts(target.destination); }
         catch (error) { await rm(file, { force: true }); throw error; }
         return connection = target;
       });
@@ -194,8 +200,8 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       });
       if (contents !== undefined) connection = connectionTo(parseSaved(contents));
     },
-    listen(next: Handlers) {
-      handlers = next;
+    listen(runtime: DirectChat, uploads: Uploads) {
+      handlers = { runtime, uploads };
       if (connection) poll(connection);
     },
     async close() {
