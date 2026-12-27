@@ -328,9 +328,7 @@
   .actions button,.message-link { font-size:inherit; }
   .message-link { padding:0 .25rem; border:0; background:transparent; color:var(--accent-text); text-decoration:underline; text-underline-offset:.2em; }
   @media (pointer:coarse), (max-width:760px) {
-    .actions button,.foot button,.message-link,.group-title,.dialog-close { min-height:44px; }
     .message-link { display:block; margin-inline-start:-.25rem; }
-    .dialog-close { min-width:44px; }
   }
   .foot { margin-top:1rem; justify-content:flex-end; }
   .foot button { display:flex; align-items:center; gap:.4rem; }

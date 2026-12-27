@@ -249,7 +249,7 @@ it('answers commands without the model, and works on when Telegram refuses the m
   ]);
   expect(sent.map(({ chat_id, text }) => [chat_id, text])).toEqual([
     [321, ['Release · waiting for approval\nhttps://pilot.example/chats/7', 'Trip · waiting for your answer\nhttps://pilot.example/chats/6',
-      'Backup · did not finish\nhttps://pilot.example/chats/9#end-51', 'Report · new reply\nhttps://pilot.example/chats/8#end-42',
+      'Backup · needs attention\nhttps://pilot.example/chats/9#end-51', 'Report · new reply\nhttps://pilot.example/chats/8#end-42',
       'Research · running\nhttps://pilot.example/chats/10', 'And 1 more in Pilot.'].join('\n\n')],
     [321, expect.stringMatching(/^Send your question as text[^]*\/new · [^]*\/status · [^]*\/help · /)], [321, sent[1]?.text],
     [321, expect.stringContaining('doesn’t know this command')], [321, sent[3]?.text]

@@ -119,7 +119,7 @@ export function telegramRoutineNotifier(channel: string | undefined): RoutineNot
 
 function alertText({ title, ended, tool, workspace }: OwnerAlert, url: string) {
   if (ended === 'finished') return title + ' · finished\n\nOpen the chat to read it: ' + url;
-  if (ended) return title + ' · did not finish\n\nOpen the chat to see why: ' + url;
+  if (ended) return title + ' · needs attention\n\nOpen the chat to see why: ' + url;
   if (!tool) return title + ' · waiting for your answer\n\nOpen the chat to answer: ' + url;
   return title + ' · waiting for approval\nTool: ' + tool + (workspace ? ' (' + workspace + ')' : '')
     + '\n\nOpen the chat to decide: ' + url + '\nA reply here does not approve it.';
@@ -147,7 +147,7 @@ function statusText({ waiting, asking, unread, running }: ConversationActivity, 
   };
   list(waiting, 'waiting for approval');
   list(asking, 'waiting for your answer');
-  list(unread.filter(chat => chat.failures), 'did not finish');
+  list(unread.filter(chat => chat.failures), 'needs attention');
   list(unread, 'new reply');
   list(running, 'running');
   const lines = [...chats.values()];

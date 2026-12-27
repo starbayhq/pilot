@@ -248,7 +248,7 @@ it('alerts only the owner, with a link and no way to approve by reply', async ()
     [321, undefined, 'Release · waiting for approval\nTool: bash (This machine · pilot)\n\nOpen the chat to decide: https://pilot.example/chats/7\nA reply here does not approve it.'],
     [321, undefined, 'Export · waiting for your answer\n\nOpen the chat to answer: https://pilot.example/chats/8'],
     [321, undefined, 'Report · finished\n\nOpen the chat to read it: https://pilot.example/chats/9#end-42'],
-    [321, undefined, 'Report · did not finish\n\nOpen the chat to see why: https://pilot.example/chats/9']
+    [321, undefined, 'Report · needs attention\n\nOpen the chat to see why: https://pilot.example/chats/9']
   ]);
 });
 
