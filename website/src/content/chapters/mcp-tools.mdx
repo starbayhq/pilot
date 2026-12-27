@@ -197,7 +197,7 @@ Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the
 
 ## When the service is unavailable
 
-**During discovery.** The startup log gives a tool count or a warning for each server. A bad JSON configuration stops startup. If a service is down, Pilot starts without its tools. Check that the service is running. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+**During discovery.** The startup log gives a tool count or a warning for each selected server. Invalid JSON stops startup if you selected an MCP server. If a service is down, Pilot starts without its tools. Check that the service is running. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Pilot tries again after five seconds, then at growing intervals of up to five minutes. When the server answers, chats get its tools with their next message. For “access denied” (HTTP 401 or 403), check the credentials and permissions, then restart Pilot. A bad catalog also needs a fix and a restart. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -215,7 +215,7 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 
 </DeepDive>
 
-**During a lookup.** If the server rejected the arguments, check what Pilot sent. If the tool changed, restart Pilot to load its new definition. For “the server reported an error”, check the server’s logs. <Source file="packages/server/src/mcp.ts" />
+**During a lookup.** If the server rejected the arguments, check what Pilot sent. If the tool changed, restart Pilot to load its new definition. For “the server reported an error”, check the server’s logs. If the answer exceeds 8 MiB, ask for less at once. <Source file="packages/server/src/mcp.ts" />
 
 Connecting, reading the catalog and calling the tool share one deadline, 30 seconds by default. **Stop response** closes the request. With a session, Pilot also tries to send `notifications/cancelled`. If the tool could have changed data, check the result before trying again. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
 
