@@ -31,9 +31,11 @@ async function settled(runtime: PilotRuntime, id: string) {
 /** Let a one-off routine come due, and wait for the run or the failure it leaves. */
 async function due(runtime: PilotRuntime, id: string, name: string) {
   const known = (await runtime.routines.list(id)).find(item => item.name === name);
-  const schedule = onceIn(150);
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  const schedule = onceIn(10);
   const { id: routine } = known ? await runtime.routines.edit(id, known.id, { name, prompt: 'Check the trains.', schedule })
     : await runtime.routines.create(id, { name, prompt: 'Check the trains.', schedule });
+  clock.mockRestore();
   return vi.waitUntil(async () => {
     const item = (await runtime.routines.list(id)).find(item => item.id === routine);
     return item?.state === 'finished' && item.lastRun?.status !== 'running' && item.lastRun;
@@ -155,10 +157,12 @@ it('changes nothing in the chat when the time of a routine comes again after the
 async function pileUp(runtime: PilotRuntime, machine: { online: boolean }, id: string, count = transcriptPageSize + 1) {
   machine.online = false;
   // All of them have to be saved before the first is due, also on a busy machine.
-  const schedule = onceIn(2000);
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+  const schedule = onceIn(10);
   const known = await runtime.routines.list(id);
   await Promise.all(Array.from({ length: count }, (_, i) => known[i] ? runtime.routines.edit(id, known[i].id, { name: known[i].name, prompt: 'Check.', schedule })
     : runtime.routines.create(id, { name: 'Routine ' + i, prompt: 'Check.', schedule })));
+  clock.mockRestore();
   await vi.waitUntil(async () => (await runtime.routines.list(id)).every(item => item.state === 'finished'), { timeout: 8000 });
   machine.online = true;
   const state = await runtime.get(id);

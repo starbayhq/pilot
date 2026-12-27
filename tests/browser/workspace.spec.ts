@@ -192,6 +192,7 @@ test('decides only the request that was on screen and moves focus on to the next
     mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Commands finished.')
       : fauxAssistantMessage(['first', 'second', 'third'].map(command => fauxToolCall('bash', { command })), { stopReason: 'toolUse' })
   }, async host => {
+    await page.clock.install({ time: Date.now() - 60_000 });
     await openWorkspace(page, host);
     // Short pages keep the next card at the same place, under the pointer.
     await send(page, 'Run three commands.');
@@ -200,22 +201,28 @@ test('decides only the request that was on screen and moves focus on to the next
     await expect(approval).toContainText('"command": "first"');
     await expect(approve).toBeEnabled();
     const { x, y, width, height } = (await approve.boundingBox())!;
+    await page.clock.pauseAt(Date.now());
     for (let press = 0; press < 12; press++) {
       if (isMobile) await page.touchscreen.tap(x + width / 2, y + height / 2);
       else await page.mouse.click(x + width / 2, y + height / 2);
-      await page.waitForTimeout(150);
+      if (!press) await expect(approval).toContainText('"command": "second"');
+      await page.clock.fastForward(150);
     }
     await expect(approval).toContainText('"command": "second"');
     expect(executions()).toBe(1);
 
+    await page.clock.resume();
     // A held key repeats its press. The button keeps focus, so none of them reaches Message.
     await approve.focus();
     await expect(approve).toBeEnabled();
+    await page.clock.pauseAt(Date.now() + 5000);
     for (let press = 0; press < 12; press++) {
       await page.keyboard.down('Enter');
-      await page.waitForTimeout(80);
+      if (!press) await expect(approval).toContainText('"command": "third"');
+      await page.clock.fastForward(80);
     }
     await page.keyboard.up('Enter');
+    await page.clock.resume();
     await expect(approval).toContainText('"command": "third"');
     expect(executions()).toBe(2);
     await expect(approval).toBeFocused();

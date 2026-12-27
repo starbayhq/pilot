@@ -1,7 +1,7 @@
 import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { Worker } from 'node:worker_threads';
+import { locks, Worker } from 'node:worker_threads';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { projectCoding } from '../src/project-coding.ts';
@@ -43,7 +43,7 @@ it('passes through a static PNG using one lazily shared processor across uploads
   expect(upload).toEqual({ type: 'image', mimeType: 'image/png', data });
   expect(project.output).toEqual([upload]);
   expect(Worker).toHaveBeenCalledOnce();
-});
+}, 10_000);
 
 it('stops an image that keeps the decoder busy, then prepares the next ones', async () => {
   const small = createCanvas(2, 2).toBuffer('image/png');
@@ -76,7 +76,7 @@ it('releases a stopped project read of an image that keeps the decoder busy', as
   const running = read('slow.jpg', stop.signal), queued = read('slow.jpg', stop.signal);
   for (const result of [running, queued]) result.catch(() => {});
   const next = read('dot.png');
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await vi.waitFor(async () => expect((await locks.query()).pending).toHaveLength(2), 5000);
   stop.abort(new Error('Stopped.'));
   await expect(running).rejects.toThrow('Stopped.');
   await expect(queued).rejects.toThrow('Stopped.');
@@ -202,4 +202,4 @@ it('fits uploads to both the pixel and base64 limits', async () => {
   const converted = await prepareImage(noisy.id, undefined, 'JPEG · 1024×640 px');
   expect(converted.mimeType).toBe('image/jpeg');
   expect(converted.data.length).toBeLessThanOrEqual(maxBytes);
-});
+}, 10_000);

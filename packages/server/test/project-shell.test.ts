@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { locks } from 'node:worker_threads';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { ExecutionError } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createRuntime } from '@starbayhq/pilot-core';
-import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createProjectTools } from '../src/project-shell.ts';
 import { config, creates, docker, engine as defaultEngine, imageId, mockWorkspace } from './fixtures/docker.ts';
@@ -49,19 +49,18 @@ async function open(scripts: Record<string, Call[]>, lifecycle: Parameters<typeo
     await runtime.close();
     await rm(dataDir, { recursive: true, force: true });
   });
-  async function until(id: string, done: (state: ConversationSnapshot) => boolean) {
-    for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (done(state)) return state;
-    throw new Error('The conversation did not reach the expected state.');
-  }
   return {
-    runtime, until,
+    runtime,
     async send(word: string) {
       const { id } = await runtime.create();
       await runtime.submit(id, word, word);
       return id;
     },
     async results(id: string) {
-      return (await until(id, state => state.status !== 'running')).messages.filter(msg => msg.role === 'tool');
+      for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
+        if (state.status !== 'running') return state.messages.filter(msg => msg.role === 'tool');
+      }
+      throw new Error('The conversation did not finish.');
     }
   };
 }
@@ -197,10 +196,11 @@ it('keeps complete Bash output until the byte limit, then shows both ends withou
 });
 
 it('detects a timeout by elapsed time, not by the exit code alone', async () => {
+  using clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   const outcomes = [
     async () => ({ ok: true as const, value: { exitCode: 124 } }),
     async () => {
-      await new Promise(resolve => setTimeout(resolve, 1100));
+      clock.mockReturnValue(1000);
       return { ok: true as const, value: { exitCode: 137 } };
     },
     async () => ({ ok: false as const, error: new ExecutionError('timeout', 'timeout') })
@@ -234,20 +234,16 @@ it('queues calls from other conversations in order, and a queued call can be sto
     return { ok: true, value: { exitCode: 0 } };
   });
   const session = await open(Object.fromEntries(['first', 'second', 'third'].map(word => [word, [fauxToolCall('bash', { command: `echo ${word}` })]])));
-  // The slot appears before execute() reaches the queue, so give each call time to get there.
-  const queued = async (id: string) => {
-    await session.until(id, state => state.liveTools.some(tool => tool.name === 'bash'));
-    await new Promise(resolve => setTimeout(resolve, 100));
-  };
+  const queued = () => vi.waitFor(async () => expect((await locks.query()).pending).toHaveLength(1), 5000);
   const first = await session.send('first');
   await vi.waitFor(() => expect(started).toEqual(['echo first']), 5000);
   const second = await session.send('second');
-  await queued(second);
+  await queued();
   expect(creates()).toHaveLength(1);
   await session.runtime.stop(second);
   expect(await session.results(second)).toMatchObject([{ failed: true, text: expect.stringContaining('aborted') }]);
   const third = await session.send('third');
-  await queued(third);
+  await queued();
   expect(started).toEqual(['echo first']);
   expect(creates()).toHaveLength(1);
   finish.shift()!();
