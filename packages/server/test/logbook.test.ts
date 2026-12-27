@@ -7,19 +7,23 @@ import type { Extension } from '@earendil-works/pi-durable';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { logbookNotes, tagNewNotes } from '../src/logbook.ts';
 
-type Call = { name: string; arguments: { text: string; query: string; paths: string[] } };
+type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
 let server: Server, url: string, written: Call[];
 let answer: { isError?: boolean; text: string } | undefined; // to a write. Without one, the connection breaks after it
 
 /** Searches and reads what was written like Logbook, where the first entry is one.md. */
-function look({ name, arguments: { query, paths } }: Call) {
+function look({ name, arguments: { query, paths, line } }: Call) {
   const notes = written.map(({ arguments: { text } }, i) => ({ path: ['Logs/one.md', 'Logs/two.md', 'Logs/three.md'][i]!, text }));
   if (name === 'search') {
     const found = notes.filter(note => note.text.includes(query.slice(1, -1)));
-    return found.length ? `${found.length} notes.\n` + found.map(note => `\n${note.path}  (2026-12-24 09:30)\n3: From …\n`).join('') : 'No notes found.';
+    return found.length ? `${found.length} notes.\n` + found.map(note => `\n${note.path}  (2026-12-24 09:30, pinned)\n3: From …\n`).join('') : 'No notes found.';
   }
-  return notes.filter(note => paths.includes(note.path)).map(({ path, text }) =>
-    `=== ${path}  (version ${createHash('sha256').update(text).digest('hex').slice(0, 10)}, 2026-12-24 09:30, lines 4 to 3 of 3 lines)\n\n`).join('');
+  return notes.filter(note => paths.includes(note.path)).map(({ path, text }) => {
+    const lines = text.trimEnd().split('\n');
+    if (line > lines.length) return `KXQZPA === ${path}: This note ends at line ${lines.length}.\n`;
+    const version = line === lines.length ? `version ${createHash('sha256').update(text).digest('hex').slice(0, 10)}, ` : '';
+    return `KXQZPA === ${path}  (${version}2026-12-24 09:30, lines ${line} to ${line} of ${lines.length} lines)\n${lines[line - 1]}\n`;
+  }).join('');
 }
 
 beforeEach(async () => {
@@ -63,8 +67,7 @@ it('saves a passage once as a new entry, with links in both directions', async (
   const save = connect();
   const passage = { id: 'one', body: '**Fuel** on Friday.\n', source };
   const saved = { status: 201, data: { url: url + '/note/Logs/2026-12-23-160100.md' } };
-  expect(await Promise.all([save(passage), save(passage)])).toEqual([saved, saved]);
-  expect(await save(passage)).toEqual(saved);
+  expect(await Promise.all([save(passage), save({ ...passage, id: 'other tab', body: '**Fuel** on Friday.' })])).toEqual([saved, saved]);
   expect(written).toEqual([{ name: 'write', arguments: {
     text: '**Fuel** on Friday.\n\nFrom [Launch \\[v2\\]](https://pilot.example/chats/1#message-2) #pilot\n'
   } }]);
@@ -124,7 +127,7 @@ it('says why nothing was saved and lets the same passage try again', async () =>
   expect(await save({ id: 'one', body: 'Text', source })).toEqual({ status: 201, data: { url: url + '/log' } });
   server.close();
   server.closeAllConnections();
-  expect(await save({ id: 'two', body: 'Text', source })).toMatchObject({ status: 502, data: { error: expect.stringContaining('Check that it is running') } });
+  expect(await save({ id: 'two', body: 'Text', source })).toMatchObject({ status: 502, data: { error: expect.stringContaining('did not confirm') } });
 });
 
 it('asks for the tag only if the agent can write', () => {

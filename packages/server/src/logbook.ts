@@ -45,12 +45,12 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
   /** Finds the note that has exactly this text, among those with the same link back. */
   async function find(text: string, link: string) {
     const { answer } = await call('search', { query: `"${link}"`, limit: 50, lines: 1 });
-    const paths = Array.from(answer.matchAll(/^(.+) {2}\([\d-]+ [\d:]+\)$/gm), match => match[1]!);
+    const paths = Array.from(answer.matchAll(/^(.+) {2}\([\d-]+ [\d:]+(?:, pinned)?\)$/gm), match => match[1]!);
     if (!paths.length) return;
-    // From a line after the end of each note, Logbook tells only its version, which starts like the hash of its text.
-    const notes = await call('read', { paths, line: 1e9 });
+    // With the last line of a note, Logbook tells its version, which starts like the hash of its text.
+    const notes = await call('read', { paths, line: text.split('\n').length - 1 });
     const version = createHash('sha256').update(text).digest('hex').slice(0, 10);
-    return Array.from(notes.answer.matchAll(/^=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
+    return Array.from(notes.answer.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
   }
 
   async function save(body: string, chat: URL, title: string) {
@@ -77,14 +77,15 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
     const data: unknown = await request.json().catch(() => null);
     const chat = passage.check(data) && URL.parse(data.source.url);
     if (!chat || !/^https?:$/.test(chat.protocol)) return reply({ error: 'Expected text and the chat it comes from.' }, 400);
-    const saved = saves.getOrInsertComputed(data.id, () => save(data.body, chat, data.source.title));
+    const key = chat.href + '\n' + data.body.trimEnd();
     try {
-      return reply({ url: await saved }, 201);
+      return reply({ url: await saves.getOrInsertComputed(key, () => save(data.body, chat, data.source.title)) }, 201);
     } catch (error) {
-      saves.delete(data.id);
       if (error instanceof SaveError) return reply({ error: error.message }, 502);
       console.warn(error instanceof Error ? error.message : 'Could not reach Logbook.');
-      return reply({ error: 'Could not save to Logbook. Check that it is running and that Pilot’s key may write.' }, 502);
+      return reply({ error: 'Logbook did not confirm the save. Check that it is running and that Pilot’s key may write, then try again.' }, 502);
+    } finally {
+      saves.delete(key);
     }
   };
 }
