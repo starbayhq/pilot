@@ -70,7 +70,9 @@ Press **Send**. At a keyboard, <Kbd>Enter</Kbd> sends and <Kbd>Shift Enter</Kbd>
 
 You remember that the integration tests use a different price list. Type “Only check `importer.test.ts`” and choose **Steer**. Sending a correction while Pilot works is called <Term id="steering">steering</Term>. The correction waits above the message box until Pilot can take it into account. Save any files for your next message. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot reads your correction after the current round of tools. If the final answer is already coming in, Pilot can take up the correction in a follow-up. While the line is still queued, **Copy queued message** saves a copy to the clipboard and **Remove queued message** takes it out of the queue. <Source file="packages/web/src/lib/MessageActions.svelte" />
+Pilot reads your correction after the current round of tools. If the final answer is already coming in, Pilot can take up the correction in a follow-up. Until then you can copy or remove it. <Source file="packages/web/src/lib/MessageActions.svelte" />
+
+To ask something without changing the work, such as “Which file are you on?”, type `/side`. The model answers from what the chat has so far, without tools. The work goes on, and the chat keeps neither the question nor the answer. <Source file="packages/web/src/lib/SideQuestion.svelte" />
 
 <Callout type="gotcha" title="Stop discards queued messages">
 
@@ -80,7 +82,7 @@ Use **Stop response** when you want to end the reply. Copy any waiting correctio
 
 Choose **Resume response** to let Pilot continue after a stop, a failure or a limit. If the reply failed before the model had written anything, the button reads **Try again** and repeats your message with its files. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
 
-A reply can also fail while your correction is still in the queue. The correction then stays above the message box, marked **Not delivered**. **Resume response** or **Try again** sends it along. You can also copy it or choose **Remove undelivered message**. Sending a different message drops it. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
+A reply can also fail while your correction is still in the queue. The correction then stays above the message box, marked **Not delivered**. **Resume response** or **Try again** sends it along. Sending a different message drops it. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
 
 ## Answer a question or approve an action
 
@@ -120,7 +122,7 @@ Check the workspace name and the proposed action. For an edit, expand **Review 1
   />
 </Figure>
 
-Once Pilot accepts a message, you can close the tab. The host can keep working. To see what the work cost, enter `/session`. The estimate uses reported charges or API prices and leaves out automatic chat titles. <Source file="packages/web/src/lib/SessionDetails.svelte" />
+Once Pilot accepts a message, you can close the tab. The host can keep working. To see what the work cost, enter `/session`. The estimate uses reported charges or API prices and leaves out automatic chat titles and side questions. <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 The browser saves unsent text for a reload in the same tab and warns you if it can’t. Look for **Draft** beside **New chat** to return to a message you started there. Reattach local files when prompted. If your session ends by itself, sign in again in the same tab and the text is still there. **Sign out** clears the drafts in that tab. <Source file="packages/web/src/lib/drafts.ts" />
 
@@ -142,7 +144,7 @@ A reply or failure counts as read once its own end has been on your screen. If i
 
 With a model that supports [routines](/handbook/routines/), type the request in the idle chat and choose the calendar beside **Send**. Check the time and time zone. Only the text gets scheduled. For a recurring check, use `/routines`. <Source file="packages/web/src/App.svelte" />
 
-Look under **Routines** in the sidebar when you come back. **View in chat** takes you to the result. If Pilot is waiting for permission to run the tests, choose **Open chat** to review the command. To try a routine before its time, open **Chat options → Routines** in its chat and choose **Run now**. <Source file="packages/web/src/lib/Routines.svelte" />
+Look under **Routines** in the sidebar when you come back. **View in chat** takes you to the result. If Pilot waits for permission, choose **Open chat**. To try a routine before its time, open **Chat options → Routines** in its chat and choose **Run now**. <Source file="packages/web/src/lib/Routines.svelte" />
 
 Which parts of Pilot keep the chat, run a command and send you the results? [The cast](/handbook/the-cast/) introduces them.
 
