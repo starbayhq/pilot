@@ -18,7 +18,7 @@ Press **⌘K** (Mac) or **Ctrl+K** (Windows/Linux) to open the quick switcher. S
 
 Type `/` at the start of an empty message to see available commands above the composer. Keep typing to filter the list, then use ↑ or ↓ to highlight a command. Enter or a tap runs it, Tab fills it in, and Escape dismisses the list while preserving your text.
 
-Use **Search chats** in the sidebar to find a conversation by its title or by words in a saved message. Message matches show an excerpt. Search covers the chats in view: recent chats, or the archive after you choose **Archived** at the foot of the sidebar. It runs locally. The shortcut button at the right of **Search chats** opens the quick switcher.
+Use **Search chats** in the sidebar to find a conversation by its title or by words in a saved message. Message matches show an excerpt. Pilot searches recent chats on the server, or the archive after you choose **Archived** at the foot of the sidebar. The shortcut button at the right of **Search chats** opens the quick switcher.
 
 Pilot can also look something up in your other chats. Ask, for example, “What did we decide about the backup in the other chat?” Pilot shows you what it wants to search for and waits for your approval, each time and also in YOLO mode. It gets up to five chats, with the messages around the match, and their text goes to the model of the chat you are in. It searches archived chats when you ask for that. Chats with [web access off](#keep-a-chat-off-the-web) are never found this way.
 
@@ -34,13 +34,13 @@ When two chats share a title, a short date or time appears beside each one. Hove
 
 Drag the sidebar’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
 
-The browser supports streaming Markdown, stop, token usage, and conversation rename, archive and restore. Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
+Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
 
 To return to a message, select its timestamp and choose **Copy message link**. Opening the link highlights the message and loads nearby replies. In a long chat, choose **Load messages in between** to keep reading toward the latest reply. Anyone opening the link needs access to the same Pilot instance.
 
 To ask something while Pilot works, such as “Which file are you changing?”, enter `/side`. The chat’s model answers from what the chat has so far. The work goes on, and the chat keeps neither the question nor the answer. It answers without tools and, in a long chat, sees the older messages only in part. To change the work, send a message instead.
 
-Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send reply is lost, check the chat and press **Send** to retry. **Sign out** clears the tab’s drafts. If your session ends by itself, sign in again in the same tab to find them.
+Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send goes unconfirmed, Pilot retries for about 45 seconds. If that fails, check the chat before pressing **Send** again. **Sign out** clears the tab’s drafts. If your session ends by itself, sign in again in the same tab to find them.
 
 Click the context meter beside Send to see how much of the selected model’s window the conversation occupies. Choose **Session stats** or enter `/session` in the composer for the full report. It shows the shared SQLite file and conversation ID, lifetime message and tool counts, per-model token usage, and estimated cost at API prices. Token counts and estimated costs exclude automatic chat titles and side questions. The cache re-billing estimate shows how much of that cost Pilot attributes to repeated input after a cache miss.
 
@@ -74,7 +74,7 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. If Pilot is [connected](server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), all of these use Logbook instead. The quick switcher finds notes by title. Signed-in browsers share one Markdown notebook per Pilot instance. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), it replaces Notes and note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
 To go on with a long task in a new chat, type `/handoff`. It puts a request for a short note into the message box: what you agreed, where the work is, what was checked, and the next step. Edit it, then send it. If Pilot is connected to Logbook, it asks the model to save the note there, and in a new chat you can ask Pilot to go on from it by its title. Otherwise, or if the chat cannot write to Logbook, copy the reply into the new chat or keep it in Notes. The new chat starts with its own approvals.
 
