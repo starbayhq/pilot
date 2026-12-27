@@ -181,7 +181,7 @@ The adapter sets `callers: ['model']`. A model can request a granted tool direct
 
 A service can also receive a valid call and report that it failed. In the example, the topic `référence 1` returns page text. The topic `missing` returns `No matching documentation page.` and sets `isError: true`. Pilot preserves that flag, so the model can explain that the lookup failed even though the HTTP exchange completed. <Source file="tests/mcp-fixture.ts" /> <Source file="tests/mcp.test.ts" />
 
-An answer can hold up to 8 MiB. The model gets up to 20 KB of its text, without the middle if there is more, and its pictures. Pilot reads one PDF per answer [like one you attach](/handbook/files-and-artifacts/), with the same limits. For a PDF it doesn’t read, the model gets the reason. Pilot leaves out other binary files. <Source file="packages/server/src/mcp.ts" />
+An answer can hold up to 8 MiB. The model gets up to 20 KB of its text, without the middle if there is more, and its pictures. Text from Logbook arrives whole, because Logbook sets its own limit. Pilot reads one PDF per answer [like one you attach](/handbook/files-and-artifacts/), with the same limits. For a PDF it doesn’t read, the model gets the reason. Pilot leaves out other binary files. <Source file="packages/server/src/mcp.ts" />
 
 <DeepDive title="How Pilot translates tool definitions and results">
 
