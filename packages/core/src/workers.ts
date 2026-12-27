@@ -8,6 +8,7 @@ import { int, obj, opt, str } from '@earendil-works/pi-schema';
 import { Chat, delegationTask, requireToolChat, type Metadata } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
+import { excerpt } from './history-excerpt.ts';
 import { citationNote } from './search-metadata.ts';
 import { messageLimit, modelFailureReasons, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
@@ -129,8 +130,10 @@ export function createWorkers(options: {
       const rec = await tx.submission(w.submission);
       if (rec?.answer) {
         const { assistant, cutoff } = await readAssistant(tx, rec.answer);
-        detail = assistant ? contentText(assistant.content) : '';
-        // Pi keeps the beginning of long tool results, including in summary prompts.
+        const answer = assistant ? contentText(assistant.content) : '';
+        // About 50 KiB in any script.
+        detail = excerpt(answer, Math.floor(50 * 1024 * answer.length / (Buffer.byteLength(answer) || 1)));
+        // Pi keeps the beginning of long tool results in summary prompts.
         const links = assistant && citationNote(assistant, detail);
         if (links) detail = links.trimStart() + '\n' + detail;
         if (cutoff) {
@@ -194,6 +197,8 @@ export function createWorkers(options: {
       await tx.signal(w.owner, Changed, 'cancel-' + key(w), {});
     }
   }
+  // Room for both ends of a long answer in any script. Pi would drop the end, where the conclusion usually is.
+  const outputLimits = { maxBytes: 256 * 1024, maxLines: 52_000 };
   const extension = defineExtension({ name: 'pilot.delegate', tasks: [Supervisor], tools: [
     defineTool({ name: 'delegate', replay: 'safe', callers: ['model'],
       description: `Launch an independent task in parallel and return its ID immediately. Up to ${options.maxWorkers} run at a time across all chats. Include context and expected result. The child shares your model and workspace, lacks your transcript and cannot schedule or delegate. Split edits by file.`,
@@ -201,10 +206,10 @@ export function createWorkers(options: {
     defineTool({ name: 'continue_delegate', replay: 'safe', callers: ['model'],
       description: 'Follow up on a finished task in its chat and workspace. Include any new context.',
       parameters: obj({ id: handle, task: assignment }), execute: ({ id, task }, api, ctx) => assign(api, ctx, task, id) }),
-    defineTool({ name: 'delegation_status', replay: 'safe', callers: ['model'],
+    defineTool({ name: 'delegation_status', replay: 'safe', callers: ['model'], outputLimits,
       description: 'Check task state, tools, recent output or final answer.',
       parameters: obj({ id: handle }), execute: ({ id }, api, ctx) => api.commit(async tx => describe(tx, owned(await tx.doc(Chat, api.conversationId), id)), ctx) }),
-    defineTool({ name: 'wait_delegate', replay: 'safe', callers: ['model'],
+    defineTool({ name: 'wait_delegate', replay: 'safe', callers: ['model'], outputLimits,
       description: 'Wait for completion instead of polling. Timeout (default 300s) leaves the task running.',
       parameters: obj({ id: handle, seconds: opt(int({ minimum: 1, maximum: 300 })) }),
       async execute({ id, seconds = 300 }, api, ctx) {
