@@ -462,7 +462,7 @@
   :global(:root[data-scheme="light"]) dialog { --note-accent-ink:color-mix(in srgb,var(--pilot-accent) 25%,var(--pilot-foreground)); }
   dialog[open] { display:flex; flex-direction:column; }
   @media (min-width:961px) {
-    :global(body:has(#eclipse-notes[open]) .shell) { margin-right:clamp(280px,var(--eclipse-notes-width,380px),min(720px,42vw)); }
+    :global(body:has(> #eclipse-notes[open]) .shell) { margin-right:clamp(280px,var(--eclipse-notes-width,380px),min(720px,42vw)); }
   }
   header,.modes,footer,.toast { display:flex; align-items:center; flex:none; gap:.375rem; padding:.5rem .75rem; }
   /* Match Core's .work header; the body portal does not inherit --header-height. */

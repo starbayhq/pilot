@@ -231,9 +231,9 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .dock,.dock-inner,.composer,.message-form,.composer-body { display:flex; flex-direction:column; }
 .dock { max-height:calc(100dvh - var(--header-height)); padding:12px 0 18px; }
 .dock-inner,.composer,.message-form,.composer-body { min-height:0; }
-.work:has(.drop-hint) { position:relative; }
+.work:has(> .dock > .drop-hint) { position:relative; }
 /* A preview frame would take the drop for itself. */
-.work:has(.drop-hint) iframe { pointer-events:none; }
+.work:has(> .dock > .drop-hint) iframe { pointer-events:none; }
 .drop-hint {
   position:absolute; inset:var(--header-height) 0 0; z-index:1; display:grid; place-items:center; pointer-events:none; font-weight:600;
   outline:2px dashed var(--pilot-accent); outline-offset:-10px; background:color-mix(in srgb,var(--pilot-background) 82%,transparent);
