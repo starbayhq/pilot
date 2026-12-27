@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { Context } from '@earendil-works/chord/context';
 import { defineTool } from '@earendil-works/pi-durable';
+import { withWorkspaceToolTime } from '@starbayhq/pilot-core';
 import { jsonToolResult } from './extensions.ts';
 import { backgroundJobsDefinition, bashBackgroundDefinition, checkBashCommand, stopBackgroundJobDefinition } from './project-tool-definitions.ts';
 
@@ -11,7 +13,7 @@ const worker = fileURLToPath(new URL('../src/local-background-worker.mjs', impor
 const jobId = /^\d{13}-[0-9a-f]{16}$/;
 const statusFile = 'status.json';
 const stopFile = 'stop';
-const terminal = new Set(['exited', 'stopped', 'timed-out', 'interrupted', 'failed']);
+const terminal = new Set(['exited', 'stopped', 'timed-out', 'interrupted', 'failed', 'lost']);
 
 type Project = { directory: string; identity: string; scope: string };
 type Launch = (request: {
@@ -79,8 +81,15 @@ export function localBackgroundJobTools(root: string, binding: (ctx: Context) =>
     }),
     defineTool({
       ...backgroundJobsDefinition,
-      async execute({ id }, _api, ctx) {
-        if (id !== undefined) return jsonToolResult(visible((await find(id, ctx)).status));
+      async execute({ id, wait }, _api, ctx) {
+        if (id !== undefined) {
+          const status = async () => visible((await find(id, ctx)).status);
+          if (wait) await withWorkspaceToolTime(ctx, wait * 1000, async () => {
+            const end = performance.now() + wait * 1000;
+            while (performance.now() < end && !terminal.has((await status()).state)) await sleep(500, undefined, { signal: ctx.abortSignal });
+          });
+          return jsonToolResult(await status());
+        }
         const root = projectJobs(ctx);
         const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return [];

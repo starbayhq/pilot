@@ -21,7 +21,7 @@ export function toolPurpose(name: string, args?: string) {
       case 'bash':
       case 'bash_background':
       case 'powershell': return excerpt(field('description') || field('command'));
-      case 'background_jobs': return field('id') ? excerpt('Check job ' + field('id')) : 'List background jobs';
+      case 'background_jobs': return field('id') ? excerpt((values.wait ? 'Wait for job ' : 'Check job ') + field('id')) : 'List background jobs';
       case 'stop_background_job': return excerpt('Stop job ' + field('id'));
       case publicWebSearchTool: return excerpt(field('query'));
       case 'read_url': {

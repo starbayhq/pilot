@@ -77,8 +77,12 @@ export const bashBackgroundDefinition = {
 const jobId = str({ description: 'Job ID returned by bash_background or background_jobs.' });
 export const backgroundJobsDefinition = {
   name: 'background_jobs',
-  description: 'List the latest 20 local project jobs, newest first. Pass an ID to read that job’s output tail.',
-  parameters: obj({ id: opt(jobId) }),
+  description: 'List the latest 20 local project jobs, newest first. Pass an ID to read that job’s output tail, with wait until it ends instead of checking again.',
+  parameters: obj({
+    id: opt(jobId),
+    // Providers keep a prompt cached for about five minutes.
+    wait: opt(int({ minimum: 1, maximum: 240, description: 'Longest wait in seconds for the job with this ID to end.' }))
+  }),
   replay: 'safe',
   // A 16 KiB tail can expand to six times its size when JSON escapes control bytes.
   outputLimits: { maxBytes: 100 * 1024 }

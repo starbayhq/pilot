@@ -43,12 +43,10 @@ async function save(enabled: WorkspaceLocation[], defaultLocation: WorkspaceLoca
   return request('PUT', '/settings/workspace', { revision, enabled, defaultLocation });
 }
 
-function waitForJob(chat: string, id: string, expected: { state: string; exitCode?: number; outputTail?: string }) {
-  return vi.waitFor(async () => {
-    const job = JSON.parse(await run(chat, 'background_jobs', { id }));
-    expect(job).toMatchObject({ id, ...expected });
-    return job;
-  }, { timeout: 5000, interval: 200 });
+async function waitForJob(chat: string, id: string, expected: { state: string; exitCode?: number; outputTail?: string }) {
+  const job = JSON.parse(await run(chat, 'background_jobs', { id, wait: expected.state === 'running' ? 1 : 5 }));
+  expect(job).toMatchObject({ id, ...expected });
+  return job;
 }
 
 it.skipIf(process.platform === 'win32')('does not connect to a configured SSH machine on a fresh install before the owner enables it', async () => {
