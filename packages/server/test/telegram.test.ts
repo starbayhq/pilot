@@ -34,6 +34,7 @@ it('posts the final text and local times in a single plain-text channel message'
   const body = JSON.parse(String(options!.body));
   expect(body.chat_id).toBe('-1001234567890');
   expect(body.parse_mode).toBeUndefined();
+  expect(body.reply_markup).toBeUndefined(); // Telegram refuses it in a channel.
   expect(body.text).toContain('Morning report · completed');
   expect(body.text).toContain('07:00:00');
   expect(body.text).toContain('07:00:02');
@@ -84,6 +85,17 @@ it('retries only when every connection attempt failed before sending', async () 
   }
 });
 
+/** Polls and the menu run side by side. Answer the menu here, so that `polls` sees only the polls. */
+function stubPolls(polls: typeof fetch) {
+  const menu: [string, unknown][] = [];
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    const [, method] = /\/(set\w+)$/.exec(url) ?? [];
+    if (!method) return polls(url, init);
+    menu.push([method, JSON.parse(String(init.body))]);
+    return Promise.resolve(Response.json({ ok: true }));
+  });
+  return menu;
+}
 const direct = () => telegramOwner(telegramBot('123:test_token'), 321, id => 'https://pilot.example/chats/' + id);
 const owner = { message_id: 87, chat: { id: 321, type: 'private' }, from: { id: 321, is_bot: false }, text: 'What is due tomorrow?' };
 
@@ -98,12 +110,17 @@ it('polls only for messages and acknowledges an owner DM after it is saved', asy
   const fetch = vi.fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json({ ok: true, result: updates }))
     .mockImplementationOnce(async () => { controller.abort(); return Response.json({ ok: true, result: [] }); });
-  vi.stubGlobal('fetch', fetch);
+  const menu = stubPolls(fetch);
   const saved = Promise.withResolvers<void>();
   const receive = vi.fn(() => saved.promise);
   const polling = direct().poll(receive, controller.signal);
   await vi.waitFor(() => expect(receive.mock.calls).toEqual([[87, owner.text]]));
   expect(fetch).toHaveBeenCalledTimes(1);
+  // Set for this one chat, Pilot's commands stand before those that another program left on the bot.
+  expect(menu).toEqual([
+    ['setMyCommands', { commands: [expect.objectContaining({ command: 'status' }), expect.objectContaining({ command: 'help' })], scope: { type: 'chat', chat_id: 321 } }],
+    ['setChatMenuButton', { chat_id: 321, menu_button: { type: 'commands' } }]
+  ]);
   saved.resolve();
   await polling;
   expect(fetch.mock.calls.map(([url, options]) => [url, JSON.parse(String(options!.body))])).toEqual([
@@ -120,7 +137,7 @@ it('marks every line of forwarded and inline bot text as untrusted', async () =>
     { ...owner, text, via_bot: { id: 789, is_bot: true } },
     { ...owner, text, reply_to_message: { ...owner, text: 'Quoted text stays in Telegram.' } }
   ].map((message, index) => ({ update_id: index + 1, message: { ...message, message_id: index + 1 } }));
-  vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>()
+  stubPolls(vi.fn<typeof globalThis.fetch>()
     .mockResolvedValueOnce(Response.json({ ok: true, result: updates }))
     .mockResolvedValueOnce(Response.json({ ok: false }, { status: 401 })));
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -144,7 +161,7 @@ it('retries the first unsaved update and a conflict, and stops once Telegram ref
     .mockResolvedValueOnce(Response.json({ ok: true, result: batch.slice(1) }))
     .mockResolvedValueOnce(Response.json({ ok: false, description: 'fixture detail' }, { status: 409 }))
     .mockResolvedValueOnce(Response.json({ ok: false, description: 'fixture detail' }, { status: 401 }));
-  vi.stubGlobal('fetch', fetch);
+  stubPolls(fetch);
   const receive = vi.fn<(_id: number, _text: string) => Promise<void>>()
     .mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('temporary write failure')).mockResolvedValueOnce(undefined);
   try {
@@ -167,7 +184,7 @@ it('replies privately to the original message and keeps long replies within Tele
   const [reply, longer] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)));
   expect(reply).toEqual({
     chat_id: 321, text: 'Friday at 10.', reply_parameters: { message_id: 87, allow_sending_without_reply: true },
-    link_preview_options: { is_disabled: true }
+    link_preview_options: { is_disabled: true }, reply_markup: { remove_keyboard: true }
   });
   expect(longer.text.length).toBeLessThanOrEqual(4096);
   expect(longer.text.isWellFormed() && longer.text.endsWith('Full reply in Pilot.')).toBe(true);

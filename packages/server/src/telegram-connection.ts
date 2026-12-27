@@ -3,8 +3,9 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HTTPException } from 'hono/http-exception';
 import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
+import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
-import { configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
+import { commandAnswer, configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
 
 const linkMs = 15 * 60_000;
 const refusals: Record<number, string> = {
@@ -17,6 +18,7 @@ type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: s
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
 type Handlers = {
   receive: (messageId: number, text: string) => Promise<unknown>;
+  activity: () => Promise<ConversationActivity>;
   /** Get ready to tell this account what happens. */
   connecting: (destination: string) => Promise<void>;
 };
@@ -53,7 +55,14 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   }
   function poll(target: Connection, offset?: number) {
     if (!handlers) return;
-    target.polling = target.poll(handlers.receive, AbortSignal.any([shutdown, target.stop.signal]), offset)
+    const { receive, activity } = handlers;
+    const signal = AbortSignal.any([shutdown, target.stop.signal]);
+    target.polling = target.poll(async (messageId, text) => {
+      const answer = await commandAnswer(text, activity, chatUrl);
+      if (!answer) return receive(messageId, text);
+      // If this answer gets lost, the owner can send the command again.
+      await through(signal, (to, signal) => to.say(answer, signal, messageId)).catch(() => {});
+    }, signal, offset)
       .then(refused => { target.refused = refused; });
   }
   /** Send with the connection of this moment, and stop when that ends. Settings tells when the last message may not have arrived. */
@@ -134,7 +143,7 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       if (!target) return;
       poll(target, offset);
       await through(target.stop.signal, (to, signal) => to.say('This chat is connected to Pilot.\n\nPilot writes here when a chat needs you, '
-        + 'or when a reply that you left has ended. You can also send a question.', signal)).catch(() => {});
+        + 'or when a reply that you left has ended. You can also send a question. /help shows what else you can do.', signal)).catch(() => {});
     })().catch(() => { current.error ??= 'Pilot could not save the connection. Check the storage of the server and try again.'; });
     return status(owner);
   }

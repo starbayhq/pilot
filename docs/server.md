@@ -396,9 +396,16 @@ Pilot keeps the token in `telegram.json` in the data directory with permissions 
 
 ### Telegram direct messages
 
-Send your bot a text question in its private chat. Only the connected account can use the bot this way. Whoever holds that account can have Pilot do everything that a chat does without asking you. Send `/help` for a quick reminder. Pilot answers any single command that way, without calling the model. It does not see photos, files or edited messages. Text that you forward, or send through an inline bot, reaches the model quoted and marked as untrusted text from someone else. If you reply to a message, Pilot sees only what you write. The bot replies to the original message. If a response is already running, it asks you to send your question again when the response finishes.
+Send your bot a text question in its private chat. Only the connected account can use the bot this way. Whoever holds that account can have Pilot do everything that a chat does without asking you. Pilot does not see photos, files or edited messages. Text that you forward, or send through an inline bot, reaches the model quoted and marked as untrusted text from someone else. If you reply to a message, Pilot sees only what you write. The bot replies to the original message. If a response is already running, it asks you to send your question again when the response finishes.
 
-In the web sidebar, open **Telegram** to see your questions and full answers, choose a model, or approve an action, such as a routine that you asked for. The first question creates this chat in the default workspace. If that workspace is unavailable, the chat starts without one so you still get an answer. You can switch it to a workspace later. The chat keeps its history after a rename or restart. If you archive it, your next new DM (including `/start`) restores it. An open sidebar shows it when you return to the page. Messages you send from the web receive their answers there.
+The bot’s menu has two commands. Pilot answers them itself, without the model and also during a response:
+
+- `/status` lists the chats that wait for you, have a new or failed reply, or are running, each with its title and a link. It shows up to five and counts the rest.
+- `/help` tells you what you can do in Telegram.
+
+Any other command gets a pointer to `/help`. If another program used the bot before, Pilot’s menu replaces its menu in your private chat, and Pilot’s next answer removes the buttons it left below the message field.
+
+In the web sidebar, open **Telegram** to see your questions and full answers, choose a model, or approve an action, such as a routine that you asked for. The first question creates this chat in the default workspace. If that workspace is unavailable, the chat starts without one so you still get an answer. You can switch it to a workspace later. The chat keeps its history after a rename or restart. If you archive it, your next question restores it. An open sidebar shows it when you return to the page. Messages you send from the web receive their answers there.
 
 ### Telegram alerts
 

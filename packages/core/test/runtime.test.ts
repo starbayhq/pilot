@@ -185,8 +185,7 @@ it('counts a Pi input committed just ahead of a Telegram message', async () => {
     }
   });
   const harness: Harness = await opening.mock.results[0].value;
-  await runtime.receiveDirectMessage(1, '/start');
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await runtime.create({ title: 'Telegram' }, 'test');
   const other = await harness.createConversation({ ownership: { kind: 'ownerless' } }, BACKGROUND_CONTEXT);
   const internal = await harness.createConversation({
     ownership: { kind: 'ownerless' }, agent: { model: { provider: 'faux', modelId: 'faux-1' } }
@@ -196,7 +195,7 @@ it('counts a Pi input committed just ahead of a Telegram message', async () => {
   await Promise.all([...writes, internal.submit({ type: 'input', content: 'Hold' }, BACKGROUND_CONTEXT),
     runtime.receiveDirectMessage(2, 'Next')]);
   expect((await harness.inspect(BACKGROUND_CONTEXT)).submissions.map(s => s.conversationId)).toEqual([internal.id]);
-  await vi.waitFor(() => expect(send.mock.calls[1]?.[0].text).toMatch(/concurrent run limit/));
+  await vi.waitFor(() => expect(send.mock.calls[0]?.[0].text).toMatch(/concurrent run limit/));
 });
 
 it('replies to a DM queued behind a retained Pi follow-up', async () => {
@@ -235,34 +234,23 @@ it.each(['Telegram', 'routine', 'web'])('preserves the origin of a %s reply acro
   await runtime.stop(id);
 });
 
-it('uses web approvals and busy replies for DMs and restores an archived chat on /start', async () => {
+it('uses web approvals and busy replies for DMs', async () => {
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const options = { extensions: [extension], agent, workspaceApproval, mockResponse: runScript, directMessenger: { destination: 'telegram:dm:123:321', send } };
   let runtime = await open(options);
-  await runtime.receiveDirectMessage(10, '/start');
-  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toMatchObject({ messageId: 10, text: expect.stringContaining('Send your question as text') }));
-  const [{ id }] = await runtime.list();
-  expect((await runtime.get(id)).messages).toEqual([]);
   await runtime.receiveDirectMessage(11, 'check');
+  const [{ id }] = await runtime.list();
   await approval(runtime, id);
   await runtime.receiveDirectMessage(12, 'Another question');
-  await vi.waitFor(() => expect(send.mock.calls[1]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.' }));
+  await vi.waitFor(() => expect(send.mock.calls[0]?.[0]).toEqual({ messageId: 12, text: 'This conversation is already running. Send your message again when a response finishes.' }));
   expect(calls).toEqual([]);
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
   await runtime.receiveDirectMessage(11, 'check');
   await decide(runtime, id, true);
-  await vi.waitFor(() => expect(send.mock.calls[2]?.[0]).toEqual({ messageId: 11, text: 'Done.' }));
+  await vi.waitFor(() => expect(send.mock.calls[1]?.[0]).toEqual({ messageId: 11, text: 'Done.' }));
   expect(calls).toEqual(['check']);
-  await runtime.configure(id, { archived: true });
-  await runtime.receiveDirectMessage(13, '/new-note');
-  await vi.waitFor(() => expect(send.mock.calls[3]?.[0]).toMatchObject({ messageId: 13, text: expect.stringContaining('Send your question as text') }));
-  await runtime.receiveDirectMessage(14, '/stop@my_pilot_bot');
-  await vi.waitFor(() => expect(send.mock.calls[4]?.[0]).toEqual({ messageId: 14, text: send.mock.calls[3][0].text }));
-  const chat = await runtime.get(id);
-  expect(chat.archived).toBe(false);
-  expect(chat.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['check']);
 });
 
 it.each(['is offline', 'cannot open its project'])('answers the first DM when the default workspace %s, in one chat across a restart', async problem => {
@@ -307,16 +295,15 @@ it('opens a fresh conversation after the Telegram owner changes and never sends 
   expect(chats).toHaveLength(2);
   const current = chats.find(chat => chat.id !== id)!;
   expect((await runtime.get(current.id)).messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['read file']);
-  // The owner can also connect another account while Pilot runs. Opening its link again is not a question.
+  // The owner can also connect another account while Pilot runs.
   directMessenger.destination = 'telegram:dm:123:555';
-  await runtime.receiveDirectMessage(7, '/start one-time_code');
+  await runtime.receiveDirectMessage(7, 'read file');
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
-  const [latest] = (await runtime.list()).filter(chat => !chats.some(({ id }) => id === chat.id));
-  expect((await runtime.get(latest.id)).messages).toEqual([]);
+  expect(await runtime.list()).toHaveLength(3);
   // The account can change while the delivery of an answer is being saved, after its first look at the destination.
   let looks = 0;
   Object.defineProperty(directMessenger, 'destination', { get: () => 'telegram:dm:123:' + (++looks > 2 ? '777' : '555') });
-  await runtime.receiveDirectMessage(8, '/help');
+  await runtime.receiveDirectMessage(8, 'read file');
   await vi.waitFor(() => expect(looks).toBe(3));
   expect(send).toHaveBeenCalledTimes(2);
 });

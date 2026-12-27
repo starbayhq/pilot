@@ -9,7 +9,7 @@ import { addResult, closeResult } from './unread.ts';
 export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string }>;
 type Answer = { submission: SubmissionId } | { notice: string };
 type ReplyInput = { destination: string; messageId: number; answer: Answer };
-type Incoming = { destination: string; messageId: number; text: string };
+type Incoming = { destination: string; messageId: number };
 type Admit = (tx: Tx) => Promise<SubmissionId>;
 const Received = defineDocFamily<{ received?: true }, null>({
   kind: 'pilot.direct-message', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
@@ -31,7 +31,7 @@ export function createDirectMessages(sender?: DirectMessenger) {
     });
   return {
     extension: defineExtension({ name: 'pilot.direct-messages', tasks: [Reply.task] }),
-    async receive(conv: Conversation, { destination, messageId, text }: Incoming, admit: Admit) {
+    async receive(conv: Conversation, { destination, messageId }: Incoming, admit: Admit) {
       return conv.commit(async tx => {
         const receipt = await tx.doc(Received, conv.id, String(messageId), null);
         if (receipt.received) return;
@@ -42,15 +42,11 @@ export function createDirectMessages(sender?: DirectMessenger) {
           await restoreQuestion(tx, conv.id);
         }
         let answer: Answer;
-        if (/^\/(?:start \S+|[\w-]+(?:@\w+)?)$/.test(text.trim())) {
-          answer = { notice: 'Send your question as text. Pilot does not see photos, files or edits. Open this chat in Pilot to stop a reply, read a long one, choose a model or approve an action.' };
-        } else {
-          try {
-            answer = { submission: await admit(tx) };
-          } catch (error) {
-            if (!(error instanceof RuntimeError) || error.status === 503) throw error;
-            answer = { notice: error instanceof AdmissionBusy ? error.message + ' Send your message again when a response finishes.' : error.message };
-          }
+        try {
+          answer = { submission: await admit(tx) };
+        } catch (error) {
+          if (!(error instanceof RuntimeError) || error.status === 503) throw error;
+          answer = { notice: error instanceof AdmissionBusy ? error.message + ' Send your message again when a response finishes.' : error.message };
         }
         await Reply.enqueue(tx, conv.id, { destination, messageId, answer });
         receipt.received = true;

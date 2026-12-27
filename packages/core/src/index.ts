@@ -1661,7 +1661,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const conv = await dmChat.conv;
       await exclusive(async () => {
         checkOpen();
-        const id = await direct.receive(conv, { destination, messageId, text }, async tx => {
+        const id = await direct.receive(conv, { destination, messageId }, async tx => {
           const { place } = await admission(tx, conv);
           return place({ content: text });
         });

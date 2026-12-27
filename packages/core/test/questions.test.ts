@@ -97,7 +97,7 @@ it('drops a chat whose queued message followed the question, and lists it again 
   expect(await asking()).toEqual([id]);
 });
 
-it('lists the question of an archived chat again when a Telegram command restores the chat', async () => {
+it('lists the question of an archived chat again when a Telegram message restores the chat', async () => {
   const runtime = await open({ directMessenger: { destination: 'test', send: async () => {} },
     mockResponse: ({ messages }) => JSON.stringify(messages).includes('Order a shirt') ? calls(ask()) : fauxAssistantMessage('Hello.') });
   await runtime.receiveDirectMessage(1, 'Hi');
@@ -107,7 +107,7 @@ it('lists the question of an archived chat again when a Telegram command restore
   await settled(runtime, id);
   await runtime.configure(id, { archived: true });
   expect((await runtime.activity()).asking).toEqual([]);
-  await runtime.receiveDirectMessage(2, '/help');
+  await runtime.receiveDirectMessage(2, 'Back again');
   expect((await runtime.activity()).asking).toMatchObject([{ id, archived: false }]);
 });
 

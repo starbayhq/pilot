@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import * as privateFile from '../src/private-file.ts';
 import { createTelegram } from '../src/telegram-connection.ts';
 
@@ -18,6 +19,9 @@ let refused: number | undefined;
 let blocked: boolean;
 /** Telegram takes a message and does not answer. */
 let silent: boolean;
+/** The requests for the bot's menu. */
+let menus: string[];
+let menuStatus: number;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'pilot-telegram-'));
@@ -27,6 +31,8 @@ beforeEach(async () => {
   refused = undefined;
   blocked = false;
   silent = false;
+  menus = [];
+  menuStatus = 200;
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const [, used, method] = /\/bot([^/]+)\/(\w+)$/.exec(String(url))!;
     const input = JSON.parse(String(init!.body));
@@ -37,6 +43,10 @@ beforeEach(async () => {
       sent.push(input);
       if (silent) await new Promise((_, reject) => { init!.signal!.addEventListener('abort', reject); });
       return Response.json({ ok: true });
+    }
+    if (method.startsWith('set')) {
+      menus.push(method);
+      return Response.json({ ok: menuStatus === 200 }, { status: menuStatus });
     }
     if (refused) return Response.json({ ok: false }, { status: refused });
     if (input.offset) updates = updates.filter(item => item.update_id >= input.offset);
@@ -54,10 +64,11 @@ afterEach(async () => {
 function write(id: number, from: object, text: string) {
   updates.push({ update_id: id, message: { message_id: id, text, chat: { id: (from as { id: number }).id, type: 'private' }, from: { is_bot: false, ...from } } });
 }
-async function open(user?: number) {
+const quiet: ConversationActivity = { waiting: [], asking: [], running: [], unread: [] };
+async function open(user?: number, activity = quiet) {
   const telegram = createTelegram(user, chatUrl, shutdown.signal);
   await telegram.load(directory);
-  const handlers = { receive: vi.fn(async (_id: number, _text: string) => {}), connecting: vi.fn(async (_destination: string) => {}) };
+  const handlers = { receive: vi.fn(async (_id: number, _text: string) => {}), activity: async () => activity, connecting: vi.fn(async (_destination: string) => {}) };
   telegram.listen(handlers);
   return { telegram, ...handlers };
 }
@@ -74,6 +85,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   // Only the session that asked gets the link.
   expect(telegram.status(session())).toEqual({ connected: false });
   const code = link.searchParams.get('start')!;
+  expect(menus).toEqual([]);
   write(1, { id: 456, username: 'stranger' }, '/start');
   write(2, { id: 456, username: 'stranger' }, '/start ' + code.slice(1));
   write(3, { id: 321, username: 'owner' }, '/start ' + code);
@@ -85,6 +97,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   write(4, { id: 456, username: 'stranger' }, 'Let me in');
   write(5, { id: 321, username: 'owner' }, 'What is due?');
   await vi.waitFor(() => expect(receive.mock.calls).toEqual([[5, 'What is due?']]));
+  expect(menus).toEqual(['setMyCommands', 'setChatMenuButton']);
 
   const file = join(directory, 'telegram.json');
   expect((await stat(file)).mode & 0o777).toBe(0o600);
@@ -175,4 +188,31 @@ it('explains why a bot cannot be connected, and leaves a configured one alone', 
   await expect(configured.disconnect(owner)).rejects.toMatchObject({ status: 409 });
   vi.stubEnv('PILOT_TELEGRAM_BOT_TOKEN', undefined);
   expect(() => createTelegram(321, chatUrl, shutdown.signal)).toThrow('PILOT_TELEGRAM_BOT_TOKEN');
+});
+
+it('answers commands without the model, and works on when Telegram refuses the menu', async () => {
+  vi.stubEnv('PILOT_TELEGRAM_BOT_TOKEN', token);
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  menuStatus = 429;
+  const chat = (id: number, title: string) => ({ id: String(id), title }) as ConversationSummary;
+  const report = chat(8, 'Report'), backup = chat(9, 'Backup');
+  const { receive } = await open(321, {
+    waiting: [chat(7, 'Release')], asking: [chat(6, 'Trip')], running: [report, backup, chat(10, 'Research'), chat(11, 'Export')],
+    unread: [{ ...report, messageId: '45.0', replies: ['42.0', '45.0'] }, { ...backup, messageId: '51.0', failures: ['51.0'] }]
+  });
+  write(1, { id: 321 }, '/status@my_pilot_bot');
+  write(2, { id: 321 }, '/help');
+  write(3, { id: 321 }, '/start');
+  write(4, { id: 321 }, '/model gpt');
+  write(5, { id: 456 }, '/status');
+  write(6, { id: 321 }, '/var/log is full. Why?');
+  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[6, '/var/log is full. Why?']]));
+  expect(sent.map(({ chat_id, text }) => [chat_id, text])).toEqual([
+    [321, ['Release · waiting for approval\nhttps://pilot.example/chats/7', 'Trip · waiting for your answer\nhttps://pilot.example/chats/6',
+      'Backup · did not finish\nhttps://pilot.example/chats/9#end-51', 'Report · new reply\nhttps://pilot.example/chats/8#end-42',
+      'Research · running\nhttps://pilot.example/chats/10', 'And 1 more in Pilot.'].join('\n\n')],
+    [321, expect.stringMatching(/^Send your question as text[^]*\/status · [^]*\/help · /)], [321, sent[1]?.text],
+    [321, expect.stringContaining('doesn’t know this command')]
+  ]);
+  expect(warn.mock.calls).toEqual([['{"event":"telegram_menu_failed"}']]);
 });

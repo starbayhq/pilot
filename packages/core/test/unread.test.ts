@@ -189,7 +189,7 @@ it.each(['here', 'by Telegram'])('leaves out a reply that ended in the archive, 
   release.resolve();
   await settled(runtime, id);
   if (how === 'here') await runtime.configureSummary(id, { archived: false });
-  else await runtime.receiveDirectMessage(2, '/help');
+  else await runtime.receiveDirectMessage(2, 'Back again');
   expect(await runtime.list()).toMatchObject([{ id, archived: false }]);
   expect(await unread(runtime)).toEqual([]);
 });

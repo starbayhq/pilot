@@ -174,8 +174,7 @@ it('keeps Go out of the agent default and automatic Telegram replies', async () 
   using post = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected inference'));
   const send = vi.fn().mockResolvedValue(undefined);
   const runtime = await open({ apiModels: [go], directMessenger: { destination: 'test', send } });
-  await runtime.receiveDirectMessage(1, '/start');
-  const [chat] = await runtime.list();
+  const chat = await runtime.create({ title: 'Telegram' }, 'test');
   await runtime.configure(chat.id, { model: go });
   await runtime.receiveDirectMessage(2, 'Automated check');
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({

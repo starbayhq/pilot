@@ -13,7 +13,7 @@ function fakeTelegram() {
     if (!String(url).startsWith('https://api.telegram.org/')) return original(url, init);
     if (!String(url).includes(token)) return Response.json({ ok: false }, { status: 401 });
     if (String(url).endsWith('/getMe')) return Response.json({ ok: true, result: { username: 'my_pilot_bot' } });
-    if (String(url).endsWith('/sendMessage')) return Response.json({ ok: true });
+    if (!String(url).endsWith('/getUpdates')) return Response.json({ ok: true });
     await new Promise(resolve => setTimeout(resolve, 50));
     init!.signal!.throwIfAborted();
     const result = updates;

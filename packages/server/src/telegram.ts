@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { OwnerAlert, RoutineNotification, RoutineNotifier } from '@starbayhq/pilot-core';
+import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 
 const textLimit = 4096;
 
@@ -55,14 +56,14 @@ export function telegramBot(token: string) {
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     });
   }
-  async function send(chatId: string | number, value: string, signal: AbortSignal, replyTo?: number) {
+  async function send(chatId: string | number, value: string, signal: AbortSignal, replyTo?: number, reply_markup?: object) {
     const suffix = replyTo ? '…\n\nFull reply in Pilot.' : '…';
     let text = value.slice(0, textLimit).toWellFormed();
     if (value.length > textLimit) text = text.slice(0, textLimit - suffix.length).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + suffix;
     let response: Response;
     try {
       response = await post('sendMessage', {
-        chat_id: chatId, text, link_preview_options: { is_disabled: true },
+        chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true },
         ...(replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
       }, signal, 15_000);
     } catch (error) {
@@ -106,6 +107,43 @@ function alertText({ title, ended, tool, workspace }: OwnerAlert, url: string) {
     + '\n\nOpen the chat to decide: ' + url + '\nA reply here does not approve it.';
 }
 
+const commands = [
+  { command: 'status', description: 'See what is running and what needs you' },
+  { command: 'help', description: 'See what you can do here' }
+];
+const help = 'Send your question as text. Pilot does not see photos, files or edits.\n\n'
+  + commands.map(({ command, description }) => '/' + command + ' · ' + description).join('\n')
+  + '\n\nOpen this chat in Pilot to stop a reply, read a long one, choose a model or approve an action.';
+
+/** The chats that the sidebar marks, in its order. Like an alert, it shows their titles and nothing else from them. */
+function statusText({ waiting, asking, unread, running }: ConversationActivity, chatUrl: (id: string) => string) {
+  const chats = new Map<string, string>();
+  const list = (rows: ConversationSummary[], state: string) => {
+    for (const { id, title } of rows) {
+      if (chats.has(id)) continue;
+      const news = unread.find(chat => chat.id === id);
+      const first = news && Math.min(...[news.messageId, ...news.replies ?? [], ...news.failures ?? []].map(entry => parseInt(entry, 10)));
+      chats.set(id, title + ' · ' + state + '\n' + chatUrl(id) + (first ? '#end-' + first : ''));
+    }
+  };
+  list(waiting, 'waiting for approval');
+  list(asking, 'waiting for your answer');
+  list(unread.filter(chat => chat.failures), 'did not finish');
+  list(unread, 'new reply');
+  list(running, 'running');
+  const lines = [...chats.values()];
+  if (lines.length > 5) lines.push('And ' + lines.splice(5).length + ' more in Pilot.');
+  return lines.join('\n\n') || 'Nothing is running, and nothing needs you.';
+}
+
+/** What Pilot itself answers to a command. None reaches the model, also not one that another program left in the menu. */
+export async function commandAnswer(text: string, activity: () => Promise<ConversationActivity>, chatUrl: (id: string) => string) {
+  const command = /^\/([\w-]+)(?:@\w+)?(?:\s|$)/.exec(text.trim())?.[1].toLowerCase();
+  if (command === 'status') return statusText(await activity(), chatUrl);
+  if (command === 'help' || command === 'start') return help;
+  if (command) return 'Pilot doesn’t know this command. Send /help to see what works here.';
+}
+
 type Message = {
   message_id: number; text: string; from: { id: number; username?: string; first_name?: string };
   forward_origin?: object; via_bot?: object;
@@ -120,9 +158,9 @@ function privateText(message: any): Message | undefined {
 
 /**
  * Read private messages until `handle` returns true, which leaves the next `offset`, or until Telegram refuses with a
- * status that a retry does not change.
+ * status that a retry does not change. `began` runs once no other program reads the bot's messages.
  */
-async function readMessages(bot: TelegramBot, handle: (message: Message) => Promise<boolean | void>, signal: AbortSignal, offset?: number)
+async function readMessages(bot: TelegramBot, handle: (message: Message) => Promise<boolean | void>, signal: AbortSignal, offset?: number, began?: () => void)
   : Promise<{ offset?: number; refused?: number }> {
   let lastUpdate = offset === undefined ? 0 : Date.now();
   let backoff = 1000, conflicts = 0;
@@ -143,6 +181,8 @@ async function readMessages(bot: TelegramBot, handle: (message: Message) => Prom
       offset = undefined;
       lastUpdate = Date.now();
       conflicts = 0;
+      began?.();
+      began = undefined;
       for (const update of data.result) {
         signal.throwIfAborted();
         if (!Number.isSafeInteger(update?.update_id)) throw new Error('Invalid Telegram update.');
@@ -175,9 +215,16 @@ export async function waitForStart(bot: TelegramBot, code: string, signal: Abort
 
 /** The private chat with the owner. Alerts go only there, never to the routine channel. */
 export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: string) => string) {
+  /** Telegram prefers what is set for this one chat, so this also hides the menus that another program left on the bot. */
+  async function showMenu(signal: AbortSignal) {
+    const settings = { setMyCommands: { commands, scope: { type: 'chat', chat_id: userId } }, setChatMenuButton: { chat_id: userId, menu_button: { type: 'commands' } } };
+    const results = await Promise.allSettled(Object.entries(settings).map(([method, body]) => bot.post(method, body, signal, 15_000)));
+    if (!signal.aborted && !results.every(result => result.status === 'fulfilled' && result.value.ok)) console.warn(JSON.stringify({ event: 'telegram_menu_failed' }));
+  }
   return {
     destination: 'telegram:dm:' + bot.id + ':' + userId,
-    say: (text: string, signal: AbortSignal, replyTo?: number) => bot.send(userId, text, signal, replyTo),
+    /** It also takes away the buttons that another program left below the message field. */
+    say: (text: string, signal: AbortSignal, replyTo?: number) => bot.send(userId, text, signal, replyTo, { remove_keyboard: true }),
     alert: (alert: OwnerAlert, signal: AbortSignal) =>
       bot.send(userId, alertText(alert, chatUrl(alert.conversationId) + (alert.entry ? '#end-' + alert.entry : '')), signal),
     /** Returns the status with which Telegram refused, if it did. */
@@ -186,7 +233,7 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
         if (message.from.id !== userId) return;
         // An inline bot writes the text that the owner sends "via" it.
         await receive(message.message_id, message.forward_origin || message.via_bot ? forwardedText(message.text) : message.text);
-      }, signal, offset);
+      }, signal, offset, () => void showMenu(signal));
       if (refused) console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: refused }));
       return refused;
     }
