@@ -403,9 +403,12 @@ it('tries a request again that failed before any text, with the message and its 
 it('keeps the failure category of a scheduled model request after a later message succeeds', async () => {
   using log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const secret = 'private-provider-response';
-  const runtime = await open({ mockResponse: vi.fn()
+  const routineNotifier = recordingNotifier();
+  const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
+  const runtime = await open({ routineNotifier, directMessenger: { destination: 'test', send }, mockResponse: vi.fn()
     .mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error',
       errorMessage: 'OAuth refresh failed for openai: OpenAI OAuth token request failed (400): {"error":"invalid_grant","description":"' + secret + '"}' }))
+    .mockReturnValueOnce(fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: ' + secret }))
     .mockReturnValue(fauxAssistantMessage('Recovered.')) });
   const { id } = await runtime.create();
   await runtime.routines.create(id, { name: 'Morning', prompt: 'Run the report.', schedule: onceIn(250) });
@@ -416,6 +419,11 @@ it('keeps the failure category of a scheduled model request after a later messag
     event: 'model_request_failed', conversation: Number(id), task: expect.any(Number), reason: 'chatgpt_reconnect', status: 400
   });
 
+  await runtime.receiveDirectMessage(1, 'Any news?');
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0][0].text).toBe('The provider rejected the credentials. Open the conversation in Pilot for details.');
+  expect(routineNotifier.send.mock.calls[0][0].detail).toBe('Reconnect ChatGPT in Settings to restore access.');
   await runtime.submit(id, 'Try again.', 'retry');
   expect((await settled(runtime, id)).status).toBe('idle');
   const routines = await runtime.routines.list(id);

@@ -44,7 +44,8 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       if ('notice' in answer) return { messageId, text: answer.notice };
       const result = await readAnswer(tx, receipt);
       const text = 'text' in result ? result.text
-        : 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + '). Open the conversation in Pilot for details.';
+        : (result.failure ?? 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + ').')
+          + ' Open the conversation in Pilot for details.';
       return { messageId, text };
     }, async (tx, id) => {
       await closeResult(tx, id);

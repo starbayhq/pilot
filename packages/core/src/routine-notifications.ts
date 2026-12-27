@@ -52,7 +52,7 @@ async function notification(
       ? { ...timing, status: 'failed', detail: timeLimitError }
       : { ...timing, status: 'stopped', detail: '' };
   }
-  return { ...timing, status: 'failed', detail: answer.reason.replaceAll('_', ' ') };
+  return { ...timing, status: 'failed', detail: answer.failure ?? answer.reason.replaceAll('_', ' ') };
 }
 
 export function routineNotificationTask(notifier?: RoutineNotifier) {
