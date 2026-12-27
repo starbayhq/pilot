@@ -121,7 +121,7 @@ Each mutation is declared `replay: 'safe'`. `mutate()` saves the original JSON r
 
 Suppose the routine was saved but the reply timed out before you saw the confirmation. [**Resume response**](/handbook/the-core-runtime/#the-last-outcome-determines-what-you-can-resume) starts a new run. Core tells the model to check `list_routines` before trying again. `create_routine` reuses a matching active routine when the name, prompt, schedule, condition and workspace binding all agree. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-To disable model access, put `pilot.routines` in `extensions.disabled`. If you use a strict `extensions.enabled` allowlist, include it to grant the tools. Core still installs the alarm task, and scheduling through the UI and API remains available when the tools are disabled. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how the host selects capabilities. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+To disable model access, put `pilot.routines` in `extensions.disabled`. If you use a strict `extensions.enabled` allowlist, include it to grant the tools. Core still installs the alarm task, and scheduling through the UI and API remains available when the tools are disabled. [Configuration](/handbook/configuration/#extensions-and-their-backends) explains how the host selects capabilities. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 </DeepDive>
 
@@ -146,7 +146,7 @@ Read **Last check** for the latest observation and **Last run** for the last pro
 
 <DeepDive title="How the alarm remembers a change while the chat is busy">
 
-The host enables checks with `pilot.system-diagnostics` on Linux or macOS. `checkRoutineService()` asks systemd or launchd on the **Pilot host**, even for a chat bound to SSH. A failed probe or an unrecognized state gives `unavailable`. The first active or inactive reading establishes the baseline. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
+The host enables checks with `pilot.system-diagnostics` on Linux or macOS. `checkRoutineService()` asks systemd or launchd on the **Pilot host**, even for a chat bound to SSH. A failed probe or an unrecognized state gives `unavailable`. The first active or inactive reading establishes the baseline. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
 The alarm checks the service before it enters the admission queue. Inside the commit it checks the alarm ID, then `matchesOccurrence()` compares the routine ID, revision and due time. An edit during the probe can invalidate the result. If admission raises `AdmissionBusy`, the alarm saves the observation in its checkpoint and keeps the previous baseline. After a restart it can deliver the observed change without probing again. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 

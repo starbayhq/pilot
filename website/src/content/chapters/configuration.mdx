@@ -164,15 +164,15 @@ To find your ID, send `/start` to your bot privately. With the token in your env
 
 ## Extensions and their backends
 
-The default list includes twelve built-in extensions and the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+`builtins.ts` lists 13 defaults, including the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 `pilot.questions` lets the agent finish a turn with up to three questions. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
 
 **Eclipse Notes.** Pilot serves the [Markdown notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) by default. To turn it off for everyone, add `"eclipse"` to `extensions.disabled`, restart Pilot and reload the page. The welcome panel and palettes still work. If you use a strict `extensions.enabled` list, include `"eclipse"` to keep Notes available. With a connected `mcp.logbook` server, Logbook takes the place of Notes. <Source file="docs/server.md" /> <Source file="packages/server/test/extension-config.test.ts" /> <Source file="tests/browser/eclipse.spec.ts" />
 
-`pilot.routines` gives eligible top-level chats scheduling tools by default, even without a workspace. Opt out with `extensions.disabled`, or include it in a strict `extensions.enabled` list to grant access. UI and API scheduling remain available when these tools are disabled. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+`pilot.routines` gives eligible top-level chats scheduling tools by default, even without a workspace. Opt out with `extensions.disabled`, or include it in a strict `extensions.enabled` list to grant access. UI and API scheduling remain available when these tools are disabled. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
-[Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
+[Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
 The operator describes the **SSH machine** or **Docker** destination in TOML. The owner enables a project <Term id="workspace-location">location</Term> in **Settings → Workspace** and chooses the default for new chats. **This machine** needs no destination table. If you enable it, approved commands run as the Pilot service user and can read the chat database, the saved model login and the API keys. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
@@ -218,11 +218,13 @@ Canonical here means the Linux path already has its normalized spelling, with no
 
 <DeepDive title="Which extension settings stop startup and which warn">
 
+`loadConfig()` takes the defaults and reserved names from `builtins.ts`. Entries marked `optIn` start off. For each entry with a `flag`, the loader tells Core whether the extension is enabled. These flags control delegation, routines, questions and hosted search. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" />
+
 The loader trims extension names and rejects duplicates. Use the exact name, such as `pilot.bash`, in every list. An unknown name stops startup, and a name cannot be both added and disabled. <Source file="packages/server/src/config.ts" />
 
-A disabled custom module must have a registered path. A disabled `mcp.<server>` name needs `[mcp]` and a valid name. Disabling alone neither imports the module nor opens the MCP file. Module keys must be unique after trimming. The loader reserves built-in names such as `pilot.clock`. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
+A disabled custom module must have a registered path. A disabled `mcp.<server>` name needs `[mcp]` and a valid name. Disabling alone neither imports the module nor opens the MCP file. Module keys must be unique after trimming. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
 
-An `eclipse` path in `[extensions.modules]` there tells `loadConfig()` to skip the bundled module. To use that file, select `"eclipse"` in `add` or in your strict `enabled` list. A path alone leaves Notes off. To switch to the bundled module, remove the path, keep `"eclipse"` in any strict allowlist and restart Pilot. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
+`[extensions.modules]` cannot replace a built-in, even a disabled one. The exception is `eclipse`. A path for it replaces the bundled path. To use that file, select `"eclipse"` in `add` or in your strict `enabled` list. A path alone leaves Notes off. To switch to the bundled module, remove the path, keep `"eclipse"` in any strict allowlist and restart Pilot. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
 
 The production bundle reads the TOML file before calling `start()`. When `add` or `enabled` selects a name from `[extensions.modules]`, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. A path alone doesn’t select a module. Bundled Eclipse needs no custom path. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
 
@@ -234,7 +236,7 @@ Omit `exposure` on the JSON entry to let Pilot offer [catalog search](/handbook/
 
 `loadWorkspaceLocations()` also rejects a host list containing both `pilot.coding` and `pilot.project-read` and refuses invalid saved workspace settings. It saves preferences by renaming a temporary file written with mode `0600`. If an enabled destination fails its startup probe, Pilot logs the reason and keeps the location selected but unavailable. A failed probe when enabling a new location leaves the saved choices in place. After fixing a connection failure for an enabled location, use **Retry connection** in Settings. Restart Pilot to load TOML changes. Changing the default leaves saved chats alone. Use the composer to [switch a chat’s location](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
-When `pilot.public-web` is enabled, `host.ts` installs `publicWebExtension`. The host contacts Exa or Jina Reader when a granted tool runs. A lookup can therefore fail in an otherwise healthy chat if the service is unreachable or its rate limit has been reached. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/public-web.ts" />
+The `pilot.public-web` entry in `builtins.ts` loads `publicWebExtension` when enabled. The host contacts Exa or Jina Reader when a granted tool runs. A lookup can therefore fail in an otherwise healthy chat if the service is unreachable or its rate limit has been reached. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </DeepDive>
 
@@ -273,7 +275,7 @@ The UI extension installer passes the inherited environment to Git with its own 
 
 ### Add a tool and keep public web access
 
-The defaults include hosted search and the public-web tools. Adding Code Mode preserves both, alongside delegation and project tools. <Source file="packages/server/src/config.ts" />
+The defaults include hosted search and the public-web tools. Adding Code Mode preserves both, alongside delegation and project tools. <Source file="packages/server/src/builtins.ts" />
 
 ```toml title="Illustration · Add Code Mode to the defaults"
 [extensions]

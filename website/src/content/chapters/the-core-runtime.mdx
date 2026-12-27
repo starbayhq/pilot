@@ -92,7 +92,7 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 | Retrieve artifacts | `webArtifact` for HTML previews, `downloadArtifact` for HTML or published file downloads |
 | Send, answer, interrupt or continue | `submit`, `answer`, `removeSteer`, `stop`, `resume` and `cancelDelegation` |
 | Schedule prompts | `list`, `listAll`, `create`, `edit`, `setPaused`, `remove`, `run` on `routines` |
-| Accept a private message from the host’s Telegram receiver | `receiveDirectMessage` opens the [bot’s chat](/handbook/telegram/) and saves a reply task with the incoming message’s receipt |
+| Accept a private message from the host’s Telegram receiver | `receiveDirectMessage` in `direct-messages.ts` opens the [bot’s chat](/handbook/telegram/) and saves a reply task with the incoming message’s receipt. <Source file="packages/core/src/direct-messages.ts" /> |
 | Tell which chats need you | `activity`, `read` |
 | Handle approval | `approveWorkspace` |
 | Add the tools of an [MCP server](/handbook/mcp-tools/) that answers late | `installExtension` |
@@ -103,7 +103,7 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 
 `openRuntime()` checks the runtime limits, installs extensions and validates agent settings against the model registry before opening the harness. On a clean stop the host first calls `drain()`, which refuses new work and gives running tools and replies up to 15 seconds. Closing clears deadline timers and waits for the admission queue, transcript searches and pending workspace settings changes before closing the harness. Cleanup then unsubscribes from location updates, closes the search index and model registry, and releases the lock. [Durable by default](/handbook/durable-by-default/) covers what Pi Durable recovers. <Source file="packages/core/src/index.ts" />
 
-The optional web features enter the runtime through separate paths. When `pilot.public-web` is enabled, the host callback supplies tools for fallback search with Exa and page reads with Jina Reader. Core installs `pilot.web-search` separately when enabled. Its generation hook can add hosted search to a compatible provider request when the chat’s host grants it. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/hosted-search.ts" />
+The optional web features enter the runtime through separate paths. When `pilot.public-web` is enabled, the host callback supplies tools for fallback search with Exa and page reads with Jina Reader. Core installs `pilot.web-search` separately when enabled. Its generation hook can add hosted search to a compatible provider request when the chat’s host grants it. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/hosted-search.ts" />
 
 `loadWorkspaceLocations()` starts fresh installs with all locations off. An existing `durable.sqlite` does not change that initial choice when settings are missing. <Source file="packages/server/src/workspace-locations.ts" />
 

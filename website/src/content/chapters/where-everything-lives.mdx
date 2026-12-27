@@ -143,7 +143,7 @@ For each PDF it prepares, the host forks a new Node.js process running `pdf-work
 
 The host decodes images in a worker thread with Pi Durable’s `pi-images`. The thread starts on demand and ends after five idle seconds, or when one image takes longer than 20 seconds. The model receives one still frame from an animation. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/src/image-worker.ts" /> <Source file="packages/server/test/uploads.test.ts" />
 
-Optional Code Mode also runs scripts in a worker thread. <Source file="packages/server/src/host.ts" /> <Source repo="pi" file="packages/codemode/README.md" />
+Optional Code Mode also runs scripts in a worker thread. <Source file="packages/server/src/codemode.ts" /> <Source repo="pi" file="packages/codemode/README.md" />
 
 The host project reader starts a separate Node.js process for each `ls`, `find` or `grep`. Diagnostics launch fixed executables such as `/bin/ps` and `/usr/bin/systemctl`. During ChatGPT sign-in, Pi AI owns the loopback callback at `127.0.0.1:1455` in the host process. Pilot can also pass the callback URL to Pi AI when you sign in from a browser on another device. <Source file="packages/server/src/coding-search.ts" /> <Source file="packages/server/src/system-diagnostics.ts" /> <Source file="packages/core/src/chatgpt-callback.ts" /> <Source file="packages/core/src/models.ts" /> <Source file="packages/server/src/provider-login.ts" />
 
@@ -229,7 +229,7 @@ curl -fsS http://127.0.0.1:1969/healthz
 
 Startup sets `umask 077`, creates the data directory with mode `0700` if it is missing, and rejects a location inside the web build. It leaves existing permissions as they are. Startup fails if Pilot can’t write there or, on Mac and Linux, if the group or other users have access. Core opens `durable.sqlite` through Pi Durable’s SQLite storage adapter. For a message with uploads, the admission commit writes the prepared parts into the model message and saves each upload’s identifying information alongside it. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/core/src/index.ts" />
 
-`createRuntime()` takes the lock before it loads instructions and extensions and calls `loadWorkspaceLocations()` to probe enabled locations. The lock is a separate SQLite transaction held until the runtime closes, including while the credential and conversation stores are open. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" />
+`createRuntime()` takes the lock. The host then loads instructions, opens built-ins in `builtins.ts` order and probes enabled locations with `loadWorkspaceLocations()`. The lock is a separate SQLite transaction held until the runtime closes, including while the credential and conversation stores are open. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/builtins.ts" />
 
 ```ts title="packages/core/src/store-lock.ts" source
 const db = new DatabaseSync(join(dataDir, 'owner.sqlite'));
@@ -290,7 +290,7 @@ In the Docker project, Pilot creates throwaway containers to do the work and the
 
 <DeepDive title="What the project tools can do and where they run">
 
-`loadConfig()` accepts SSH or Docker alongside **This machine**. Docker needs `pilot.bash` or `pilot.coding`. Both are defaults. `loadWorkspaceLocations()` routes tools to the pinned location. Failed startup probes leave it enabled with **Retry connection** available. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+`loadConfig()` accepts SSH or Docker alongside **This machine**. Docker needs `pilot.bash` or `pilot.coding`. Both are defaults. `loadWorkspaceLocations()` routes tools to the pinned location. Failed startup probes leave it enabled with **Retry connection** available. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 Core checks the current binding. Reading a visible file and inspecting local jobs skip approval. Other workspace calls, such as reading `.env`, need your decision or automatic approval. That includes `publish_file`, which saves a copy in the chat. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the gate. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
@@ -300,7 +300,7 @@ For an `edit`, the host sends all replacements to `project-files.mjs` in one ope
 
 An abrupt crash can leave a labeled container behind. After restart, Pilot tries to remove any leftovers before creating a new container. If removal fails and containers remain, the new call fails. A failed cleanup after a tool call also triggers a sweep on the next operation. Pilot starts Bash and ordinary file operations with `--network=none`. The optional `git_clone` tool uses a networked fetch container with only a staging subdirectory mounted, then publishes the checkout to the volume through an offline operation. <Source file="packages/server/src/project-shell.ts" />
 
-Both web extensions are enabled by default. Pilot’s instructions say to prefer the provider’s own tools, fall back to Exa when hosted search is unavailable and use Jina Reader only for page content it still needs. The host tools need no API key. The model receives instructions to keep private material out of the query or URL. <Source file="packages/server/src/public-web.ts" /> <Source file="agents/chat.md" />
+Both web extensions are enabled by default. Pilot’s instructions say to prefer the provider’s own tools, fall back to Exa when hosted search is unavailable and use Jina Reader only for page content it still needs. The host tools need no API key. The model receives instructions to keep private material out of the query or URL. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="agents/chat.md" />
 
 </DeepDive>
 

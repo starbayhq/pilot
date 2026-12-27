@@ -12,6 +12,7 @@ export const checkout = [
         {name: 'index.ts', note: 'Runtime and message rules', body: 'Start at `createRuntime()` for startup and `submit()` for a send.'},
         {name: 'contracts.ts', note: 'Shared shapes and helpers', body: 'Look here for `ConversationSnapshot` or `messageLimit`.'},
         {name: 'chat.ts', note: 'Defines the saved chat record'},
+        {name: 'direct-messages.ts', note: 'Telegram chats, receipts and replies'},
         {name: 'unread.ts', note: 'Remembers which results you haven’t seen'},
         {name: 'view.ts', note: 'Turns saved state into views'}
       ]},
@@ -24,9 +25,12 @@ export const checkout = [
         {name: 'host.ts', note: 'Opens the runtime and HTTP server'},
         {name: 'app.ts', note: 'Assembles the routes', body: 'Look here for message handlers and the route modules they sit beside.'},
         {name: 'request-guards.ts', note: 'Checks host, Origin, session and body size'},
+        {name: 'provider-login.ts', note: 'ChatGPT sign-in and its routes'},
+        {name: 'telegram-connection.ts', note: 'Telegram setup routes and polling'},
         {name: 'routine-routes.ts', note: 'Scheduling routes and their JSON schemas'},
         {name: 'conversation-events.ts', note: 'Snapshots, deltas and stream cleanup'},
         {name: 'config.ts', note: 'Reads operator settings'},
+        {name: 'builtins.ts', note: 'Built-in extensions in order', body: '`config.ts` uses the list for defaults and reserved names. `host.ts` calls `open()` for enabled entries that provide it.'},
         {name: 'workspace-locations.ts', note: 'Opens locations and routes tool calls'},
         {name: 'project-tool-definitions.ts', note: 'Shared tool definitions for Bash and Git clone'},
         {name: 'project-shell.ts', note: 'Runs isolated Docker tools'},
@@ -168,13 +172,13 @@ The browser’s `apiPath()` prefixes routes with the build’s base URL and `api
 | A route accepting a request | `packages/server/src/app.ts`. Scheduling routes live in `routine-routes.ts` beside it |
 | Shared HTTP checks and event frames | `packages/server/src/request-guards.ts` and `conversation-events.ts` |
 | A rule for accepting a message | `packages/core/src/index.ts`, at `admission()` |
-| A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `packages/core/src/direct-messages.ts` saves the receipt and reply task. |
+| A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `receiveDirectMessage()` in `packages/core/src/direct-messages.ts` chooses the chat and saves the receipt and reply task. |
 | The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
 | The chat screen | `packages/web/src/App.svelte` |
 | What **Needs attention** lists | `packages/core/src/unread.ts` keeps the results. `packages/web/src/lib/chat-workspace.svelte.ts` reports what you’ve seen. |
 | The Bash tool for a Docker project | `packages/server/src/project-shell.ts` |
 | Pilot’s optional Exa search and Jina Reader tools | `packages/server/src/public-web.ts` |
-| A server default | `packages/server/src/config.ts` |
+| A server default | `packages/server/src/config.ts` for settings, `packages/server/src/builtins.ts` for the default extensions |
 
 <Callout type="try" title="Find the send route in your checkout">
 

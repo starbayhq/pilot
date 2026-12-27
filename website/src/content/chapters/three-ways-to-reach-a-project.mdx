@@ -88,7 +88,7 @@ A *glob* matches filenames, such as `*.ts`. A *regular expression* matches text 
 
 <Callout type="gotcha" title="A missing search result can be an ignored file">
 
-A directory search with `find` or `grep` follows the project’s `.gitignore` and `.ignore` files and skips hidden files. `grep` also skips binary files and files over 2 MiB. If you know the path, ask Pilot to search that file or folder by name. A named file can be ignored and up to 16 MiB large. The reader’s path checks still apply. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/server/src/coding-search.ts" />
+A directory search with `find` or `grep` follows the project’s `.gitignore` and `.ignore` files and skips hidden files. `grep` also skips binary files and files over 2 MiB. If you know the path, ask Pilot to search that file or folder by name. A named file can be ignored and up to 16 MiB large. A `grep` glob still applies. With `*.md`, a search of `example.txt` returns no matches. The reader’s path checks still apply. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/server/src/coding-search.ts" />
 
 </Callout>
 
@@ -137,7 +137,7 @@ Search uses a case-sensitive substring of up to 128 characters on a single line.
 
 If the test starts with a package download or ends with an app you want to leave running, use a development workspace. On This machine, projects live under the data directory’s `projects/` folder. An approved command runs as the Pilot service user and can read that account’s files, including `durable.sqlite`, any saved model login, API keys and tokens. That access also applies when YOLO approves a command automatically. [The development workspace](/handbook/the-development-workspace/) follows a call on either machine. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-The operator describes an SSH destination in `[extensions.development_workspace]`, or supplies the image and <Term id="docker-volume">Docker volume</Term> in `[extensions.project_shell]`. Pilot accepts only one of those tables. Either location can be enabled alongside This machine. The default extension list includes `pilot.coding` and `pilot.bash`. The agent gets their project tools when a chat has a usable workspace. [The Docker project](/handbook/the-docker-project/) follows an offline call and the files it leaves behind. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+The operator describes an SSH destination in `[extensions.development_workspace]`, or supplies the image and <Term id="docker-volume">Docker volume</Term> in `[extensions.project_shell]`. Pilot accepts only one of those tables. Either location can be enabled alongside This machine. The default extension list includes `pilot.coding` and `pilot.bash`. The agent gets their project tools when a chat has a usable workspace. [The Docker project](/handbook/the-docker-project/) follows an offline call and the files it leaves behind. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 <Aside>
 

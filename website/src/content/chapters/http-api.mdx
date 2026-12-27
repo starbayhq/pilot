@@ -204,7 +204,7 @@ Names accept 1–160 trimmed code units and prompts 1–32,768 code units with n
 
 ## Telegram
 
-**Telegram status** includes `{connected,managed?,bot?,account?,problem?,attempt?}`. `managed` is true if the configuration sets the account. `problem` says why the bot can’t read messages. `attempt` holds `{id,bot,url,error?}` of a setup that this session began, and only this session receives it. <Source file="packages/server/src/telegram-connection.ts" />
+`mountTelegram()` registers these routes in `telegram-connection.ts`. **Telegram status** includes `{connected,managed?,bot?,account?,problem?,attempt?}`. `managed` is true if the configuration sets the account. `problem` says why the bot can’t read messages. `attempt` holds `{id,bot,url,error?}` of a setup that this session began, and only this session receives it. <Source file="packages/server/src/telegram-connection.ts" />
 
 | Route and contract |
 | --- |
@@ -215,7 +215,7 @@ Names accept 1–160 trimmed code units and prompts 1–32,768 code units with n
 
 ## Providers
 
-Provider sign-in is separate from workspace access. OpenAI **Provider status** includes `{enabled,connected,model,profiles?,revoked?}`. Saved connections appear as `{id,email?}`, most recently selected first. While connected, only the active one appears. The session that started sign-in can also receive `attempt:{id,status,url?,error?}`. Poll for `pending`, `ready` or `failed`. <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/credentials.ts" />
+Provider sign-in is separate from workspace access. `mountProviderLogin()` registers the OpenAI routes in `provider-login.ts`. OpenAI **Provider status** includes `{enabled,connected,model,profiles?,revoked?}`. Saved connections appear as `{id,email?}`, most recently selected first. While connected, only the active one appears. The session that started sign-in can also receive `attempt:{id,status,url?,error?}`. Poll for `pending`, `ready` or `failed`. <Source file="packages/server/src/provider-login.ts" /> <Source file="packages/core/src/credentials.ts" />
 
 | Route and contract |
 | --- |
@@ -240,7 +240,7 @@ The host strips `Cookie` and `Authorization` before handing the request to the e
 
 ### Eclipse Notes
 
-The bundled [Eclipse notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) lives at `/extensions/eclipse/notes`. All routes below require a session. The host enables the module by default. If you [disable it on the server](/handbook/configuration/#extensions-and-their-backends), requests to the notebook return 404 after the usual access checks. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/app.ts" />
+The bundled [Eclipse notebook](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) lives at `/extensions/eclipse/notes`. All routes below require a session. The host enables the module by default. If you [disable it on the server](/handbook/configuration/#extensions-and-their-backends), requests to the notebook return 404 after the usual access checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/app.ts" />
 
 | Route and contract |
 | --- |
@@ -261,7 +261,7 @@ Name an [MCP server](/handbook/mcp-tools/) `logbook` and the host adds three rou
 | --- |
 | `GET /extensions/mcp.logbook/open` <br /> **Returns** 302 redirect to Logbook, which has its own sign-in |
 | `GET /extensions/mcp.logbook/new` <br /> **Returns** 302 redirect to a new entry in Logbook |
-| `POST /extensions/mcp.logbook/notes` <br /> **Body** `{id,body,source}`, a nonempty ID and passage, and `{url,title}` of the chat <br /> **Returns** 201 `{url}` of the entry in Logbook. Saving the same passage again returns the entry that is already there. <br /> **Errors** 400 invalid fields or chat address, 502 Logbook refused the save or did not confirm it |
+| `POST /extensions/mcp.logbook/notes` <br /> **Body** `{id,body,source}`, a nonempty ID and passage, and `{url,title}` of the chat <br /> **Returns** 201 `{url}` of the entry in Logbook. Saving the same passage again returns the entry that is already there. <br /> **Errors** 400 invalid fields or chat address, 502 Pilot could not check for an existing note, or Logbook refused the save or did not confirm it |
 
 For the reasons behind the API’s access checks and stream format, see [Decisions and trade-offs](/handbook/design-decisions/).
 

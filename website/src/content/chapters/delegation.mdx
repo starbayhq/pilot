@@ -50,7 +50,7 @@ You ask Pilot to investigate a bug and check the documentation for a related API
 
 A handoff to an independent conversation is called <Term id="delegation">delegation</Term>. The current chat is the parent. The new conversation is a <Term id="specialist">delegated child</Term>. `delegate` takes `{task}` and returns an ID as soon as it has saved the assignment. It does not hold the call open until the child answers. <Source file="packages/core/src/workers.ts" />
 
-The default host list includes `pilot.delegate`. At first the model sees only `delegate` for this job. Starting the first assignment reveals `delegation_status`, `wait_delegate`, `continue_delegate` and `cancel_delegate`. These work with or without a project. OpenCode Go chats have no delegation tools. <Source file="packages/core/src/index.ts" />
+The default host list includes `pilot.delegate`. At first the model sees only `delegate` for this job. Starting the first assignment reveals `delegation_status`, `wait_delegate`, `continue_delegate` and `cancel_delegate`. These work with or without a project. OpenCode Go chats have no delegation tools. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled` list, to disable delegation. <Source file="packages/server/src/config.ts" />
 
@@ -123,7 +123,7 @@ The assignment accepts up to 32,768 UTF-16 code units and must contain nonblank 
 
 ## The parent keeps children within reach
 
-The parent snapshot has a `delegations` array with titles, states, approvals, and artifact references. `TranscriptView` puts each task below the turn that told how it ended, or at the end of the chat until then, and suppresses duplicate rows from historical launch or wait results. Expand a row to see the transcript. While the child works, the transcript updates live and the row offers **Cancel**. Child approvals remain visible while its transcript is collapsed. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/TranscriptView.svelte" />
+The parent snapshot has a `delegations` array with titles, states, approvals, and artifact references. `TranscriptView` puts each task below the turn that told how it ended, or at the end of the chat until then, and suppresses duplicate rows from historical launch or wait results. Expand a row to see the transcript. While the child works, the transcript updates live and the row offers **Cancel**. If the task stays at **stopping**, you can choose **Cancel** again. Child approvals remain visible while its transcript is collapsed. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/TranscriptView.svelte" />
 
 <Callout type="try" title="Watch two independent tasks">
 

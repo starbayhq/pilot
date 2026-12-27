@@ -132,7 +132,7 @@ Open `packages/core/test/delegation.test.ts` and find the follow-up-after-restar
 
 </Callout>
 
-Disabling a location also marks active delegated work there as stopping and aborts owned live runs, even if the parent is idle. The child’s transcript remains available. [Configuration, annotated](/handbook/configuration/) shows the runtime limits and the host list that enables delegation. <Source file="packages/core/src/index.ts" />
+When you disable a location, `interruptLocations()` checks each child’s own workspace. It marks active assignments there as stopping and aborts their live runs. A child working in a routine’s saved location keeps running if you disable only the parent chat’s new location. The child’s transcript remains available. [Configuration, annotated](/handbook/configuration/) shows the runtime limits and the host list that enables delegation. <Source file="packages/core/src/index.ts" />
 
 <Recap>
 

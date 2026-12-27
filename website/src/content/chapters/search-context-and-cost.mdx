@@ -123,7 +123,7 @@ For a `pilot.resume` entry, `indexEntry()` indexes what you see in the transcrip
 
 Ask something like “What did we decide about the backup in the other chat?” and the model can call `search_chats`, which uses the sidebar’s index. A card first shows you the words, and any of them can match. Pilot searches only after you allow it, each time and [also with YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). A web page that misleads the model therefore can’t have your chats read unseen. <Source file="packages/server/src/other-chats.ts" />
 
-The model gets up to five chats. From each it reads the message that matched, the one before it and the answer after it, or the last two messages if only the title matched. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
+The model gets up to five other chats. It sees the matching message and, when available, the messages before and after it. A title match alone returns up to the last two messages. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
 
 A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) is never found this way. Another chat could send its text out with a web tool, now or once you turn web access on there. <Source file="packages/server/src/other-chats.ts" />
 
@@ -172,7 +172,7 @@ If the backward scan encounters a head change, edits, or an entry the fast path 
 
 `beforeSummarize()` shortens the history to fit the selected model, because the chat may have grown in a model with a larger window. If the last summary still hit an output or context limit, the same request would fail again. `beforeCompact()` then declines background summaries. When a reply is waiting for one, `historyExcerpt()` builds the summary from excerpts of the saved messages, without a model call. Changing the model or its thinking level lets Pilot ask a model again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/history-excerpt.ts" />
 
-`chat_history` takes a literal `query` or the ID of one entry. A search reads up to 2,000 entries from newest to oldest and returns up to five excerpts. Reading an entry returns up to 8,000 characters at a time. An excerpt from a reply that was cut off or failed says that none of its tool calls ran. The tool sees only its own chat. <Source file="packages/core/src/chat-history.ts" />
+`chat_history` takes a literal `query` or the ID of one entry. It searches the summarized text without regard to case, checking up to 2,000 entries from newest to oldest and returning up to five excerpts. Reading an entry returns up to 8,000 UTF-16 code units at a time. `nextOffset` keeps a surrogate pair together across pages. An excerpt from a reply that was cut off or failed says that none of its tool calls ran. The tool sees only its own chat. <Source file="packages/core/src/chat-history.ts" />
 
 </DeepDive>
 

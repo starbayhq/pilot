@@ -182,7 +182,7 @@ Put Bash and Node.js on the Linux machine and give Pilot’s service account a d
 # The first chat suggests pilot-scratch. Users can enter their own folder name.
 ```
 
-The example ships commented out. To use this layout, add the stanza and point it at an existing Linux project root and your local SSH configuration. If you omit `user`, Pilot uses `pilot-dev`. With a custom `extensions.enabled` list, include `pilot.coding` or `pilot.bash` to make the location available. Restart Pilot to load the configuration, then enable SSH machine in **Settings → Workspace** and choose **Save changes** if it is off. [Deploying Pilot](/handbook/deployment/) covers provisioning. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Uncomment the example and supply your Linux project root and local SSH configuration. `user` defaults to `pilot-dev`. A strict `extensions.enabled` list needs `pilot.coding` or `pilot.bash`. Restart Pilot, then enable **SSH machine** in **Settings → Workspace** and choose **Save changes**. [Deploying Pilot](/handbook/deployment/) covers provisioning. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 A fresh installation starts with all locations off. An existing `durable.sqlite` does not enable locations when `workspace-settings.json` is missing. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) covers workspace settings. <Source file="packages/server/src/workspace-locations.ts" />
 
@@ -312,7 +312,7 @@ On **This machine**, ask Pilot to run the tests in the background and give you t
 
 For an `exited` job, `outcome` is `succeeded` if Bash exited with code zero and no signal, or `failed` otherwise. A late stop leaves that result intact. <Source file="packages/server/src/local-background-jobs.ts" /> <Source file="packages/server/src/local-background-worker.mjs" />
 
-Starting and stopping need approval or a matching [YOLO grant](/handbook/approvals-and-yolo/). Jobs run for up to an hour. Set `timeout` to a shorter limit in seconds. Disabling **This machine** hides the job tools. For work that needs to start again after reboot, use a service manager. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="docs/server.md" />
+Starting and stopping need approval or a matching [YOLO grant](/handbook/approvals-and-yolo/). Jobs run for up to an hour. Set `timeout` to a shorter limit in seconds. Disabling **This machine** hides the job tools and stops delegated tasks there. For work that needs to start again after reboot, use a service manager. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="docs/server.md" />
 
 <DeepDive title="How a second chat finds a job after Pilot restarts">
 

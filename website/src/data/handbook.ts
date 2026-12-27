@@ -19,7 +19,7 @@ export const pilot = {
   checked: '2026-12-27',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '192143941573a8948b814b84cfe52f8fecb5c029',
+  commit: '6d9ede26d1ad9bc5c63726637850412331b385b2',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
@@ -148,7 +148,9 @@ export const chapters: Chapter[] = [
     sources: [
       'packages/core/package.json',
       'packages/core/src/index.ts',
+      'packages/core/src/direct-messages.ts',
       'packages/server/src/host.ts',
+      'packages/server/src/builtins.ts',
       'packages/server/src/workspace-locations.ts',
       'packages/server/src/project-tool-definitions.ts',
       'packages/server/src/public-web.ts',
@@ -329,6 +331,7 @@ export const chapters: Chapter[] = [
     summary: 'How Prompt Starters edits a draft and Eclipse adds themes and a shared Markdown notebook.',
     sources: [
       'packages/web/src/lib/load-ui-extensions.ts',
+      'packages/web/src/lib/workspace-extensions.svelte.ts',
       'packages/web/src/lib/AppearancePicker.svelte',
       'packages/web/test/base-colors.test.ts',
       'packages/server/src/host.ts',
@@ -363,6 +366,7 @@ export const chapters: Chapter[] = [
     summary: 'How tools reach the model, who may call them, how to write your own, and how hosted search and public-web tools work.',
     sources: [
       'packages/server/src/config.ts',
+      'packages/server/src/builtins.ts',
       'packages/server/src/host.ts',
       'packages/server/src/start.mjs',
       'packages/server/src/extensions.ts',
@@ -560,6 +564,7 @@ export const chapters: Chapter[] = [
     sources: [
       'config.example.toml',
       'packages/server/src/config.ts',
+      'packages/server/src/builtins.ts',
       'packages/server/src/config-file.ts',
       'packages/server/src/host.ts',
       'packages/core/src/api-models.ts',
@@ -625,11 +630,13 @@ export const chapters: Chapter[] = [
       'CONTRIBUTING.md',
       'package.json',
       'packages/server/src/app.ts',
+      'packages/web/src/lib/connection-dialog.svelte.ts',
       'packages/server/src/request.ts',
       'packages/core/src/index.ts',
       'packages/core/src/api-models.ts',
       'pnpm-workspace.yaml',
       'packages/server/src/host.ts',
+      'packages/server/src/builtins.ts',
       'tests/browser/server.ts',
       'AGENTS.md'
     ]
@@ -647,6 +654,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/questions.ts',
       'packages/core/src/api-models.ts',
       'packages/server/src/provider-login.ts',
+      'packages/server/src/telegram-connection.ts',
       'packages/server/src/routine-routes.ts',
       'packages/server/src/conversation-events.ts',
       'packages/core/src/unread.ts'

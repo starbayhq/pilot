@@ -125,7 +125,7 @@ A work order gets one turn at the bench. The bench is cleared when the job ends,
 
 </Callout>
 
-In [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) you saw how the operator describes the Docker destination in `[extensions.project_shell]`. Set the image and volume there. The default coding and Bash bundles already include the tools you need. Restart Pilot, then enable the <Term id="workspace-location">location</Term> in **Settings → Workspace** and use **Docker** in a new Pilot chat. If workspace settings are missing, Docker stays disabled until you enable it, even with an existing database. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+In [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) you saw how the operator describes the Docker destination in `[extensions.project_shell]`. Set the image and volume there. The default coding and Bash bundles already include the tools you need. Restart Pilot, then enable the <Term id="workspace-location">location</Term> in **Settings → Workspace** and use **Docker** in a new Pilot chat. If workspace settings are missing, Docker stays disabled until you enable it, even with an existing database. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Give Pilot the name of a prepared Linux image and a named <Term id="docker-volume">Docker volume</Term>, storage managed by Docker. The image supplies the starting filesystem and needs `/bin/bash` for Bash calls, Node.js for file operations, and GNU `/usr/bin/timeout` for both. The volume needs to be writable by container UID and GID `1000:1000`. The Docker CLI runs on the Pilot host, while the selected engine runs the containers and stores the volume. The engine may be on a separate machine. It mounts the volume at `/workspace` for ordinary operations. <Source file="docs/deployment.md" /> <Source file="packages/server/src/project-shell.ts" />
 
@@ -271,7 +271,7 @@ if (content === undefined) {
 
 ## Pilot can look up docs from a Docker chat
 
-The default host list includes two independent web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+The default host list includes two independent web grants. Use `extensions.add` for extra tools to retain both web routes. A strict `extensions.enabled` list must include the web and project bundles you want. Restart after changing the list. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/builtins.ts" />
 
 When the provider handles search, Pilot leaves Exa out of the available tools. Otherwise, `search_public_web` sends the query from the Pilot host to Exa. As a last resort for missing page content, `read_url` sends a public HTTPS URL to Jina Reader. Both tools return text to the chat. The project container keeps its offline network setting throughout. You can also [turn web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) in a chat. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/public-web.ts" />
 

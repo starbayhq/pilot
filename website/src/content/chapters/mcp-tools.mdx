@@ -219,7 +219,7 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 
 ## Connect Logbook
 
-[Logbook](https://logbook.starbayhq.com/) is a separate app that keeps your notes as Markdown files and offers them over MCP. In Logbook, make a key for Pilot under **Settings → Agents**. Name the server `logbook` and add `mcp.logbook` to `extensions.add`. Use the address where you open Logbook yourself, because links to your notes start with it. <Source file="docs/server.md" />
+[Logbook](https://logbook.starbayhq.com/) stores notes as Markdown files and offers them over MCP. Create a key under **Settings → Agents** in Logbook. Name the server `logbook` and add `mcp.logbook` to `extensions.add`. For links to work, use the address where you open Logbook. <Source file="docs/server.md" />
 
 ```json title="docs/server.md" source
 "logbook": {
@@ -229,7 +229,9 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 }
 ```
 
-The agent can then search and read your notes, with their pictures and PDFs, and asks before it changes them. With `"offline": true`, that also works in chats with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). The name `logbook` also [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). **Save to Logbook** sends a passage straight from the Pilot host, so it needs no approval and the model isn’t involved. The entry links back to the chat and ends with `#pilot`. A key that can only read can’t save. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
+The agent can search and read notes, including pictures and PDFs. It asks before making changes. With `"offline": true`, this works with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). Logbook [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). <Source file="docs/server.md" />
+
+**Save to Logbook** bypasses the model and needs no approval. Pilot’s key needs search, read and write access. If the duplicate check fails, Pilot stops before writing. Each entry links to the chat and ends with `#pilot`. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
 
 Pilot can also give an assignment to an independent child conversation with its parent’s model and tools. [Delegation](/handbook/delegation/) follows that handoff.
 
