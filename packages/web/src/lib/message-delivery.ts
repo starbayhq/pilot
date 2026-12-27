@@ -227,7 +227,6 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     // Keep the original target and timezone for an unconfirmed send, even after a reload.
     let attempt = draft.attempt?.digest === digest ? draft.attempt
       : { digest, requestId: crypto.randomUUID(), expectedModel, workspaceRevision, timezone: browserTimezone(), steerId };
-    attempt.expectedModel ??= expectedModel;
     if (offline) attempt.offline = true;
     if (attempt.rejected) {
       attempt = { ...attempt, rejected: undefined, timezone: browserTimezone() };
