@@ -633,7 +633,7 @@ test('restores each draft after a reload and retries a lost create or send reply
   await expect(message).toHaveValue('');
 });
 
-test('sends a message again by itself while its answer is lost', async ({ page, harness }) => {
+test('sends a message again by itself while its answer is lost', { tag: '@desktop' }, async ({ page, harness }) => {
   await openWorkspace(page, harness);
   for (const [text, url, status] of [['First', harness.url + '/api/v1/conversations', 201], ['Second', '**/conversations/*/messages', 202]] as const) {
     const { bodies, found } = await loseReplies(page, url, status);
@@ -650,7 +650,7 @@ test('sends a message again by itself while its answer is lost', async ({ page, 
   }
 });
 
-test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', async ({page,harness,message}) => {
+test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', { tag: '@desktop' }, async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
     Intl.DateTimeFormat.prototype.resolvedOptions = function() {
@@ -714,7 +714,7 @@ test('keeps an in-flight follow-up locked while recovering a first receipt', asy
   await expect(message).toHaveValue('Follow-up');
 });
 
-test('omits the browser timezone when detection is unavailable', async ({page,harness,message}) => {
+test('omits the browser timezone when detection is unavailable', { tag: '@desktop' }, async ({page,harness,message}) => {
   await page.addInitScript(() => {
     Intl.DateTimeFormat.prototype.resolvedOptions = () => { throw new Error('Timezone unavailable'); };
   });
@@ -734,7 +734,7 @@ test('omits the browser timezone when detection is unavailable', async ({page,ha
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('Next');
 });
 
-test('can send a draft when tab storage is full', async ({page,harness,message}) => {
+test('can send a draft when tab storage is full', { tag: '@desktop' }, async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const write = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
@@ -1276,7 +1276,7 @@ test('reads a live delegated transcript from one stream and checks the session w
   expect(requests.filter(url => url === path)).toHaveLength(1);
 });
 
-test('opens a live delegated transcript and keeps it readable after completion and reload', async ({page,harness}) => {
+test('opens a live delegated transcript and keeps it readable after completion and reload', { tag: '@desktop' }, async ({page,harness}) => {
   const [parent] = await seedChats(page.request, harness, ['Review a patch']);
   const delegation = {conversationId:'98765', assignmentId:'97', title:'Review the patch', status:'running' as const};
   const child: ConversationSnapshot = {
@@ -1341,8 +1341,7 @@ test('opens a live delegated transcript and keeps it readable after completion a
   await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'What next?', 'Ship it.', 'Review the patch']);
 });
 
-test('opens mobile chats with a single message bar and expands on tap', async ({page,harness,message,isMobile}) => {
-  test.skip(!isMobile, 'Touch layout');
+test('opens mobile chats with a single message bar and expands on tap', { tag: '@mobile' }, async ({page,harness,message}) => {
   const [first, second] = await seedChats(page.request, harness, ['Review', 'Planning']);
   await page.setViewportSize({width:475, height:660});
   await page.goto(harness.url + '/chats/' + first.id);
@@ -1374,8 +1373,7 @@ test('opens mobile chats with a single message bar and expands on tap', async ({
   expect((await message.boundingBox())!.height).toBeGreaterThan(field.height);
 });
 
-test('keeps runtime settings on screen when a phone unfolds', async ({page,harness,isMobile}) => {
-  test.skip(!isMobile, 'Touch layout');
+test('keeps runtime settings on screen when a phone unfolds', { tag: '@mobile' }, async ({page,harness}) => {
   const [chat] = await seedChats(page.request, harness, ['Review']);
   await page.goto(harness.url + '/chats/' + chat.id);
   await page.getByRole('button', {name:/^Runtime settings/}).tap();

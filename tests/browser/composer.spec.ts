@@ -83,8 +83,7 @@ async function openSnapshot(page: Page, harness: Harness, change: Partial<Conver
   return snapshot;
 }
 
-test('a tap that takes focus from Message still reaches its button', async ({ page, harness, message, isMobile }) => {
-  test.skip(!isMobile, 'The composer collapses only on touchscreens.');
+test('a tap that takes focus from Message still reaches its button', { tag: '@mobile' }, async ({ page, harness, message }) => {
   // A chat longer than the screen follows its end, which moves as the composer collapses.
   const text = 'A long request.\n'.repeat(60);
   await openSnapshot(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',

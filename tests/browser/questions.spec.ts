@@ -174,8 +174,7 @@ test('keeps the answer locked across navigation until the stream moves on', asyn
   });
 });
 
-test('counts the open chat in the title when it starts to wait in a hidden tab', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'A phone does not poll in the background unless its chat list is open.');
+test('counts the open chat in the title when it starts to wait in a hidden tab', { tag: '@desktop' }, async ({ page }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async () => {
     await release.promise;
