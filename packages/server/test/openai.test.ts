@@ -8,7 +8,7 @@ it('streams through Pi AI’s OpenAI Responses adapter and persists a model chan
   const dataDir = await mkdtemp(join(tmpdir(), 'pilot-provider-'));
   const apiKey = 'sk-offline-test-fixture';
   vi.stubEnv('OPENAI_API_KEY', apiKey);
-  const model = 'gpt-5-mini';
+  const model = 'gpt-5.1';
   const item = { id: 'msg_1', type: 'message', role: 'assistant' };
   const finalItem = { ...item, content: [{ type: 'output_text', text: 'It works.' }] };
   const terminal = { id: 'resp_1', status: 'completed', output: [finalItem], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13 } };

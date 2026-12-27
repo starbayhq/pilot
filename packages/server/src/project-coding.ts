@@ -72,12 +72,11 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
     const { data, mtimeMs } = await request(path, ctx);
     return { data: Buffer.from(data, 'base64'), mtimeMs };
   }
-  // Pi looks for alternate spellings when a file is missing. Try the literal path first.
   async function readFile(args: { path: string; offset?: number; limit?: number }, api: ToolExecutionApi, ctx: Context) {
     const files = new Map<string, Promise<ProjectFile>>();
     const load = (path: string) => files.getOrInsertComputed(path, () => read(path, ctx));
     const env = {
-      absolutePath: async () => ok(posix.resolve(root?.(ctx) ?? '/workspace', args.path)),
+      absolutePath: async path => ok(posix.resolve(root?.(ctx) ?? '/workspace', path.startsWith('file://') ? args.path : path)),
       async exists(path) {
         return ok(await load(path).then(() => true, error => {
           if (error instanceof FileError && error.code === 'not_found') return false;

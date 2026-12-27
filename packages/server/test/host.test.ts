@@ -295,7 +295,7 @@ it('switches between native search and Exa per request, rejects stale Exa calls 
     return modelResponse('resp_' + n, item);
   });
   const runtime = await createRuntime({
-    dataDir: root, openaiModel: 'gpt-5', hostedSearchEnabled: true, extensions: [publicWebExtension],
+    dataDir: root, openaiModel: 'chat-latest', hostedSearchEnabled: true, extensions: [publicWebExtension],
     delegationEnabled: false, routinesEnabled: false
   });
   try {

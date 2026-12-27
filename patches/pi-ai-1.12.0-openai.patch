@@ -1,7 +1,7 @@
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
-@@ -396,6 +396,8 @@
+@@ -396,6 +396,8 @@ export function convertResponsesTools(tools, options) {
  }
  export async function processResponsesStream(openaiStream, output, stream, model, options) {
      let sawTerminalResponseEvent = false;
@@ -10,7 +10,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
      const outputSlots = new Map();
      // Tool calls whose output_item.done has not arrived yet.
      const unfinishedToolCalls = new Set();
-@@ -436,7 +438,8 @@
+@@ -436,7 +438,8 @@ export async function processResponsesStream(openaiStream, output, stream, model
              applyMessagePhaseStopReason(item);
              const block = { type: "text", text: "" };
              output.content.push(block);
@@ -20,7 +20,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
              outputSlots.set(outputIndex, slot);
              stream.push({ type: "text_start", contentIndex: slot.contentIndex, partial: output });
              return slot;
-@@ -489,6 +492,7 @@
+@@ -489,6 +492,7 @@ export async function processResponsesStream(openaiStream, output, stream, model
      const getOrCreateSlot = (outputIndex, item) => {
          return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
      };
@@ -28,7 +28,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
      // Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
      // and provide it only in response.completed.response.output. Backfill the
      // persisted reasoning signature from the terminal response to keep store:false
-@@ -669,7 +673,10 @@
+@@ -669,7 +673,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
                  outputSlots.delete(event.output_index);
              }
              else if (item.type === "message" && slot?.type === "text") {
@@ -40,7 +40,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
                  slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
                  stream.push({
                      type: "text_end",
-@@ -709,7 +716,11 @@
+@@ -709,7 +716,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
              }
          }
          else if (event.type === "response.completed" || event.type === "response.incomplete") {
@@ -52,7 +52,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
          }
          else if (event.type === "error") {
              throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
-@@ -726,6 +737,10 @@
+@@ -726,6 +737,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
                      : "Unknown error (no error details in response)";
              throw new Error(msg);
          }
@@ -63,7 +63,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
      }
      if (!sawTerminalResponseEvent) {
          throw new Error("OpenAI Responses stream ended before a terminal response event");
-@@ -738,6 +753,40 @@
+@@ -738,6 +753,40 @@ export async function processResponsesStream(openaiStream, output, stream, model
              throw new Error(`OpenAI Responses stream completed with an unfinished tool call: ${toolCall.name} (${toolCall.id})`);
          }
      }
@@ -107,7 +107,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
 diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
 --- a/dist/auth/oauth/openai-chatgpt.js
 +++ b/dist/auth/oauth/openai-chatgpt.js
-@@ -9,7 +9,7 @@
+@@ -9,7 +9,7 @@ import { createServer } from "node:http";
  import { oauthErrorHtml, oauthSuccessHtml } from "../../utils/oauth-page.js";
  import { getProviderEnvValue } from "../../utils/provider-env.js";
  import { generatePKCE } from "./pkce.js";
@@ -116,7 +116,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
  const DYNAMIC_CLIENT_ID = "dynamic_agent_client";
  const AGENT_NAME_HINT = "Pi";
  const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-@@ -27,7 +27,10 @@
+@@ -27,7 +27,10 @@ const EXPIRY_MARGIN_MS = 3 * 60 * 1000;
  function randomValue() {
      return randomBytes(32).toString("base64url");
  }
@@ -128,7 +128,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
      const code = url.searchParams.get("code");
      if (!code)
          throw new Error("Missing authorization code");
-@@ -36,12 +39,14 @@
+@@ -36,12 +39,14 @@ function authorizationResultFromCallback(url, expectedState) {
          throw new Error("Missing OAuth state");
      if (state !== expectedState)
          throw new Error("OAuth state mismatch");
@@ -146,7 +146,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
      let url;
      try {
          url = new URL(input.trim());
-@@ -56,13 +61,13 @@
+@@ -56,13 +61,13 @@ function authorizationResultFromManualInput(input, expectedState) {
      const error = url.searchParams.get("error");
      if (error)
          throw new Error(`ChatGPT authorization failed: ${error}`);
@@ -162,7 +162,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
      return new Promise((resolve, reject) => {
          let resolveResult;
          let rejectResult;
-@@ -78,14 +83,14 @@
+@@ -78,14 +83,14 @@ function startCallbackServer(expectedState) {
                      return;
                  }
                  const error = url.searchParams.get("error");
@@ -179,7 +179,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
                  }
                  catch (error) {
                      const message = error instanceof Error ? error.message : "Invalid callback";
-@@ -110,6 +115,7 @@
+@@ -110,6 +115,7 @@ function startCallbackServer(expectedState) {
  async function requestToken(body, signal) {
      const response = await fetch(TOKEN_URL, {
          method: "POST",
@@ -187,7 +187,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
          headers: {
              accept: "application/json",
              "content-type": "application/x-www-form-urlencoded",
-@@ -162,12 +168,10 @@
+@@ -162,12 +168,10 @@ async function exchangeAuthorizationCode(code, verifier, clientId, signal) {
          redirect_uri: REDIRECT_URI,
          resource: RESOURCE,
      }), signal);
@@ -201,7 +201,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
  }
  async function refreshAccessToken(credential, signal) {
      const clientId = credential.clientId;
-@@ -196,15 +200,17 @@
+@@ -196,15 +200,17 @@ async function loginOpenAIChatGPT(interaction, options) {
      const nonce = randomValue();
      // Without this server, the browser's callback would reach whatever else holds the port (another
      // pending login or the Codex CLI), which rejects it as a state mismatch. Fail with a clear error instead.
@@ -222,7 +222,7 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
          ext_agent_host_id: hostId,
          response_type: "code",
          redirect_uri: REDIRECT_URI,
-@@ -228,11 +234,13 @@
+@@ -228,11 +234,13 @@ async function loginOpenAIChatGPT(interaction, options) {
          placeholder: REDIRECT_URI,
          signal: AbortSignal.any([manualAbort.signal, interaction.signal]),
      })

@@ -101,7 +101,7 @@ it('keeps an unfinished hosted call in the record when the provider stream break
 it.each([
   { id: 'gpt-5.5', supportsSearch: true },
   { id: 'gpt-6.1-sol-healthcare', supportsSearch: false },
-  { id: 'gpt-5', reasoning: 'minimal' as const, supportsSearch: false }
+  { id: 'chat-latest', reasoning: 'minimal' as const, supportsSearch: false }
 ])('uses supported tools for API-key requests with $id', async ({ id, reasoning, supportsSearch }) => {
   await registry.close();
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-only');

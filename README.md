@@ -102,7 +102,7 @@ search to a code change. To work on your projects, create the folder
 | Stop a reply, or let it reach its 20-minute limit | Continues from there when you choose **Resume response**. |
 | Go to bed | Runs your routines and leaves the results in the chat. |
 
-[Pi Durable](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/durable)
+[Pi Durable](https://github.com/earendil-works/pi/tree/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable)
 makes this possible. When you send a message, it records it in SQLite and
 runs the conversation from there.
 
@@ -119,7 +119,7 @@ middle of a tool call. Run `pnpm spike` to watch it recover.
 
 One process runs [Hono](https://hono.dev/docs), which serves the API and
 the [Svelte](https://svelte.dev/docs/svelte/overview) interface.
-[Pi AI](https://github.com/earendil-works/pi/tree/23b38e60d3506a7fefc2b31db65e680f4d7a8350/packages/ai)
+[Pi AI](https://github.com/earendil-works/pi/tree/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/ai)
 calls the model, and the reply streams to your browser as server-sent events.
 [Architecture guide](docs/architecture.md) · [How we chose the runtime](docs/adr-runtime.md)
 

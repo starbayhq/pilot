@@ -217,7 +217,7 @@ it('reads like Pi: truncation notices with continuation offsets, an error past t
   expect(results[0].text).not.toContain('row 2001');
   expect(results[1].text).toMatch(/row 2995\nrow 2996\nrow 2997\n[\s\S]*4 more lines in file\. Use offset=2998 to continue\./);
   expect(results[2].text).toContain('Offset 5000 is beyond end of file (3001 lines total)');
-  expect(results[3].text).toContain('Read image file [image/png].');
+  expect(results[3].text).toContain('Read image file dot.png [image/png].');
 });
 
 it('resizes a project PNG that exceeds the default model dimensions', async () => {
@@ -416,6 +416,10 @@ it('finds files like Pi, reports a missing one after one container, and edits on
   expect(creates()).toHaveLength(1);
   await writeFile(join(root, 'it’s.txt'), 'curly\n');
   expect(await call('read', { path: "it's.txt" })).toMatchObject({ structuredOutput: 'curly\n' });
+  // No other spelling of a file URL is tried. It could name a hidden file that nobody approved.
+  await mkdir(join(root, 'file:/it%E2%80%99s'), { recursive: true });
+  await writeFile(join(root, 'file:/it%E2%80%99s/.env'), 'hidden');
+  await expect(call('read', { path: "file:///it's/%2Eenv" })).rejects.toThrow('Project file not found.');
   await writeFile(join(root, 'blob.bin'), Buffer.from([0x61, 0xff, 0x00, 0x62]));
   await expect(call('edit', { path: 'blob.bin', edits: [{ oldText: 'a', newText: 'c' }] })).rejects.toThrow('Use a UTF-8 text file.');
 });

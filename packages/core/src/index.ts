@@ -377,8 +377,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const routine = undecided ? await approval?.review?.(args as never, api, ctx) : undefined;
           if (undecided && (routine || !approval?.review)) {
             // The transcript shows direct calls only. A script's call would wait for a decision that nobody can give.
-            const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
-            if (!live?.tools?.some(slot => slot.taskId === api.taskId)) throw new Error('The user has to approve this call. Call ' + tool.name + ' directly instead of from a script.');
+            if (api.caller !== 'model') throw new Error('The user has to approve this call. Call ' + tool.name + ' directly instead of from a script.');
             // Hours can pass before the decision. The write then refuses to replace a file that has changed.
             const file = tool.name === 'write' ? await backend?.fileState?.(path, toolContext) : undefined;
             ctx.abortSignal?.throwIfAborted(); // A check that ends after Stop asks for nothing.

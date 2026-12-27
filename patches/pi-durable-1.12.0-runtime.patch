@@ -1,3 +1,64 @@
+diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
+--- a/dist/harness/compaction.js
++++ b/dist/harness/compaction.js
+@@ -1,10 +1,9 @@
+ import { calculateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
+-import { isRetryableAssistantError, retryDelayMs } from "@earendil-works/pi-ai/utils/retry";
+ import { CompactionEntry } from "../entries.js";
+ import { defineTask } from "../tasks.js";
+ import { orderToolResults } from "./context.js";
+ import { addCompactionStatus, compactionStatus, cutOffCount, cutOffTooOften, failCompactionStatus, LiveDoc, removeCompactionStatus, } from "./live.js";
+-import { ensureProviderSessionId } from "./provider.js";
++import { ensureProviderSessionId, providerAttempt, providerRetryDelay } from "./provider.js";
+ import { admitSubmission } from "./submissions.js";
+ import { recordUsage } from "./usage.js";
+ /** Longest tool result text a serialized summary source keeps. */
+@@ -110,20 +109,28 @@ export const CompactionTask = defineTask({
+             // The context at `tail` is immutable, so this is the range `select` chose.
+             const view = await runtime.context(runtime.conversationId, context, { at: tail });
+             const cut = view.entries.findIndex((entry) => entry.id === firstKept);
++            let source = summarizedMessages(view, cut);
++            await runtime.hooks.each("beforeSummarize", async (hook) => {
++                const replaced = await hook({ messages: source }, runtime, context);
++                if (replaced !== undefined)
++                    source = replaced.messages;
++            });
+             const now = runtime.now();
+             const messages = [
+                 { role: "system", content: SUMMARIZATION_SYSTEM_PROMPT, timestamp: now },
+                 {
+                     role: "user",
+-                    content: [{ type: "text", text: summaryPrompt(summarizedMessages(view, cut), task.input.instructions) }],
++                    content: [{ type: "text", text: summaryPrompt(source, task.input.instructions) }],
+                     timestamp: now,
+                 },
+             ];
+             const { deferred: _deferred, ...forwarded } = streamOptions;
++            const transport = providerAttempt();
+             // No maxTokens: the provider sizes the output from the model's limit and this request's context, as for a
+             // turn. A cap at a share of reserveTokens left too little room for thinking at high levels (#13546).
+             const options = {
+                 ...forwarded,
++                fetch: transport.fetch,
+                 cacheRetention: "none",
+                 signal: runtime.signal,
+                 telemetry: context.telemetry,
+@@ -135,12 +142,10 @@ export const CompactionTask = defineTask({
+             runtime.signal.throwIfAborted();
+             const summary = summaryText(message);
+             const policy = runtime.settings.retry;
+-            const retry = message.stopReason === "error" &&
+-                isRetryableAssistantError(message) &&
+-                policy.enabled &&
+-                attempt <= policy.maxRetries;
++            const delay = providerRetryDelay(policy, attempt, message, transport.retryAfterMs);
++            const retry = delay !== undefined;
+             const from = runtime.now();
+-            const until = retry ? from + retryDelayMs(policy, attempt) : 0;
++            const until = retry ? from + delay : 0;
+             await runtime.commit(async (tx, current) => {
+                 await recordUsage(tx, runtime.conversationId, "models", `${message.provider}/${message.model}`, message.usage);
+                 const live = await tx.doc(LiveDoc, runtime.conversationId);
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
@@ -9,16 +70,16 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
  import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
  import { AssistantEntry, ResetEntry, SystemEntry, UserEntry } from "../entries.js";
  import { defineTask } from "../tasks.js";
-@@ -10,7 +10,7 @@
- import { cutOffCount, cutOffTooOften, endRun, LiveDoc, PROGRESS_COMMIT, salvageable, } from "./live.js";
+@@ -10,7 +10,7 @@ import { applyBoundary, hasQueuedReset, prepareBoundary, withdrawQueuedInputs }
+ import { answerOf, cutOffCount, cutOffTooOften, endRun, LiveDoc, PROGRESS_COMMIT, salvageable, } from "./live.js";
  import { PartialChanges } from "./partial-changes.js";
  import { planSystemEntry, renderSections, replaySections } from "./prompt.js";
 -import { ensureProviderSessionId } from "./provider.js";
 +import { ensureProviderSessionId, providerAttempt, providerRetryDelay } from "./provider.js";
+ import { conversationTail } from "./run-ends.js";
  import { endedByCrashes } from "./scheduler.js";
  import { appendToolResult, harnessError, ToolTask } from "./tool.js";
- import { recordUsage } from "./usage.js";
-@@ -63,6 +63,19 @@
+@@ -64,6 +64,19 @@ export const GenerationTask = defineTask({
                      return failModelError(runtime, compactionFailure(outcome), context);
                  }
              }
@@ -38,7 +99,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
              const view = await runtime.context(conversationId, context);
              // The model owes an answer only to a context ending in a user message or tool results; system messages say
              // nothing it answers. Otherwise, as for a continue after an answer or in an empty conversation, end the run
-@@ -145,16 +158,18 @@
+@@ -146,16 +159,18 @@ export const GenerationTask = defineTask({
                  if (replaced !== undefined)
                      messages = replaced.messages;
              });
@@ -59,7 +120,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
              await classify(runtime, request, message, context);
          },
          /** After the backoff's sleep; a run before `until` (an early wake, or a record of an earlier version) sleeps again. */
-@@ -544,14 +559,19 @@
+@@ -553,14 +568,19 @@ async function providerPayload(runtime, model, payload, context) {
      return current;
  }
  /**
@@ -81,7 +142,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      let pending;
      let timer;
      let inFlight;
-@@ -559,6 +579,7 @@
+@@ -568,6 +588,7 @@ async function streamResponse(runtime, model, messages, options, attempt, contex
      const changes = new PartialChanges();
      const flush = () => {
          timer = undefined;
@@ -89,7 +150,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
          const partial = pending;
          pending = undefined;
          if (partial === undefined || stopped)
-@@ -589,22 +610,31 @@
+@@ -598,22 +619,31 @@ async function streamResponse(runtime, model, messages, options, attempt, contex
              .finally(() => {
              inFlight = undefined;
              if (pending !== undefined && !stopped)
@@ -124,7 +185,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      }
      finally {
          stopped = true;
-@@ -650,7 +680,9 @@
+@@ -659,7 +689,9 @@ async function classify(runtime, request, message, context) {
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
@@ -135,7 +196,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      const compaction = overflow && compacted === undefined
          ? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)
          : undefined;
-@@ -671,13 +703,10 @@
+@@ -680,13 +712,10 @@ async function classify(runtime, request, message, context) {
      }
      const policy = settings.retry;
      // An overflow is never retried: only a compaction can make the next request fit.
@@ -152,7 +213,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
      await runtime.commit(async (tx) => {
          // Read before the first table write; only a failure uses it.
          const failure = retry ? undefined : await prepareFailure(tx, runtime);
-@@ -765,9 +794,7 @@
+@@ -774,9 +803,7 @@ async function concludeAnswer(tx, runtime, live, boundary, answer, continuation,
      if (continues !== undefined) {
          const user = { role: "user", content: continues, timestamp: runtime.now() };
          await tx.appendEntry(UserEntry, conversationId, { model: [user] });
@@ -163,7 +224,7 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
          handOver(live, runtime.taskId, await createGeneration(tx, conversationId));
          delete live.generation;
          return result;
-@@ -913,7 +940,7 @@
+@@ -947,7 +974,7 @@ async function endAnsweredCutOff(runtime, task, fallback, context) {
  /**
   * Whether an answer's `onYield` continuation is taken (spec §8.3), decided from the inbox before the final boundary
   * places anything: only when it holds no user item, of which the boundary would select one, and no reset, which would
@@ -172,10 +233,24 @@ diff --git a/dist/harness/generation.js b/dist/harness/generation.js
   */
  function takesContinuation(continuation, boundary) {
      const items = boundary.inbox.items;
+diff --git a/dist/harness/harness.js b/dist/harness/harness.js
+--- a/dist/harness/harness.js
++++ b/dist/harness/harness.js
+@@ -232,6 +232,10 @@ class HarnessImpl extends SessionImpl {
+     abortTask(id, context) {
+         return this.#tasks.abort(id, context);
+     }
++    abortRun(conversationId, id, context) {
++        const isCurrentRun = async (tx) => (await tx.doc(LiveDoc, conversationId)).run?.taskId === id;
++        return this.#tasks.abort(id, context, false, isCurrentRun);
++    }
+     async signal(taskId, token, key, value, context) {
+         this.#tasks.resume();
+         return this.commitWith((tx) => tx.signal(taskId, token, key, value), context);
 diff --git a/dist/harness/live.d.ts b/dist/harness/live.d.ts
 --- a/dist/harness/live.d.ts
 +++ b/dist/harness/live.d.ts
-@@ -116,7 +116,7 @@
+@@ -117,7 +117,7 @@ export type LiveRun = {
      taskId: TaskId;
      /** The run's placed inputs, settled when it ends; `[]` once it answered and runs only its `afterRun` tasks. */
      inputs: SubmissionId[];
@@ -184,6 +259,79 @@ diff --git a/dist/harness/live.d.ts b/dist/harness/live.d.ts
      turns: number;
      /**
       * The run's first entry: the first one the boundary that started it placed, a continue's the failed run's it
+diff --git a/dist/harness/provider.js b/dist/harness/provider.js
+--- a/dist/harness/provider.js
++++ b/dist/harness/provider.js
+@@ -1,5 +1,34 @@
++import { DEFAULT_MAX_AGENT_RETRY_DELAY_MS, isRetryableAssistantError, retryDelayMs } from "@earendil-works/pi-ai/utils/retry";
+ import { uuidv7 } from "@earendil-works/pi-ai/utils/uuid";
+ import { defineDoc } from "../documents.js";
++function retryAfterMs(headers) {
++    const ms = headers.get("retry-after-ms");
++    if (/^\d+$/.test(ms) && Number(ms) > 0)
++        return Number(ms);
++    const value = headers.get("retry-after");
++    if (/^\d+$/.test(value))
++        return Number(value) * 1000;
++    const at = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(value) ? Date.parse(value) : NaN;
++    return Math.max(0, at - Date.now()) || 0;
++}
++// Per attempt, outside the checkpoint. Google GenAI strips failed response headers before onResponse.
++export function providerAttempt() {
++    const current = {
++        retryAfterMs: 0,
++        async fetch(...args) {
++            const response = await globalThis.fetch(...args);
++            current.retryAfterMs = retryAfterMs(response.headers);
++            return response;
++        },
++    };
++    return current;
++}
++export function providerRetryDelay(policy, attempt, message, afterMs = 0) {
++    if (!policy.enabled || attempt > policy.maxRetries ||
++        afterMs > (policy.maxAgentDelayMs ?? DEFAULT_MAX_AGENT_RETRY_DELAY_MS) || !isRetryableAssistantError(message))
++        return undefined;
++    return Math.max(retryDelayMs(policy, attempt), afterMs);
++}
+ /** Built-in provider state; every fork starts with a fresh identity instead of copying its parent. */
+ export const ProviderDoc = defineDoc({
+     kind: "pi.provider",
+diff --git a/dist/harness/scheduler.d.ts b/dist/harness/scheduler.d.ts
+--- a/dist/harness/scheduler.d.ts
++++ b/dist/harness/scheduler.d.ts
+@@ -149,6 +149,7 @@ export declare class TaskScheduler {
+      * as for an owner's own cleanup, such a task keeps its mark and waits on.
+      */
+     abort(id: TaskId, context: Context, keepRestart?: boolean): Promise<"marked" | "terminal">;
++    abort(id: TaskId, context: Context, keepRestart: false, isCurrentRun: (tx: Transaction) => Promise<boolean>): Promise<"marked" | "terminal" | "stale">;
+     waitForTask(id: TaskId, context: Context): Promise<SettledTask<JsonValue>>;
+     /**
+      * Resolve when ordinary traversal from the conversation, or from every ownerless conversation, reaches no live
+diff --git a/dist/harness/scheduler.js b/dist/harness/scheduler.js
+--- a/dist/harness/scheduler.js
++++ b/dist/harness/scheduler.js
+@@ -404,8 +404,10 @@ export class TaskScheduler {
+      * `restart` mark, so a task abandoned after a restart that waits for its definition is orphaned; with `keepRestart`,
+      * as for an owner's own cleanup, such a task keeps its mark and waits on.
+      */
+-    async abort(id, context, keepRestart = false) {
++    async abort(id, context, keepRestart = false, isCurrentRun) {
+         const marked = await this.#session.commitWith(async (tx) => {
++            if (isCurrentRun && !await isCurrentRun(tx))
++                return { result: "stale" };
+             const current = await tx.task(id);
+             if (current === undefined)
+                 throw new Error(`Task ${id} does not exist`);
+@@ -415,6 +417,8 @@ export class TaskScheduler {
+             // A restart-marked task has no run invocation; it only waits for its abort.
+             if (keepRestart && current.abortReason === "restart")
+                 return { result: "marked" };
++            if (isCurrentRun)
++                await this.#withdrawInputs(tx, current.conversationId);
+             if (invocation === undefined && current.state.status !== "completing") {
+                 await this.#loadScopes(false);
+                 const owns = await this.#region(() => this.#hasOwnedLive(id), this.#reloadScopes);
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
@@ -196,18 +344,18 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
  import type { Static } from "@earendil-works/pi-schema";
  import type { TelemetryContext } from "@earendil-works/pi-telemetry";
  import type { ExecutionEnv, ShellOutputSkip, ShellOutputWindow } from "../env/index.ts";
-@@ -628,6 +628,10 @@
-     maxRetries: number;
+@@ -674,6 +674,10 @@ export type ConversationRetryPolicy = {
      baseDelayMs: number;
      maxAgentDelayMs?: number;
-+};
+ };
 +type GenerationRetryPolicy = ConversationRetryPolicy & {
 +    /** Once true for an event, a live generation error ends the attempt without reissuing it. Host restarts use the durable budget separately. */
 +    preventsReplay?: (event: AssistantMessageEvent) => boolean;
- };
++};
  /** Automatic compaction thresholds (spec §8.7); manual compaction ignores `enabled`. */
  export type CompactionPolicy = {
-@@ -680,7 +684,7 @@
+     /** Threshold and overflow compaction. */
+@@ -725,7 +729,7 @@ export type HarnessSettings = {
      /** Default extension selection; absent: every installed extension, in install order. */
      readonly extensions?: readonly Extension[];
      readonly stream?: ConversationStreamOptions;
@@ -216,7 +364,7 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
      readonly compaction?: CompactionSettings;
      readonly progress?: Partial<ProgressPolicy>;
      readonly toolExecution?: ToolExecutionMode;
-@@ -725,7 +729,7 @@
+@@ -770,7 +774,7 @@ export type Settings = {
      /** Absent: every installed extension, in install order. */
      readonly extensions?: readonly Extension[];
      readonly stream: ConversationStreamOptions;
@@ -225,7 +373,7 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
      /** Harness-wide policy over the defaults; per-model overrides apply where the model is known. */
      readonly compaction: CompactionPolicy & Pick<CompactionSettings, "modelOverrides">;
      readonly progress: ProgressPolicy;
-@@ -977,6 +981,8 @@
+@@ -1021,6 +1025,8 @@ export interface Harness extends Session {
       * definition cannot take it settles as `orphaned` instead.
       */
      abortTask(id: TaskId, context: Context): Promise<"marked" | "terminal">;
@@ -234,7 +382,7 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
      /**
       * `tx.signal()` in a commit of its own: deliver `value` to task `taskId` under `key`. Enables scheduling, so a host
       * arms its recovery wakeup first, as before `submit()`. Checks nothing about the caller.
-@@ -1150,6 +1156,12 @@
+@@ -1255,6 +1261,12 @@ export interface ToolHooks {
  }
  /** Hooks of the built-in compaction task. */
  export interface CompactionHooks {
@@ -247,118 +395,94 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
      /**
       * After range selection, before summarizing; the first decision wins. `entries` are the active entries the summary
       * replaces, the head marker first, and `messages` their model context, the summarizer's source; `firstKept` is the
-diff --git a/dist/harness/harness.js b/dist/harness/harness.js
---- a/dist/harness/harness.js
-+++ b/dist/harness/harness.js
-@@ -215,6 +215,10 @@
-     abortTask(id, context) {
-         return this.#tasks.abort(id, context);
+diff --git a/dist/images/exif.js b/dist/images/exif.js
+--- a/dist/images/exif.js
++++ b/dist/images/exif.js
+@@ -25,8 +25,18 @@ export function exifOrientation(bytes) {
      }
-+    abortRun(conversationId, id, context) {
-+        const isCurrentRun = async (tx) => (await tx.doc(LiveDoc, conversationId)).run?.taskId === id;
-+        return this.#tasks.abort(id, context, false, isCurrentRun);
+     return 1;
+ }
+-/** Where the TIFF header of a JPEG's APP1 or a WebP's EXIF chunk starts; -1 when there is none. */
++/** Offset of the JPEG, WebP or PNG TIFF header, or -1 when absent. */
+ function tiffStart(bytes) {
++    if (bytes[0] === 0x89 && ascii(bytes, 1, "PNG")) {
++        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++        for (let at = 8; at + 12 <= bytes.length; at += 12 + view.getUint32(at)) {
++            if (ascii(bytes, at + 4, "IEND"))
++                break;
++            if (ascii(bytes, at + 4, "eXIf"))
++                return at + 8;
++        }
++        return -1;
 +    }
-     async signal(taskId, token, key, value, context) {
-         this.#tasks.resume();
-         return this.commitWith((tx) => tx.signal(taskId, token, key, value), context);
-diff --git a/dist/harness/scheduler.js b/dist/harness/scheduler.js
---- a/dist/harness/scheduler.js
-+++ b/dist/harness/scheduler.js
-@@ -403,8 +403,10 @@
-      * `restart` mark, so a task abandoned after a restart that waits for its definition is orphaned; with `keepRestart`,
-      * as for an owner's own cleanup, such a task keeps its mark and waits on.
-      */
--    async abort(id, context, keepRestart = false) {
-+    async abort(id, context, keepRestart = false, isCurrentRun) {
-         const marked = await this.#session.commitWith(async (tx) => {
-+            if (isCurrentRun && !await isCurrentRun(tx))
-+                return { result: "stale" };
-             const current = await tx.task(id);
-             if (current === undefined)
-                 throw new Error(`Task ${id} does not exist`);
-@@ -414,6 +416,8 @@
-             // A restart-marked task has no run invocation; it only waits for its abort.
-             if (keepRestart && current.abortReason === "restart")
-                 return { result: "marked" };
-+            if (isCurrentRun)
-+                await this.#withdrawInputs(tx, current.conversationId);
-             if (invocation === undefined && current.state.status !== "completing") {
-                 await this.#loadScopes(false);
-                 const owns = await this.#region(() => this.#hasOwnedLive(id), this.#reloadScopes);
-diff --git a/dist/harness/scheduler.d.ts b/dist/harness/scheduler.d.ts
---- a/dist/harness/scheduler.d.ts
-+++ b/dist/harness/scheduler.d.ts
-@@ -145,6 +145,7 @@
-      * as for an owner's own cleanup, such a task keeps its mark and waits on.
-      */
-     abort(id: TaskId, context: Context, keepRestart?: boolean): Promise<"marked" | "terminal">;
-+    abort(id: TaskId, context: Context, keepRestart: false, isCurrentRun: (tx: Transaction) => Promise<boolean>): Promise<"marked" | "terminal" | "stale">;
-     waitForTask(id: TaskId, context: Context): Promise<SettledTask<JsonValue>>;
-     /**
-      * Resolve when ordinary traversal from the conversation, or from every ownerless conversation, reaches no live
-diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
---- a/dist/harness/compaction.js
-+++ b/dist/harness/compaction.js
-@@ -1,10 +1,9 @@
- import { calculateContextTokens, estimateMessageTokens } from "@earendil-works/pi-ai/utils/estimate";
--import { isRetryableAssistantError, retryDelayMs } from "@earendil-works/pi-ai/utils/retry";
- import { CompactionEntry } from "../entries.js";
- import { defineTask } from "../tasks.js";
- import { orderToolResults } from "./context.js";
- import { addCompactionStatus, compactionStatus, cutOffCount, cutOffTooOften, failCompactionStatus, LiveDoc, removeCompactionStatus, } from "./live.js";
--import { ensureProviderSessionId } from "./provider.js";
-+import { ensureProviderSessionId, providerAttempt, providerRetryDelay } from "./provider.js";
- import { admitSubmission } from "./submissions.js";
- import { recordUsage } from "./usage.js";
- /** Longest tool result text a serialized summary source keeps. */
-@@ -111,18 +110,26 @@
-             // The context at `tail` is immutable, so this is the range `select` chose.
-             const view = await runtime.context(runtime.conversationId, context, { at: tail });
-             const cut = view.entries.findIndex((entry) => entry.id === firstKept);
-+            let source = summarizedMessages(view, cut);
-+            await runtime.hooks.each("beforeSummarize", async (hook) => {
-+                const replaced = await hook({ messages: source }, runtime, context);
-+                if (replaced !== undefined)
-+                    source = replaced.messages;
-+            });
-             const now = runtime.now();
-             const messages = [
-                 { role: "system", content: SUMMARIZATION_SYSTEM_PROMPT, timestamp: now },
-                 {
-                     role: "user",
--                    content: [{ type: "text", text: summaryPrompt(summarizedMessages(view, cut), task.input.instructions) }],
-+                    content: [{ type: "text", text: summaryPrompt(source, task.input.instructions) }],
-                     timestamp: now,
-                 },
-             ];
-             const { deferred: _deferred, ...forwarded } = streamOptions;
-+            const transport = providerAttempt();
-             const options = {
-                 ...forwarded,
-+                fetch: transport.fetch,
-                 cacheRetention: "none",
-                 maxTokens,
-                 signal: runtime.signal,
-@@ -135,12 +142,10 @@
-             runtime.signal.throwIfAborted();
-             const summary = summaryText(message);
-             const policy = runtime.settings.retry;
--            const retry = message.stopReason === "error" &&
--                isRetryableAssistantError(message) &&
--                policy.enabled &&
--                attempt <= policy.maxRetries;
-+            const delay = providerRetryDelay(policy, attempt, message, transport.retryAfterMs);
-+            const retry = delay !== undefined;
-             const from = runtime.now();
--            const until = retry ? from + retryDelayMs(policy, attempt) : 0;
-+            const until = retry ? from + delay : 0;
-             await runtime.commit(async (tx, current) => {
-                 await recordUsage(tx, runtime.conversationId, "models", `${message.provider}/${message.model}`, message.usage);
-                 const live = await tx.doc(LiveDoc, runtime.conversationId);
+     if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+         for (let offset = 2; offset + 4 <= bytes.length;) {
+             if (bytes[offset] !== 0xff)
+diff --git a/dist/images/pi-images/node.d.ts b/dist/images/pi-images/node.d.ts
+--- a/dist/images/pi-images/node.d.ts
++++ b/dist/images/pi-images/node.d.ts
+@@ -1,3 +1,5 @@
++export { imageDimensions, detectSupportedImageMimeType } from "../../tools/image.js";
++export { exifOrientation } from "../exif.js";
+ import type { ImageProcessor } from "../../tools/image-processor.ts";
+ /**
+  * Where `createNodePiImages` prepares images, and how long it keeps what it holds for them. `worker` (default `true`)
+diff --git a/dist/images/pi-images/node.js b/dist/images/pi-images/node.js
+--- a/dist/images/pi-images/node.js
++++ b/dist/images/pi-images/node.js
+@@ -1,3 +1,5 @@
++export { imageDimensions, detectSupportedImageMimeType } from "../../tools/image.js";
++export { exifOrientation } from "../exif.js";
+ import { threadedImages } from "../thread.js";
+ import { installedPiImages } from "./installed.js";
+ import { DEFAULT_IDLE_MS } from "./processor.js";
+diff --git a/dist/session/transaction.d.ts b/dist/session/transaction.d.ts
+--- a/dist/session/transaction.d.ts
++++ b/dist/session/transaction.d.ts
+@@ -95,6 +95,8 @@ export declare class Transaction implements Tx {
+     entry(id: EntryId): Promise<EntryRecord | undefined>;
+     entry<D extends JsonValue>(token: Entry<D>, id: EntryId): Promise<TypedEntry<D> | undefined>;
+     task(id: TaskId): Promise<AnyTaskRecord | undefined>;
++    waitForPriorCommits(): Promise<void>;
++    notifyQueuedInput(id: SubmissionId, taskId: TaskId, key: string): void;
+     scanConversations(query: ConversationQuery, limit: number, cursor?: Cursor): Promise<import("../types.ts").Page<ConversationRecord, Readonly<Record<string, JsonValue>>>>;
+     scanEntries(query: EntryQuery, limit: number, cursor?: Cursor): Promise<import("../types.ts").Page<EntryRecord, Readonly<Record<string, JsonValue>>>>;
+     latestHeadMarker(conversationId: ConversationId): Promise<(EntryRecord & {
+diff --git a/dist/session/transaction.js b/dist/session/transaction.js
+--- a/dist/session/transaction.js
++++ b/dist/session/transaction.js
+@@ -7,7 +7,7 @@ import { checkIdentity } from "../ids.js";
+ import { deliverSignal, isSettled, SubmissionSettled } from "../signals.js";
+ import { ROOT_CONVERSATION_ID } from "../types.js";
+ import { prepareForkDocumentCopies } from "./forks.js";
+-import { documentKey, incarnationKey, scopeKey, tableKeys } from "./keys.js";
++import { ALL_KEYS, documentKey, incarnationKey, scopeKey, tableKeys } from "./keys.js";
+ /**
+  * Complete record after applying one change. Placement turns a queued input `placed` and a queued write `done`; a
+  * continue is never queued, so never placed. Only a placed input or continue can be answered. A settled record stays.
+@@ -97,6 +97,18 @@ export class Transaction {
+     task(id) {
+         return this.#read("task", () => this.#committedTask(id));
+     }
++    waitForPriorCommits() {
++        return this.#read("waitForPriorCommits", async () => this.#host.touch(ALL_KEYS));
++    }
++    notifyQueuedInput(id, taskId, key) {
++        this.#assertOpen();
++        const input = this.#submissions.get(id);
++        if (input?.status !== "queued" || this.#submissionChanges.some(change => change.id === id))
++            return;
++        if (input.type !== "input" || input.notify !== undefined || this.#tasksById.get(taskId)?.write?.record?.conversationId !== input.conversationId)
++            throw new Error("Expected a new input and delivery task in the same conversation");
++        this.#submissions.set(id, copyJson({ ...input, notify: { taskId, key } }, TABLE_JSON_COPY_OPTIONS));
++    }
+     scanConversations(query, limit, cursor) {
+         return this.#read("scanConversations", () => this.#host.storage.scanConversations(query, limit, cursor, this.#context));
+     }
 diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
 --- a/dist/storage/sqlite/storage.js
 +++ b/dist/storage/sqlite/storage.js
-@@ -410,8 +410,8 @@
+@@ -410,8 +410,8 @@ export class SqliteStorage {
      }
      async document(id, at, _context) {
          this.assertOpen();
@@ -369,7 +493,7 @@ diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
      }
      async scanDocuments(query, limit, cursor, _context) {
          this.assertOpen();
-@@ -468,30 +468,34 @@
+@@ -468,30 +468,34 @@ export class SqliteStorage {
          return row === undefined ? undefined : parseJson(row.record);
      }
      async materializeDocument(executor, id, at) {
@@ -415,75 +539,23 @@ diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
      }
      candidateNextId(writes) {
          let nextId = this.nextId;
-diff --git a/dist/session/transaction.js b/dist/session/transaction.js
---- a/dist/session/transaction.js
-+++ b/dist/session/transaction.js
-@@ -8,5 +8,5 @@
- import { ROOT_CONVERSATION_ID } from "../types.js";
- import { prepareForkDocumentCopies } from "./forks.js";
--import { documentKey, incarnationKey, scopeKey, tableKeys } from "./keys.js";
-+import { ALL_KEYS, documentKey, incarnationKey, scopeKey, tableKeys } from "./keys.js";
- /**
-  * Complete record after applying one change. Placement turns a queued input `placed` and a queued write `done`; a
-@@ -96,4 +96,16 @@
-         return this.#read("task", () => this.#committedTask(id));
-     }
-+    waitForPriorCommits() {
-+        return this.#read("waitForPriorCommits", async () => this.#host.touch(ALL_KEYS));
-+    }
-+    notifyQueuedInput(id, taskId, key) {
-+        this.#assertOpen();
-+        const input = this.#submissions.get(id);
-+        if (input?.status !== "queued" || this.#submissionChanges.some(change => change.id === id))
-+            return;
-+        if (input.type !== "input" || input.notify !== undefined || this.#tasksById.get(taskId)?.write?.record?.conversationId !== input.conversationId)
-+            throw new Error("Expected a new input and delivery task in the same conversation");
-+        this.#submissions.set(id, copyJson({ ...input, notify: { taskId, key } }, TABLE_JSON_COPY_OPTIONS));
-+    }
-     scanConversations(query, limit, cursor) {
-         return this.#read("scanConversations", () => this.#host.storage.scanConversations(query, limit, cursor, this.#context));
-diff --git a/dist/session/transaction.d.ts b/dist/session/transaction.d.ts
---- a/dist/session/transaction.d.ts
-+++ b/dist/session/transaction.d.ts
-@@ -96,4 +96,6 @@
-     entry<D extends JsonValue>(token: Entry<D>, id: EntryId): Promise<TypedEntry<D> | undefined>;
-     task(id: TaskId): Promise<AnyTaskRecord | undefined>;
-+    waitForPriorCommits(): Promise<void>;
-+    notifyQueuedInput(id: SubmissionId, taskId: TaskId, key: string): void;
-     scanConversations(query: ConversationQuery, limit: number, cursor?: Cursor): Promise<import("../types.ts").Page<ConversationRecord, Readonly<Record<string, JsonValue>>>>;
-     scanEntries(query: EntryQuery, limit: number, cursor?: Cursor): Promise<import("../types.ts").Page<EntryRecord, Readonly<Record<string, JsonValue>>>>;
-diff --git a/dist/types.d.ts b/dist/types.d.ts
---- a/dist/types.d.ts
-+++ b/dist/types.d.ts
-@@ -945,4 +945,8 @@
-     entry<D extends JsonValue>(token: Entry<D>, id: EntryId): Promise<TypedEntry<D> | undefined>;
-     task(id: TaskId): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined>;
-+    /** Wait until observers have received all earlier commits, without querying storage. */
-+    waitForPriorCommits(): Promise<void>;
-+    /** Bind a task created after admission to a new input still queued in this commit. */
-+    notifyQueuedInput(id: SubmissionId, taskId: TaskId, key: string): void;
-     scanConversations(query: ConversationQuery, limit: number, cursor?: Cursor): Promise<Page<ConversationRecord, Cursor>>;
-     scanEntries(query: EntryQuery, limit: number, cursor?: Cursor): Promise<Page<EntryRecord, Cursor>>;
-diff --git a/dist/images/pi-images/node.js b/dist/images/pi-images/node.js
---- a/dist/images/pi-images/node.js
-+++ b/dist/images/pi-images/node.js
-@@ -1,2 +1,4 @@
-+export { imageDimensions, detectSupportedImageMimeType } from "../../tools/image.js";
-+export { exifOrientation } from "../exif.js";
- import { threadedImages } from "../thread.js";
- import { installedPiImages } from "./installed.js";
-diff --git a/dist/images/pi-images/node.d.ts b/dist/images/pi-images/node.d.ts
---- a/dist/images/pi-images/node.d.ts
-+++ b/dist/images/pi-images/node.d.ts
-@@ -1,2 +1,4 @@
-+export { imageDimensions, detectSupportedImageMimeType } from "../../tools/image.js";
-+export { exifOrientation } from "../exif.js";
- import type { ImageProcessor } from "../../tools/image-processor.ts";
- /**
+diff --git a/dist/tools/image-processor.js b/dist/tools/image-processor.js
+--- a/dist/tools/image-processor.js
++++ b/dist/tools/image-processor.js
+@@ -27,6 +27,8 @@ export const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif
+  * call with megabytes of arguments overflows the stack.
+  */
+ export function toBase64(bytes) {
++    if (typeof bytes.toBase64 === "function")
++        return bytes.toBase64();
+     const parts = [];
+     for (let i = 0; i < bytes.length; i += 8192) {
+         // `apply` takes any array-like, though its type asks for an array.
 diff --git a/dist/tools/image.js b/dist/tools/image.js
 --- a/dist/tools/image.js
 +++ b/dist/tools/image.js
-@@ -78,9 +78,9 @@
+@@ -77,11 +77,11 @@ function isAnimatedPng(buffer) {
+ export function imageDimensions(bytes, mimeType) {
      switch (mimeType) {
          case "image/png":
 -            return bytes.length < 24 ? undefined : { width: readUint32BE(bytes, 16), height: readUint32BE(bytes, 20) };
@@ -495,70 +567,18 @@ diff --git a/dist/tools/image.js b/dist/tools/image.js
 +            if (bytes.length < 30 && !(bytes.length >= 25 && startsWithAscii(bytes, 12, "VP8L")))
                  return undefined;
              if (startsWithAscii(bytes, 12, "VP8 "))
-diff --git a/dist/images/exif.js b/dist/images/exif.js
---- a/dist/images/exif.js
-+++ b/dist/images/exif.js
-@@ -28,4 +28,14 @@
--/** Where the TIFF header of a JPEG's APP1 or a WebP's EXIF chunk starts; -1 when there is none. */
-+/** Offset of the JPEG, WebP or PNG TIFF header, or -1 when absent. */
- function tiffStart(bytes) {
-+    if (bytes[0] === 0x89 && ascii(bytes, 1, "PNG")) {
-+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-+        for (let at = 8; at + 12 <= bytes.length; at += 12 + view.getUint32(at)) {
-+            if (ascii(bytes, at + 4, "IEND"))
-+                break;
-+            if (ascii(bytes, at + 4, "eXIf"))
-+                return at + 8;
-+        }
-+        return -1;
-+    }
-     if (bytes[0] === 0xff && bytes[1] === 0xd8) {
-         for (let offset = 2; offset + 4 <= bytes.length;) {
-diff --git a/dist/tools/image-processor.js b/dist/tools/image-processor.js
---- a/dist/tools/image-processor.js
-+++ b/dist/tools/image-processor.js
-@@ -28,4 +28,6 @@
-  */
- export function toBase64(bytes) {
-+    if (typeof bytes.toBase64 === "function")
-+        return bytes.toBase64();
-     const parts = [];
-     for (let i = 0; i < bytes.length; i += 8192) {
-diff --git a/dist/harness/provider.js b/dist/harness/provider.js
---- a/dist/harness/provider.js
-+++ b/dist/harness/provider.js
-@@ -1,5 +1,34 @@
-+import { DEFAULT_MAX_AGENT_RETRY_DELAY_MS, isRetryableAssistantError, retryDelayMs } from "@earendil-works/pi-ai/utils/retry";
- import { uuidv7 } from "@earendil-works/pi-ai/utils/uuid";
- import { defineDoc } from "../documents.js";
-+function retryAfterMs(headers) {
-+    const ms = headers.get("retry-after-ms");
-+    if (/^\d+$/.test(ms) && Number(ms) > 0)
-+        return Number(ms);
-+    const value = headers.get("retry-after");
-+    if (/^\d+$/.test(value))
-+        return Number(value) * 1000;
-+    const at = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(value) ? Date.parse(value) : NaN;
-+    return Math.max(0, at - Date.now()) || 0;
-+}
-+// Per attempt, outside the checkpoint. Google GenAI strips failed response headers before onResponse.
-+export function providerAttempt() {
-+    const current = {
-+        retryAfterMs: 0,
-+        async fetch(...args) {
-+            const response = await globalThis.fetch(...args);
-+            current.retryAfterMs = retryAfterMs(response.headers);
-+            return response;
-+        },
-+    };
-+    return current;
-+}
-+export function providerRetryDelay(policy, attempt, message, afterMs = 0) {
-+    if (!policy.enabled || attempt > policy.maxRetries ||
-+        afterMs > (policy.maxAgentDelayMs ?? DEFAULT_MAX_AGENT_RETRY_DELAY_MS) || !isRetryableAssistantError(message))
-+        return undefined;
-+    return Math.max(retryDelayMs(policy, attempt), afterMs);
-+}
- /** Built-in provider state; every fork starts with a fresh identity instead of copying its parent. */
- export const ProviderDoc = defineDoc({
-     kind: "pi.provider",
+                 return { width: readUint16LE(bytes, 26) & 0x3fff, height: readUint16LE(bytes, 28) & 0x3fff };
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -945,6 +945,10 @@ export interface Tx {
+     /** Undefined when the entry is absent or has another kind. */
+     entry<D extends JsonValue>(token: Entry<D>, id: EntryId): Promise<TypedEntry<D> | undefined>;
+     task(id: TaskId): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined>;
++    /** Wait until observers have received all earlier commits, without querying storage. */
++    waitForPriorCommits(): Promise<void>;
++    /** Bind a task created after admission to a new input still queued in this commit. */
++    notifyQueuedInput(id: SubmissionId, taskId: TaskId, key: string): void;
+     scanConversations(query: ConversationQuery, limit: number, cursor?: Cursor): Promise<Page<ConversationRecord, Cursor>>;
+     scanEntries(query: EntryQuery, limit: number, cursor?: Cursor): Promise<Page<EntryRecord, Cursor>>;
+     /** Newest visible entry of the conversation that carries a `head`. */

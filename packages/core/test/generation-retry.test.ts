@@ -77,7 +77,7 @@ it.each([
   ['retry-after', '61'], ['retry-after', new Date(Date.now() + 3600_000).toUTCString()], ['retry-after-ms', '61000']
 ])('fails at once when the provider asks for a longer wait than Pilot allows, with %s %s', async (header, value) => {
   reply = res => fail(res, 429, { [header]: value });
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', hostedSearchEnabled: true });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Try once', 'one');
   await vi.waitFor(async () => expect((await runtime!.get(id)).failureReason).toBe('rate_limit'), { timeout: 4000 });
@@ -95,7 +95,7 @@ it('survives a provider outage of a minute after a tool round, running the tool 
     if (Date.now() < requests[1].at + 60_000) return fail(res, 503);
     answer(res);
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', extensions: [defineExtension({ name: 'test.tools', tools: [tool] })] });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', extensions: [defineExtension({ name: 'test.tools', tools: [tool] })] });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Use the local tool', 'one-input');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('idle'), { timeout: 4000 });
@@ -107,7 +107,7 @@ it('survives a provider outage of a minute after a tool round, running the tool 
 it('waits as long as Retry-After asks', async () => {
   using _retries = skipRetryWaits();
   reply = (res, n) => n === 1 ? fail(res, 429, { 'retry-after': '42' }) : answer(res);
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Later', 'one');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('idle'));
@@ -118,7 +118,7 @@ it('waits as long as Retry-After asks', async () => {
 it('ends the wait for a provider at the run deadline', async () => {
   const clock = manualClock();
   reply = res => fail(res, 503, { 'retry-after': '30' });
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', clock, runTimeoutMs: 60_000 });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', clock, runTimeoutMs: 60_000 });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Later', 'one');
   await vi.waitFor(async () => expect((await runtime!.get(id)).retry).toBeDefined());
@@ -129,7 +129,7 @@ it('ends the wait for a provider at the run deadline', async () => {
 
 it('keeps a retry delay across restart and isolates it from other chats', async () => {
   reply = (res, n) => n > 2 ? answer(res) : fail(res, 503, { 'Retry-After': n === 1 ? '3' : 'invalid' });
-  const options = { dataDir, openaiModel: 'gpt-5-mini' };
+  const options = { dataDir, openaiModel: 'gpt-5.1' };
   runtime = await createRuntime(options);
   const a = await runtime.create();
   await runtime.submit(a.id, 'Later', 'one');
@@ -151,7 +151,7 @@ it('keeps a retry delay across restart and isolates it from other chats', async 
 
 it('sends the current configured model and thinking setting only in the request prompt', async () => {
   reply = (res, n) => answer(res, requests[n - 1].body.model === 'deepseek-flash');
-  const options = { dataDir, openaiModel: 'gpt-5-mini', deepseekModel: 'deepseek-flash' };
+  const options = { dataDir, openaiModel: 'gpt-5.1', deepseekModel: 'deepseek-flash' };
   runtime = await createRuntime(options);
   const { id } = await runtime.create({ thinkingLevel: 'low' });
   for (const turn of ['first', 'second']) {
@@ -159,7 +159,7 @@ it('sends the current configured model and thinking setting only in the request 
     await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('idle'));
   }
   const [first, second] = requests.map(({ body }) => body.input as unknown[]);
-  expect(first[0]).toMatchObject({ role: 'developer', content: expect.stringContaining('openai/gpt-5-mini with thinking set to low') });
+  expect(first[0]).toMatchObject({ role: 'developer', content: expect.stringContaining('openai/gpt-5.1 with thinking set to low') });
   expect(second.slice(0, first.length)).toEqual(first);
   await runtime.configure(id, { model: 'deepseek/deepseek-flash', thinkingLevel: null });
   await runtime.close();
@@ -169,14 +169,14 @@ it('sends the current configured model and thinking setting only in the request 
   expect(requests).toHaveLength(3);
   const messages = requests[2].body.messages as unknown[];
   expect(messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining('deepseek/deepseek-flash with thinking set to Auto') });
-  expect(JSON.stringify(messages)).not.toContain('openai/gpt-5-mini');
+  expect(JSON.stringify(messages)).not.toContain('openai/gpt-5.1');
   expect(JSON.stringify(requests)).not.toContain('offline-test');
   expect(JSON.stringify((await runtime.get(id)).messages)).not.toContain('with thinking set to');
 });
 
 it('uses the instruction below a link and leaves attachment contents out of the title request', async () => {
   reply = (res, n) => answer(res, false, n === 1 ? 'Saved the guide.' : 'Save garden guide to reading list');
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const title = 'https://example.org/garden';
   const { id } = await runtime.create({ title, autoTitle: true });
   await runtime.submit(id, title + '\n\nSave to reading list', 'one', { attachments: [{ name: 'draft.txt', text: 'Private draft' }] });
@@ -188,7 +188,7 @@ it('uses the instruction below a link and leaves attachment contents out of the 
 
 it('titles only the first and fifth successful exchanges, without tools or duplicate requests on replay', async () => {
   reply = (res, n) => answer(res, false, n === 2 ? 'KEEP' : n === 7 ? 'Garden planting schedule' : 'April planting advice');
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', hostedSearchEnabled: true });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true });
   const { id } = await runtime.create({ title: 'Hello', autoTitle: true });
   for (let turn = 1; turn <= 6; turn++) {
     const prompt = 'Planting question ' + turn;
@@ -216,7 +216,7 @@ it('waits for a complete answer to generate the first title', async () => {
     res.end(frames(added, { type: 'response.output_item.done', output_index: 0, item: done },
       { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [done] } }));
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create({ title: 'Hello', autoTitle: true });
   await runtime.submit(id, 'Garden', 'one');
   await vi.waitFor(async () => expect((await runtime!.get(id)).messages.at(-1)?.text).toBe('Partial'));
@@ -229,7 +229,7 @@ it('waits for a complete answer to generate the first title', async () => {
 it('protects even an identical manual rename while a title request is in flight', async () => {
   let titleRequest: ServerResponse;
   reply = (res, n) => { if (n === 2) titleRequest = res; else answer(res); };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create({ title: 'Keep this title', autoTitle: true });
   await runtime.submit(id, 'Plan a garden', 'first');
   await vi.waitFor(() => expect(titleRequest).toBeDefined());
@@ -247,7 +247,7 @@ it('protects even an identical manual rename while a title request is in flight'
 it('skips automatic titles for explicit names and Local echo', async () => {
   reply = res => answer(res);
   const mockResponse = vi.fn(() => fauxAssistantMessage('Local reply'));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', mockResponse });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', mockResponse });
   for (const settings of [{}, { autoTitle: true, model: 'faux/faux-1' }]) {
     const { id } = await runtime.create({ title: 'Original', ...settings });
     await runtime.submit(id, 'Plan a garden', 'first');
@@ -262,7 +262,7 @@ it.each(['before output', 'after text', 'after OpenAI search', 'after DeepSeek s
     const early = stage === 'before output';
     const hosted = stage.endsWith('search');
     const deepseek = stage === 'after DeepSeek search';
-    const model = deepseek ? 'deepseek-flash' : 'gpt-5-mini';
+    const model = deepseek ? 'deepseek-flash' : 'gpt-5.1';
     const options: RuntimeOptions = {
       dataDir, ...(deepseek ? { deepseekModel: model } : { openaiModel: model }),
       hostedSearchEnabled: hosted, agent: { instructions: '' }
@@ -323,7 +323,7 @@ it('publishes the first text early, throttles later text and resumes after Stop'
     stream = res;
     res.write(frames(added, { ...text, delta: '' }, text));
   };
-  const options = { dataDir, openaiModel: 'gpt-5-mini' };
+  const options = { dataDir, openaiModel: 'gpt-5.1' };
   runtime = await createRuntime(options);
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
@@ -351,7 +351,7 @@ it('publishes the first text early, throttles later text and resumes after Stop'
 it('ends its retries when the stream repeatedly ends after empty framing', async () => {
   using _retries = skipRetryWaits();
   reply = res => res.end(frames({ type: 'response.created', response: { id: 'resp_1' } }, added));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('failed'), { timeout: 4000 });
@@ -366,7 +366,7 @@ it('honors a search reported only in the failed response', async () => {
   reply = res => res.end(frames({ type: 'response.failed', response: {
     status: 'failed', error: { code: 'server_error', message: 'upstream stream read error' }, output: [call]
   } }));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', hostedSearchEnabled: true,
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true,
     agent: { instructions: '' } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Search', 'one-input');
@@ -379,7 +379,7 @@ it('honors a search reported only in the failed response', async () => {
 
 it('remembers a text delta even if the provider later clears that text block', async () => {
   reply = res => res.end(frames(added, text, { type: 'response.output_item.done', output_index: 0, item }));
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini' });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1' });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Please answer', 'one-input');
   await vi.waitFor(async () => expect((await runtime!.get(id)).status).toBe('failed'), { timeout: 4000 });
@@ -403,7 +403,7 @@ it('retries unfinished local arguments and the next empty generation, executing 
     if (attempt === 3) return res.destroy();
     answer(res);
   };
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5-mini', extensions: [extension],
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', extensions: [extension],
     agent: { instructions: '' } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Use the local tool', 'one-input');
@@ -421,7 +421,7 @@ it('retries unfinished local arguments and the next empty generation, executing 
 it('resumes a disconnected draft once after a restart and model switch, keeping completed work', async () => {
   const execute = vi.fn(async () => ({ output: [{ type: 'text' as const, text: 'Report queued. Receipt Q-372.' }] }));
   const tool = defineTool({ name: 'queue_report', description: 'Start a report', parameters: obj({}), execute });
-  const options = { dataDir, openaiModel: 'gpt-5-mini', deepseekModel: 'deepseek-flash', hostedSearchEnabled: true,
+  const options = { dataDir, openaiModel: 'gpt-5.1', deepseekModel: 'deepseek-flash', hostedSearchEnabled: true,
     agent: { instructions: '' }, extensions: [defineExtension({ name: 'test.reports', tools: [tool] })] };
   const call = { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: tool.name, arguments: '{}' };
   const draft = 'Opening section\n' + 'Verified dispatch row.\n'.repeat(800) + 'Next check row 843';

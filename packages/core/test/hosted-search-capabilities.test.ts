@@ -8,8 +8,8 @@ import { hostedSearchAdapter } from '../src/hosted-search-capabilities.ts';
 it('tracks the pinned models that need external search so catalog upgrades get reviewed', () => {
   const models = [...openaiProvider().getModels(), ...deepseekProvider().getModels()];
   expect(models.filter(model => !hostedSearchAdapter(model)).map(model => model.id).sort()).toEqual([
-    'deepseek-v4-pro', 'gpt-6-astra-healthcare', 'gpt-6.1-sol-healthcare',
-    'gpt-6.2-astra-healthcare', 'gpt-6.2-sol-healthcare'
+    'deepseek-v4-pro', 'gpt-6-astra-healthcare', 'gpt-6-luna-healthcare', 'gpt-6.1-sol-healthcare',
+    'gpt-6.1-terra-healthcare', 'gpt-6.2-astra-healthcare', 'gpt-6.2-sol-healthcare', 'gpt-6.3-astra-healthcare'
   ]);
 });
 
