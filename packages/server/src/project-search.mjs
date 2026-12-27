@@ -244,11 +244,11 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
       return;
     }
     const { data } = found;
-    if (literal && !named && !data.includes(literal)) return;
     if (data.includes(0)) {
       if (named) add(shown(file) + ': [Binary content omitted.]');
       return;
     }
+    if (literal && !data.includes(literal)) return;
     const { text } = found;
     let count = 0;
     for (let start = 0, number = 1; start < text.length; number++) {
