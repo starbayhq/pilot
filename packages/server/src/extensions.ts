@@ -69,11 +69,18 @@ export async function loadExtensionModules(modules: readonly { name: string; fil
       if (!extension.check(exported)) {
         throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
       }
-      if ((exported.fetch !== undefined && typeof exported.fetch !== 'function')
-          || exported.sections?.some(section => typeof section.render !== 'function')
-          || exported.tools?.some(({ parameters, execute }) => typeof parameters !== 'object'
-            || parameters === null || Array.isArray(parameters) || typeof execute !== 'function')) {
-        throw new Error('Expected tool parameter objects and functions for execute, render and fetch.');
+      if (exported.fetch !== undefined && typeof exported.fetch !== 'function') throw new Error('Expected fetch to be a function.');
+      for (const { key, render } of exported.sections ?? []) {
+        if (typeof render !== 'function') throw new Error(`Expected render for ${key} to be a function.`);
+      }
+      for (const { name, parameters, execute, approval } of exported.tools ?? []) {
+        if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters)) {
+          throw new Error(`Expected parameters for ${name} to be an object.`);
+        }
+        if (typeof execute !== 'function') throw new Error(`Expected execute for ${name} to be a function.`);
+        if (approval?.review !== undefined && typeof approval.review !== 'function') {
+          throw new Error(`Expected approval.review for ${name} to be a function.`);
+        }
       }
       if (!exported.tools && !exported.sections && !exported.fetch) {
         throw new Error('Provide tools, prompt sections or a request handler.');

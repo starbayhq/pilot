@@ -358,23 +358,27 @@ it('rejects unknown module fields and checks callable tool fields while keeping 
   const name = 'example.fields';
   const tool = '{ name: "clock", description: "Clock", parameters: {}, execute() {}, replay: "safe", approval: { scope: "clock" } }';
   const fields = [
-    `tools: [${tool}], extra: true`,
-    `tools: [${tool}], namespace: { name: "tools", description: "Tools", extra: true }`,
-    `tools: [${tool.replace('execute() {}', 'execute: true')}]`,
-    `tools: [${tool.replace('{ scope: "clock" }', 'true')}]`,
-    `tools: [${tool}]`
+    [`tools: [${tool}], extra: true`, '/extra'],
+    [`tools: [${tool}], namespace: { name: "tools", description: "Tools", extra: true }`, '/namespace/extra'],
+    ['fetch: true', 'fetch to be a function'],
+    ['sections: [{ key: "guide", render: true }]', 'render for guide'],
+    [`tools: [${tool.replace('parameters: {}', 'parameters: []')}]`, 'parameters for clock'],
+    [`tools: [${tool.replace('execute() {}', 'execute: true')}]`, 'execute for clock'],
+    [`tools: [${tool.replace('{ scope: "clock" }', 'true')}]`, '/tools/0/approval'],
+    [`tools: [${tool.replace('scope: "clock"', 'scope: "clock", review: true')}]`, 'approval.review for clock'],
+    [`tools: [${tool}]`]
   ];
-  for (const [index, content] of fields.entries()) {
+  for (const [index, [content, error]] of fields.entries()) {
     const file = join(root, `fields-${index}.mjs`);
     await writeFile(file, `export default {name: "${name}", ${content}}`);
     const loaded = loadExtensionModules([{ name, file }], root);
-    if (index === fields.length - 1) {
+    if (!error) {
       await expect(loaded).resolves.toMatchObject([{ tools: [{ replay: 'safe' }] }]);
       // Pilot cannot tell what a module sends, so a chat without web access keeps only one that vouches for itself.
       expect(chatExtensions(await loaded)[0].online).toBe(true);
       expect(chatExtensions([{ name: 'text', sections: [{ key: 'text', render: () => 'Text' }] }])[0].online).toBe(true);
       expect(chatExtensions([{ ...(await loaded)[0], offline: true }])[0]).not.toHaveProperty('online');
-    } else await expect(loaded).rejects.toThrow(/Could not load extension example\.fields/);
+    } else await expect(loaded).rejects.toThrow(error);
   }
 });
 
