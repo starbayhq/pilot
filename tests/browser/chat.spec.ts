@@ -498,6 +498,20 @@ test('runs an extension command from the composer and quick switcher', async ({p
   expect(await (await page.request.get(harness.url + '/api/v1/conversations')).json()).toEqual([]);
 });
 
+test('reports a failed extension search action in the workspace', async ({ page, harness, message }) => {
+  await page.route('**/assets/prompt-starters-*.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `export default { id: 'prompt-starters', async search() {
+      return [{ id: 'task', label: 'Open task', async run() { throw new Error('Task no longer exists.'); } }];
+    } };`
+  }));
+  await openWorkspace(page, harness);
+  await message.press('Control+k');
+  await page.getByRole('combobox').fill('task');
+  await page.getByRole('option', {name:'Open task'}).click();
+  await expect(page.getByRole('alert')).toContainText('Task no longer exists.');
+});
+
 test('disables and re-enables an installed browser extension in Settings', async ({ page, harness, isMobile, message }) => {
   await openWorkspace(page, harness);
   const starter = page.getByRole('button', {name:'Conversation starters', exact:true});

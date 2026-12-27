@@ -138,7 +138,10 @@
   async function launch(item: SwitcherItem) {
     drawer = false;
     await tick();
-    if (stage === 'ready') await item.run();
+    if (stage !== 'ready') return;
+    const owner = active;
+    try { await item.run(); }
+    catch (e) { if (owner === active) report(e); }
   }
 
   function closePanels(changed: boolean) {
