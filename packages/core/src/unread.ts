@@ -284,8 +284,9 @@ export async function markRead(tx: Tx, marks: readonly ReadMark[]) {
 export async function dismissResult(tx: Tx, id: ConversationId) {
   const state = await tx.doc(UnreadResults);
   const item = row(state.chats, id);
-  if (item) {
-    await settle(tx, item);
-    state.chats = [...state.chats.filter(other => other.id !== id), ...(item.run.length ? [{ id, run: [...item.run], ended: [], failed: [] }] : [])];
-  }
+  if (!item) return;
+  await settle(tx, item);
+  const kept = state.chats.filter(other => other.id !== id);
+  if (item.run.length) kept.push({ id, run: [...item.run], ...(item.posted && { posted: [...item.posted] }), ended: [], failed: [] });
+  state.chats = kept;
 }

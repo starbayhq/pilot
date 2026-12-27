@@ -353,7 +353,10 @@ it('tells a new account what waits for approval and what else has come in the la
   await settled(runtime, report);
   await look();
   await look(60_000);
-  await runtime.routines.run(report, (await runtime.routines.create(report, daily)).id);
+  await runtime.routines.run(report, (await runtime.routines.create(report, { ...daily, prompt: 'Deploy' })).id);
+  const request = await requested(runtime, report);
+  for (const archived of [true, false]) await runtime.configureSummary(report, { archived });
+  await runtime.approveWorkspace(report, request.taskId, true, request.park);
   await settled(runtime, report);
   await look();
   await look(60_000);
