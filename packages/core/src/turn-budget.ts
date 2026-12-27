@@ -1,10 +1,11 @@
+import type { Context } from '@earendil-works/chord/context';
 import type { Api, AssistantMessage, Message, Model, TextContent, UserMessage } from '@earendil-works/pi-ai';
 import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
   AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ToolTask, UserEntry, defineExtension, hook, section,
-  type ConversationId, type EntryId, type Cursor, type Harness, type LiveRun, type SubmissionId, type Tx
+  type ConversationId, type EntryId, type Cursor, type Harness, type HookApi, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
 import { Chat, keepSteers, type InteractiveRun } from './chat.ts';
 import { modelFilename } from './attachments.ts';
@@ -96,6 +97,11 @@ function summaryToolResult(message: Message): Message {
   if (!message.isError && output.length <= limit) return message;
   const text = message.isError ? `[${message.toolName} failed]\n${output}` : output;
   return { ...message, content: [{ type: 'text', text: excerpt(text, limit) }] };
+}
+
+async function modelWindow(api: HookApi, ctx: Context) {
+  const { model } = (await api.snapshot(AgentDoc, api.conversationId, ctx)) ?? {};
+  return model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
 }
 
 function summarySource(messages: readonly Message[]) {
@@ -239,12 +245,11 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         if ((await api.snapshot(Chat, api.conversationId, ctx))?.retrySummary === failed.taskId) return;
         // Nothing waits for a background summary yet.
         const waiting = live.compactions?.some(task => task.taskId === api.taskId && task.blocking);
-        return waiting ? { kind: 'summary', summary: historyExcerpt(summarySource(messages)) } : { kind: 'decline' };
+        return waiting ? { kind: 'summary', summary: historyExcerpt(summarySource(messages), await modelWindow(api, ctx)) } : { kind: 'decline' };
       },
       async beforeSummarize({ messages }, api, ctx) {
         const source = summarySource(messages);
-        const { model } = (await api.snapshot(AgentDoc, api.conversationId, ctx)) ?? {};
-        const window = model && api.models.getModel(model.provider, model.modelId)?.contextWindow;
+        const window = await modelWindow(api, ctx);
         // The chat may have grown in a larger window than this model has. Leave room for the instructions and the summary.
         return { messages: window ? shortenHistory(source, Math.max(window / 2, window - 16_384) * 3.5) : source };
       }

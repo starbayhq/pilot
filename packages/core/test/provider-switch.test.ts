@@ -172,10 +172,10 @@ it.each(['chat', 'completed delegate'])('waits for a background summary in the %
   expect(a.state.callCount).toBe(before);
 });
 
-it('summarizes a long chat for a model with a smaller context window', async () => {
+it.each([64_000, 16_384])('summarizes a long chat for a model with a context window of %i tokens', async window => {
   const model = { id: 'shared', maxTokens: 32_000 };
   const a = fauxProvider({ provider: 'alpha', models: [{ ...model, contextWindow: 1_000_000 }] });
-  const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: 64_000 }] });
+  const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: window }] });
   vi.spyOn(api, 'apiProviders').mockResolvedValue([a.provider, b.provider]);
   const summaries: string[] = [];
   const reply: FauxResponseFactory = ({ messages }, options, _state, { contextWindow }) => {
@@ -202,6 +202,7 @@ it('summarizes a long chat for a model with a smaller context window', async () 
   await runtime.configure(id, { model: second, expectedModel: first });
   expect((await send('Continue')).messages.at(-1)?.text).toBe('Done');
   expect(summaries).toHaveLength(1);
+  if (window < 64_000) return;
   // The original request and the newest files keep their full text. The files between them are shortened.
   const lengths = summaries[0].split(/File \d+: /).slice(1).map(text => text.length);
   expect(lengths.map(length => length > 30_000)).toEqual([true, ...Array(5).fill(false), true, true, true]);

@@ -48,8 +48,8 @@ export function shortenHistory(messages: readonly Message[], limit: number): Mes
 }
 
 const labels = { user: 'User', assistant: 'Assistant', toolResult: 'Tool result', system: 'System' };
-/** A summary without a model, about as long as the longest one that Pi asks a model for. */
-export function historyExcerpt(messages: readonly Message[]) {
+/** A summary without a model, about as long as the longest one that Pi asks a model for, and about an eighth of `window` tokens at most. */
+export function historyExcerpt(messages: readonly Message[], window = 90_000) {
   return ['Excerpts of the earlier messages. No model summarized them. Read files again and check the current state before you rely on details.',
-    ...shortenHistory(messages, 45_000).map(message => `${labels[message.role]}: ${visibleText(message)}`)].join('\n\n');
+    ...shortenHistory(messages, Math.min(45_000, window / 2)).map(message => `${labels[message.role]}: ${visibleText(message)}`)].join('\n\n');
 }

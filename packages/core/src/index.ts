@@ -486,8 +486,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     settings: {
       steeringMode: 'all', afterFailedRun: 'withdraw',
       // Go can summarize during an active turn. Avoid sending a separate request after the reply.
-      compaction: { modelOverrides: Object.fromEntries(providers.models.getModels('opencode-go')
-        .map(model => ['opencode-go/' + model.id, { backgroundTokens: 0 }])) },
+      // Pi's default sizes do not fit a small window: the chat would stay too long after every summary.
+      compaction: { modelOverrides: Object.fromEntries(providers.models.getModels()
+        .filter(model => model.provider === 'opencode-go' || model.contextWindow < 64_000)
+        .map(({ provider, id, contextWindow }) => [`${provider}/${id}`, { backgroundTokens: 0,
+          ...(contextWindow < 64_000 && { reserveTokens: contextWindow / 4, keepRecentTokens: contextWindow / 4 }) }])) },
       extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
       retry: {
         // 0.5 to 32 seconds, about a minute in all, so a short provider outage does not end a long run.
