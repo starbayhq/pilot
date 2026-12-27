@@ -12,7 +12,7 @@
 </script>
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import MessageActions from './MessageActions.svelte';
 
@@ -21,6 +21,7 @@
   let dialog: HTMLDialogElement;
   let token = $state('');
   let error = $state('');
+  let failedCancel = $state<string>();
   let busy = $state(false);
   let timer: ReturnType<typeof setTimeout>;
   let generation = 0;
@@ -40,8 +41,9 @@
       if (action === 'start') next = await api('telegram/connection', 'POST', { token });
       else if (action === 'disconnect') next = await api('telegram/connection', 'DELETE');
       else {
-        if (action === 'cancel' && attempt) await api('telegram/attempts/' + attempt.id, 'DELETE');
-        next = await api('telegram');
+        const signal = controlTimeout();
+        if (action === 'cancel' && attempt) await api('telegram/attempts/' + attempt.id, 'DELETE', undefined, signal);
+        next = await api('telegram', 'GET', undefined, signal);
       }
       if (version !== generation) return;
       runtime.telegram = next;
@@ -58,7 +60,11 @@
   }
   async function dismiss() {
     if (busy) return;
-    if (attempt) await update('cancel');
+    const id = attempt?.id;
+    if (id && id !== failedCancel) {
+      await update('cancel');
+      if (error) { failedCancel = id; return; }
+    }
     dialog.close();
   }
   onMount(() => {
@@ -121,7 +127,9 @@
   {:else if !error}
     <p role="status">Loading…</p>
   {/if}
-  {#if error && !setup}<p class="error" role="alert">{error}</p>{/if}
+  {#if attempt && failedCancel === attempt.id}
+    <p class="error" role="alert">Pilot couldn’t confirm cancellation. The link may still work. Close again to leave anyway.</p>
+  {:else if error && !setup}<p class="error" role="alert">{error}</p>{/if}
 </dialog>
 
 <style>

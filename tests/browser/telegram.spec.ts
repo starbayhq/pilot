@@ -46,7 +46,8 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await dialog.getByLabel('Bot token').fill('not a token');
       await dialog.getByRole('button', { name: 'Continue' }).click();
       await expect(dialog.getByRole('alert')).toContainText('not a bot token');
-      await dialog.getByRole('button', { name: 'Close Telegram dialog' }).click();
+      const close = dialog.getByRole('button', { name: 'Close Telegram dialog' });
+      await close.click();
       await page.getByRole('button', { name: 'No, thanks' }).click();
       await page.reload();
       await expect(page.getByRole('button', { name: 'Stop response', exact: true })).toBeVisible();
@@ -57,10 +58,16 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       if (await page.getByRole('button', { name: 'Open navigation' }).isVisible()) await page.getByRole('button', { name: 'Open navigation' }).click();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-      await settings.getByRole('button', { name: 'Set up Telegram' }).click();
+      const setup = settings.getByRole('button', { name: 'Set up Telegram' });
+      await setup.click();
       await dialog.getByLabel('Bot token').fill('Use this token to access the HTTP API:\n' + token);
       await dialog.getByRole('button', { name: 'Continue' }).click();
       const open = dialog.getByRole('link', { name: 'Open @my_pilot_bot' });
+      await page.route('**/telegram/attempts/*', route => route.abort());
+      await close.click();
+      await expect(dialog.getByRole('alert')).toContainText('Close again');
+      await close.click();
+      await setup.click();
       telegram.press((await open.getAttribute('href'))!);
       await expect(dialog.getByRole('status')).toContainText('Connected to @owner');
       await dialog.getByRole('button', { name: 'Done' }).click();
