@@ -1,6 +1,7 @@
 <script module lang="ts">
   import createDOMPurify, { type Config } from 'dompurify';
-  import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
+  import { Hooks, Marked, type MarkedToken, type Token, type Tokens } from 'marked';
+  import { markdownEmphasisLimit } from '@starbayhq/pilot-core/contracts';
   import { paths } from './Icon.svelte';
   const parser = new Marked({ breaks: true, renderer: {
     checkbox: ({ checked }) => checked ? '☑ ' : '☐ ',
@@ -243,6 +244,12 @@
     return bars;
   }
 
+  function lex(source: string) {
+    const hooks = new Hooks();
+    hooks.emStrongMask = markdownEmphasisLimit();
+    return parser.lexer(source, { ...parser.defaults, hooks });
+  }
+
   function needsFullRender(source: string, tokens: ReturnType<typeof parser.lexer>) {
     if (Object.keys(tokens.links).length) return true;
     if (!source.includes('<')) return false;
@@ -323,7 +330,7 @@
     // Marked normalizes carriage returns, so its raw offsets would no longer match.
     let source = append ? text.slice(settledLength) : text;
     requiresFullRender = (append && requiresFullRender) || source.includes('\r');
-    const tokens = requiresFullRender ? undefined : parser.lexer(source);
+    const tokens = requiresFullRender ? undefined : lex(source);
     // Definitions and raw HTML can change output outside the newly lexed blocks.
     if (tokens) requiresFullRender = needsFullRender(source, tokens);
 
@@ -375,7 +382,7 @@
       tail = renderMarkdown(tokens.slice(count), bars, nextBars);
       settledLength += end;
     } else {
-      tail = renderMarkdown(tokens && source === text ? tokens : parser.lexer(text), bars, nextBars);
+      tail = renderMarkdown(tokens && source === text ? tokens : lex(text), bars, nextBars);
       settledLength = 0;
     }
 

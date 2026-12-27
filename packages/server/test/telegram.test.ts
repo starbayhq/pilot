@@ -264,4 +264,6 @@ it('formats a reply without letting it load a picture, show a button or open ano
     '<pre>', '<code class="language-&quot;&gt;&lt;img/src=x&gt;">', '</code>', '</pre>', '<code>']));
   expect(telegramHtml('[report](./today.pdf) [](https://a.example)')).toBe('<p>report (./today.pdf) <a href="https://a.example">https://a.example</a></p>\n');
   expect(telegramHtml('>'.repeat(30_000))).toBeUndefined();
+  expect(telegramHtml('*a_'.repeat(1000))).toBeUndefined();
+  expect(telegramHtml('```\n' + 'a_b_'.repeat(3000) + '\n```')).toContain('<pre><code>');
 });
