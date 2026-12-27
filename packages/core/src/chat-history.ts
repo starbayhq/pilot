@@ -60,8 +60,9 @@ function saved(entry?: EntryRecord) {
 const output = (value: object) => ({ output: [{ type: 'text' as const, text: JSON.stringify({ note, ...value }) }] });
 
 async function search(api: ToolExecutionApi, ctx: Context, query: string, before = Infinity) {
-  const needle = query.trim().toLowerCase();
-  if (needle.length < 2) throw new Error('Search for at least two characters.');
+  query = query.trim();
+  if (query.length < 2) throw new Error('Search for at least two characters.');
+  const needle = new RegExp(RegExp.escape(query), 'iu');
   const { conversationId } = api;
   const marker = await api.commit(tx => tx.latestHeadMarker(conversationId), ctx);
   // Everything from the head on is still in the model's context.
@@ -74,7 +75,7 @@ async function search(api: ToolExecutionApi, ctx: Context, query: string, before
   for await (const entries of pages) {
     for (const entry of entries) {
       const found = saved(entry);
-      const at = found ? found.text.toLowerCase().indexOf(needle) : -1;
+      const at = found?.text.search(needle) ?? -1;
       if (found && at >= 0) {
         const offset = Math.max(0, at - excerptBefore);
         matches.push({ ...found.source, offset, text: found.text.slice(offset, offset + excerptLength).toWellFormed() });

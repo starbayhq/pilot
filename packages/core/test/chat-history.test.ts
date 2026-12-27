@@ -119,7 +119,7 @@ it('finds a fact that the summary dropped, and offers the tool only from the sum
 });
 
 it('reads a long result in parts, continues a search past its limit and stays inside its chat', async () => {
-  const log = 'x'.repeat(7999) + '🚀' + 'one line of the log\n'.repeat(500) + 'needle at the end';
+  const log = 'İ'.repeat(7999) + '🚀' + 'one line of the log\n'.repeat(500) + 'needle at the end';
   const chat = await openChat({ extensions: [defineExtension({ name: 'test.build', tools: [defineTool({
     name: 'build', description: 'Build.', parameters: obj({}), replay: 'safe',
     async execute() { return { output: [{ type: 'text', text: log }] }; }
