@@ -207,9 +207,14 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
   };
 }
 
-export function mountTelegram(api: Hono, telegram: Telegram, session: (c: Context) => AbortSignal) {
+export function mountTelegram(api: Hono, telegram: Telegram, session: (c: Context) => AbortSignal, confirm?: (c: Context) => void) {
   api.get('/telegram', c => c.json(telegram.status(session(c))));
-  api.post('/telegram/connection', async c => c.json(await telegram.start(session(c), (await body(c, botToken)).token), 202));
+  api.post('/telegram/connection', async c => {
+    const { token } = await body(c, botToken);
+    const owner = session(c);
+    if (confirm && !telegram.status(owner).managed) confirm(c);
+    return c.json(await telegram.start(owner, token), 202);
+  });
   api.delete('/telegram/connection', async c => c.json(await telegram.disconnect(session(c))));
   api.delete('/telegram/attempts/:id', async c => {
     await telegram.cancel(session(c), c.req.param('id'));

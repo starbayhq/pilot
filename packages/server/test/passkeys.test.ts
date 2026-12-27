@@ -7,6 +7,7 @@ import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { openPasskeyStore, type PasskeyStore } from '../src/passkey-store.ts';
+import { createTelegram, type Telegram } from '../src/telegram-connection.ts';
 
 vi.mock('@simplewebauthn/server', async importOriginal => ({
   ...await importOriginal<typeof import('@simplewebauthn/server')>(),
@@ -31,10 +32,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function setup() {
+async function setup(telegram?: Telegram) {
   runtime = await createRuntime({ dataDir: dir });
   store = await openPasskeyStore(dir, origin);
-  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store });
+  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
   const post = (path: string, data: unknown, cookie = '', from = origin) => app.request(origin + '/api/v1' + path, {
     method: 'POST', body: JSON.stringify(data),
@@ -123,8 +124,7 @@ it('checks base64url and forwards only declared registration fields', async () =
   expect(verifyRegistrationResponse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ response: input }));
 });
 
-it('binds sign-in to a signed, expiring cookie and consumes successful challenges once, even with a zero counter', async () => {
-  const { post } = await setup();
+function mockAssertion() {
   const id = 'YQ';
   store!.add({ name: 'Primary', id, publicKey: new Uint8Array([1]), counter: 0 });
   const response = { ...registration(id), response: { clientDataJSON: 'YQ', authenticatorData: 'YQ', signature: 'YQ',
@@ -133,6 +133,12 @@ it('binds sign-in to a signed, expiring cookie and consumes successful challenge
     verified: true, authenticationInfo: { credentialID: id, newCounter: 0, credentialDeviceType: 'singleDevice',
       credentialBackedUp: false, userVerified: true, origin, rpID: store!.rpID }
   });
+  return response;
+}
+
+it('binds sign-in to a signed, expiring cookie and consumes successful challenges once, even with a zero counter', async () => {
+  const { post } = await setup();
+  const response = mockAssertion();
   const begin = async () => {
     const options = await post('/session/passkey/options', {});
     return { cookie: options.headers.get('set-cookie')!.split(';')[0], challenge: (await options.json()).challenge };
@@ -146,4 +152,22 @@ it('binds sign-in to a signed, expiring cookie and consumes successful challenge
   expect(verifyAuthenticationResponse).toHaveBeenCalledWith(expect.objectContaining({ expectedChallenge: first.challenge }));
   vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 121_000);
   expect((await verify(second.cookie)).status).toBe(403);
+});
+
+it('requires a fresh passkey confirmation for each Telegram connection', async () => {
+  const telegram = createTelegram(undefined, () => origin, new AbortController().signal);
+  const start = vi.spyOn(telegram, 'start').mockResolvedValue({ connected: false });
+  const { post } = await setup(telegram);
+  const assertion = mockAssertion();
+  const cookie = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[0];
+  const login = await post('/session/passkey/options', {});
+  const session = cookie(await post('/session/passkey/verify', assertion, cookie(login)));
+  const connect = (cookies: string) => post('/telegram/connection', { token: 'bot' }, cookies);
+  expect((await connect(session)).status).toBe(403);
+  const options = await post('/passkeys/change/options', { telegram: true }, session);
+  const verified = await post('/passkeys/change/verify', assertion, session + '; ' + cookie(options));
+  const confirmed = session + '; ' + cookie(verified);
+  expect((await connect(confirmed)).status).toBe(202);
+  expect((await connect(confirmed)).status).toBe(403);
+  expect(start).toHaveBeenCalledOnce();
 });

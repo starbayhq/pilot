@@ -121,8 +121,8 @@ export function createApp(options: {
   routes.get('/healthz', c => c.json({ ok: true }));
   routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
-  if (passkeys) mountPasskeys(api, passkeys, auth, session, cookieOptions);
-  else {
+  const confirmTelegram = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
+  if (!passkeys) {
     api.get('/access', c => c.json({ mode: 'token' }));
     api.post('/session', async c => {
       const { token } = await body(c, loginToken);
@@ -139,7 +139,7 @@ export function createApp(options: {
   });
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
   mountProviderLogin(api, login, session);
-  if (telegram) mountTelegram(api, telegram, session);
+  if (telegram) mountTelegram(api, telegram, session, confirmTelegram);
   api.post('/uploads', async c => {
     const info = await uploads.save(c.req.header('X-Filename'), c.req.header('Content-Type'), Buffer.from(await c.req.arrayBuffer()));
     return c.json(info, 201);

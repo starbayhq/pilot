@@ -17,8 +17,8 @@ const maxVerifications = 8;
 const id = str({ format: 'base64url', minLength: 1, maxLength: 4096 });
 const name = boundedText(1, 80, true);
 const enroll = compileRequest(obj({ code: str({ pattern: '^[\\w-]{43}$' }), name }));
-const changeFields = union([obj({ name }), obj({ remove: id })]);
-const changeKey = compileRequest(changeFields);
+const changeFields = union([obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) })]);
+const changeRequest = compileRequest(changeFields);
 const encoded = str({ format: 'base64url', minLength: 1 });
 const credential = {
   id, rawId: id, type: lit('public-key'), clientExtensionResults: obj({}, { open: true })
@@ -43,6 +43,7 @@ type Purpose =
   | { kind: 'sign-in' }
   | { kind: 'enroll'; grant: Grant; name: string }
   | { kind: 'change'; owner: AbortSignal; change: Static<typeof changeFields> }
+  | { kind: 'telegram'; owner: AbortSignal; confirmedKey: string }
   | { kind: 'add'; owner: AbortSignal; confirmedKey: string; name: string };
 type Flow = Purpose & { challenge: string; expires: number; epoch: number };
 
@@ -83,7 +84,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     if (flow.epoch !== epoch || flow.expires <= Date.now()) expired();
     if ('owner' in flow && flow.owner !== session(c)) expired();
     if (flow.kind === 'enroll' && flow.grant !== activeGrant()) expired();
-    if (flow.kind === 'add' && !store.get(flow.confirmedKey)) expired();
+    if ('confirmedKey' in flow && !store.get(flow.confirmedKey)) expired();
   }
 
   function take(c: Context) {
@@ -184,7 +185,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
   });
   api.get('/passkeys', c => c.json(store.list()));
   api.post('/passkeys/change/options', async c => {
-    const fields = await body(c, changeKey);
+    const fields = await body(c, changeRequest);
     const change = 'name' in fields ? { name: fields.name.trim() } : fields;
     const owner = session(c);
     if ('remove' in change) checkRemoval(change.remove);
@@ -197,6 +198,10 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     const flow = take(c);
     if (flow.kind !== 'change') expired();
     const confirmedKey = await verifyAssertion(c, flow, response);
+    if ('telegram' in flow.change) {
+      begin(c, { kind: 'telegram', owner: flow.owner, confirmedKey }, flow.challenge);
+      return c.json({ ok: true });
+    }
     if ('remove' in flow.change) {
       check(c, flow);
       if (!store.get(confirmedKey)) rejected();
@@ -249,4 +254,8 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     if (!store.get(id)) throw new HTTPException(404, { message: 'Passkey not found.' });
     if (store.count() <= 1) throw new HTTPException(409, { message: 'Add a backup passkey before removing this one.' });
   }
+
+  return function confirmTelegram(c: Context) {
+    if (take(c).kind !== 'telegram') expired();
+  };
 }
