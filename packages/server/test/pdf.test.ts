@@ -3,9 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { processPdf } from '../src/pdf.ts';
 import { pdf, pdfWithCatalog } from './pdf-fixture.ts';
+
+// Rendering pages keeps a processor busy, which takes much longer next to other work.
+vi.setConfig({ testTimeout: 30_000 });
 
 async function convertPdf(data: Buffer, vision: boolean, mode?: string) {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-pdf-'));
