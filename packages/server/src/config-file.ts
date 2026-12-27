@@ -19,7 +19,8 @@ export async function readConfigFile(filename = process.env.PILOT_CONFIG): Promi
   try {
     source = await readFile(path, 'utf8');
   } catch (error) {
-    if (filename !== undefined || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if (filename !== undefined) throw new Error(`Pilot could not find ${path}. Check the path in PILOT_CONFIG.`);
   }
   try {
     return { path, parsed: parse(source) };
