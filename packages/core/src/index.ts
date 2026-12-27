@@ -810,10 +810,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function waitingApprovals(tx: Tx): Promise<WaitingApproval[]> {
     const found: WaitingApproval[] = [];
     for (const { chat, conversation, task } of await waitingCalls(tx)) {
-      const slot = (await tx.doc(LiveDoc, conversation)).tools?.find(slot => slot.taskId === task);
-      const request = slot && approvalRequest(await tx.doc(Chat, conversation), slot);
-      if (request) found.push({ chat, key: 'approval:' + task + '#' + request.park, since: approvalDetails(slot.details)?.requestedAt ?? 0,
-        tool: slot.name, ...(request.workspaceName && { workspace: request.workspaceName }) });
+      const slot = (await tx.doc(LiveDoc, conversation)).tools?.find(slot => slot.taskId === task && slot.status === 'sleeping');
+      const request = slot && approvalDetails(slot.details);
+      if (!request) continue;
+      const pin = request.external ? undefined : executionWorkspace(await tx.doc(Chat, conversation));
+      found.push({ chat, key: 'approval:' + task + '#' + request.park, since: request.requestedAt ?? 0,
+        tool: slot.name, ...(pin?.location && { workspace: workspaceName(pin.location, pin.project) }) });
     }
     return found;
   }
