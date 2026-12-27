@@ -59,6 +59,7 @@ export async function start(file?: ConfigFile) {
   let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
+  let token: string | undefined;
   let draining: Promise<void> | undefined;
   let findMissing: (() => Promise<void>) | undefined;
   const diagnosticsEnabled = config.enabledExtensions.includes(systemDiagnosticsExtension.name);
@@ -105,14 +106,17 @@ export async function start(file?: ConfigFile) {
         findMissing = () => awaitMcpServers(missing, extension => runtime?.installExtension(tag(extension)), shutdown.signal);
         extensions.push(...found);
       }
+      // Unfinished and overdue work starts after this function. What can stop the start has to do so before.
+      if (config.authMode === 'passkey') passkeys = await openPasskeyStore(data, config.origin, recovery);
+      else token = await loadAccessToken(data);
+      const port = createServer().listen(config.port, config.host);
+      await once(port, 'listening');
+      port.close();
       return { agent, extensions, workspaceApproval: project.workspaceApproval };
     });
     void findMissing?.();
     const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
-    if (config.authMode === 'passkey') {
-      passkeys = await openPasskeyStore(data, config.origin, recovery);
-      app = createApp({ ...options, passkeys });
-    } else app = createApp({ ...options, token: await loadAccessToken(data) });
+    app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');
     server.listen(config.port, config.host);

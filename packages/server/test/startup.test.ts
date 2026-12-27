@@ -19,6 +19,7 @@ vi.mock('node:fs/promises', async importOriginal => ({
 vi.mock('@starbayhq/pilot-core', async importOriginal => ({ ...await importOriginal<typeof import('@starbayhq/pilot-core')>(), createRuntime }));
 vi.mock('../src/config.ts', () => ({ loadConfig }));
 vi.mock('../src/auth.ts', () => ({ loadAccessToken: async () => 'test-token' }));
+vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async () => ({ extensions: [] }) }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 afterEach(() => {
@@ -69,6 +70,19 @@ it.each([
     await closed.promise;
     await running;
   }
+});
+
+it('finds a taken port before unfinished or overdue work starts', async () => {
+  vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
+  vi.spyOn(process, 'umask').mockReturnValue(0o077);
+  const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', new Error('address in use'))); return server; } });
+  createServer.mockReturnValue(server);
+  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], extensionModules: [], mcpServers: [], authMode: 'token' });
+  const work = vi.fn();
+  createRuntime.mockImplementation(async (_options, load) => { await load(); work(); });
+  const { start } = await import('../src/host.ts');
+  await expect(start()).rejects.toThrow('address in use');
+  expect(work).not.toHaveBeenCalled();
 });
 
 it('lets running work finish before it closes the store, and ends a stop that hangs before systemd does', async () => {
