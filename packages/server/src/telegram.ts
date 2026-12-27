@@ -275,13 +275,13 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
         const { message_id, media_group_id: group, text = message.caption ?? '' } = message;
         // Each picture of an album is a message.
         if (group && group === album) return;
-        album = group;
         let file = attached(message, signal);
         if (group) file = unreadable('Send one photo or file per message. Pilot does not see albums.');
         else if (!file && otherKinds.some(kind => kind in message)) file = unreadable('Pilot reads text, photos and PDFs here, up to 10 MB each.');
         if (!file && !text.trim()) return;
         // An inline bot writes the text that the owner sends "via" it.
         await receive(message_id, message.forward_origin || message.via_bot ? forwardedText(text, !!file) : text, file);
+        album = group;
       }, signal, offset, () => void setMenu(true, signal));
       if (refused) console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: refused }));
       return refused;

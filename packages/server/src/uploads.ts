@@ -112,8 +112,9 @@ export function createUploads(dataDir: string) {
     const bytes = await load();
     try { return await prepare([(await save(encodeURIComponent(name.toWellFormed()), type, bytes)).id], vision); }
     catch (error) {
-      // A full disk can have space again at the next try. A broken file stays broken.
-      throw error instanceof RuntimeError || (error as NodeJS.ErrnoException).syscall ? error : new RuntimeError(400, 'Pilot could not read this file.');
+      // A full disk can have space again at the next try. Later messages must not wait for anything else.
+      throw error instanceof RuntimeError || ['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException).code!) ? error
+        : new RuntimeError(400, 'Pilot could not read this file.');
     }
   };
   return { save, metadata, original, prepare, receive };
