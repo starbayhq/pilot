@@ -224,7 +224,9 @@ Sign-out, expiry, and eviction end the session and signal its open watches to cl
 
 Use a passkey-capable browser at the configured HTTPS origin or at localhost. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/lib/Access.svelte" />
 
-Passkey setup starts with a code from `data/passkeys/setup-code`, using the default data directory. The browser asks the host for a challenge, then asks an authenticator, such as your device’s passkey manager, to create a credential. The browser sends the result back so Pilot can verify it and save the public key. This exchange is a <Term id="passkey-ceremony">passkey ceremony</Term>. On a later sign-in, the authenticator uses the existing key to sign a new challenge. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/web/src/lib/Access.svelte" />
+Setup starts with a code from `data/passkeys/setup-code` by default. The browser asks the host for a challenge, then asks an authenticator, such as your device’s passkey manager, to create a credential. Pilot verifies the result and saves the public key. This exchange is a <Term id="passkey-ceremony">passkey ceremony</Term>. On a later sign-in, the authenticator uses the existing key to sign a new challenge. <Source file="packages/server/src/passkey-store.ts" /> <Source file="packages/web/src/lib/Access.svelte" />
+
+If the connection drops during setup or recovery, Pilot may have saved the key and used the code. The browser checks again. If it offers **Sign in with a passkey**, try the new key. If you lose the connection while adding or removing a key in Settings, check the refreshed list before trying again. <Source file="packages/web/src/lib/Access.svelte" /> <Source file="packages/web/src/lib/Passkeys.svelte" />
 
 <Callout type="gotcha" title="The hostname belongs to the passkeys">
 The configured origin’s hostname is the WebAuthn relying-party ID, the site identity for the credential. Pilot refuses to open a store with enrolled keys under a different hostname. <Source file="packages/server/src/passkey-store.ts" />
