@@ -59,8 +59,9 @@
         <form onsubmit={unlock}>
           <p>Enter the access token from your Pilot server.</p>
           <label for="token">Access token</label>
-          <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false" {@attach input => input.focus()} />
-          {#if error}<p class="error" role="alert">{error}</p>{/if}
+          <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false"
+            aria-describedby={error ? 'token-error' : undefined} {@attach input => input.focus()} />
+          {#if error}<p class="error" id="token-error" role="alert">{error}</p>{/if}
           <button class="primary" disabled={busy || !token.trim()}>{busy ? 'Opening…' : 'Open workspace'} <span aria-hidden="true">→</span></button>
           <div class="token-help">Find <code>access-token</code> in your server’s data directory.</div>
         </form>

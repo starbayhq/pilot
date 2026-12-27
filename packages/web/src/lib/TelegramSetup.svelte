@@ -111,9 +111,10 @@
         <strong>Paste its token</strong>
         <p id="telegram-help">BotFather answers with a token. You can paste the whole message.</p>
         <form onsubmit={event => { event.preventDefault(); void update('start'); }}>
-          {#if request.error || attempt?.error}<p class="error" role="alert">{request.error || attempt?.error}</p>{/if}
+          {const error = $derived(request.error || attempt?.error)}
+          {#if error}<p class="error" id="telegram-error" role="alert">{error}</p>{/if}
           <label for="telegram-token">Bot token</label>
-          <input id="telegram-token" type="password" bind:value={token} aria-describedby="telegram-help"
+          <input id="telegram-token" type="password" bind:value={token} aria-describedby={error ? 'telegram-error telegram-help' : 'telegram-help'}
             autocomplete="off" spellcheck="false" disabled={request.busy} required />
           <button class="primary" disabled={request.busy || !token.trim()}>{request.busy ? 'Checking…' : 'Continue'}</button>
         </form>

@@ -47,6 +47,7 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await dialog.getByLabel('Bot token').fill('not a token');
       await dialog.getByRole('button', { name: 'Continue' }).click();
       await expect(dialog.getByRole('alert')).toContainText('not a bot token');
+      await expect(dialog.getByLabel('Bot token')).toHaveAccessibleDescription(/not a bot token/);
       const close = dialog.getByRole('button', { name: 'Close Telegram dialog' });
       await close.click();
       await page.getByRole('button', { name: 'No, thanks' }).click();

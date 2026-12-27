@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
+import { questionAnswerLimit } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace, send } from './actions.ts';
 
@@ -49,7 +50,10 @@ test('asks above the composer, revisits choices and sends once without losing a 
     await expect(first).toBeChecked();
     await button('Next').click();
     await expect(button('Send answer')).toBeDisabled();
+    await answer.fill('x'.repeat(questionAnswerLimit + 1));
+    await expect(answer).toHaveAccessibleDescription(/Keep your answer within/);
     await answer.fill('Product team');
+    await expect(answer).toHaveAccessibleDescription('');
     if (isMobile) {
       await answer.press('Enter');
       await expect(answer).toHaveValue('Product team' + '\n');

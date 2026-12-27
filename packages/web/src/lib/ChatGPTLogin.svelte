@@ -134,9 +134,9 @@
           <form onsubmit={(event) => { event.preventDefault(); finish(callback); }}>
             <label for="oauth-return">Return link</label>
             <input id="oauth-return" type="password" bind:value={callback} onpaste={pasteReturnLink} oninput={() => callbackError = ''}
-              placeholder="Paste the address here" aria-describedby="oauth-help" aria-invalid={!!callbackError}
+              placeholder="Paste the address here" aria-describedby={callbackError ? 'oauth-error oauth-help' : 'oauth-help'} aria-invalid={!!callbackError}
               autocomplete="off" spellcheck="false" disabled={request.busy} required />
-            {#if callbackError}<p class="error" role="alert">{callbackError}</p>{/if}
+            {#if callbackError}<p class="error" id="oauth-error" role="alert">{callbackError}</p>{/if}
             {#if callback.trim()}
               <button disabled={request.busy}>{request.busy ? 'Connecting…' : 'Finish connecting'}</button>
             {:else if typeof navigator.clipboard?.readText === 'function'}

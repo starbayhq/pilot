@@ -108,14 +108,14 @@
           {/if}
           {#if !current.options.length || draft.pick === current.options.length}
             <textarea rows="1" dir="auto" aria-label="Your answer" placeholder="Write an answer…" aria-invalid={tooLong}
-              bind:this={field} bind:value={draft.text} onkeydown={keys}
+              aria-describedby={tooLong ? group + '-limit' : undefined} bind:this={field} bind:value={draft.text} onkeydown={keys}
               onpaste={event => guard?.reject(event)} ondrop={event => guard?.reject(event)}></textarea>
             <PromptGuard bind:this={guard}/>
           {/if}
         </fieldset>
       </div>
     {/key}
-    {#if tooLong}<p class="error" role="alert">Keep your answer within {questionAnswerLimit.toLocaleString()} characters.</p>{/if}
+    {#if tooLong}<p class="error" id={group + '-limit'} role="alert">Keep your answer within {questionAnswerLimit.toLocaleString()} characters.</p>{/if}
     <div class="actions">
       <button type="button" onclick={skip} title="Hide questions without sending">{questions.length > 1 ? 'Skip all' : 'Skip'}</button>
       {#if index}<button type="button" {disabled} onclick={() => show(index - 1)}>Back</button>{/if}
