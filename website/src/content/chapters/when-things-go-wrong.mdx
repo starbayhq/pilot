@@ -76,7 +76,7 @@ You press Send and an alert appears above the composer. A few minutes later, in 
     ]} />
 </Figure>
 
-Start with Send. The browser asks the <Term id="host">host</Term> to accept your input. A refusal comes back on that request, with a status such as `409` and a message such as “This conversation is already running.” If the connection drops, the browser may have no status at all. Your message may still have arrived even if the tab says “Could not reach Pilot.” <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/core/src/index.ts" />
+Press Send and the browser asks the <Term id="host">host</Term> to accept your input. A refusal has a status and a message, for example `409` and “This conversation is already running.” Your message may still have arrived if the tab says “Could not reach Pilot.” <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/core/src/index.ts" />
 
 Once the host accepts your input, the outcome comes through the conversation snapshot, the current view the server sends to the tab. Read the alert above the composer for the run error and what to do next, or the status line for **Response stopped**. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
@@ -90,7 +90,7 @@ A failed tool result belongs to the transcript. Open the activity row and read t
 
 “The tool did not stop in time.” means a tool was still busy 10 seconds after Stop or the time limit. The reply ended without it, but its work may go on, so check the result yourself. <Source file="packages/core/src/index.ts" />
 
-If a saved chat’s <Term id="workspace-location">location</Term> is disabled or unavailable, the composer says “Restore access in Settings or switch workspaces beside the chat title.” You can still read and send messages. To work elsewhere, [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) in the idle chat. For a new chat, the browser blocks Send until your choice is available. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
+If a saved chat’s <Term id="workspace-location">location</Term> is disabled or unavailable, the composer says “Restore the project or its access in Settings, or switch workspaces beside the chat title.” You can still read and send messages, or [switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) while the chat is idle. A new chat needs an available choice before you can send. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
 Open **Settings → Workspace** and re-enable the original location if it was turned off. For **This machine**, that gives approved commands the service user’s access. If an enabled location shows **Unavailable**, fix the cause and use **Retry connection**. The chat regains access if the project identity still matches. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
@@ -121,7 +121,9 @@ Retry Send to settle delivery of your input. Use **Resume response** or **Try ag
 
 `submission_conflict` can mean a changed model, web access that is on again, an answered question or a cancelled correction. Review the chat before trying again. `workspace_revision_conflict` means the <Term id="workspace-revision">workspace revision</Term> changed. `routine_revision_conflict` means you need to reopen the routine. Creating a routine also checks the model, workspace and web access you saw. <Source file="packages/core/src/chat.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
-In an existing chat, a 409 on a fresh attempt normally clears its request ID and keeps the draft. On an unchanged retry of an unconfirmed send, only `workspace_revision_conflict` and `submission_conflict` clear that ID. A busy chat can still accept the original request later. The browser waits 30 seconds for a text send, and another 20 seconds per image or PDF. Uploads get 30 seconds plus a second per 40 KiB in the batch. <Source file="packages/web/src/lib/message-delivery.ts" />
+In an existing chat, a 409 on a fresh attempt normally clears its request ID and keeps the draft. On an unchanged retry of an unconfirmed send, only `workspace_revision_conflict` and `submission_conflict` clear that ID. A busy chat can still accept the original request later. <Source file="packages/web/src/lib/message-delivery.ts" />
+
+Each text send or form answer gets eight seconds per try. An upload gets 30 seconds plus a second per 40 KiB in the batch. Sending the message then gets 30 seconds plus 20 per image or PDF. <Source file="packages/web/src/lib/message-delivery.ts" />
 
 For the errors attached to each operation, see [The HTTP API at a glance](/handbook/http-api/). A ChatGPT sign-in can also fail after the host accepted the request. `loginFailure()` chooses one of six fixed messages. A sign-in attempt expires after ten minutes. If only the code expired, try the saved connection again. If the account doesn’t match, choose a different account. For a busy port 1455, finish the other sign-in first. <Source file="packages/server/src/provider-login.ts" />
 
@@ -131,7 +133,7 @@ A tool result that says “Exa rate limit reached (HTTP 429). Try again later.�
 
 ## Retry delivery or continue the reply
 
-The browser repeats an unanswered send for about 45 seconds. If you see “Delivery is unconfirmed”, check the chat, or recent chats after a first Send. Retry with the same text and files to recover the original receipt. Confirmed uploads stay attached even if you cancel the rest. <Source file="packages/web/src/lib/message-delivery.ts" />
+The browser retries an unanswered send for about 45 seconds, starting over when uploads finish. If you see “Delivery is unconfirmed”, check the chat, or recent chats after a first Send. Retry with the same text and files to recover the original receipt. Confirmed uploads stay attached even if you cancel the rest. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 An unchanged retry in a saved chat keeps the request ID, model, workspace revision, time zone and the reply you were steering. If another tab switched models, look for “Confirm the model for this draft.” Check the name before you accept. If the model is unavailable, use **Choose a model**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/message-delivery.ts" />
 
@@ -162,7 +164,9 @@ A routine that cannot start says why in its chat and appears as **Failed** under
 
 Once a run settles, Pilot maps Pi’s failure to `status` and `error`. For a model error, `modelFailure()` turns the provider’s diagnostic into a fixed category. The browser shows its explanation and what to do next. The raw diagnostic stays out of the snapshot. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/view.ts" />
 
-For example, `chatgpt_reconnect` asks you to reconnect ChatGPT in Settings after a rejected refresh credential. With `chatgpt_refresh` you can try again first. A rejection of saved reasoning data appears as `conversation_state`. A failed [routine](/handbook/routines/) keeps its own `lastRun.failureReason` even after a later message in that chat succeeds. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+An expired Gemini key gives `authentication`. Check the key when you see “The provider rejected the credentials.” A stream that breaks off after partial text can give “The request was interrupted. Try again.” <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/status-text.ts" />
+
+For `chatgpt_reconnect`, reconnect ChatGPT in Settings. With `chatgpt_refresh` you can try again first. Rejected reasoning data gives `conversation_state`. A failed [routine](/handbook/routines/) keeps its `lastRun.failureReason` even if a later message succeeds. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 ```ts title="packages/core/src/view.ts" source
 const failure = live.run ? undefined : live.runFailure;
@@ -201,11 +205,13 @@ After interruption, `followUpInput()` can include the last 16,384 UTF-16 code un
 
 ## Read the host log when the tab has gone quiet
 
-Look in the terminal that started Pilot or the service log. A successful start prints the JSON event `ready`, with `version`, `origin` and the workspace `url`. It includes `accessTokenFile` in token mode or `passkeyCodeFile` if the host issued a code at startup. These fields give paths to the private files. The launcher prints a startup error and sets exit code 1 if startup fails. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/host.ts" />
+Look in the terminal or service log for `ready`. It gives the `version`, `origin` and workspace `url`. In token mode, `accessTokenFile` gives the token’s path. If Pilot issues a code, `passkeyCodeFile` gives its path. If startup fails, the launcher prints the error and exits with code 1. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/host.ts" />
+
+For a missing config file, check the path in `PILOT_CONFIG`. If Pilot can’t create its data directory, check the parent folder’s permissions or change `storage.data_dir`. If the port is busy, stop the other service or change `server.port`. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/server/src/host.ts" />
 
 If startup rejects `runtime.api_models`, check the provider name, the model ID and the server’s API key. [Configuration, annotated](/handbook/configuration/) lists the variables. <Source file="packages/core/src/api-models.ts" />
 
-If an enabled location fails its startup check, `loadWorkspaceLocations()` logs `Workspace <id> unavailable: <reason>`. The host can reach `ready` while the location stays enabled and its tools are unavailable. Use **Retry connection** for a failed probe shown as **Unavailable**. Changes to the destination in TOML take effect after a restart. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/host.ts" />
+Pilot can reach `ready` even if a location fails its startup check. Look for `Workspace <id> unavailable: <reason>` in the log and use **Retry connection** in Settings. If you change the destination in TOML, restart Pilot. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/host.ts" />
 
 <DeepDive title="How to read Docker, Telegram and task errors">
 

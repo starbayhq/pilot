@@ -57,7 +57,7 @@ export const deadlineFlow = {
     { from: 'core', to: 'timer', label: 'Rearm', title: 'Schedule a check at the extended deadline', body: 'Core arms a new timer for the time remaining until the extended deadline.' },
     { from: 'timer', to: 'core', kind: 'event', label: 'Timer fires again', title: 'Check again at 9:21:30 AM', body: 'The reply is still unfinished. Core has already used the one finishing window.' },
     { from: 'core', to: 'store', kind: 'store', label: 'Mark time limit', title: 'Record why the run is ending', body: 'Core sets the `timeLimit` marker in the chat before aborting.' },
-    { from: 'core', to: 'pi', label: 'conv.abort()', title: 'End the work', body: 'Pi aborts the run. Core waits for that outside the queue, so a slow tool holds up no other chat. A settled snapshot with an aborted run failure reports `failed` with “time limit reached.”' }
+    { from: 'core', to: 'pi', label: 'conv.abort()', title: 'End the work', body: 'Pi aborts the run. Core waits for that outside the queue, so a slow tool holds up no other chat. After the timeout, the snapshot reports `failed` with the error `time limit reached`.' }
   ]
 };
 
