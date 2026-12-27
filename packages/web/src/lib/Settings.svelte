@@ -31,7 +31,8 @@
   let { provider, telegram } = $derived(runtime);
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
-  let sections = $derived(tabs.filter(tab => tab !== 'Skills' || extensions.host?.includes('pilot.skills')));
+  // Without the server's list, keep the tab. It can hold unsaved text.
+  let sections = $derived(tabs.filter(tab => tab !== 'Skills' || (extensions.host?.includes('pilot.skills') ?? true)));
   let active: Section = $derived(initialSection);
   let visited = $state<Partial<Record<Section, true>>>({});
   let dirty = $state(false);
