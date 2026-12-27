@@ -406,7 +406,7 @@ test('keeps unlabeled citations visible after sanitizing links', async ({ page }
 });
 
 test('shows the plain text of a reply that cannot be formatted', async ({ page }) => {
-  const text = '>'.repeat(3000) + ' deep';
+  const text = '[' + '*a_'.repeat(9000) + '](x y z) ' + '*a_'.repeat(466);
   await page.evaluate(text => {
     window.markdownFixture.update('An **earlier** part.');
     window.markdownFixture.update(text);

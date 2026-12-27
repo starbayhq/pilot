@@ -1,7 +1,6 @@
 <script module lang="ts">
   import createDOMPurify, { type Config } from 'dompurify';
-  import { Hooks, Marked, type MarkedToken, type Token, type Tokens } from 'marked';
-  import { markdownEmphasisLimit } from '@starbayhq/pilot-core/contracts';
+  import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
   import { paths } from './Icon.svelte';
   const parser = new Marked({ breaks: true, renderer: {
     checkbox: ({ checked }) => checked ? '☑ ' : '☐ ',
@@ -12,10 +11,10 @@
   // Markdown would drop the backslashes around \( \) and \[ \] and format the math inside. Keep the LaTeX source.
   // \[text\](url) is an escaped link. The limit bounds the search in a reply full of openings.
   const math = /^(?:\\\([\s\S]{1,2000}?\\\)|\\\[[\s\S]{1,2000}?\\\](?![([]))/;
-  parser.use({ extensions: [{ name: 'math', level: 'inline', tokenizer(source) {
+  function tokenizeMath(source: string) {
     const raw = source[0] === '\\' && math.exec(source)?.[0];
     if (raw) return { type: 'text', raw, text: raw };
-  } }] });
+  }
   // Cache the allowlist on a private instance. Passing it to sanitize also selects
   // the DocumentFragment overload, even though setConfig fixes the policy at runtime.
   const purifier = createDOMPurify();
@@ -245,9 +244,16 @@
   }
 
   function lex(source: string) {
-    const hooks = new Hooks();
-    hooks.emStrongMask = markdownEmphasisLimit();
-    return parser.lexer(source, { ...parser.defaults, hooks });
+    const deadline = performance.now() + 1000;
+    function check(): undefined {
+      if (performance.now() >= deadline) throw new RangeError('Markdown formatting timed out.');
+    }
+    // Check between tokens, including nested blocks, and after the last token.
+    const tokens = parser.lexer(source, { ...parser.defaults, extensions: {
+      block: [check], inline: [check, tokenizeMath], renderers: {}, childTokens: {}
+    } });
+    check();
+    return tokens;
   }
 
   function needsFullRender(source: string, tokens: ReturnType<typeof parser.lexer>) {
@@ -312,7 +318,7 @@
     if (!plain) {
       try { return render(); }
       catch (error) {
-        // Deep nesting can exhaust the stack. A reply must never take the chat down with it.
+        // Keep streaming as plain text without retrying a slow or deeply nested reply.
         console.error('Could not format a message', error);
         plain = true;
       }

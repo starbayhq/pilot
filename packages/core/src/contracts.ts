@@ -114,17 +114,6 @@ export function sameRoutineCondition(a?: RoutineCondition, b?: RoutineCondition)
   return a?.kind === b?.kind && a?.name === b?.name && (a?.scope ?? 'system') === (b?.scope ?? 'system');
 }
 
-// Marked can spend quadratic time pairing emphasis marks in each inline block.
-// Count them after masking, so code, list bullets and separate table cells stay cheap.
-export function markdownEmphasisLimit() {
-  let work = 0;
-  return (source: string) => {
-    work += (source.match(/[*_~]/g)?.length ?? 0) ** 2;
-    if (work > 1_000_000) throw new RangeError('Too many Markdown emphasis marks.');
-    return source;
-  };
-}
-
 // The text limit, transcript search and clipboard include only inline files.
 export function formatMessageText(text: string, attachments: readonly (string | { name: string; text?: string })[] = []) {
   for (const file of attachments) {
