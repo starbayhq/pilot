@@ -1,6 +1,6 @@
 # Using Pilot
 
-The first start is in the [README](../README.md#try-it). This guide covers the workspace itself.
+The first start is in the [README](../README.md#try-it). This guide covers the workspace itself. Your browser needs to be at least Safari 17.4, Firefox 125 or Chrome 117.
 
 [Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [Project access](#project-access) · [Skills](#skills) · [Instructions and tools](#instructions-and-tools)
 
