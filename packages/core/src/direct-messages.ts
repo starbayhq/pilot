@@ -17,8 +17,8 @@ export const Received = defineDocFamily<{ received?: true }, null>({
   kind: 'pilot.direct-message', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });
-/** The chat that /new started last, kept with the first one. */
-export const CurrentChat = defineDoc<{ id?: ConversationId }>({
+/** The chat that /new started last and the message that asked for it, kept with the first chat. */
+export const CurrentChat = defineDoc<{ id?: ConversationId; messageId?: number }>({
   kind: 'pilot.direct-chat', scope: 'conversation', history: 'latest', fork: 'initial', version: 1, initial: () => ({}), checkpointWhen: () => true
 });
 export const directTitle = 'Telegram';
@@ -38,15 +38,10 @@ export function createDirectMessages(sender?: DirectMessenger) {
     });
   return {
     extension: defineExtension({ name: 'pilot.direct-messages', tasks: [Reply.task] }),
-    async receive(home: Home, conv: Conversation, { destination, messageId }: Incoming, admit: Admit, former?: { id: ConversationId; title: string }) {
+    async receive(home: Home, conv: Conversation, { destination, messageId }: Incoming, admit: Admit) {
       return conv.commit(async tx => {
         const receipt = await tx.doc(Received, home, String(messageId), null);
         if (receipt.received) return;
-        if (former) {
-          (await tx.doc(CurrentChat, home)).id = conv.id;
-          const chat = await tx.doc(Chat, former.id);
-          if (chat.title === directTitle) chat.title = former.title;
-        }
         const chat = await tx.doc(Chat, conv.id);
         if (chat.archived) {
           await closeResult(tx, conv.id); // What ended in the archive stays dealt with.

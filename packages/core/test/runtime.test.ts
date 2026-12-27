@@ -178,7 +178,8 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const sent = () => send.mock.calls.map(([{ messageId, text }]) => [messageId, text]);
   const task = Promise.withResolvers<void>();
-  const options = { agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro',
+  const { options: workspaces, local } = switchingFixture();
+  const options = { ...workspaces, agent: { model: 'faux/faux-1', instructions: '' }, deepseekModel: 'deepseek-v4-pro',
     directMessenger: { destination: 'telegram:dm:123:321', send }, mockResponse: async (ctx: TranscriptContext) => {
     const text = inputText(lastMessage(ctx));
     if (text === 'Long task') await task.promise;
@@ -188,15 +189,17 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   onTestFinished(() => { vi.unstubAllEnvs(); });
   let runtime = await open(options);
   await runtime.receiveDirectMessage(1, '', undefined, true);
-  await vi.waitFor(() => expect(sent()).toEqual([[1, 'This is a new chat.']]));
+  await vi.waitFor(() => expect(sent()).toEqual([[1, 'This is a new chat. Earlier ones stay in Pilot.']]));
   const [first] = await runtime.list();
+  await runtime.configure(first.id, { location: 'local', project: 'Garden', workspaceRevision: 0 });
   await runtime.configure(first.id, { offline: true });
+  await runtime.configure(first.id, { yolo: true });
   await runtime.receiveDirectMessage(2, 'Long task');
-  await runtime.receiveDirectMessage(3, 'Second topic', undefined, true);
+  await Promise.all([3, 3].map(id => runtime.receiveDirectMessage(id, 'Second topic', undefined, true)));
   await vi.waitFor(() => expect(sent().slice(1)).toEqual([[3, 'Re: Second topic']]));
   task.resolve();
   await vi.waitFor(() => expect(sent().slice(2)).toEqual([[2, 'Re: Long task']]));
-  // Pilot stops after it made the next chat and before it saved the message.
+  // Pilot stops after it started the chat and before it saved the message.
   await expect(runtime.receiveDirectMessage(4, 'Third topic', async () => { throw new Error('stopped'); }, true)).rejects.toThrow('stopped');
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
@@ -207,15 +210,21 @@ it('moves Telegram to a new chat with the same settings, once across restarts, w
   await runtime.receiveDirectMessage(5, 'More');
   await vi.waitFor(() => expect(sent().slice(4)).toEqual([[5, 'Re: More']]));
   const third = (await runtime.list()).find(chat => chat.title === 'Telegram')!;
-  expect((await runtime.get(third.id)).messages.map(message => message.text)).toEqual(['Third topic', 'Re: Third topic', 'More', 'Re: More']);
-  const settings = { model: 'deepseek/deepseek-v4-pro', thinkingLevel: 'high' as const };
-  await runtime.configure(third.id, settings);
+  const settings = { location: 'local', project: 'Garden', offline: true };
+  const state = await runtime.get(third.id);
+  expect(state).toMatchObject({ ...settings, yolo: true });
+  expect(state.messages.map(message => message.text)).toEqual(['Third topic', 'Re: Third topic', 'More', 'Re: More']);
+  const selection = { model: 'deepseek/deepseek-v4-pro', thinkingLevel: 'high' as const };
+  await runtime.configure(third.id, selection);
+  // Another project that takes the name is not the one this bot worked in.
+  local.projects[0].scope = 'replacement';
   await runtime.receiveDirectMessage(6, '', undefined, true);
-  await vi.waitFor(() => expect(sent().slice(5)).toEqual([[6, 'This is a new chat. The earlier one stays in Pilot.']]));
+  await vi.waitFor(() => expect(sent().slice(5)).toEqual([[6, 'This is a new chat. Earlier ones stay in Pilot.']]));
   const chats = await runtime.list();
   expect(chats.map(chat => chat.title).sort()).toEqual(['Telegram', 'Telegram · Long task', 'Telegram · Second topic', 'Telegram · Third topic']);
   const latest = await runtime.get(chats.find(chat => chat.title === 'Telegram')!.id);
-  expect(latest).toMatchObject({ ...settings, offline: true, messages: [] });
+  expect(latest).toMatchObject({ ...settings, ...selection, workspaceUnavailable: true, messages: [] });
+  expect(latest.yolo).toBeUndefined();
 });
 
 it('counts a Pi input committed just ahead of a Telegram message', async () => {
@@ -301,7 +310,7 @@ it.each(['is offline', 'cannot open its project'])('answers the first DM when th
   const { options, local } = switchingFixture();
   const { locations } = options.workspaceApproval;
   const offline = problem === 'is offline';
-  const opening = vi.spyOn(local, 'openProject').mockRejectedValue(new Error('Connection lost.'));
+  vi.spyOn(local, 'openProject').mockRejectedValue(new Error('Connection lost.'));
   const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
   const start = (down: boolean) => open({ ...options, dataDir: roots[0], mockResponse: undefined,
     directMessenger: { destination: 'telegram:dm:123:321', send },
@@ -317,19 +326,7 @@ it.each(['is offline', 'cannot open its project'])('answers the first DM when th
   await runtime.receiveDirectMessage(2, 'Again');
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
   // It follows the web access of chats without a workspace, not that of the project it could not open.
-  const [chat] = await runtime.list();
-  expect(chat).toMatchObject({ title: 'Telegram', location: 'none', offline: true });
-  if (!offline) return;
-  // The same goes for a new chat after one in a workspace that is gone.
-  opening.mockRestore();
-  await runtime.configure(chat.id, { location: 'local' });
-  await runtime.close();
-  runtime = await start(true);
-  await runtime.receiveDirectMessage(3, 'Something else', undefined, true);
-  await vi.waitFor(() => expect(send.mock.calls[2]?.[0]).toEqual({ messageId: 3, text: 'Local echo: Something else' }));
-  expect((await runtime.list()).map(({ title, location, offline }) => ({ title, location, offline }))).toEqual(expect.arrayContaining([
-    { title: 'Telegram', location: 'none', offline: true }, { title: 'Telegram · Hello', location: 'local', offline: true }
-  ]));
+  expect(await runtime.list()).toMatchObject([{ title: 'Telegram', location: 'none', offline: true }]);
 });
 
 it('opens a fresh conversation after the Telegram owner changes and never sends the former owner’s pending answer there', async () => {

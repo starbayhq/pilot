@@ -1640,17 +1640,30 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }
   let dmChat: { destination: string; conv: Promise<Conversation> } | undefined;
-  /** A new chat with the settings of this one. A chat that nobody has used yet is new already. */
-  async function nextDirectChat(conv: Conversation, requestId: string) {
-    const meta = (await harness.snapshot(Chat, conv.id, context))!, agent = (await harness.snapshot(AgentDoc, conv.id, context))!;
+  async function currentDirectChat(home: Conversation) {
+    const id = (await harness.snapshot(CurrentChat, home.id, context))?.id;
+    return id === undefined ? home : (await harness.conversation(id, context))!;
+  }
+  /** Moves the bot to a new chat like this one, unless this one is still unused or came from the same message. */
+  async function nextDirectChat(home: Conversation, conv: Conversation, messageId: number) {
     const { items } = await conv.entries({ order: 'ascending' }, 20, undefined, context);
-    const question = messages(items).find(message => message.role === 'user');
-    if (!question && !(await harness.snapshot(LiveDoc, conv.id, context))?.run) return { conv };
-    const settings = { title: directTitle, model: selectedModel(agent) || undefined, thinkingLevel: agent.thinkingLevel ?? null, offline: meta.offline };
-    const next = await createConversation({ ...settings, location: meta.location, project: meta.project }, requestId)
-      .catch(() => createConversation(settings, requestId, true));
-    const text = question?.text.replace(/\s+/g, ' ').trim().slice(0, 60).toWellFormed();
-    return { conv: next, former: { id: conv.id, title: directTitle + ' · ' + (text || 'earlier chat') } };
+    const question = messages(items).find(message => message.role === 'user')?.text.replace(/\s+/g, ' ').trim().slice(0, 60).toWellFormed();
+    await harness.commit(async tx => {
+      const meta = await tx.doc(Chat, conv.id), agent = await tx.doc(AgentDoc, conv.id), current = await tx.doc(CurrentChat, home.id);
+      if (!meta.deadline || current.messageId === messageId) return;
+      const { location, project, timezone, yoloScope } = meta;
+      // Whatever new chats in this workspace go without, this one does too.
+      const offline = meta.offline || startsOffline(location, project);
+      const yolo = locations?.settings().defaultYolo && workspaceStatus(meta).yolo;
+      const changes = settings({ model: selectedModel(agent) || undefined, thinkingLevel: agent.thinkingLevel ?? null }, boundWorkspace(meta), location, offline);
+      const { id } = await tx.createConversation({ ownership: { kind: 'ownerless' } });
+      await configure(tx, id, changes);
+      Object.assign(await tx.doc(Chat, id), workspacePin(meta), { title: directTitle, createdAt: Date.now() },
+        timezone && { timezone }, offline && { offline }, yolo && { yoloScope });
+      if (meta.title === directTitle) meta.title += ' · ' + (question || 'earlier chat');
+      Object.assign(current, { id, messageId });
+    }, context);
+    return currentDirectChat(home);
   }
   return {
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, goUsage: providers.goUsage,
@@ -1674,16 +1687,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const home = await dmChat.conv;
       // Telegram can deliver a message again after a restart.
       if ((await harness.snapshot(Received, home.id, String(messageId), context))?.received) return;
-      const current = (await harness.snapshot(CurrentChat, home.id, context))?.id;
-      let chat: Awaited<ReturnType<typeof nextDirectChat>> = { conv: current === undefined ? home : (await harness.conversation(current, context))! };
+      let conv = await currentDirectChat(home);
       let chosen: string | undefined;
       let files: readonly PreparedAttachment[] | undefined;
       let refusal: RuntimeError | undefined;
-      // Opening a project or reading a file can take a while, so other chats do not wait for it. The owner hears why one is refused.
+      // Reading a file can take a while, so other chats do not wait for it. The owner hears why one is refused.
       try {
-        if (fresh) chat = await nextDirectChat(chat.conv, destination + ':' + messageId);
+        if (fresh) conv = await nextDirectChat(home, conv, messageId);
         if (prepare) {
-          const agent = (await harness.snapshot(AgentDoc, chat.conv.id, context))!;
+          const agent = (await harness.snapshot(AgentDoc, conv.id, context))!;
           chosen = selectedModel(agent);
           files = await prepare(submissionModel(agent).input.includes('image'));
         }
@@ -1691,20 +1703,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (!(error instanceof RuntimeError)) throw error;
         refusal = error;
       }
-      const { conv, former } = chat;
       await exclusive(async () => {
         checkOpen();
         // The owner can disconnect the bot in the meantime.
         if (options.directMessenger?.destination !== destination) return;
         const id = await direct.receive(home.id, conv, { destination, messageId }, async tx => {
           if (refusal) throw refusal;
-          if (!files && !text.trim()) return { notice: 'This is a new chat.' + (former ? ' The earlier one stays in Pilot.' : '') };
+          if (!files && !text.trim()) return { notice: 'This is a new chat. Earlier ones stay in Pilot.' };
           const { agent, place } = await admission(tx, conv);
           if (!files) return { submission: await place({ content: text }) };
           selectedModel(agent, chosen);
           const { prompt, attachments } = attachmentMessage(text, files.map(file => file.id), files);
           return { submission: await place({ content: prompt, entry: { kind: AttachmentMessage.kind, data: { text, attachments } } }) };
-        }, former);
+        });
         if (id) await checkRunDeadline(conv.id);
       });
     },

@@ -166,7 +166,7 @@ export async function commandAnswer(text: string, activity: () => Promise<Conver
 
 /** The question behind /new, which can be empty, or nothing for another message. */
 export function newChat(text: string) {
-  const command = /^\/new(?:@\w+)?(?:\s+|$)/i.exec(text)?.[0];
+  const command = /^\s*\/new(?:@\w+)?(?:\s+|$)/i.exec(text)?.[0];
   if (command) return text.slice(command.length);
 }
 

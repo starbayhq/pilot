@@ -216,7 +216,7 @@ it('answers commands without the model, and works on when Telegram refuses the m
   write(5, { id: 456 }, '/status');
   write(6, { id: 321 }, '/var/log is full. Why?');
   write(7, { id: 321 }, '/new');
-  write(8, { id: 321 }, '/new@my_pilot_bot What is due?');
+  write(8, { id: 321 }, ' /new@my_pilot_bot What is due?');
   write(9, { id: 321 }, '/news');
   await vi.waitFor(() => expect(sent).toHaveLength(5));
   expect(receive.mock.calls).toEqual([
