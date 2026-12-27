@@ -281,6 +281,8 @@ Use the address where you open Logbook yourself, also when both run on one machi
 
 With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: the passage becomes a new entry in Logbook's logs, with a link back to the chat, and does not go through the model. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent [asks before it changes your notes](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
 
+Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
+
 The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
 
 Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add` and restart Pilot.

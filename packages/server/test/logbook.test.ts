@@ -9,6 +9,7 @@ import { logbookNotes, tagNewNotes } from '../src/logbook.ts';
 
 type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
 let server: Server, url: string, written: Call[];
+let failedLookup: string | undefined;
 let answer: { isError?: boolean; text: string } | undefined; // to a write. Without one, the connection breaks after it
 
 /** Searches and reads what was written like Logbook, where the first entry is one.md. */
@@ -28,6 +29,7 @@ function look({ name, arguments: { query, paths, line } }: Call) {
 
 beforeEach(async () => {
   written = [];
+  failedLookup = undefined;
   answer = { text: 'Saved Logs/2026-12-23-160100.md, version 35af894786.' };
   server = createServer(async (req, res) => {
     const { id, method, params } = await json(req) as { id?: number; method: string; params: Call };
@@ -39,6 +41,7 @@ beforeEach(async () => {
     }
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'logbook', version: '1' } }
+      : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
       : looks ? { content: [{ type: 'text', text: look(params) }] } : { ...answer, content: [{ type: 'text', text: answer?.text }] };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   }).listen(0, '127.0.0.1');
@@ -73,7 +76,7 @@ it('saves a passage once as a new entry, with links in both directions', async (
   } }]);
 });
 
-it('finds what was saved when the answer was lost', async () => {
+it.each(['search', 'read'])('finds what was saved after a lost answer and a failed %s', async tool => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const passage = { id: 'one', body: 'It said "go".', source };
   const saved = { status: 201, data: { url: url + '/note/Logs/two.md' } };
@@ -83,6 +86,9 @@ it('finds what was saved when the answer was lost', async () => {
   expect((await save(passage)).status).toBe(502);
   expect(warn).toHaveBeenCalledOnce();
   expect(written).toHaveLength(2);
+  failedLookup = tool;
+  expect(await save(passage)).toMatchObject({ status: 502, data: { error: expect.stringContaining('Access denied.') } });
+  failedLookup = undefined;
   expect(await save(passage)).toEqual(saved);
   // The same passage, selected again after Pilot has restarted.
   save = connect();

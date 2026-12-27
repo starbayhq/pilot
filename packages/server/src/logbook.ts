@@ -39,18 +39,21 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
 
   async function call(tool: string, args: Record<string, unknown>) {
     const { isError, content } = await callMcpTool(server, tool, args);
-    return { isError, answer: content.find(part => part.type === 'text')?.text ?? '' };
+    const answer = content.find(part => part.type === 'text')?.text ?? '';
+    if (isError) throw new SaveError((tool === 'write' ? 'Logbook did not save this. '
+      : 'Could not check for an existing note. Check that Pilot’s key can search and read Logbook, then try again. ') + answer);
+    return answer;
   }
 
   /** Finds the note that has exactly this text, among those with the same link back. */
   async function find(text: string, link: string) {
-    const { answer } = await call('search', { query: `"${link}"`, limit: 50, lines: 1 });
+    const answer = await call('search', { query: `"${link}"`, limit: 50, lines: 1 });
     const paths = Array.from(answer.matchAll(/^(.+) {2}\([\d-]+ [\d:]+(?:, pinned)?\)$/gm), match => match[1]!);
     if (!paths.length) return;
     // With the last line of a note, Logbook tells its version, which starts like the hash of its text.
     const notes = await call('read', { paths, line: text.split('\n').length - 1 });
     const version = createHash('sha256').update(text).digest('hex').slice(0, 10);
-    return Array.from(notes.answer.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
+    return Array.from(notes.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
   }
 
   async function save(body: string, chat: URL, title: string) {
@@ -61,8 +64,7 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
     let note = await find(text, link);
     if (!note) {
       // Without a path, Logbook makes a new entry in its logs.
-      const { isError, answer } = await call('write', { text });
-      if (isError) throw new SaveError('Logbook did not save this. ' + answer);
+      const answer = await call('write', { text });
       note = /^Saved (.+), version \w+\.$/.exec(answer)?.[1];
     }
     return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
