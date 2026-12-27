@@ -234,7 +234,7 @@
         if (expanded) expandedDelegates.delete(conversationId);
         else expandedDelegates.add(conversationId);
       }}><span class="disclosure"><Icon name="chevron"/></span><span class="delegate-title" title={name}>{name} transcript</span> <span class={['delegate-status', { attention: waiting }]}>· {waiting ? 'waiting for approval' : status}</span></button>
-      {#if live && assignmentId && status !== 'stopping'}
+      {#if live && assignmentId}
         {#key assignmentId}
           <button class="delegate-cancel" type="button" aria-label={'Cancel task: ' + name} disabled={cancellingDelegates.has(assignmentId)} onclick={() => cancelDelegation(child)}>Cancel</button>
         {/key}

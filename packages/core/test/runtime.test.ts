@@ -4115,12 +4115,13 @@ it('lists a chat as active while it or its specialist runs and reads no other ch
     expect(snapshots.mock.calls.some(call => call[1] === Number(idle.id))).toBe(false);
     expect(await harness.snapshot(Chat, other.id, BACKGROUND_CONTEXT)).toBeUndefined();
     release.resolve();
-    const { approvals, conversationId } = await stream.until('child approval', s => s.delegations?.[0]?.approvals ? s.delegations[0] : undefined);
+    const { assignmentId, conversationId } = await stream.until('child approval', s => s.delegations?.[0]?.approvals ? s.delegations[0] : undefined);
     await settled(runtime, plain.id);
     expect(await ids()).toEqual({ waiting: ['Parent'], asking: [], running: ['Parent'] });
-    const { taskId, park } = approvals![0].approval;
-    await runtime.approveWorkspace(conversationId, taskId, false, park);
-    await stream.until('finished child', s => s.delegations?.[0]?.status === 'completed' || undefined);
+    // An earlier version could mark the child without waking its supervisor.
+    await harness.commit(async tx => { (await tx.doc(Chat, Number(parent.id) as ConversationId)).delegations![0].stopping = true; }, BACKGROUND_CONTEXT);
+    await runtime.cancelDelegation(parent.id, conversationId, assignmentId);
+    await stream.until('stopped child', s => s.delegations?.[0]?.status === 'stopped' || undefined);
     expect(await ids()).toEqual({ waiting: [], asking: [], running: [] });
     await other.abort(BACKGROUND_CONTEXT);
   } finally { release.resolve(); await stream.close(); }
@@ -4384,22 +4385,30 @@ it('rejects a competing workspace switch while a project is being opened', async
   expect(await runtime.get(id)).toMatchObject({ location: 'none', workspaceRevision: 1 });
 });
 
-it('blocks switching during independent work and prevents continuing a child under a previous grant', async () => {
+it('keeps a routine’s child in its own workspace and blocks switching or continuing it under another grant', async () => {
   const { options, calls } = switchingFixture();
   let childId = '';
   const runtime = await open({ ...options, delegationEnabled: true, mockResponse: (ctx, ...rest) => {
-    if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
+    if (lastMessage(ctx)?.role === 'toolResult' || inputText(lastMessage(ctx)) === 'manual') return fauxAssistantMessage('Done.');
     if (!getCurrentTools(ctx.messages).some(tool => tool.name === 'delegate')) return runScript(ctx, ...rest);
     const call = childId ? fauxToolCall('continue_delegate', { id: childId, task: 'again' }) : fauxToolCall('delegate', { task: 'first' });
     return fauxAssistantMessage(call, { stopReason: 'toolUse' });
   } });
   const { id } = await runtime.create({ yolo: false });
-  await runtime.submit(id, 'start', 'start');
+  const routine = await runtime.routines.create(id, morningRoutine);
+  await runtime.configure(id, { location: 'local', project: 'Reports' });
+  await runtime.routines.run(id, routine.id);
   const child = await until(runtime, id, 'waiting child', state => state.status === 'idle'
     ? state.delegations?.find(item => item.status === 'waiting') : undefined);
   childId = child.conversationId;
-  await expect(runtime.configure(id, { location: 'local' })).rejects.toMatchObject({ status: 409 });
+  await expect(runtime.configure(id, { location: 'docker' })).rejects.toMatchObject({ status: 409 });
   await expect(runtime.configure(childId, { location: 'local' })).rejects.toMatchObject({ status: 409 });
+  await runtime.submit(id, 'manual', 'manual');
+  await settled(runtime, id);
+  const { locations } = options.workspaceApproval;
+  locations.save = async input => ({ ...locations.settings(), ...input });
+  await runtime.setWorkspaceSettings({ revision: 1, enabled: ['docker'], defaultLocation: 'docker' });
+  expect((await runtime.activity()).waiting).toMatchObject([{ id }]);
   await decide(runtime, childId, false);
   await until(runtime, id, 'completed child', state => state.delegations?.find(item => item.status === 'completed'));
   await runtime.configure(id, { location: 'none' });

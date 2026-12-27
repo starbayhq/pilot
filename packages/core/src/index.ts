@@ -1529,6 +1529,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   async function interruptLocations(disabled: readonly WorkspaceLocation[], tasks?: readonly TaskInspection[]) {
     if (!disabled.length) return;
+    const isDisabled = ({ location }: WorkspacePin) => location && location !== 'none' && disabled.includes(location);
     // Include independent delegates, but never create a Pilot chat for an extension's private conversation.
     tasks ??= (await harness.inspect(context)).tasks;
     const chats = new Set(tasks.map(task => task.record.conversationId));
@@ -1538,9 +1539,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const result: [ConversationId, TaskId][] = [];
       for (const id of chats) {
         const meta = await tx.doc(Chat, id);
-        const { location } = executionWorkspace(meta);
-        if (!location || location === 'none' || !disabled.includes(location)) continue;
-        for (const task of meta.delegations ?? []) if (task.status === 'running') task.stopping = true;
+        for (const task of meta.delegations ?? []) {
+          if (task.status === 'running' && isDisabled(await tx.doc(Chat, task.child))) task.stopping = true;
+        }
+        if (!isDisabled(executionWorkspace(meta))) continue;
         const live = await tx.doc(LiveDoc, id);
         const hasWork = live.tools?.some(slot => slot.status !== 'done' && (
           approvalDetails(slot.details) || workspaceToolGranted(slot.name) ||

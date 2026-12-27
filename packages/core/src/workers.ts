@@ -194,7 +194,7 @@ export function createWorkers(options: {
     }, ctx);
   }
   async function markCancelled(tx: Tx, w: Worker) {
-    if (w.status === 'running' && !w.stopping) {
+    if (w.status === 'running') {
       w.stopping = true;
       await tx.signal(w.owner, Changed, 'cancel-' + key(w), {});
     }
