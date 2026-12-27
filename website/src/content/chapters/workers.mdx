@@ -120,7 +120,9 @@ Core observes Pi’s commits and keeps one deadline timer per chat. On wake, `ch
 
 A child can ask for approval while the parent continues working or is idle. Its request appears in the parent’s delegation row, with the child ID used when you decide it. The child pauses its budget for the approval. A parent waiting on that child can also suspend expiry while the child waits for you. Other children keep their own clocks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-At creation a child can inherit a matching YOLO grant. At execution Core checks the parent’s delegation permission, then requires the parent and child to agree on both the workspace revision and YOLO scope for automatic approval. That comparison uses the parent chat’s own revision. A scheduled run in an earlier workspace cannot revive a child’s old grant. YOLO covers only the project tools. In a child too, `service_logs` and [an MCP tool that isn’t declared read-only](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+Each assignment takes the parent’s current YOLO setting. If you turn it off between assignments, the same child asks again on its next follow-up. A routine in an earlier workspace passes on no grant. <Source file="packages/core/src/workers.ts" />
+
+When a tool runs, Core checks the parent’s delegation permission. Automatic approval requires the same workspace revision and YOLO scope in both chats. YOLO covers only project tools. Even in a child, `service_logs` and [an MCP tool that isn’t declared read-only](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) wait for you. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 With Telegram connected, a request that has waited for a minute sends you an alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/owner-alerts.ts" />
 

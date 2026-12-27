@@ -239,7 +239,7 @@ To start future workspace chats this way, open **Settings → Workspace**, selec
 
 [Switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) and Core clears the grant. Switching back leaves YOLO off, even with the new-chat default on. The browser sends the <Term id="workspace-revision">workspace revision</Term> with a YOLO change so a stale tab gets 409 instead of approving work somewhere else. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/core/src/index.ts" />
 
-A new delegated child can inherit a matching grant. Enabling YOLO later leaves the child’s saved grant alone, so it keeps asking. <Source file="packages/core/src/index.ts" />
+A delegated child takes the parent’s current YOLO setting for each assignment, including follow-ups. A routine in an earlier workspace gets no grant. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
 
 Runtime locks model, thinking and approval changes during an active reply. The approval setting also needs an available workspace. **Stop response** leaves delegated tasks running. Use their **Cancel** controls to stop them. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
