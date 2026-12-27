@@ -92,7 +92,7 @@ export const files = [
 
 <Lede>
 
-You leave half a sentence in one chat, open a second chat, and come back to find the sentence still in the message box. Meanwhile the first chat may have a new reply from the server. Both appear on the same screen. They get there by different routes, and `App.svelte` brings them together.
+You leave half a sentence in one chat and open another. When you return, `App.svelte` shows your draft from the browser alongside any new reply from the server.
 
 </Lede>
 
@@ -112,11 +112,11 @@ You leave half a sentence in one chat, open a second chat, and come back to find
   <Explorer id="workspace-map" title="Inside the workspace" root={workspace} start="app" />
 </Figure>
 
-When you open Pilot, `packages/web/index.html` puts “Opening workspace…” in the page. The browser entry point, `src/main.ts`, clears that placeholder and mounts `App.svelte`, the root component, into `#app`. From there App decides which screen the tab can show. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
+The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If the script or stylesheet fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
 
 App starts importing UI extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App then requests `extensions` to find out whether the host offers Notes or Logbook. <Source file="packages/web/src/App.svelte" />
 
-If startup fails with a 401, App enters `locked`. The `Access` screen reuses the pending or completed `access` request to choose the sign-in form. Other startup failures offer a retry at `unavailable`. [The Hono server](/handbook/the-hono-server/) follows the sign-in request on the host. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
+On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a panel fails to load, close the warning to keep working or reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
 App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. You can leave a chat and come straight back without inheriting its unfinished history request. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
@@ -205,7 +205,7 @@ Disabling an extension in **Settings → Extensions** writes `1` to `pilot.disab
 
 <DeepDive title="What a retry remembers when the reply never arrives">
 
-`api()` is the JSON convenience wrapper around `request()`. Both use `apiPath()`, which adds the build base and `api/v1/`. A failed HTTP response becomes an `ApiError` with its status and any server error code. A failed fetch instead gives “Could not reach Pilot,” except that a canceled request keeps its original error. App shares a 401 handler through Svelte context. Locking an open workspace resets the chat and keeps the drafts, and the sign-in screen says so. Signing out clears the drafts for this build base. <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/drafts.ts" />
+`api()` wraps `request()` for JSON. Both use `apiPath()` to add the build base and `api/v1/`. An `ApiError` carries the HTTP status and any server error code. A failed fetch can give “Could not reach Pilot.” A canceled request keeps its original error. App shares a 401 handler through Svelte context. Locking resets the chat but keeps drafts. Signing out clears drafts for this build base. <Source file="packages/web/src/lib/api.ts" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/drafts.ts" />
 
 A wrong token keeps the sign-in form and its options in place. If the initial options request passed to `Access` fails, `initial?.catch(load)` tries again. A failed lookup on the form offers **Retry**. Successful sign-in runs `bootstrap()` again. <Source file="packages/web/src/lib/Access.svelte" /> <Source file="tests/browser/chat.spec.ts" />
 
@@ -213,7 +213,7 @@ On a text-only first Send, `createConversation()` posts the settings and questio
 
 With files, the tab creates the chat separately. It uploads images and PDFs and keeps the confirmed IDs even if you cancel. A digest covers the text and the ordered list of IDs and inline files. An unchanged retry of an unconfirmed send keeps the original request ID, model, <Term id="workspace-revision">workspace revision</Term>, time zone and steering target. <Source file="packages/web/src/lib/message-delivery.ts" />
 
-The tab allows 30 seconds for text or a form answer, plus 20 per upload. A timeout can leave delivery unconfirmed. If Pilot rejects your first message, you can edit the draft or turn web access back on before retrying. [Follow one message](/handbook/follow-one-message/) follows the server side. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-runtime.svelte.ts" />
+Each attempt gets eight seconds for text or a form answer. A message with images or PDFs gets 30 seconds plus 20 per upload. The browser starts a fresh [retry window](/handbook/follow-one-message/#retry-the-send-or-stop-the-work) when uploads finish. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 </DeepDive>
 
@@ -231,9 +231,9 @@ Use **Workspace** beside the chat title to [switch locations](/handbook/three-wa
 
 App keys `WorkspacePicker` by chat ID, location and workspace revision. A switch in another tab closes an outdated confirmation. `saveConversation()` asks PATCH for `?summary=1`. If a stream update has already replaced the row, the response needs a newer workspace revision to replace it again. A pin change can update just the pin. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-Switching chats closes the old watch. Hiding the tab closes the stream and clears the retry timer. Showing the tab opens a fresh stream for the same selection. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
+Switching chats closes the old watch. Hiding the tab closes the stream and clears the retry timer. Returning to the tab or regaining your connection while it’s visible opens a fresh stream. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/watch-conversation.ts" />
 
-A fresh send shows a preview until the saved message arrives. If an accepted action such as a send, approval, Stop or Resume still hasn’t appeared after a second, Pilot can request one fresh stream. That can catch up before the usual 24-second silence timeout. If a send gets no answer, the preview says “No answer yet. Sending again…” while the browser [repeats it](/handbook/follow-one-message/#retry-the-send-or-stop-the-work). <Source file="packages/web/src/lib/watch-conversation.ts" />
+If a send gets no answer, the preview says “No answer yet. Sending again…” while the browser retries. If an accepted send, approval, Stop or Resume still hasn’t appeared after a second, Pilot can request a fresh stream. If the reply to **Stop response** gets lost, the warning clears once the stream confirms the stop. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 The watcher waits 750 milliseconds before reporting **Reconnecting** and refreshing agent settings. A fresh snapshot ends recovery and refreshes those settings even if the interruption was too short to show a notice. A 401 locks the workspace. <Source file="packages/web/src/lib/watch-conversation.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
 
@@ -243,7 +243,9 @@ Saving workspace settings signals other tabs via `pilot.workspace:<base>` in loc
 
 Click **Load earlier messages** and `ConversationThread` asks for the page before the messages you already have. It measures the height the page adds above you and shifts the scroll position to keep your place. While you follow a reply, it keeps the latest message in view as text arrives or the transcript changes height. Scrolling up lets you read in place. **Latest message**, a successful Send, or **Resume response** brings you back to the bottom. The last one reads **Try again** if the model hadn’t answered yet. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-As Pilot writes, `ChatEntry` shows the reply in a transcript row. Until the Markdown renderer loads, you see plain text. Marked turns Markdown into HTML and DOMPurify limits its elements and attributes. Images become links. An output limit or incomplete reply gets a label beside the text, and a reply without text says so. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" />
+With a screen reader, move between Pilot’s replies by heading. You hear why Pilot is retrying without hearing each tick of the countdown. Pilot also announces an empty reply or one cut short at the output limit. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/status-text.ts" />
+
+Replies start as plain text. Once the renderer loads, Marked turns Markdown into HTML and DOMPurify limits its elements and attributes. Images become links. Pilot labels incomplete replies. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/Markdown.svelte" />
 
 Pilot can end a turn with up to three questions. Choose an option or write your own answer. **Send answer** posts the form separately from your draft. **Skip** or **Skip all** folds it away without sending anything. <Source file="packages/web/src/lib/QuestionPanel.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
@@ -323,11 +325,11 @@ Vite’s Svelte plugin compiles the workspace into static files under `packages/
 
 </Callout>
 
-The build can also launch as an installed app in a browser that supports installation. The manifest gives it a name, icons and a standalone window, with a launch URL relative to the build. In a secure browser context with service worker support, `main.ts` attempts to register `sw.js`, a service worker that can respond to navigation requests. <Source file="packages/web/public/manifest.webmanifest" /> <Source file="packages/web/src/main.ts" />
+In browsers that can install Pilot, the manifest gives the app a name, icons, a standalone window and a launch URL relative to the build. In a secure context, `main.ts` tries to register the service worker `sw.js` if the browser supports it. <Source file="packages/web/public/manifest.webmanifest" /> <Source file="packages/web/src/main.ts" />
 
 The logo and icons come from Pilot’s branding files. <Source file="branding/README.md" />
 
-The worker tries the network when you navigate to the installed app’s launch URL. If that fetch fails, it serves “Can’t reach Pilot” with a retry link. This fallback applies to a GET navigation to the exact launch URL. Opening chats still needs the host connection. <Source file="packages/web/public/sw.js" />
+If the browser can’t reach the host when you open the installed app, the worker shows “Can’t reach Pilot” with a **Try again** link. This fallback applies only to a GET navigation to the exact launch URL. <Source file="packages/web/public/sw.js" />
 
 Where would you add a button that fills the message box? [Extending the UI](/handbook/extending-the-ui/) follows Prompt Starters and Eclipse through the build.
 
