@@ -6,6 +6,7 @@ import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 import { telegramHtml } from './telegram-format.ts';
+import type { IncomingFile } from './uploads.ts';
 import { commandAnswer, configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
 
 const linkMs = 15 * 60_000;
@@ -18,7 +19,7 @@ type Saved = { token: string; userId: number; bot: string; account: string };
 type Connection = ReturnType<typeof telegramOwner> & { bot?: string; account?: string; stop: AbortController; polling?: Promise<void>; refused?: number; unsent?: boolean };
 type Attempt = { id: string; owner: AbortSignal; cancel: AbortController; bot?: string; url?: string; error?: string; done?: Promise<void> };
 type Handlers = {
-  receive: (messageId: number, text: string) => Promise<unknown>;
+  receive: (messageId: number, text: string, file?: IncomingFile) => Promise<unknown>;
   activity: () => Promise<ConversationActivity>;
   /** Get ready to tell this account what happens. */
   connecting: (destination: string) => Promise<void>;
@@ -58,9 +59,12 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
     if (!handlers) return;
     const { receive, activity } = handlers;
     const signal = AbortSignal.any([shutdown, target.stop.signal]);
-    target.polling = target.poll(async (messageId, text) => {
-      const answer = await commandAnswer(text, activity, chatUrl);
-      if (!answer) return receive(messageId, text);
+    target.polling = target.poll(async (messageId, text, file) => {
+      const answer = !file && await commandAnswer(text, activity, chatUrl);
+      if (!answer) {
+        await receive(messageId, text, file);
+        return void target.seen(messageId, signal).catch(() => {});
+      }
       // If this answer gets lost, the owner can send the command again.
       await through(signal, (to, signal) => to.say(answer, signal, messageId)).catch(() => {});
     }, signal, offset)

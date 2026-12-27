@@ -12,6 +12,7 @@ import { contains, createWorkspaceExtension } from '@starbayhq/pilot-core/worksp
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import pilot from '../../../package.json' with { type: 'json' };
 import { createApp } from './app.ts';
+import { createUploads } from './uploads.ts';
 import { loadAccessToken } from './auth.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
@@ -130,7 +131,8 @@ export async function start(file?: ConfigFile) {
     const listening = once(server, 'listening');
     server.listen(config.port, config.host);
     await listening;
-    telegram.listen({ receive: runtime.receiveDirectMessage, activity: runtime.activity, connecting: runtime.connectAlerts });
+    const uploads = createUploads(data), { receiveDirectMessage } = runtime;
+    telegram.listen({ receive: (id, text, file) => receiveDirectMessage(id, text, file && uploads.receive(file)), activity: runtime.activity, connecting: runtime.connectAlerts });
     if (config.openaiModel || runtime.chatgpt.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }

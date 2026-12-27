@@ -22,6 +22,8 @@ let silent: boolean;
 /** The requests for the bot's menu. */
 let menus: string[];
 let menuStatus: number;
+/** The messages that show at once that Pilot has them. */
+let seen: number[];
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'pilot-telegram-'));
@@ -33,6 +35,7 @@ beforeEach(async () => {
   silent = false;
   menus = [];
   menuStatus = 200;
+  seen = [];
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
     const [, used, method] = /\/bot([^/]+)\/(\w+)$/.exec(String(url))!;
     const input = JSON.parse(String(init!.body));
@@ -42,6 +45,10 @@ beforeEach(async () => {
       if (blocked) return Response.json({ ok: false }, { status: 403 });
       sent.push(input);
       if (silent) await new Promise((_, reject) => { init!.signal!.addEventListener('abort', reject); });
+      return Response.json({ ok: true });
+    }
+    if (method === 'setMessageReaction') {
+      seen.push(input.message_id);
       return Response.json({ ok: true });
     }
     if (/^(?:set|delete)/.test(method)) {
@@ -96,7 +103,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(sent).toEqual([expect.objectContaining({ chat_id: 321, text: expect.stringContaining('connected to Pilot') })]);
   write(4, { id: 456, username: 'stranger' }, 'Let me in');
   write(5, { id: 321, username: 'owner' }, 'What is due?');
-  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[5, 'What is due?']]));
+  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[5, 'What is due?', undefined]]));
   expect(menus).toEqual(['setMyCommands', 'setChatMenuButton']);
 
   const file = join(directory, 'telegram.json');
@@ -108,7 +115,7 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
   expect(restarted.telegram.status(owner)).toEqual(status);
   expect(restarted.telegram.messenger.destination).toBe('telegram:dm:123456789:321');
   write(6, { id: 321 }, 'And after that?');
-  await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?']]));
+  await vi.waitFor(() => expect(restarted.receive.mock.calls).toEqual([[6, 'And after that?', undefined]]));
 
   const alert = { conversationId: '7', title: 'Report' };
   blocked = true;
@@ -157,7 +164,7 @@ it.each(['cancels', 'signs out', 'starts again'])('forgets an account when the o
     expect(JSON.parse(await readFile(join(directory, 'telegram.json'), 'utf8'))).toMatchObject({ userId: 321 });
     write(3, { id: 456 }, 'Is this still mine?');
     write(4, { id: 321 }, 'And mine?');
-    await vi.waitFor(() => expect(receive.mock.calls).toEqual([[4, 'And mine?']]));
+    await vi.waitFor(() => expect(receive.mock.calls).toEqual([[4, 'And mine?', undefined]]));
   } else {
     const cancelled = how === 'cancels' ? telegram.cancel(signedIn.signal, first.id) : signedIn.abort();
     written.resolve();
@@ -208,7 +215,7 @@ it('answers commands without the model, and works on when Telegram refuses the m
   write(4, { id: 321 }, '/model gpt');
   write(5, { id: 456 }, '/status');
   write(6, { id: 321 }, '/var/log is full. Why?');
-  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[6, '/var/log is full. Why?']]));
+  await vi.waitFor(() => expect(receive.mock.calls).toEqual([[6, '/var/log is full. Why?', undefined]]));
   expect(sent.map(({ chat_id, text }) => [chat_id, text])).toEqual([
     [321, ['Release · waiting for approval\nhttps://pilot.example/chats/7', 'Trip · waiting for your answer\nhttps://pilot.example/chats/6',
       'Backup · did not finish\nhttps://pilot.example/chats/9#end-51', 'Report · new reply\nhttps://pilot.example/chats/8#end-42',
@@ -217,4 +224,5 @@ it('answers commands without the model, and works on when Telegram refuses the m
     [321, expect.stringContaining('doesn’t know this command')]
   ]);
   expect(warn.mock.calls).toEqual([['{"event":"telegram_menu_failed"}']]);
+  await vi.waitFor(() => expect(seen).toEqual([6]));
 });

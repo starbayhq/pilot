@@ -1229,6 +1229,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     return model;
   }
+  function checkImages(model: ReturnType<typeof submissionModel>, files: readonly PreparedAttachment[]) {
+    if (!model.input.includes('image') && files.some(file => file.parts.some(part => part.type === 'image'))) {
+      throw new RuntimeError(400, 'Select a model that supports images to send this attachment.');
+    }
+  }
   // Both manual and scheduled inputs use this admission transaction and the host's exclusive line.
   async function admission(tx: Tx, conv: ConversationHandle, { expectedModel, offline }: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {
     const meta = await tx.doc(Chat, conv.id);
@@ -1432,9 +1437,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (!prepare) throw new RuntimeError(400, 'Uploads are unavailable.');
           return { model: selectedModel(agent), offline: meta.offline, prepare: () => prepare(attachmentIds, supportsImages) };
         }
-        if (!supportsImages && files.some(file => file.parts.some(part => part.type === 'image'))) {
-          throw new RuntimeError(400, 'Select a model that supports images to send this attachment.');
-        }
+        checkImages(model, files);
         const message = attachments.length ? attachmentMessage(text, attachments, files) : undefined;
         // A typed follow-up can refer to the same visible text as Resume, with its own instructions.
         const partial = meta.interactive && live.runFailure ? (await lastAttempt(tx, conv.id, meta, live))?.partial : undefined;
@@ -1642,10 +1645,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   let dmChat: { destination: string; conv: Promise<Conversation> } | undefined;
   return {
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, goUsage: providers.goUsage,
-    async receiveDirectMessage(messageId: number, text: string) {
+    /** `prepare` reads the file that came with the message. */
+    async receiveDirectMessage(messageId: number, text: string, prepare?: (supportsImages: boolean) => Promise<readonly PreparedAttachment[]>) {
       const destination = options.directMessenger?.destination;
       if (!destination) throw new RuntimeError(400, 'Direct messages are disabled.');
-      if (!Number.isSafeInteger(messageId) || messageId <= 0 || !text.trim() || text.length > messageLimit) {
+      if (!Number.isSafeInteger(messageId) || messageId <= 0 || (!text.trim() && !prepare) || text.length > messageLimit) {
         throw new RuntimeError(400, 'Invalid text message.');
       }
       // Keep one handle per bot and owner, even when its first messages arrive together.
@@ -1659,11 +1663,19 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         dmChat = opening;
       }
       const conv = await dmChat.conv;
+      // Reading a file can take a while, so other chats do not wait for it. The owner hears why a file is refused.
+      const files = prepare && await harness.snapshot(AgentDoc, conv.id, context)
+        .then(agent => prepare(submissionModel(agent!).input.includes('image')))
+        .catch(error => { if (error instanceof RuntimeError) return error; throw error; });
       await exclusive(async () => {
         checkOpen();
         const id = await direct.receive(conv, { destination, messageId }, async tx => {
-          const { place } = await admission(tx, conv);
-          return place({ content: text });
+          const { model, place } = await admission(tx, conv);
+          if (!files) return place({ content: text });
+          if (files instanceof RuntimeError) throw files;
+          checkImages(model, files);
+          const { prompt, attachments } = attachmentMessage(text, files.map(file => file.id), files);
+          return place({ content: prompt, entry: { kind: AttachmentMessage.kind, data: { text, attachments } } });
         });
         if (id) await checkRunDeadline(conv.id);
       });

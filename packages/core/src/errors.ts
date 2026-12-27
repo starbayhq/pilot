@@ -1,7 +1,7 @@
 import type { TaskId } from '@earendil-works/pi-durable';
 import type { ApiErrorCode } from './contracts.ts';
 
-type RuntimeStatus = 400 | 404 | 409 | 429 | 503;
+type RuntimeStatus = 400 | 404 | 409 | 413 | 415 | 429 | 502 | 503;
 export class RuntimeError extends Error {
   readonly status: RuntimeStatus;
   readonly code?: ApiErrorCode;

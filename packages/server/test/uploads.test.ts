@@ -45,6 +45,15 @@ it('passes through a static PNG using one lazily shared processor across uploads
   expect(Worker).toHaveBeenCalledOnce();
 });
 
+it('prepares a file from Telegram, and refuses a broken one for good', async () => {
+  const file = (type: string, bytes: Buffer) => uploads.receive({ name: 'Bill \ud800.png', type, load: async () => bytes })(true);
+  const png = createCanvas(2, 2).toBuffer('image/png');
+  expect(await file('image/png', png)).toMatchObject([{ name: 'Bill \ufffd.png', mimeType: 'image/png', parts: [{ type: 'text' }, { type: 'image' }] }]);
+  await expect(file('image/png', png.subarray(0, 40))).rejects.toMatchObject({ status: 400 });
+  await expect(file('application/pdf', Buffer.from('%PDF-1.7 broken'))).rejects.toMatchObject({ status: 400 });
+  await expect(uploads.receive({ name: 'a.png', type: 'image/png', load: async () => { throw new Error('offline'); } })(true)).rejects.toThrow('offline');
+});
+
 it('stops an image that keeps the decoder busy, then prepares the next ones', async () => {
   const small = createCanvas(2, 2).toBuffer('image/png');
   const good = await uploads.save('dot.png', 'image/png', small);

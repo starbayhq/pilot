@@ -1055,6 +1055,28 @@ it('sends attachment content to the model and retains only display metadata in h
   expect(prepare).toHaveBeenCalledTimes(1);
 });
 
+it('answers a file from Telegram, and says there why one is refused', async () => {
+  const image = { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' };
+  const picture = { id: 'pic', name: 'photo.jpg', mimeType: 'image/jpeg' };
+  const received: unknown[] = [];
+  const send = vi.fn<DirectMessenger['send']>().mockResolvedValue(undefined);
+  const runtime = await open({ directMessenger: { destination: 'test', send }, mockResponse(context) {
+    received.push(withoutRequestTime(context.messages.findLast(message => message.role === 'user')!));
+    return fauxAssistantMessage('A cat.');
+  } });
+  const prepare = vi.fn(async () => [{ ...picture, parts: [image] }]);
+  await runtime.receiveDirectMessage(1, 'What is this?', prepare);
+  await vi.waitFor(() => expect(send.mock.calls.map(([reply]) => reply)).toEqual([{ messageId: 1, text: 'A cat.' }]));
+  expect(prepare).toHaveBeenCalledExactlyOnceWith(true);
+  expect(received).toEqual([[{ type: 'text', text: 'What is this?' }, image]]);
+  const [{ id }] = await runtime.list();
+  expect((await runtime.get(id)).messages[0]).toMatchObject({ text: 'What is this?', attachments: [picture] });
+  await runtime.receiveDirectMessage(2, '', async () => { throw new RuntimeError(415, 'Choose a PDF.'); });
+  await vi.waitFor(() => expect(send.mock.lastCall?.[0]).toEqual({ messageId: 2, text: 'Choose a PDF.' }));
+  await expect(runtime.receiveDirectMessage(3, '', async () => { throw new Error('offline'); })).rejects.toThrow('offline');
+  expect(received).toHaveLength(1);
+});
+
 it('lets saved chats publish and revise artifacts without putting the source in snapshots', async () => {
   const old = await open();
   const { id } = await old.create();

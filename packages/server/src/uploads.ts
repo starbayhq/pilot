@@ -4,10 +4,10 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { modelFilename, RuntimeError, type PreparedAttachment } from '@starbayhq/pilot-core';
 import { attachmentBatchLimit, uploadLimit, type AttachmentInfo } from '@starbayhq/pilot-core/contracts';
-import { HTTPException } from 'hono/http-exception';
 import { imageInfo, processImage, type ImageInfo } from './images.ts';
 import { processPdf } from './pdf.ts';
 
+export type IncomingFile = { name: string; type: string; load: () => Promise<Buffer> };
 type Upload = AttachmentInfo & { size: number; image?: ImageInfo };
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
@@ -35,10 +35,10 @@ export function createUploads(dataDir: string) {
 
   async function save(encodedName: string | undefined, declaredType: string | undefined, bytes: Buffer) {
     const name = uploadName(encodedName);
-    if (bytes.length > uploadLimit) throw new HTTPException(413, { message: 'Attachments must be 10 MiB or smaller.' });
+    if (bytes.length > uploadLimit) throw new RuntimeError(413, 'Attachments must be 10 MiB or smaller.');
     const mimeType = contentType(bytes);
     if (!mimeType || mimeType !== declaredType?.split(';')[0].trim().toLowerCase()) {
-      throw new HTTPException(415, { message: 'Choose a PNG, JPEG, WebP, GIF, or PDF matching its content type.' });
+      throw new RuntimeError(415, 'Choose a PNG, JPEG, WebP, GIF, or PDF matching its content type.');
     }
     const image = mimeType.startsWith('image/') ? await imageInfo(bytes, mimeType) : undefined;
     const id = randomUUID();
@@ -75,7 +75,7 @@ export function createUploads(dataDir: string) {
     try {
       const uploads = await Promise.all(ids.map(metadata));
       if (uploads.reduce((sum, file) => sum + file.size, 0) > attachmentBatchLimit) {
-        throw new HTTPException(413, { message: 'Choose up to 20 MiB of attachments per message.' });
+        throw new RuntimeError(413, 'Choose up to 20 MiB of attachments per message.');
       }
       if (!vision && uploads.some(file => file.mimeType.startsWith('image/'))) {
         throw new RuntimeError(400, 'Choose a model that supports images to send this attachment.');
@@ -100,12 +100,18 @@ export function createUploads(dataDir: string) {
         parts.unshift({ type: 'text', text: label });
         preparedBytes += parts.reduce((sum, part) => sum + (part.type === 'image' ? part.data.length : Buffer.byteLength(part.text)), 0);
         if (preparedBytes > 12 * 1024 * 1024) {
-          throw new HTTPException(413, { message: 'The prepared attachments are too large. Send fewer pages or files together.' });
+          throw new RuntimeError(413, 'The prepared attachments are too large. Send fewer pages or files together.');
         }
         attachments.push({ id, name, mimeType, mode, parts });
       }
       return attachments;
     } finally { preparing--; }
   }
-  return { save, metadata, original, prepare };
+  /** Save and prepare a file that did not come from a browser. */
+  const receive = ({ name, type, load }: IncomingFile) => async (vision: boolean) => {
+    const bytes = await load();
+    try { return await prepare([(await save(encodeURIComponent(name.toWellFormed()), type, bytes)).id], vision); }
+    catch (error) { throw error instanceof RuntimeError ? error : new RuntimeError(400, 'Pilot could not read this file.'); }
+  };
+  return { save, metadata, original, prepare, receive };
 }
