@@ -257,7 +257,7 @@ Pilot rejects `toolExposure`, OAuth configuration, and stdio for selected server
 
 If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
 
-An answer from a server can have up to 8 MiB. The model receives up to 20 KiB of its text, without the middle if there is more, and its pictures. Pilot reads one PDF per answer in the same way as an attached one: the model receives the text of each page and, if it accepts images, a rendering of each page. The [limits for attached PDFs](#http-interface) apply. For a PDF that Pilot does not read, the model receives the reason. Other binary files are left out.
+An answer from a server can have up to 8 MiB. The model receives up to 20 KiB of its text, without the middle if there is more, and its pictures. Text from Logbook arrives whole, because Logbook sets its own limit. Pilot reads one PDF per answer in the same way as an attached one: the model receives the text of each page and, if it accepts images, a rendering of each page. The [limits for attached PDFs](#http-interface) apply. For a PDF that Pilot does not read, the model receives the reason. Other binary files are left out.
 
 With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers.
 

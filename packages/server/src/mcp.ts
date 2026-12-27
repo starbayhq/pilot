@@ -12,7 +12,7 @@ import {
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
-import { mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
+import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
 
@@ -197,13 +197,15 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
           name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
           parameters: input, callers: ['model'], replay: 'unsafe',
           ...(server.approval !== 'never' && !readOnly && { approval }),
-          // execute() bounds the text itself: 20 KiB of it, and the 32,768 characters that a PDF can have.
-          outputLimits: { maxBytes: 128 * 1024, maxLines: Infinity },
+          // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
+          outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
           async execute(args, api, ctx) {
             const result = await callMcpTool(server, remoteName, args as Record<string, unknown>, ctx.abortSignal, !readOnly);
             const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
             const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
-            const { content: output } = await limitMcpContent(await toMcpModelContent(server.name, rest));
+            const content = await toMcpModelContent(server.name, rest);
+            // Logbook limits its answers itself. Without their middle, an agent would replace a note that it has not read whole.
+            const output = name === logbookExtensionName ? content : (await limitMcpContent(content)).content;
             if (pdf) {
               const { model } = await api.agent(ctx);
               const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');

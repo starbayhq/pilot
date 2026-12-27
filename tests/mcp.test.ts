@@ -387,24 +387,25 @@ it.each([
   }
 });
 
-it('keeps the whole text of a PDF in an MCP result', async () => {
+it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
-  // Close to the limits: 20 KiB of other text, and 32,768 characters over twelve pages.
+  // Close to the limits: 48 KiB of other text, and 32,768 characters over twelve pages.
   const line = 'x'.repeat(50);
   const long = Array.from({ length: 53 }, () => `(${line}) Tj 0 -1 Td`).join(' ');
   const pages = Array.from({ length: 12 }, () => `BT /F1 1 Tf 1 90 Td ${long} (end) Tj ET`);
-  const server = await serveMcp({ content: [{ type: 'text', text: 'y'.repeat(20 * 1024) }, pdfBlock('long.pdf', pdf(...pages))] });
+  const server = await serveMcp({ content: [{ type: 'text', text: 'y'.repeat(48 * 1024) }, pdfBlock('long.pdf', pdf(...pages))] });
   try {
-    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
+    const config = await loadConfig(await writeMcpConfig(root.path, { logbook: { url: server.url + '/mcp' } }, ['mcp.logbook']));
+    const extensions = await loadMcpExtensions(config.mcpServers);
     let seen = '';
     const runtime = await createRuntime({ ...config, mockResponse: ctx => {
       const last = ctx.messages.at(-1);
-      if (last?.role !== 'toolResult') return fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'long' }), { stopReason: 'toolUse' });
+      if (last?.role !== 'toolResult') return fauxAssistantMessage(fauxToolCall(extensions[0].tools![0].name, { topic: 'long' }), { stopReason: 'toolUse' });
       seen = last.content.map(part => part.type === 'text' ? part.text : '[image]').join('\n');
       return fauxAssistantMessage('Finished.');
     } }, async () => ({
       agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
-      extensions: await loadMcpExtensions(config.mcpServers)
+      extensions
     }));
     try {
       const { id } = await runtime.create({});
