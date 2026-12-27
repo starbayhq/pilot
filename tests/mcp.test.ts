@@ -382,7 +382,9 @@ it.each([
   ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
     'request timed out. The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
-    'protocol error -32602. Check the arguments. If the server has changed its tools, Pilot needs a restart to see them.']
+    'the server rejected the arguments. If the server has changed its tools, Pilot needs a restart to see them.'],
+  ['reports an internal failure', { callError: -32603 }, {},
+    'the server reported an error. Check its logs for details.']
 ])('says what to do when an MCP answer %s', async (_label, fixture, settings, message) => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp(fixture);
