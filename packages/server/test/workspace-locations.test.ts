@@ -505,6 +505,7 @@ localTest('switches an existing chat through the API and confines file tools to 
   expect((await change({ location: 'local', project: 'First' })).status).toBe(200);
   expect(await run(id, 'read', { path: 'example.txt' })).toBe('original');
   expect(await run(id, 'grep', { pattern: 'orig(inal)?$' })).toBe('example.txt:1:original');
+  expect(await run(id, 'grep', { path: 'example.txt', pattern: 'original', glob: '*.md' })).toBe('No matches.');
   expect(await run(id, 'find', { pattern: '*.txt' })).toBe('example.txt');
   expect(runtime.workspaceSettings?.defaultLocation).toBe('local');
 }, 30_000);

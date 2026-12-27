@@ -303,10 +303,11 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
     if (directory) enterAll(directory.split('/'));
     if (!same(lstatSync('.'), info)) throw new Error('The project changed during the search. Try again.');
   }
-  if (named) {
+  if (!named) walk(base, above.filter(Boolean));
+  else if (selected(base, parts.at(-1))) {
     if (mode === 'grep') grep(base, parts.at(-1));
-    else if (selected(base, parts.at(-1))) add(shown(base));
-  } else walk(base, above.filter(Boolean));
+    else add(shown(base));
+  }
   return finish(named ? 'No matches.' : 'No matches. Hidden, ignored and large files were skipped.');
 
   /** Every notice fits on the last line, so that the limit on the output cannot cut one off. */
