@@ -521,6 +521,7 @@
   .grip { position:absolute; inset:0 auto 0 -4px; width:8px; touch-action:none; cursor:col-resize; }
   .grip:hover::after,.grip:focus-visible::after { content:""; position:absolute; inset:0 3px; background:var(--note-accent-ink); }
   @media (pointer:coarse), (max-width:760px) {
+    .search { font-size:1rem; }
     .notes-opener { width:44px; height:44px; }
     dialog button,.search { min-height:44px; }
     .icon-button { width:44px; }
@@ -532,6 +533,5 @@
   }
   @media (max-width:760px) {
     dialog { width:100%; border-left:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    .search { font-size:1rem; }
   }
 </style>

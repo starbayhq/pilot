@@ -161,6 +161,7 @@
   .hints { display:flex; align-items:center; flex:none; gap:1.2rem; padding:.6rem 1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.71rem; }
   .hints span { display:flex; align-items:center; gap:.4rem; }
   @media (pointer:coarse), (max-width:760px) {
+    input { font-size:1rem; }
     .dialog-close { width:44px; height:44px; }
     .result { min-height:44px; }
     .hints { display:none; }
@@ -168,7 +169,6 @@
   @media (max-width:760px) {
     .switcher { width:calc(100% - 1rem); max-height:78dvh; margin:max(1rem,env(safe-area-inset-top)) auto auto; }
     .search { gap:.55rem; padding:.35rem .35rem .35rem .85rem; }
-    input { font-size:1rem; }
     .result { gap:.45rem; }
     .detail:not(.timed) { max-width:38%; }
     .timed bdi { display:block; }

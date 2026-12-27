@@ -139,5 +139,5 @@
   .default { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin:.85rem 0 .6rem; }
   button, select { font-size:.8rem; }
   select { padding:.35rem .5rem; font-family:inherit; color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); }
-  @media (pointer:coarse) { .option { min-height:44px; } }
+  @media (pointer:coarse) { .option { min-height:44px; } select { font-size:1rem; } }
 </style>

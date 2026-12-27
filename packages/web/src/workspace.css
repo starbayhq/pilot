@@ -245,6 +245,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   box-shadow:0 2px 8px color-mix(in srgb,black 5%,transparent);
 }
 @media (pointer:coarse), (max-width:760px) {
+  .chat-search input { font-size:1rem; }
   .work { --composer-control:44px; --header-control:44px; }
   .sidebar-new,.sidebar-routines,.drawer-close,.chat-search input,.sidebar-foot button,:where(#workspace-navigation) > nav a,
   .offer button,.workspace-dialog :is(button,select,input:not([type=checkbox],[type=radio])) { min-height:44px; }
@@ -357,7 +358,6 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .welcome-title:only-child { margin-block:auto; align-items:center; text-align:center; }
   .new-conversation .composer-body { padding:.75rem .65rem .5rem; }
   .new-conversation .composer textarea { min-height:44px; max-height:none; }
-  .chat-search input { font-size:1rem; }
   .dock { padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 }
 .delegation-head { display:flex; align-items:center; gap:.25rem; }

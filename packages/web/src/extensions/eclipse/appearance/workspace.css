@@ -137,6 +137,7 @@ html:root[data-eclipse-accent="magenta"] { --palette-accent:var(--palette-magent
   }
 }
 @media (pointer:coarse), (max-width:760px) {
+  :root[data-eclipse-size] :is(input:not([type="checkbox"], [type="radio"]), textarea, select) { font-size:max(1rem,16px); }
   :root[data-eclipse-ui-font] { --eclipse-control:44px; }
   :root[data-eclipse-size] .workspace-chip + .workspace-dialog {
     button { min-height:44px; }
@@ -178,5 +179,4 @@ html:root[data-eclipse-accent="magenta"] { --palette-accent:var(--palette-magent
     grid-template-rows:auto minmax(0,1fr) auto;
   }
   .new-conversation .welcome:has(.eclipse-home) { justify-content:safe center; }
-  :root[data-eclipse-size] :is(input:not([type="checkbox"], [type="radio"]), textarea, select) { font-size:max(1rem,16px); }
 }

@@ -327,11 +327,13 @@
   .runtime-panel select:disabled { color:var(--muted); cursor:default; }
   @container (max-width:40rem) { .effort span { display:none; } }
   @container (max-width:32rem) { .effort, .secondary { display:none; } }
+  @media (pointer:coarse), (max-width:760px) {
+    .runtime-panel select, .runtime-panel input { font-size:1rem; }
+  }
   @media (max-width:760px) {
     .runtime-chip { gap:5px; padding-inline:5px; }
     .runtime-panel {
       inset:auto .5rem max(.5rem, env(safe-area-inset-bottom)); width:auto; margin:0; max-height:calc(100dvh - 1.5rem);
     }
-    .runtime-panel select, .runtime-panel input { font-size:1rem; }
   }
 </style>

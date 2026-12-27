@@ -153,8 +153,11 @@
       option:hover, option:focus-visible { background:var(--eclipse-hover,var(--tint)); color:var(--pilot-foreground); }
     }
   }
-  @media (pointer:coarse) { summary, select, .home { min-height:44px; } }
-  @media (max-width:420px) {
+  @media (pointer:coarse) {
+    summary, select, .home { min-height:44px; }
+    select { font-size:1rem; }
+  }
+  @media (pointer:coarse), (max-width:420px) {
     label { grid-template-columns:minmax(0,.52fr) minmax(0,1.48fr); }
     .fields { padding-inline:.55rem; }
   }

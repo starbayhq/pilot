@@ -212,7 +212,7 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);
 });
 
-test('Eclipse restores saved fonts and accepts separate or combined font commands', async ({ page, harness, message }) => {
+test('Eclipse restores saved fonts and accepts separate or combined font commands', async ({ page, harness, message, isMobile }) => {
   await page.goto(harness.url);
   await page.evaluate(() => localStorage.setItem('pilot.eclipse.appearance', JSON.stringify({ uiFont: 'fira', chatFont: 'fira', size: 'compact' })));
   await openWorkspace(page, harness);
@@ -233,6 +233,11 @@ test('Eclipse restores saved fonts and accepts separate or combined font command
   await expect(root).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(message).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(root).toHaveAttribute('data-eclipse-size', 'compact');
+  if (isMobile) {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(message).toHaveCSS('font-size', '16px');
+    await expect(page.getByRole('searchbox', { name: 'Search chats' })).toHaveCSS('font-size', '16px');
+  }
 });
 
 test('unavailable palette selections fall back per scheme without resetting preferences', async ({ page, harness }) => {

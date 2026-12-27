@@ -141,7 +141,7 @@
   .preview :global(.task-list-item > label) { display:block; cursor:pointer; }
   .preview :global(.task-list-item > label:has(> :checked)) { text-decoration:line-through; color:var(--muted); }
   .preview :global(.task-list-item input) { position:absolute; inset-inline-start:-1.6rem; top:.35em; width:1em; height:1em; margin:0; cursor:pointer; accent-color:var(--pilot-accent); }
-  @media (max-width:760px) {
+  @media (pointer:coarse), (max-width:760px) {
     /* Match the host's minimum text-field size, including Compact mode. */
     textarea,.paint { font-size:max(1rem,16px); }
   }
