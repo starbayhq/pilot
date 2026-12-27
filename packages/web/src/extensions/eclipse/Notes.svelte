@@ -311,7 +311,7 @@
     document.addEventListener('visibilitychange', hidden, options);
     media.addEventListener('change', responsive, options);
     // On a phone, the notes would cover the chat, such as a message that a link opens.
-    if (read('open') === '1' && (!narrow || readUnsaved())) void enter('resume', { focus:false });
+    if (readUnsaved() || (read('open') === '1' && !narrow)) void enter('resume', { focus:false });
     return () => {
       disposed = true;
       if (draft?.dirty) {
@@ -363,8 +363,10 @@
         <p>{draft.deleted ? 'This note was deleted in another window.' : 'This note has newer edits in another window.'}</p>
         <button type="button" onclick={() => { draft.keepMine(); void save(); }}>{draft.deleted ? 'Keep as new note' : 'Keep mine'}</button>
         <button type="button" onclick={() => {
-          if (draft.conflict) draft.accept(draft.conflict);
-          else { draft = null; void enter('list'); }
+          const { id, deleted } = draft;
+          draft = null;
+          // Theirs can have changed again since.
+          if (deleted) void enter('list'); else void enter('note', { id });
         }}>{draft.deleted ? 'Discard' : 'Load theirs'}</button>
       </div>
     {:else if draft.error}

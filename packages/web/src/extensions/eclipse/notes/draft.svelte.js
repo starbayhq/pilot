@@ -18,6 +18,8 @@ export class Draft {
   refused = false;
   #pending;
   #removing = false;
+  /** The text of a write without an answer. Whether the server has it is not known until the next write. */
+  #sent;
 
   constructor(record) {
     this.id = record?.id ?? crypto.randomUUID();
@@ -29,6 +31,7 @@ export class Draft {
     this.storedBody = record.body;
     this.storedPin = record.pinned;
     this.version = record.version;
+    this.#sent = undefined;
   }
 
   accept(record) {
@@ -68,7 +71,7 @@ export class Draft {
     // Never advance a pending delete past changes the user hasn't seen.
     if (this.#removing) return false;
     if (body === this.storedBody && this.body === body) this.body = note.body;
-    return note.body === this.storedBody || note.body === body || note.body === this.body;
+    return [this.storedBody, this.#sent, body, this.body].includes(note.body);
   }
 
   async #write(keepalive) {
@@ -95,6 +98,8 @@ export class Draft {
           continue;
         }
         this.failed(error);
+        // Undoing the edit now is an edit too.
+        if (!this.refused) { this.#sent = body; this.storedBody = null; }
         return false;
       }
     }

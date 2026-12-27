@@ -57,10 +57,12 @@ test('Notes asks before replacing different text and preserves a remote pin', as
 
   await editElsewhere({ version: 3, body: 'Newer' });
   await editor.fill('Another edit');
+  await expect(notes.getByRole('alert')).toContainText('newer edits');
+  await editElsewhere({ version: 4, body: 'Newest' });
   await notes.getByRole('button', { name: 'Load theirs' }).click();
-  await expect(editor).toHaveValue('Newer');
+  await expect(editor).toHaveValue('Newest');
   await expect(saved).toBeVisible();
-  expect(await read()).toMatchObject({ version: 4, body: 'Newer', pinned: true });
+  expect(await read()).toMatchObject({ version: 5, body: 'Newest', pinned: true });
 });
 
 test('Notes recognizes a lost save response even after another window pins the note', async ({ page, harness }) => {
@@ -75,6 +77,15 @@ test('Notes recognizes a lost save response even after another window pins the n
   await expect(saved).toBeVisible();
   await expect(notes.getByRole('button', { name: 'Unpin note' })).toBeVisible();
   expect(await read()).toMatchObject({ version: 3, body: 'Saved once', pinned: true });
+
+  await page.route(url, async route => {
+    await route.fetch();
+    await editor.fill('Saved once');
+    await route.abort();
+  }, { times: 1 });
+  await editor.fill('Undone during the save');
+  await expect.poll(read).toMatchObject({ version: 5, body: 'Saved once', pinned: true });
+  await expect(saved).toBeVisible();
 });
 
 test('deleting during a stale pin save protects unseen text and still allows undo', async ({ page, harness }) => {
@@ -105,6 +116,8 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   await expect(notes.getByRole('alert')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Your session ended.')).toBeVisible();
+  // Another tab closed its notes meanwhile.
+  await page.evaluate(() => localStorage.setItem('pilot.eclipse./.notes.open', '0'));
   await signIn(page, harness.token);
   await expect(editor).toHaveValue('Changed offline');
   await expect(saved).toBeVisible();
