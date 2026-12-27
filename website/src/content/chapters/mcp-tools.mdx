@@ -219,13 +219,21 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 
 ## Connect Logbook
 
-[Logbook](https://logbook.starbayhq.com/) stores notes as Markdown files and offers them over MCP. Create a key under **Settings → Agents** in Logbook. Name the server `logbook` and add `mcp.logbook` to `extensions.add`. For links to work, use the address where you open Logbook. <Source file="docs/server.md" />
+[Logbook](https://logbook.starbayhq.com/) stores Markdown notes. Create a key in Logbook’s **Settings → Agents**. Set `LOGBOOK_KEY` to that key in Pilot’s environment. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp-config.ts" />
+
+In `config.toml`, set `config = "mcp.json"` under `[mcp]` and `add = ["mcp.logbook"]` under `[extensions]`. If you already have an `add` or `enabled` list, include `"mcp.logbook"` there. <Source file="packages/server/src/config.ts" />
+
+In `mcp.json` beside `config.toml`, put `logbook` under `mcpServers`. For links to work, use your Logbook address before `/mcp`. Restart Pilot.
 
 ```json title="docs/server.md" source
-"logbook": {
-  "url": "https://notes.example.com/mcp",
-  "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" },
-  "offline": true
+{
+  "mcpServers": {
+    "logbook": {
+      "url": "https://notes.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" },
+      "offline": true
+    }
+  }
 }
 ```
 
