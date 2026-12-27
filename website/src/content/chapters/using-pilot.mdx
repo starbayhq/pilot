@@ -58,7 +58,7 @@ Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or
 
 ## Check the destination before you send
 
-Below the quote, write “Could we download the list once in `beforeAll`? Check whether any of those tests change the data.” You’ll need a [model](/handbook/agent-and-models/) that can use tools and a [workspace](/handbook/three-ways-to-reach-a-project/) with access to `pantry`. In an existing chat, check the workspace beside the title. In a new chat, choose it beside the model, then click **Use workspace**. <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
+Below the quote, write “Could we download the list once in `beforeAll`? Check whether any of those tests change the data.” You’ll need a [model](/handbook/agent-and-models/) that can use tools and a [workspace](/handbook/three-ways-to-reach-a-project/) with access to `pantry`. Check the workspace beside the title. In a new chat, look beside the model and click **Use workspace** only if you change your selection. <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
 Click the model name to open **Runtime**. If you switch an existing chat to another online provider, Pilot asks you to confirm. Earlier messages, files and tool results can go to that provider with the next request. If you see **Confirm the model for this draft**, check the name before accepting it. Another tab may have changed the chat while you were writing. For private work, set **Web access** to **Off in this chat** there. [A chat can go without the web](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) says what still leaves. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 

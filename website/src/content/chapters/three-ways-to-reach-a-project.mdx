@@ -104,7 +104,7 @@ Each search returns at most 200 lines and 48 KiB, including a last line that say
 
 ## Share a folder of notes with Pilot
 
-If you want Pilot to look up release instructions, put shareable text in a dedicated folder and set `extensions.workspace_root`. Enable `pilot.workspace` and restart. The agent receives this extension automatically. You can use it alongside a write-capable project so that the project holds the code and the host folder supplies the notes. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+To let Pilot look up release instructions, set `extensions.workspace_root` to a dedicated folder of shareable text. Keep it separate from Pilot’s data directory and avoid hidden folders anywhere in its path. Enable `pilot.workspace` and restart. You can keep these notes on the host while Pilot edits code in a project. <Source file="packages/core/src/workspace.ts" /> <Source file="packages/server/src/config.ts" />
 
 Ask for the release checklist and Pilot can call `workspace_list` for immediate directories and readable text files, `workspace_search` to look through subdirectories for exact text, or `workspace_read` for a file it knows by name. The reader takes a relative path and accepts single-link regular UTF-8 files up to 16 KiB without NUL bytes. That makes this a good place for short instructions and handover notes. <Source file="packages/core/src/workspace.ts" />
 
@@ -151,7 +151,7 @@ On a fresh installation, the owner opens **Settings → Workspace** with every l
 
 The same panel has a separate **Start new chats in YOLO mode** checkbox. It starts off. Enabling it gives each new chat with workspace access a grant for its own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
-A new draft starts at the default location. Click the location in the composer to open **Workspace**. Choose a location and, where available, a **Project**. Choose **Use workspace** to update the draft. The first Send saves that choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
+A new draft starts at the default location. Click the location in the composer to open **Workspace**. If you change the location or **Project**, click **Use workspace**. The first Send saves your choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before it opens a hidden file, such as `.env`, or searches a hidden folder. Reading and searching visible files or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
