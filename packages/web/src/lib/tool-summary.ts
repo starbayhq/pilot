@@ -36,6 +36,7 @@ export function toolPurpose(name: string, args?: string) {
       case 'cancel_delegate': return excerpt('Stop task ' + field('id'));
       case 'read':
       case 'workspace_read': return field('path') && excerpt('Read ' + field('path'));
+      case 'search_chats': return excerpt((values.archived ? 'Search archived chats for ' : 'Search other chats for ') + field('query'));
       case 'read_skill': return excerpt('Read skill ' + field('name'));
       case 'edit': return field('path') && excerpt('Edit ' + field('path'));
       case 'write': return field('path') && excerpt('Write ' + field('path'));

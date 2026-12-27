@@ -20,6 +20,8 @@ Type `/` at the start of an empty message to see available commands above the co
 
 Use **Search chats** in the sidebar to find a conversation by its title or by words in a saved message. Message matches show an excerpt. Search covers the chats in view: recent chats, or the archive after you choose **Archived** at the foot of the sidebar. It runs locally. The shortcut button at the right of **Search chats** opens the quick switcher.
 
+Pilot can also look something up in your other chats. Ask, for example, “What did we decide about the backup in the other chat?” Pilot shows you what it wants to search for and waits for your approval, each time and also in YOLO mode. It gets up to five chats, with the messages around the match, and their text goes to the model of the chat you are in. It searches archived chats when you ask for that. Chats with [web access off](#keep-a-chat-off-the-web) are never found this way.
+
 New web chats start with the first line of your message or an attachment name. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Rename a chat to keep your own title. Local echo skips title generation.
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
@@ -109,7 +111,7 @@ Public URL reading and fallback search (`pilot.public-web`) are also enabled by 
 
 ### Keep a chat off the web
 
-Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), with `"offline": true` in its MCP entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat.
+Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), with `"offline": true` in its MCP entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat. Pilot does not find it from other chats.
 
 To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
 
@@ -129,7 +131,7 @@ Location settings persist across restarts. Every location stays off until you en
 
 File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
-YOLO covers the selected project workspace. Three kinds of action still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
+YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 

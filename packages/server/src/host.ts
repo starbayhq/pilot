@@ -16,7 +16,8 @@ import { loadAccessToken } from './auth.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { clockExtension } from './clock.ts';
-import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectReadExtensionName, skillsExtensionName } from './extension-names.ts';
+import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, otherChatsExtensionName, projectReadExtensionName, skillsExtensionName } from './extension-names.ts';
+import { createOtherChats } from './other-chats.ts';
 import { openSkills } from './skills.ts';
 import type { MissingServer } from './mcp.ts';
 import { awaitMcpServers } from './mcp-retry.ts';
@@ -65,7 +66,7 @@ export async function start(file?: ConfigFile) {
   let findMissing: (() => Promise<void>) | undefined;
   const diagnosticsEnabled = config.enabledExtensions.includes(systemDiagnosticsExtension.name);
   try {
-    runtime = await createRuntime({ ...config, dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger,
+    const opening = createRuntime({ ...config, dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger,
       routineServiceCheck: diagnosticsEnabled && supportsServiceChecks() ? checkRoutineService : undefined }, async () => {
       await telegram.load(data);
       const agent = await loadAgent(config.agentInstructions);
@@ -81,6 +82,7 @@ export async function start(file?: ConfigFile) {
         extensions.push(skills.extension);
         extensionRoutes.set(skillsExtensionName, skills.fetch);
       }
+      if (config.enabledExtensions.includes(otherChatsExtensionName)) extensions.push(createOtherChats(() => opening));
       if (config.codingRoot && config.enabledExtensions.includes(projectReadExtensionName)) {
         const { createProjectReadExtension } = await import('./coding.ts');
         extensions.push(await createProjectReadExtension(config.codingRoot, data));
@@ -120,6 +122,7 @@ export async function start(file?: ConfigFile) {
       port.close();
       return { agent, extensions, workspaceApproval: project.workspaceApproval };
     });
+    runtime = await opening;
     void findMissing?.();
     const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });

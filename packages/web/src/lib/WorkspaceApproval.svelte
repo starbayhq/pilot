@@ -111,6 +111,7 @@
   {:else if approval.external}
     <p class="note">
       {#if name === 'service_logs'}This reads logs on the computer that runs Pilot. They can contain secrets, and the model provider receives what it returns.
+      {:else if name === 'search_chats'}This looks for any of these words in your other chats. The model provider of this chat receives messages from up to five of them.
       {:else}This tool works outside the project and may change data there.{/if}
       YOLO does not cover it.
     </p>
