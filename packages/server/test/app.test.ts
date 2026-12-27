@@ -559,7 +559,12 @@ it('protects uploaded originals and enforces content, reference, and size limits
   });
   expect((await upload(png, { Cookie: '' })).status).toBe(401);
   expect((await upload(png, { Origin: 'https://other.example' })).status).toBe(403);
-  expect((await upload(png, { 'Content-Type': 'application/pdf' })).status).toBe(415);
+  const mismatched = await upload(png, { 'Content-Type': 'application/pdf' });
+  expect(mismatched.status).toBe(415);
+  expect(await mismatched.json()).toEqual({ error: 'Résumé.png does not match its file type. Choose a PNG, JPEG, WebP, GIF, or PDF.' });
+  expect(await (await upload(png.subarray(0, 8))).json()).toEqual({
+    error: 'Pilot could not read Résumé.png. Check that it opens or choose another image.'
+  });
   expect((await upload(png, { 'X-Filename': '%2Fescape' })).status).toBe(400);
   expect((await upload(Buffer.alloc(10 * 1024 * 1024 + 1))).status).toBe(413);
   const receipt = await upload(png);

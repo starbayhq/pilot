@@ -37,9 +37,9 @@ export function createUploads(dataDir: string) {
     if (bytes.length > uploadLimit) throw new RuntimeError(413, 'Attachments must be 10 MiB or smaller.');
     const mimeType = contentType(bytes);
     if (!mimeType || mimeType !== declaredType?.split(';')[0].trim().toLowerCase()) {
-      throw new RuntimeError(415, 'Choose a PNG, JPEG, WebP, GIF, or PDF matching its content type.');
+      throw new RuntimeError(415, `${name} does not match its file type. Choose a PNG, JPEG, WebP, GIF, or PDF.`);
     }
-    const image = mimeType.startsWith('image/') ? await imageInfo(bytes, mimeType) : undefined;
+    const image = mimeType.startsWith('image/') ? await imageInfo(bytes, mimeType, name) : undefined;
     const id = randomUUID();
     const info: Upload = { id, name, mimeType, size: bytes.length };
     const dir = join(root, id);

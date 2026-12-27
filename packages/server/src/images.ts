@@ -64,10 +64,10 @@ export const images = {
 
 export type ImageInfo = { pixels: string; still: boolean; oriented: boolean };
 
-export async function imageInfo(bytes: Buffer, mimeType: string): Promise<ImageInfo> {
+export async function imageInfo(bytes: Buffer, mimeType: string, name: string): Promise<ImageInfo> {
   const { imageDimensions, exifOrientation, detectSupportedImageMimeType } = await loadImages();
   const dimensions = imageDimensions(bytes, mimeType);
-  if (!dimensions) throw new RuntimeError(400, 'The image header is unreadable.');
+  if (!dimensions) throw new RuntimeError(400, `Pilot could not read ${name}. Check that it opens or choose another image.`);
   const { width, height } = dimensions;
   if (!width || !height || width * height > 32_000_000) {
     throw new RuntimeError(400, 'Choose an image with valid dimensions up to 32 megapixels.');
@@ -81,7 +81,7 @@ export async function imageInfo(bytes: Buffer, mimeType: string): Promise<ImageI
 }
 
 export async function processImage(bytes: Buffer, { name, mimeType, image }: AttachmentInfo & { image?: ImageInfo }) {
-  const { pixels, still, oriented } = image ?? await imageInfo(bytes, mimeType);
+  const { pixels, still, oriented } = image ?? await imageInfo(bytes, mimeType, name);
   const maxBytes = 2 * 1024 * 1024;
   // A generic type forces Pi to encode one frame, even when it can pass the animation through.
   const result = await images.prepare(bytes, still ? 'application/octet-stream' : mimeType, {
