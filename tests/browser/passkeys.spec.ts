@@ -44,7 +44,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
   }
   async function signIn(device = page) {
     await device.getByRole('button', { name: 'Sign in with a passkey' }).click();
-    await expect.poll(async () => (await device.request.get(api + '/models')).status()).toBe(200);
+    await expect(device.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
   }
   async function settings() {
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
