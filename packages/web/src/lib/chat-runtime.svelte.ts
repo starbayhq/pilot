@@ -135,7 +135,7 @@ export class ChatRuntime {
   }
 
   invalidate(all = false) {
-    if (all) ++this.#catalogRequest;
+    if (all) { ++this.#catalogRequest; this.telegram = undefined; }
     ++this.#agentRequest;
   }
   async refreshCatalog(next?: ProviderStatus) {

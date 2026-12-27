@@ -319,7 +319,6 @@ export class ChatWorkspace {
     ++this.#session;
     this.#reset();
     this.runtime.invalidate(true);
-    this.runtime.telegram = undefined;
     this.rows = [];
     this.#marks.clear();
     this.#listed = [];
