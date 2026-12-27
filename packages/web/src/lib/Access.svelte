@@ -4,7 +4,7 @@
     type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
   } from '@simplewebauthn/browser';
   import Mark from './Mark.svelte';
-  import { api } from './api';
+  import { api, Unreachable } from './api';
   import { passkeyError, type AccessMode } from './passkey';
 
   let { initial, login, unlocked, error, expired }: {
@@ -39,7 +39,11 @@
       await api(path + 'verify', 'POST', response);
       code = '';
       await unlocked();
-    } catch (error) { problem = passkeyError(error); }
+    } catch (error) {
+      problem = passkeyError(error);
+      // Verification can consume the one-time code even when its reply is lost.
+      if (enrollment && error instanceof Unreachable) options = load();
+    }
     finally { busy = false; }
   }
 </script>
@@ -63,7 +67,7 @@
       {:else}
         {#if !window.isSecureContext || !browserSupportsWebAuthn()}
           <p>Open Pilot in a browser that supports passkeys at the configured HTTPS address or localhost.</p>
-        {:else if access.setup || recovery}
+        {:else if access.setup || (recovery && access.recovery)}
           <form onsubmit={event => { event.preventDefault(); void usePasskey(true); }}>
             <p>Enter the {recovery ? 'recovery' : 'setup'} code from your Pilot host. It expires after ten minutes.</p>
             <label for="passkey-code">{recovery ? 'Recovery code' : 'Setup code'}</label>

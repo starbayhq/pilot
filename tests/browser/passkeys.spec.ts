@@ -31,15 +31,20 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     PILOT_CONFIG: config, PILOT_PASSKEY_RECOVERY: recovery ? '1' : ''
   });
   const code = async (kind: 'setup' | 'recovery') => (await readFile(join(data, 'passkeys', kind + '-code'), 'utf8')).trim();
+  async function loseVerification(page: Page, path: string) {
+    await page.route(api + path, async route => {
+      await expect(await route.fetch()).toBeOK();
+      await route.abort();
+    }, { times: 1 });
+  }
   async function createPasskey(page: Page, codeLabel: string, secret: string, name: string) {
     await page.getByLabel(codeLabel, { exact: true }).fill(secret);
     await page.getByLabel('Passkey name', { exact: true }).fill(name);
     await page.getByRole('button', { name: 'Create passkey' }).click();
-    await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
   }
-  async function signIn() {
-    await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
-    await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
+  async function signIn(device = page) {
+    await device.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    await expect.poll(async () => (await device.request.get(api + '/models')).status()).toBe(200);
   }
   async function settings() {
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
@@ -56,6 +61,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await expect(page.getByLabel('Access token')).toHaveCount(0);
     expect((await page.request.post(api + '/session', { headers: { Origin: origin }, data: { token } })).status()).toBe(401);
     await createPasskey(page, 'Setup code', setupCode, 'Original key');
+    await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
     await expect(stat(join(data, 'passkeys/setup-code'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect((await settings()).getByRole('button', { name: 'Remove Original key' })).toBeDisabled();
     await page.getByRole('button', { name: 'Set up Telegram' }).click();
@@ -78,6 +84,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await expect(dialog.getByRole('button', { name: 'Create passkey' })).toBeVisible();
     await original();
     await virtualAuthenticator(page);
+    await loseVerification(page, '/passkeys/add/verify');
     await dialog.getByRole('button', { name: 'Create passkey' }).click();
     await expect(dialog.getByText('Backup key', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Remove Original key' }).click();
@@ -95,7 +102,10 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
       await virtualAuthenticator(recoveryPage);
       await recoveryPage.goto(url);
       await recoveryPage.getByRole('button', { name: 'Recover with a code' }).click();
+      await loseVerification(recoveryPage, '/session/passkey/enroll/verify');
       await createPasskey(recoveryPage, 'Recovery code', await code('recovery'), 'Recovery key');
+      await expect(recoveryPage.getByRole('alert')).toContainText('Could not reach Pilot.');
+      await signIn(recoveryPage);
       expect((await page.request.get(api + '/models')).status()).toBe(401);
       const keys = await (await recoveryPage.request.get(api + '/passkeys')).json();
       expect(keys.map((key: { name: string }) => key.name)).toEqual(['Backup key', 'Recovery key']);

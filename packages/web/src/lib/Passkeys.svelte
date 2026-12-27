@@ -3,7 +3,7 @@
   import {
     browserSupportsWebAuthn, startRegistration, WebAuthnAbortService, type PublicKeyCredentialCreationOptionsJSON
   } from '@simplewebauthn/browser';
-  import { api, ApiError, getUnauthorizedHandler } from './api';
+  import { api, ApiError, getUnauthorizedHandler, Unreachable } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
 
   const handleUnauthorized = getUnauthorizedHandler();
@@ -22,12 +22,15 @@
   });
 
   function report(problem: unknown) {
-    if (!closed && !handleUnauthorized(problem)) error = passkeyError(problem);
+    if (closed || handleUnauthorized(problem)) return;
+    if (keys && problem instanceof Unreachable) void load('Check the passkey list before trying again.');
+    else error = passkeyError(problem);
   }
 
-  async function load() {
+  async function load(warning = '') {
+    keys = undefined;
     error = '';
-    try { keys = await api('passkeys'); }
+    try { keys = await api('passkeys'); error = warning; }
     catch (problem) { report(problem); }
   }
 
@@ -92,7 +95,7 @@
     {#if keys.length === 1}<p>Add a backup passkey before removing this one.</p>{/if}
     {#if busy}<p role="status">Waiting for passkey…</p>{/if}
   {:else if error}
-    <button type="button" onclick={load}>Retry</button>
+    <button type="button" onclick={() => load()}>Retry</button>
   {:else}
     <p role="status">Loading passkeys…</p>
   {/if}

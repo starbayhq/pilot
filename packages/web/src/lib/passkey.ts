@@ -1,7 +1,7 @@
 import {
   startAuthentication, WebAuthnError, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser';
-import { api, ApiError } from './api';
+import { api, ApiError, Unreachable } from './api';
 
 export type AccessMode = { mode: 'token' } | { mode: 'passkey'; setup: boolean; recovery: boolean };
 
@@ -14,7 +14,7 @@ export async function confirmPasskey(change: { name: string } | { remove: string
 }
 
 export function passkeyError(error: unknown) {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError || error instanceof Unreachable) return error.message;
   if (error instanceof WebAuthnError) {
     if (error.code === 'ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED') return 'This passkey is already registered.';
     if (error.code === 'ERROR_INVALID_RP_ID' || error.code === 'ERROR_INVALID_DOMAIN') return 'Open Pilot at its configured sign-in address.';
