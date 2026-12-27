@@ -16,7 +16,7 @@ export const firstChat = {
   ],
   steps: [
     { from: 'terminal', to: 'pilot', label: 'pnpm dev', title: 'Start Pilot', body: 'The development command builds the browser files. It starts the server and watches for changes to the server and the page.' },
-    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Go to `http://127.0.0.1:1969`. With the default settings, sign in using the token from `data/access-token`.' },
+    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Once the terminal says `ready`, go to `http://127.0.0.1:1969`. With the default settings, sign in using the token from `data/access-token`.' },
     { from: 'browser', to: 'pilot', label: 'Send text', title: 'Start a Local echo chat', body: 'Check that the model button says **Local echo**. Type a line and press **Send**. With no files attached, the browser sends the chat settings and the first message together.' },
     { from: 'pilot', to: 'pilot', kind: 'self', label: 'Accept', title: 'Pilot saves the message', body: 'Pilot records the line and the work of answering it on the host.' },
     { from: 'pilot', to: 'browser', kind: 'reply', label: 'Receipt', title: 'The browser gets a chat to watch', body: 'The receipt includes a snapshot of the conversation with its ID.' },
@@ -59,7 +59,7 @@ Pilot is a chat workspace you run yourself. You open it in a browser, but the co
 
 <Aside>
 
-Use Node.js 26.13.1 or a later release in the Node 26 series and pnpm 12.30.1 for this checkout. <Source file="package.json" />
+Use Node.js 26 (at least 26.13.1) and pnpm 12.30.1. The workspace needs Safari 17.4, Firefox 125, Chrome 117 or later. <Source file="package.json" /> <Source file="docs/using-pilot.md" />
 
 </Aside>
 
@@ -74,7 +74,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `http://127.0.0.1:1969`. Unlock Pilot with the token from `data/access-token` in your checkout. A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="README.md" />
+Wait for `ready` in the terminal, then open `http://127.0.0.1:1969`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="README.md" /> <Source file="packages/web/index.html" />
+
+Unlock Pilot with the token from `data/access-token` in your checkout. A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="README.md" />
 
 </Callout>
 
