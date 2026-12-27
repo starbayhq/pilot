@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RoutineNotification } from '@starbayhq/pilot-core';
+import { telegramHtml } from '../src/telegram-format.ts';
 import { telegramBot, telegramOwner, telegramRoutineNotifier } from '../src/telegram.ts';
 
 const run: RoutineNotification = {
@@ -22,13 +23,19 @@ it('requires an explicit routine channel and a server token', () => {
   expect(telegramRoutineNotifier(undefined)).toBeUndefined();
 });
 
-it('posts the final text and local times in a single plain-text channel message', async () => {
+it('posts the final text and local times in a single channel message, in plain text if Telegram refuses the formatting', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(() => Promise.resolve(Response.json({ ok: true })));
+  fetch.mockResolvedValueOnce(Response.json({ ok: false }, { status: 400 }));
   vi.stubGlobal('fetch', fetch);
   const notify = sender();
   await notify.send({ ...run, detail: run.detail + '\n' + '🌳'.repeat(3000) }, signal);
-  expect(fetch).toHaveBeenCalledTimes(1);
-  const [url, options] = fetch.mock.calls[0];
+  expect(fetch).toHaveBeenCalledTimes(2);
+  const [refused, rich] = fetch.mock.calls[0];
+  expect(refused).toBe('https://api.telegram.org/bot123:test_token/sendRichMessage');
+  expect(JSON.parse(String(rich!.body))).toEqual({ chat_id: '-1001234567890', rich_message: {
+    html: expect.stringMatching(/^<p>Morning report · completed<br>Scheduled .*<br>Finished .*<\/p><p>Saved three stories\.<br>🌳+<\/p>\n$/u)
+  } });
+  const [url, options] = fetch.mock.calls[1];
   expect(url).toBe('https://api.telegram.org/bot123:test_token/sendMessage');
   expect(options).toMatchObject({ method: 'POST', redirect: 'error' });
   const body = JSON.parse(String(options!.body));
@@ -181,13 +188,18 @@ it('replies privately to the original message and keeps long replies within Tele
   expect(destination).toBe('telegram:dm:123:321');
   await say('Friday at 10.', signal, 87);
   await say('🌳'.repeat(3000), signal, 88);
-  const [reply, longer] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)));
+  await say('**Friday**', signal, 89, telegramHtml('**Friday**'));
+  const [reply, longer, formatted] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)));
   expect(reply).toEqual({
     chat_id: 321, text: 'Friday at 10.', reply_parameters: { message_id: 87, allow_sending_without_reply: true },
     link_preview_options: { is_disabled: true }, reply_markup: { remove_keyboard: true }
   });
   expect(longer.text.length).toBeLessThanOrEqual(4096);
   expect(longer.text.isWellFormed() && longer.text.endsWith('Full reply in Pilot.')).toBe(true);
+  expect(formatted).toEqual({
+    chat_id: 321, rich_message: { html: '<p><strong>Friday</strong></p>\n' }, reply_parameters: { message_id: 89, allow_sending_without_reply: true },
+    reply_markup: { remove_keyboard: true }
+  });
 });
 
 it('alerts only the owner, with a link and no way to approve by reply', async () => {
@@ -205,4 +217,17 @@ it('alerts only the owner, with a link and no way to approve by reply', async ()
     [321, undefined, 'Report · finished\n\nOpen the chat to read it: https://pilot.example/chats/9#end-42'],
     [321, undefined, 'Report · did not finish\n\nOpen the chat to see why: https://pilot.example/chats/9']
   ]);
+});
+
+it('formats a reply without letting it load a picture, show a button or open another app', () => {
+  expect(telegramHtml('# Plan\n\n- [x] **done** &copy;\n- a<b\n\n| a |\n|--:|\n| 1<br>2 |\n\n[site](https://a.example/?b=1&c=2)')).toBe('<h1>Plan</h1>\n'
+    + '<ul>\n<li><input type="checkbox" checked><strong>done</strong> &amp;copy;</li>\n<li>a&lt;b</li>\n</ul>\n'
+    + '<table bordered><tr><th align="right">a</th>\n</tr><tr><td align="right">1<br>2</td>\n</tr></table>'
+    + '<p><a href="https://a.example/?b=1&amp;c=2">site</a></p>\n');
+  const hostile = telegramHtml('![](https://evil.example/?q=1) [a](tg://user?id=1) [b](javascript:alert) ![c](file:///etc/passwd)\n\n'
+    + '<img src="https://evil.example">\n\n<pre><img src=https://evil.example/ ></pre>\nx <tg-button type="url" url="https://evil.example">b</tg-button>\n'
+    + '```"><img/src=x>\n<video src="https://evil.example">\n```\n`<audio>` <script>1 <<img src=//evil.example></script>', '<img> & run')!;
+  expect(new Set(hostile.match(/<[^>]*>/g))).toEqual(new Set(['<p>', '</p>', '<a href="https://evil.example/?q=1">', '</a>',
+    '<pre>', '<code class="language-&quot;&gt;&lt;img/src=x&gt;">', '</code>', '</pre>', '<code>']));
+  expect(telegramHtml('>'.repeat(30_000))).toBeUndefined();
 });

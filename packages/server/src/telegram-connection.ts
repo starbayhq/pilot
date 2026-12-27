@@ -5,6 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import type { DirectMessenger, OwnerNotifier } from '@starbayhq/pilot-core';
 import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
+import { telegramHtml } from './telegram-format.ts';
 import { commandAnswer, configuredBot, deliveryError, telegramBot, telegramOwner, waitForStart } from './telegram.ts';
 
 const linkMs = 15 * 60_000;
@@ -162,13 +163,14 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
       connection = undefined;
       former?.stop.abort();
       await former?.polling;
+      void former?.removeMenu(shutdown);
     });
     return status(owner);
   }
 
   const messenger: DirectMessenger = {
     get destination() { return connection?.destination; },
-    send: (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId))
+    send: (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId, telegramHtml(message.text)))
   };
   const notifier: OwnerNotifier = {
     get destination() { return connection?.destination; },

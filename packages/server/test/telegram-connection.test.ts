@@ -44,7 +44,7 @@ beforeEach(async () => {
       if (silent) await new Promise((_, reject) => { init!.signal!.addEventListener('abort', reject); });
       return Response.json({ ok: true });
     }
-    if (method.startsWith('set')) {
+    if (/^(?:set|delete)/.test(method)) {
       menus.push(method);
       return Response.json({ ok: menuStatus === 200 }, { status: menuStatus });
     }
@@ -120,8 +120,10 @@ it('connects the account that opens the bot with the one-time link, keeps it acr
 
   silent = true;
   const unanswered = expect(restarted.telegram.notifier.send(alert, owner)).rejects.toThrow();
+  menus = [];
   expect(await restarted.telegram.disconnect(owner)).toEqual({ connected: false });
   await unanswered;
+  expect(menus).toEqual(['deleteMyCommands', 'setChatMenuButton']);
   await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(restarted.telegram.notifier.send(alert, owner)).rejects.toMatchObject({ code: 'telegram_disconnected' });
   expect(sent).toHaveLength(3);

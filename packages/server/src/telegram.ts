@@ -1,10 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { OwnerAlert, RoutineNotification, RoutineNotifier } from '@starbayhq/pilot-core';
 import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
+import { telegramHtml } from './telegram-format.ts';
 
 const textLimit = 4096;
 
-function notificationText(run: RoutineNotification) {
+function notificationHeading(run: RoutineNotification) {
   const clock = new Intl.DateTimeFormat('en-GB', {
     timeZone: run.timezone, day: 'numeric', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'shortOffset'
@@ -12,7 +13,6 @@ function notificationText(run: RoutineNotification) {
   const lines = [run.name + ' · ' + run.status, 'Scheduled ' + clock.format(run.scheduledAt)];
   if (run.startedAt !== undefined) lines.push('Started ' + clock.format(run.startedAt));
   lines.push('Finished ' + clock.format(run.finishedAt) + ' (' + run.timezone + ')');
-  if (run.detail) lines.push('', run.detail.slice(0, textLimit));
   return lines.join('\n');
 }
 
@@ -56,16 +56,20 @@ export function telegramBot(token: string) {
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
     });
   }
-  async function send(chatId: string | number, value: string, signal: AbortSignal, replyTo?: number, reply_markup?: object) {
+  /** Send the text, formatted if there is `html` for it. */
+  async function send(chatId: string | number, value: string, signal: AbortSignal, { html, replyTo, reply_markup }: { html?: string; replyTo?: number; reply_markup?: object } = {}) {
     const suffix = replyTo ? '…\n\nFull reply in Pilot.' : '…';
     let text = value.slice(0, textLimit).toWellFormed();
     if (value.length > textLimit) text = text.slice(0, textLimit - suffix.length).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + suffix;
-    let response: Response;
+    const request = (method: string, content: object) => post(method, {
+      chat_id: chatId, ...content, reply_markup,
+      ...(replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
+    }, signal, 15_000);
+    let response: Response | undefined;
     try {
-      response = await post('sendMessage', {
-        chat_id: chatId, text, reply_markup, link_preview_options: { is_disabled: true },
-        ...(replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
-      }, signal, 15_000);
+      if (html) response = await request('sendRichMessage', { rich_message: { html } });
+      // Telegram refuses what it cannot show, such as a very wide table.
+      if (!response || [400, 404, 413].includes(response.status)) response = await request('sendMessage', { text, link_preview_options: { is_disabled: true } });
     } catch (error) {
       if (error instanceof Error && failedBeforeSend(error.cause)) return { retryAfterMs: 0 };
       throw deliveryError('telegram_unconfirmed');
@@ -96,7 +100,10 @@ function retryDelay(result: { parameters?: { retry_after?: number } } | null) {
 export function telegramRoutineNotifier(channel: string | undefined): RoutineNotifier | undefined {
   if (!channel) return;
   const bot = configuredBot();
-  return { destination: channel, send: (run, signal) => bot.send(channel, notificationText(run), signal) };
+  return { destination: channel, send: (run, signal) => {
+    const heading = notificationHeading(run);
+    return bot.send(channel, heading + '\n\n' + run.detail, signal, { html: telegramHtml(run.detail, heading) });
+  } };
 }
 
 function alertText({ title, ended, tool, workspace }: OwnerAlert, url: string) {
@@ -215,16 +222,22 @@ export async function waitForStart(bot: TelegramBot, code: string, signal: Abort
 
 /** The private chat with the owner. Alerts go only there, never to the routine channel. */
 export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: string) => string) {
-  /** Telegram prefers what is set for this one chat, so this also hides the menus that another program left on the bot. */
-  async function showMenu(signal: AbortSignal) {
-    const settings = { setMyCommands: { commands, scope: { type: 'chat', chat_id: userId } }, setChatMenuButton: { chat_id: userId, menu_button: { type: 'commands' } } };
+  /** Telegram prefers what is set for this one chat, so Pilot's menu also hides those that another program left on the bot. */
+  async function setMenu(shown: boolean, signal: AbortSignal) {
+    const scope = { type: 'chat', chat_id: userId };
+    const settings = {
+      ...(shown ? { setMyCommands: { commands, scope } } : { deleteMyCommands: { scope } }),
+      setChatMenuButton: { chat_id: userId, menu_button: { type: shown ? 'commands' : 'default' } }
+    };
     const results = await Promise.allSettled(Object.entries(settings).map(([method, body]) => bot.post(method, body, signal, 15_000)));
     if (!signal.aborted && !results.every(result => result.status === 'fulfilled' && result.value.ok)) console.warn(JSON.stringify({ event: 'telegram_menu_failed' }));
   }
   return {
     destination: 'telegram:dm:' + bot.id + ':' + userId,
     /** It also takes away the buttons that another program left below the message field. */
-    say: (text: string, signal: AbortSignal, replyTo?: number) => bot.send(userId, text, signal, replyTo, { remove_keyboard: true }),
+    say: (text: string, signal: AbortSignal, replyTo?: number, html?: string) => bot.send(userId, text, signal, { html, replyTo, reply_markup: { remove_keyboard: true } }),
+    /** The next program that uses the bot gets its own menu back. */
+    removeMenu: (signal: AbortSignal) => setMenu(false, signal),
     alert: (alert: OwnerAlert, signal: AbortSignal) =>
       bot.send(userId, alertText(alert, chatUrl(alert.conversationId) + (alert.entry ? '#end-' + alert.entry : '')), signal),
     /** Returns the status with which Telegram refused, if it did. */
@@ -233,7 +246,7 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
         if (message.from.id !== userId) return;
         // An inline bot writes the text that the owner sends "via" it.
         await receive(message.message_id, message.forward_origin || message.via_bot ? forwardedText(message.text) : message.text);
-      }, signal, offset, () => void showMenu(signal));
+      }, signal, offset, () => void setMenu(true, signal));
       if (refused) console.warn(JSON.stringify({ event: 'telegram_dm_poll_stopped', status: refused }));
       return refused;
     }

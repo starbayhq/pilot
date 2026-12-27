@@ -291,6 +291,9 @@ importers:
       hono:
         specifier: 5.0.5
         version: 5.0.5
+      marked:
+        specifier: 18.4.4
+        version: 18.4.4
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
