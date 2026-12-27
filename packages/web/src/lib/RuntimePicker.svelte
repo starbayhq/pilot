@@ -113,16 +113,18 @@
   }
 </script>
 
-{#snippet field(label: string, value: string, options: Choice[], update: (id: string) => void, locked = false, descriptionId?: string)}
+{#snippet field(label: string, value: string, options: Choice[], update: (id: string) => Promise<void>, locked = false, descriptionId?: string)}
   <label>
     <span>{label}</span>
     <span class="select-wrap">
       <select {value} data-field={label.toLowerCase()} aria-describedby={descriptionId} disabled={disabled || locked || !options.length || (options.length === 1 && options[0].id === value)}
-        onchange={(event) => {
-          const next = event.currentTarget.value;
-          // The server confirms changes to an existing conversation.
-          event.currentTarget.value = value;
-          update(next);
+        onchange={async (event) => {
+          const select = event.currentTarget;
+          const next = select.value, focused = document.activeElement === select;
+          // Saving an existing chat disables the select and can drop keyboard focus.
+          select.value = value;
+          await update(next);
+          if (focused && document.activeElement === document.body) select.focus();
         }}>
         {#if !options.some(option => option.id === value)}
           <option {value} disabled>{value || '—'}</option>

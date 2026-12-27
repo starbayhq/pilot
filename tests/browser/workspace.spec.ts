@@ -893,8 +893,13 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await page.getByRole('button', { name: 'Use web access' }).click();
     await expect(sendButton).toBeEnabled();
     await message.fill('');
-    await setOffline(true);
+    await runtime.click();
+    await access.focus();
+    await access.selectOption('off');
     await expect(runtime).toHaveAccessibleName(/web access off/);
+    await expect(access).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(runtime).toBeFocused();
 
     // The choice was for this chat alone, until the owner asks for more.
     await send(page, '/new');
