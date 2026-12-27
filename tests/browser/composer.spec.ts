@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { pdf } from '../../packages/server/test/pdf-fixture.ts';
 import { openWorkspace, streamSnapshot } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
@@ -16,6 +17,37 @@ async function openIdleChat(page: Page, harness: Harness) {
   await expect(page.locator('main footer .connection-status')).toHaveText('Ready');
   return api + '/conversations/' + id;
 }
+
+test('retries a lost message receipt even after restarting a slow upload', async ({ page, harness, message }) => {
+  const chat = await openIdleChat(page, harness);
+  await message.fill('Read this');
+  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+    name: 'train.pdf', mimeType: 'application/pdf', buffer: pdf('BT /F1 8 Tf 1 50 Td (Timetable) Tj ET')
+  });
+  let uploads = 0;
+  await page.route('**/api/v1/uploads', async route => {
+    if (++uploads === 1) return route.abort();
+    await page.evaluate(() => {
+      const now = performance.now.bind(performance);
+      performance.now = () => now() + 50_000;
+    });
+    await route.continue();
+  });
+  const posts: string[] = [];
+  await page.route(chat + '/messages', async route => {
+    posts.push(route.request().postDataJSON().requestId);
+    if (posts.length > 1) return route.continue();
+    await expect(await route.fetch()).toBeOK();
+    await route.abort();
+  });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => posts.length, { timeout: 15_000 }).toBe(2);
+  expect(posts[1]).toBe(posts[0]);
+  expect(uploads).toBe(2);
+  await expect(message).toBeEditable();
+  await expect(message).toHaveValue('');
+  await expect(page.locator('article.user')).toHaveCount(1);
+});
 
 test('Enter preserves archive prefixes and keeps routines active until /archive is complete', async ({ page, harness, message, isMobile }) => {
   const chat = await openIdleChat(page, harness);

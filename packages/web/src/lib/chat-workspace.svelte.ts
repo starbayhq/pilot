@@ -595,9 +595,11 @@ export class ChatWorkspace {
           owner = this.active;
         } else this.remember(created.snapshot);
       }
-      receipt ??= await untilAnswered(() => postMessage(this.drafts, id, latest(), {
+      receipt ??= await untilAnswered(restart => postMessage(this.drafts, id, latest(), {
         expectedModel, offline, workspaceRevision, steerId, waiting,
         onUpload(progress) {
+          // A slow upload can outlast the whole retry window before the first message POST.
+          if (!progress) { restart(); pending.retrying = false; }
           transfer = progress;
           pending.uploading = progress && { ...progress, cancel };
         },

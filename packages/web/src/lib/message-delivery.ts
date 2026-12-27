@@ -31,11 +31,16 @@ async function sendRequest<T>(ms: number, timeoutMessage: string, request: (sign
  * Sends again while no answer comes, for about 45 seconds. The server accepts each request ID once, so a send that did
  * arrive is not repeated. Returns undefined once `active` says that nobody waits for it any more.
  */
-export async function untilAnswered<T>(send: () => Promise<T>, active: () => boolean, retrying?: () => void) {
-  const end = performance.now() + giveUpAfter;
+export async function untilAnswered<T>(send: (restart: () => void) => Promise<T>, active: () => boolean, retrying?: () => void) {
+  let end = performance.now() + giveUpAfter;
   for (let tries = 1, wait = 500;; tries++, wait = Math.min(wait * 2, 4000)) {
-    try { return await send(); }
-    catch (cause) {
+    try {
+      return await send(() => {
+        end = performance.now() + giveUpAfter;
+        tries = 1;
+        wait = 500;
+      });
+    } catch (cause) {
       // A phone can suspend the page during the first try. Always make a second one.
       if (!(cause instanceof Unreachable) || (tries > 1 && performance.now() > end)) throw cause;
     }
