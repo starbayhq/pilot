@@ -354,11 +354,12 @@ it('reports the offending module when its export is invalid', async () => {
 
 it('rejects unknown module fields and checks callable tool fields while keeping extra tool metadata', async () => {
   const name = 'example.fields';
-  const tool = '{ name: "clock", description: "Clock", parameters: {}, execute() {}, replay: "safe" }';
+  const tool = '{ name: "clock", description: "Clock", parameters: {}, execute() {}, replay: "safe", approval: { scope: "clock" } }';
   const fields = [
     `tools: [${tool}], extra: true`,
     `tools: [${tool}], namespace: { name: "tools", description: "Tools", extra: true }`,
     `tools: [${tool.replace('execute() {}', 'execute: true')}]`,
+    `tools: [${tool.replace('{ scope: "clock" }', 'true')}]`,
     `tools: [${tool}]`
   ];
   for (const [index, content] of fields.entries()) {

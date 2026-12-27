@@ -31,7 +31,9 @@ const tool = obj({
   name: str({ minLength: 1 }),
   description: str({ minLength: 1 }),
   parameters: unknown(),
-  execute: unknown()
+  execute: unknown(),
+  // Without a scope the tool would run unasked.
+  approval: opt(obj({ scope: str({ minLength: 1 }), review: opt(unknown()) }, { open: true }))
 }, { open: true });
 export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
 type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean };
@@ -63,6 +65,7 @@ export async function loadExtensionModules(modules: readonly { name: string; fil
         await mkdir(dir, { mode: 0o700, recursive: true });
         exported = await exported({ dataDir: dir });
       }
+      if (exported === undefined) throw new Error('The module has no default export.');
       if (!extension.check(exported)) {
         throw new Error(extension.errors(exported).map(({ path, message }) => `${path} ${message}`).join(', '));
       }
