@@ -23,8 +23,8 @@ export const startup = {
     { from: 'host', to: 'core', label: 'createRuntime()', title: 'Ask Core to prepare the runtime', body: 'The host passes an initializer so the runtime can take ownership before anything loads host modules.' },
     { from: 'core', to: 'files', kind: 'store', label: 'Store lock', title: 'Take the store lock', body: 'Core takes an exclusive SQLite lock in `owner.sqlite`. A second Pilot process cannot open the same data directory while the lease is held.' },
     { from: 'core', to: 'host', label: 'Initialize', title: 'Load instructions, extensions, and workspace settings', body: 'Under the lock, the callback loads instructions and enabled modules, assembles extensions, and calls `loadWorkspaceLocations()` to probe enabled locations before Core opens the conversation store.' },
+    { from: 'host', to: 'files', label: 'Open sign-in store', title: 'Prepare workspace sign-in', body: 'Depending on the mode, load the access token or open the passkey database. Passkey setup or recovery can also write a one-time code file. Then check that the port is free.' },
     { from: 'core', to: 'files', label: 'Open durable.sqlite', title: 'Open the store and check saved deadlines', body: 'Core checks pending inputs one chat at a time, withdrawing expired work and stopping overdue tasks before `harness.resume()` lets the scheduler continue.' },
-    { from: 'host', to: 'files', label: 'Open sign-in store', title: 'Prepare workspace sign-in', body: 'Depending on the mode, load the access token or open the passkey database. Passkey setup or recovery can also write a one-time code file.' },
     { from: 'host', to: 'http', label: 'Listen', title: 'Start taking requests', body: 'The host creates the Hono app and gives its fetch handler to Node’s HTTP server on the loopback address.' },
     { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if an account is connected, starts any applicable provider warmup, then logs `ready` with the browser URL and any sign-in file path.' }
   ]
@@ -103,7 +103,7 @@ Inside the callback, `loadWorkspaceLocations()` reads the saved <Term id="worksp
 The store lock is an exclusive SQLite transaction on `owner.sqlite`. Conversation data lives in the separate `durable.sqlite`. <Source file="packages/core/src/store-lock.ts" /> <Source file="packages/core/src/index.ts" />
 </Aside>
 
-With Core open, the host prepares the selected sign-in method and creates the Hono app. Node listens only on loopback, an address that accepts connections from the same machine. The local listener speaks HTTP. A reverse proxy can supply HTTPS at the configured browser origin, so the page and its API share one origin. [Deploying Pilot](/handbook/deployment/) shows that arrangement. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
+Before Core resumes unfinished work, the host loads the selected sign-in method and checks that its port is free. It then creates the Hono app. Node listens only on loopback, an address that accepts connections from the same machine. The local listener speaks HTTP. A reverse proxy can supply HTTPS at the configured browser origin, so the page and its API share one origin. [Deploying Pilot](/handbook/deployment/) shows that arrangement. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
 <DeepDive title="What the ready line and shutdown signal guarantee">
 

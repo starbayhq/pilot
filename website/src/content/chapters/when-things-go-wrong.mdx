@@ -233,7 +233,7 @@ Pi’s `task_faulted`, `task_error` and `extension_error` reports log identifier
 
 </Aside>
 
-The event `storage_failed` means the runtime closed with a failure. The host stops serving and sets exit code 1. Fix the storage problem, then start Pilot if your service manager has not already done so. [Durable by default](/handbook/durable-by-default/) explains what Pilot can recover after the process ends. <Source file="packages/server/src/host.ts" /> <Source file="deploy/linux/pilot.service" />
+The event `storage_failed` means the runtime closed with a failure. Its `reason` comes from SQLite, such as a full disk. The host sets exit code 1. Fix the problem, then start Pilot if your service manager has not. [Durable by default](/handbook/durable-by-default/) explains what Pilot can recover after the process ends. <Source file="packages/server/src/host.ts" /> <Source file="deploy/linux/pilot.service" />
 
 A normal stop refuses new messages with “Pilot is shutting down.” and gives running tools and replies up to 15 seconds. If work still blocks the exit 28 seconds after the signal, the host logs `shutdown_timeout` and exits with code 1. The next start recovers that work as after a crash. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/drain.ts" />
 
@@ -278,7 +278,7 @@ restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
 
 After successful extraction, set `storage.data_dir` in a copy of your config to the absolute path in `restore_dir`. Keep the instruction and extension paths valid. Relative paths are resolved from the config file’s directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/config.ts" />
 
-Keep the original host stopped. Check which extensions could act on unfinished work before starting the restored host. Core interrupts work at disabled locations, replaces routine alarms that hit the restart limit and checks saved deadlines before resuming Pi. Approvals can stay open at enabled locations. Expired runs get no finishing window. For an interrupted OpenCode Go request, choose **Resume response**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
+Keep the original host stopped. Check which extensions could act on unfinished work before starting the restored host. Overdue routines catch up at once, and expired runs get no finishing window. Chats and routines in local projects still point to the old folders. The backup guide shows how to reconnect them. For an interrupted OpenCode Go request, choose **Resume response**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
 
 From the matching Pilot checkout with both the server and web builds in place, start with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start`, substituting the path to the copied config. Sign in with the restored token or a passkey enrolled for the configured hostname. Check a known conversation’s history and settings, and keep the original directory until you have verified the restore. <Source file="docs/backup.md" /> <Source file="package.json" />
 
