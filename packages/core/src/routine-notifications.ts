@@ -1,6 +1,7 @@
 import { LiveDoc, defineDocFamily, type ConversationId, type SubmissionId, type SubmissionRecord, type TaskId, type Tx } from '@earendil-works/pi-durable';
 import { timeLimitError } from './contracts.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
+import { addResult, closeResult } from './unread.ts';
 
 export type RoutineNotification = {
   name: string; timezone: string; scheduledAt: number; startedAt?: number; finishedAt: number;
@@ -57,5 +58,9 @@ async function notification(
 
 export function routineNotificationTask(notifier?: RoutineNotifier) {
   return deliveryTask('pilot.routine-notification', notifier,
-    (input: Occurrence) => 'submission' in input ? input.submission : undefined, notification);
+    (input: Occurrence) => 'submission' in input ? input.submission : undefined, notification,
+    async (tx, id, { name }) => {
+      await closeResult(tx, id);
+      await addResult(tx, id, `Pilot could not confirm delivery of “${name}” to Telegram. Check the channel.`, true);
+    });
 }

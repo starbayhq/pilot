@@ -3784,21 +3784,29 @@ it.each([false, true])('recovers a rate-limited notification after routine delet
   expect(sent.filter(run => run.name === 'Second').map(run => run.detail)).toEqual(['Local echo: New result']);
 });
 
-it('does not repeat an unacknowledged post after the host restarts', async () => {
+it.each([false, true])('reports a lost routine post without repeating it or failing the run (restart: %s)', async restart => {
   using log = vi.spyOn(console, 'error').mockImplementation(() => {});
   const routineNotifier = recordingNotifier();
-  routineNotifier.send.mockImplementationOnce((_run, signal) => new Promise((_resolve, reject) => {
+  if (restart) routineNotifier.send.mockImplementationOnce((_run, signal) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   }));
+  else routineNotifier.send.mockRejectedValueOnce(Object.assign(new Error('private diagnostic'), { code: 'telegram_403' }));
   let runtime = await open({ routineNotifier });
   const { id } = await runtime.create();
   await runtime.routines.create(id, { name: 'Morning', prompt: 'Report', schedule: onceIn(250) });
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
-  await runtime.close();
-  runtime = await open({ dataDir: roots[0], routineNotifier });
-  await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining('delivery_unconfirmed')));
+  if (restart) {
+    await runtime.close();
+    runtime = await open({ dataDir: roots[0], routineNotifier });
+  }
+  await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining(restart ? 'delivery_unconfirmed' : 'telegram_403')));
   expect(routineNotifier.send).toHaveBeenCalledTimes(1);
   expect(await runtime.routines.list(id)).toMatchObject([{ lastRun: { status: 'completed' } }]);
+  const notice = (await runtime.get(id)).messages.at(-1)!;
+  expect(notice).toMatchObject({ role: 'system', failed: true, text: 'Pilot could not confirm delivery of “Morning” to Telegram. Check the channel.' });
+  expect((await runtime.activity()).unread).toMatchObject([{ id, failures: [notice.id] }]);
+  await runtime.read([{ id, messageId: notice.id }]);
+  expect((await runtime.activity()).unread[0]).not.toHaveProperty('failures');
 });
 
 it('delivers the final routine answer after a tool hands the input to another generation', async () => {
