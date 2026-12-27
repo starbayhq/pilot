@@ -14,9 +14,9 @@ An idle chat can change its location by explicit confirmation. Every switch adva
 
 ## What keeps running
 
-Each shell call has a working directory, an exit status and a foreground timeout. Docker or a user service manager owns long-lived processes. Starting a detached service, closing the chat and checking the service from a second chat is an ordinary workflow. The service's own restart policy determines what happens after a machine reboot. A loopback URL is local to the development machine. Publishing a browser route is a separate operation.
+Foreground commands have a timeout. On **This machine**, a detached supervisor runs background jobs that another chat on the same project can check or stop. Use Docker or a service manager for long-lived services. The service's own restart policy determines what happens after a machine reboot. A loopback URL is local to the development machine. Publishing a browser route is a separate operation.
 
-Long builds also require a way for the assistant to stay involved. A developer worker should have a durable handle, its own bounded execution budget and a link to its transcript. Its parent can inspect progress, wait again after a short wait expires, or stop it explicitly. Completion wakes a waiting parent. A worker can finish while a service it started continues running. The transcript shows the purpose of each tool call and its observed result so that a quiet download, a failed check and a completed setup are distinguishable.
+A delegated worker has its own task ID, execution budget and transcript. Its parent can inspect progress, wait again after a short wait expires, or stop it explicitly. Completion wakes a waiting parent. A worker can finish while a service it started continues running. The transcript shows the purpose of each tool call and its observed result so that a quiet download, a failed check and a completed setup are distinguishable.
 
 ## Acceptance
 
