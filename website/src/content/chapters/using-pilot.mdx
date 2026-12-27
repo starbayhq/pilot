@@ -138,7 +138,7 @@ At the top of the sidebar, **Needs attention** lists the chats that need an appr
 
 A reply or failure counts as read once its own end has been on your screen. If it arrives in a background tab, or lies above or below the part of the chat you’re reading, it stays in the list. Choose the chat in the list to go to the first thing you missed. A long reply opens at its beginning. Writing in a chat also counts as reading it. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/core/src/unread.ts" />
 
-**Mark all read** clears the replies and failures. Approvals and questions stay until you deal with them. The list is the same on each of your devices, because the host keeps it. Replies you stopped and answers to your [Telegram questions](/handbook/telegram/) stay out of it. [The data model](/handbook/the-data-model/) shows how the host saves what you haven’t seen, and [The Svelte workspace](/handbook/the-svelte-workspace/) how the page decides that you have. <Source file="packages/core/src/unread.ts" />
+**Mark all read** clears replies and failures on all your devices. Approvals and questions stay until you deal with them. Replies you stopped and answers to your [Telegram questions](/handbook/telegram/) stay out of the list. If Pilot can’t confirm delivery of a private reply or a routine post, you’ll see a warning here. [The data model](/handbook/the-data-model/) shows how the host saves what you haven’t seen, and [The Svelte workspace](/handbook/the-svelte-workspace/) how the page decides that you have. <Source file="packages/core/src/unread.ts" /> <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
 
 ### Let Pilot repeat the check
 
