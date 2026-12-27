@@ -16,7 +16,7 @@ pnpm test:e2e
 
 For a quick check, run one file with `pnpm test packages/web/test/message-delivery.test.ts` or, after building, `pnpm test:e2e tests/browser/questions.spec.ts --project=desktop`.
 
-The test suite kills and restarts a host during model generation and tool execution to verify recovery. Run `pnpm spike` to run just those cases. Playwright drives the production client and server with desktop and mobile Chromium.
+Run `pnpm spike` for just the crash recovery tests. Playwright drives the production client and server with desktop and mobile Chromium.
 
 To exercise the same browser tests on the subpath deployment, run `pnpm build --base=/ai/` before `pnpm test:e2e`. Stop Pilot before taking a filesystem backup. [Backup and restore](docs/backup.md)
 

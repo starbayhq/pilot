@@ -10,11 +10,9 @@ The [Pi Durable patch](../patches/pi-durable-1.12.0-runtime.patch) exposes its i
 
 Pi Durable 1.12.0 uses SQLite schema v3, which stores indexed strings as plain text. [Pi Durable changelog](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable/CHANGELOG.md#180---2026-12-03)
 
-The initial integration exercised five upstream examples from Pi 1.6.0 with imports redirected to the published packages. They cover SQLite recovery, chat, bounded tool rounds, admission inside a commit, and tools that sleep with a checkpoint. [Runnable examples](https://github.com/earendil-works/pi/tree/faac585884ae2c013a6b1400f3e9e77f10b34bac/packages/durable/test/examples)
-
 ## Agent instructions
 
-Pi Durable renders enabled extensions’ prompt sections, then the conversation’s `instructions`. Pilot loads one plain Markdown instruction file. Top-level chats receive guidance for independent delegation; child agents receive their explicit assignment and cannot delegate again. Durable provides prompt composition and leaves the instruction text to the host.
+Pi Durable renders enabled extensions’ prompt sections, then the conversation’s `instructions`. Pilot loads one plain Markdown instruction file. When delegation is available, top-level chats receive guidance for it. Children receive an explicit assignment and cannot delegate again.
 
 Use the pinned Pi coding agent as the first reference for coding behavior. Its CLI builds a prompt for its own tools, and its subagent extension ships example roles. Pilot uses Pi Durable’s reader, edit and write schemas, and argument handling. A worker in the selected workspace applies exact replacements in one operation. For reviews, [Pilot’s instructions](../agents/chat.md) ask the agent to lead with concrete defects, triggers and locations. [Pi CLI prompt builder](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/coding-agent/src/core/system-prompt.ts) · [Pi subagent examples](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/coding-agent/examples/extensions/subagent/README.md)
 
@@ -30,7 +28,7 @@ A consumer starts from the current Pi conversation view. The server coalesces ch
 
 ## Recovery evidence
 
-The `delegate` tool durably creates a supervisor owned by the parent conversation and a child owned by that supervisor, then returns immediately. The child inherits the parent’s model, thinking level, permissions, and workspace. Replays reuse the task and submission identities. `wait_delegate` parks on a durable completion signal; timeouts leave the child alive. A parent response can finish or stop while independent children continue. Explicit cancellation stops a child, and each child has its own deadline and turn budget. [Delegation implementation](../packages/core/src/workers.ts)
+The `delegate` tool durably creates a supervisor owned by the parent conversation and a child owned by that supervisor, then returns immediately. The child inherits the parent’s model, thinking level, workspace and web access. Replays reuse the task and submission identities. `wait_delegate` parks on a durable completion signal; timeouts leave the child alive. A parent response can finish or stop while independent children continue. Explicit cancellation stops a child, and each child has its own deadline and turn budget. [Delegation implementation](../packages/core/src/workers.ts)
 
 The [server defaults](../packages/server/src/config.ts) enable hosted search and the public-web tools, subject to host grants and model compatibility.
 
@@ -56,16 +54,8 @@ For OpenAI Responses, Pi finishes the turn once the provider confirms completion
 - During delegation the driver kills the host while the parent is parked and the specialist is executing a checkpointed tool. After restart it checks the child conversation ID, the specialist's transcript and the single result delivered to the parent.
 - A test tool posts a delivery to an independent HTTP service that accepts every request. The driver kills the host after the service acknowledges delivery and before the tool returns. On restart Pi records an interrupted tool result warning that the call may have partially run. The test checks that this warning reaches both the model and the transcript and that the service received exactly one delivery.
 
-The model, tool, delegation and external-write cases submit concurrent copies of a request before the crash. After recovery, an identical request receives its original receipt and conflicting reuse is rejected.
+Except for the routine and background job, the cases submit concurrent copies of a request before the crash. After recovery, an identical request receives its original receipt and conflicting reuse is rejected.
 
-A hard crash during model generation consumes retry budget. Pi may record already persisted partial text as an interrupted attempt. The provider can receive a new model request for the same input and may bill both attempts. Resubmitting under the same Pilot request ID protects the user entry. A gracefully closed, unfinished request follows Pi's clean-close recovery path. These tests cover process death on one local machine. Host power loss requires separate testing. [Upstream recovery rules](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable/README.md#persist-and-resume)
+A hard crash during generation consumes retry budget. Pilot leaves an interrupted OpenCode Go request for the user to resume. Pi may record already persisted partial text as an interrupted attempt. The provider can receive a new model request for the same input and may bill both attempts. Resubmitting under the same Pilot request ID protects the user entry. A gracefully closed, unfinished request follows Pi's clean-close recovery path. These tests cover process death on one local machine. Host power loss requires separate testing. [Upstream recovery rules](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable/README.md#persist-and-resume)
 
 Pi defaults tools to replay-unsafe across an interrupted invocation. That protects the interrupted call itself. A later turn or a recovering model can request the same action as a new tool call. A connector that mutates another service needs that service's idempotency key or a reconciliation step before retrying an ambiguous write. Enable replay only when the operation's own semantics support it. [Tool recovery examples](https://github.com/earendil-works/pi/blob/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable/test/examples/40-tool-waits-for-webhook.ts)
-
-## Local host measurements
-
-On macOS 27.2.1 (arm64), Node 26.13.1, the initial loopback host serving the static web build with the local provider reached its first successful HTTP health check in 176 ms. RSS from `ps -o rss=` two seconds later, before login or any generation, was 136,240 KiB (133.0 MiB). These are single observations with dependencies already installed.
-
-The smoke run closed an authenticated SSE connection after receiving partial text. A second connection's first frame contained the running snapshot and partial answer. It then received the completed reply. After 56 turns, the snapshot and older-history pages yielded all 112 user and assistant messages in order, with unique IDs.
-
-After SIGTERM and process exit, an archive of the entire data directory was extracted into a fresh private directory. A new host opened that copy, accepted the restored access token, and returned the same conversation snapshot. Its first successful health response arrived after 185 ms. The old session cookie received HTTP 401 before login. [Backup procedure](./backup.md)
