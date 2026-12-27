@@ -188,7 +188,7 @@ it('uses the instruction below a link and leaves attachment contents out of the 
 
 it('titles only the first and fifth successful exchanges, without tools or duplicate requests on replay', async () => {
   reply = (res, n) => answer(res, false, n === 2 ? 'KEEP' : n === 7 ? 'Garden planting schedule' : 'April planting advice');
-  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-5.1', hostedSearchEnabled: true });
+  runtime = await createRuntime({ dataDir, openaiModel: 'gpt-6.3-astra', hostedSearchEnabled: true });
   const { id } = await runtime.create({ title: 'Hello', autoTitle: true });
   for (let turn = 1; turn <= 6; turn++) {
     const prompt = 'Planting question ' + turn;
@@ -201,6 +201,7 @@ it('titles only the first and fifth successful exchanges, without tools or dupli
   }
   for (const { body } of [requests[1], requests[6]]) {
     expect(body.tools ?? []).toEqual([]);
+    expect(body.prompt_cache_options).toEqual({ mode: 'explicit' });
     expect(JSON.stringify(body)).toContain('KEEP');
     expect(JSON.stringify(body.input)).toContain('April planting advice');
   }
