@@ -185,7 +185,7 @@ In the browser’s Network panel, send a short question in a new chat. Look for 
 ## Retry the send or stop the work
 
 <Callout type="gotcha" title="A missing receipt leaves the outcome open">
-A connection can drop after Pilot commits the question. The browser then sends the same payload again with the same request ID for about 45 seconds. If it gives up, Send becomes available again, and an unchanged message reuses the saved ID to recover its receipt. <Source file="packages/web/src/lib/message-delivery.ts" />
+A connection can drop after Pilot saves the question. The browser retries with the same request ID for about 45 seconds. For a message with images or PDFs, that clock starts over when the uploads finish. If the browser gives up, send the message unchanged to recover its receipt. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 </Callout>
 
 Core compares the text and the ordered `attachments` list. Each item is an upload ID or a text file with a name and contents. A match returns the original submission’s receipt, even after the run ends. Different input under the same ID is a conflict. <Source file="packages/core/src/index.ts" />

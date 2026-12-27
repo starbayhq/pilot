@@ -92,7 +92,9 @@ UTF-8 is a way of encoding text as bytes. A filename ending in `.txt` still has 
 
 Before you send, open an image thumbnail to check the attachment. For a PDF, the composer tells you whether the model can also see the pages as images. Press **Send** and the browser creates the chat if needed, then uploads each PDF or image. You can follow the count or choose **Cancel upload**. <Source file="packages/web/src/lib/ComposerInput.svelte" />
 
-Each `POST /api/v1/uploads` returns an ID. The message request combines those IDs with inline text files as `{name, text}` in a single `attachments` list. The transcript and the model see your files in the order you picked them. Pilot puts a quoted filename above each text file and wraps the contents in matching tags. <Source file="packages/core/src/attachments.ts" />
+If a file doesn’t match its type or Pilot can’t read an image header, the error names the file. Check that it opens. If the format is wrong, export it in a supported format. Changing the filename alone won’t change the contents. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/images.ts" />
+
+Each successful `POST /api/v1/uploads` returns an ID. The message combines those IDs and inline text files (`{name, text}`) in one `attachments` list, in the order you picked them. Pilot puts a quoted filename above each text file and wraps the contents in matching tags. <Source file="packages/core/src/attachments.ts" />
 
 <Aside>
 
@@ -104,7 +106,7 @@ A successful upload is a saved original. The message still has to make it throug
 
 <DeepDive title="What the upload route checks before it writes">
 
-The browser sends two neighboring uploads together when they total at most 1 MiB. An upload gets 30 seconds plus a second per 40 KiB of the batch, rounded up. The message itself gets 30 seconds plus 20 per upload. If it times out, check the chat before retrying. The host may already have accepted it. <Source file="packages/web/src/lib/message-delivery.ts" />
+The browser sends two neighboring uploads together when they total at most 1 MiB. An upload gets 30 seconds plus a second per 40 KiB of the batch, rounded up. Once the uploads finish, the message gets a fresh [retry window](/handbook/follow-one-message/#retry-the-send-or-stop-the-work). Each attempt can take 30 seconds plus 20 per image or PDF. If delivery stays uncertain, check the chat before retrying. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 `POST /api/v1/uploads` takes the raw request body, the URL-encoded `X-Filename` header, and `Content-Type`. `save()` decodes and trims the filename, rejecting an empty name, a name over 255 UTF-16 code units, ASCII control characters, and either kind of slash. It checks the 10 MiB limit and compares the declared type against recognizable bytes at the start of the file. An image also needs readable, positive dimensions within 32 megapixels. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/uploads.ts" />
 
