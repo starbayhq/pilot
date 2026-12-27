@@ -64,7 +64,7 @@ flowchart TD
     ai -->|Remote model calls and sign-in| providers["ChatGPT and configured API providers"]
 ```
 
-The three packages in the pnpm workspace meet at two interfaces. Hono calls the core runtime in-process, and the server also uses `@starbayhq/pilot-core/agent` at startup, `@starbayhq/pilot-core/web-artifacts` for the artifact extension, and `@starbayhq/pilot-core/workspace`, whose `contains()` path test the host project reader shares. The server imports Pi Durable directly for its tool definitions, Pi’s `read`, `edit`, and `write` tools, the Node execution environment that runs the host reader and the Docker client, the extension loader’s types, and image preparation, and Pi Schema for tool parameters. Its manifest pins both, so a Pi upgrade touches `packages/server` as well as core. The browser uses HTTP and shares only the JSON types, input limits, and small helpers exported by `@starbayhq/pilot-core/contracts`. A replacement client can implement the same protocol without importing Pi or opening SQLite. A browser client must be served from the configured origin, because the host sends no CORS headers, requires that exact origin on writes, and scopes its SameSite=Strict cookie to `/api/v1` under the build’s base path. Passkey ceremonies verify that origin too. [Shared contracts](../packages/core/src/contracts.ts) · [HTTP reference](server.md#http-interface) · [Build a custom client](customization.md#build-a-custom-client)
+The three packages in the pnpm workspace meet at two interfaces. Hono calls the core runtime in-process, and the server also uses `@starbayhq/pilot-core/agent` at startup, `@starbayhq/pilot-core/web-artifacts` for the artifact extension, and `@starbayhq/pilot-core/workspace`, whose `contains()` path test the host project reader shares. The server imports Pi Durable directly for its tool definitions, Pi’s `read`, `edit`, and `write` tools, the Node execution environment that runs the host reader and the Docker client, the extension loader’s types, and image preparation, and Pi Schema for tool parameters. Its manifest pins both, so a Pi upgrade touches `packages/server` as well as core. The browser uses HTTP, shares types, limits and helpers from `@starbayhq/pilot-core/contracts`, and checks pasted sign-in links with `@starbayhq/pilot-core/chatgpt-callback`. A replacement client can implement the same protocol without importing Pi or opening SQLite. A browser client must be served from the configured origin, because the host sends no CORS headers, requires that exact origin on writes, and scopes its SameSite=Strict cookie to `/api/v1` under the build’s base path. Passkey ceremonies verify that origin too. [Shared contracts](../packages/core/src/contracts.ts) · [HTTP reference](server.md#http-interface) · [Build a custom client](customization.md#build-a-custom-client)
 
 | Package | Responsibility | Entry point |
 | --- | --- | --- |
@@ -107,7 +107,7 @@ Hono handles each request in this order:
 2. `GET /healthz` answers `{ok: true}`.
 3. Under `/api`, responses are `no-store`. Every request other than GET or HEAD must carry an `Origin` equal to `server.origin`. The access status at `GET /api/v1/access` and the configured mode’s sign-in routes are public: `POST /session` in token mode, or the four options and verify routes under `/session/passkey/` in passkey mode. Passkey management and other workspace routes require a session. The [request guard](../packages/server/src/request-guards.ts) limits bodies to 10 MiB for `POST /api/v1/uploads`, 8 MiB under `/api/v1/extensions/` and 128 KiB elsewhere.
 4. JSON routes, the passkey routes included, read their body through `body()`, which requires `application/json` and validates the request against a schema. This layer checks request shape only.
-5. Core enforces the semantic rules, such as the message length and emptiness, the history cursor, and the search query length. Hono’s HTTP errors and core’s `RuntimeError` (400, 404, 409, 429, or 503) keep their status and message. Any other error becomes a generic 500, and the log records only `{event: "request_failed", method}`.
+5. Core enforces the semantic rules, such as the message length and emptiness, the history cursor, and the search query length. Hono’s HTTP errors and core’s `RuntimeError` keep their status and message. A client disconnect can end the request with 499. Unexpected errors log only `{event: "request_failed", method}` and return 500 with a generic message or a disk-full warning.
 6. An unknown `/api` path gets a JSON 404. Other paths under the base fall through to static files from `packages/web/build`. `/chats/:id` serves the app shell, and any other missing path, including one outside the base, gets a JSON 404.
 
 Static files and the app shell need no session. Only the `/api` middleware checks one, and the cookie’s `Path`, `/api/v1` under the base path, means browsers send it only there. Because static files are public, startup refuses a `data_dir` inside the build. Vite’s content-hashed files under `/assets/` are cached as immutable, and other static responses are revalidated. The Host check rejects requests that reach the listener under another name, such as through DNS rebinding. The exact Origin check and the SameSite=Strict cookie stop cross-site writes. [Hono routes](../packages/server/src/app.ts) · [Body parsing](../packages/server/src/request.ts) · [HTTP reference](server.md#http-interface)
@@ -170,11 +170,11 @@ sequenceDiagram
 
 ### ChatGPT sign-in
 
-ChatGPT OAuth is a separate step that authorizes model requests for the host. Pi handles PKCE, token exchange, refresh, and a temporary loopback listener on `127.0.0.1:1455` that exists only during sign-in, so another program on that port makes the attempt fail. The server relays an attempt only to the browser session that started it. One attempt runs per host, and another session gets 409 until it ends. An attempt ends after 10 minutes, on cancel, when its session ends, or at host shutdown. The server shows the authorization link only when it targets OpenAI’s authorize endpoint with the expected redirect URI and a state. In API-key mode, starting a sign-in returns 409. [Sign-in routes and relay](../packages/server/src/provider-login.ts) · [Sign-in dialog](../packages/web/src/lib/ChatGPTLogin.svelte) · [Connect ChatGPT](server.md#connect-chatgpt)
+ChatGPT OAuth is a separate step that authorizes model requests for the host. Pi handles PKCE, token exchange, refresh, and a temporary loopback listener on `127.0.0.1:1455` that exists only during sign-in, so another program on that port makes the attempt fail. The server relays an attempt only to the browser session that started it. One attempt runs per host, and another session gets 409 until it ends. An attempt ends after 10 minutes, on cancel, when its session ends, or at host shutdown. The server shows the authorization link only when it targets OpenAI’s authorize endpoint with the expected redirect URI and a state. Setting `runtime.openai_model` disables sign-in (409). [Sign-in routes and relay](../packages/server/src/provider-login.ts) · [Sign-in dialog](../packages/web/src/lib/ChatGPTLogin.svelte) · [Connect ChatGPT](server.md#connect-chatgpt)
 
-When the browser and the host run on different devices, OpenAI’s final redirect to `127.0.0.1:1455` cannot reach Pi’s listener. The user pastes that full redirect URL into Pilot instead. The server accepts it only for the same endpoint with one code, one client ID, the attempt’s state, and no error, then hands it to Pi’s manual-code prompt. After the token exchange, model discovery runs before the credential is saved, as [Choosing a model](#choosing-a-model) describes.
+When the browser and the host run on different devices, OpenAI’s final redirect to `127.0.0.1:1455` cannot reach Pi’s listener. The user pastes that full redirect URL into Pilot instead. The server checks the endpoint, code and state and rejects errors. A saved registration supplies the client ID if omitted. A new connection needs it in the URL. After the token exchange, model discovery runs before the credential is saved, as [Choosing a model](#choosing-a-model) describes.
 
-The sequence follows one attempt and both ways the authorization code can come back. A failure at any step ends the attempt with a fixed message and saves no credential.
+A failed sign-in can leave a saved registration without an active grant.
 
 ```mermaid
 sequenceDiagram
@@ -198,7 +198,7 @@ sequenceDiagram
     end
     B->>O: open the link, choose the account, approve
     alt browser on the host
-        O-->>L: redirect with code, state, and client_id
+        O-->>L: redirect with code, state and optional saved client ID
         L->>Pi: callback result, and the manual prompt closes
     else browser on another device
         O-->>B: the redirect to 127.0.0.1 fails to load
@@ -602,7 +602,7 @@ Failures reach the browser in three ways: the host refuses a request, a run ends
 
 ### Request errors
 
-Core raises `RuntimeError` for expected failures. The server raises Hono’s `HTTPException` for its own checks, such as sessions, body parsing, upload limits, ChatGPT sign-in, and passkey ceremonies, and its upload code also raises `RuntimeError`. [Request handling](#request-handling) describes how `app.onError` maps both. The table lists what produces each status.
+Core raises `RuntimeError` for expected failures. The server raises Hono’s `HTTPException` for its own checks, such as sessions, body parsing, upload limits, ChatGPT sign-in, and passkey ceremonies, and its upload code also raises `RuntimeError`. [Request handling](#request-handling) describes how `app.onError` maps both. Common causes include the following.
 
 | Status | Causes | Raised in |
 | --- | --- | --- |
@@ -610,14 +610,15 @@ Core raises `RuntimeError` for expected failures. The server raises Hono’s `HT
 | 401 | No live session, which includes the token route in passkey mode, or a wrong access token | app.ts |
 | 403 | An unrecognized `Host`, a write without the exact `Origin`, a wrong or expired setup or recovery code, a passkey ceremony that is missing, expired, already used, of another kind, or bound to another session, a passkey that fails verification, or an artifact preview requested other than by a same-origin iframe | app.ts, [passkeys.ts](../packages/server/src/passkeys.ts) |
 | 404 | An unknown conversation, upload, sign-in attempt, passkey to remove, `/api` path, static file, or path outside the base, an unknown web artifact or one outside the conversation’s delegation tree, or a malformed workspace approval task ID | index.ts, uploads.ts, provider-login.ts, passkeys.ts, app.ts |
-| 409 | A reused request ID with other content, an archived or running chat, a settings change during a run, a write to a delegated child, a workspace approval for a task that is not waiting for a decision in that conversation or that now sleeps on another park, a routine replacement whose `revision` is out of date, a sign-in or disconnect conflict, ChatGPT sign-in in API-key mode, passkey sign-in before any key is enrolled, a passkey that is already registered, or removal of the last passkey | index.ts, provider-login.ts, passkeys.ts |
+| 409 | A reused request ID with other content, an archived or running chat, a settings change during a run, a write to a delegated child, a workspace approval for a task that is not waiting for a decision in that conversation or that now sleeps on another park, a routine replacement whose `revision` is out of date, a sign-in or disconnect conflict, ChatGPT sign-in with `runtime.openai_model` set, passkey sign-in before any key is enrolled, a passkey that is already registered, or removal of the last passkey | index.ts, provider-login.ts, passkeys.ts |
 | 413 | A JSON body over 128 KiB outside extension routes, an extension body over 8 MiB, an upload over 10 MiB, a batch over 20 MiB, or prepared content over 12 MiB | [request-guards.ts](../packages/server/src/request-guards.ts), uploads.ts |
 | 415 | A JSON route without `application/json`, or upload bytes that do not match the declared type | request.ts, uploads.ts |
 | 429 | The concurrent-run limit, two batches already preparing, 128 protected passkey ceremonies, or 8 passkey verifications in progress | index.ts, uploads.ts, passkeys.ts |
 | 500 | A failed credential removal, or any unexpected error | provider-login.ts, app.ts |
-| 503 | An admission pass or search after `close()` began | index.ts |
+| 502 | Telegram unreachable during setup | [telegram-connection.ts](../packages/server/src/telegram-connection.ts) |
+| 503 | Shutdown, an unavailable project, a failed side question or a failed OpenCode Go usage check | index.ts, [api-models.ts](../packages/core/src/api-models.ts) |
 
-A refused admission or a failed preparation writes nothing. ChatGPT sign-in reports failures through its attempt instead of a status: `status: 'failed'` carries one of four fixed messages, for port 1455 in use, no eligible models, an expired attempt, or anything else, so provider error text never reaches the browser. Any error that SimpleWebAuthn throws during passkey verification likewise becomes the fixed 403 message. [Sign-in relay](../packages/server/src/provider-login.ts) · [Passkey routes](../packages/server/src/passkeys.ts)
+A rejected first message can leave an empty chat. Failed preparation leaves uploaded originals in place. A failed ChatGPT sign-in attempt reports `status: 'failed'` with a fixed message. SimpleWebAuthn verification errors return a fixed 403 message. [Sign-in relay](../packages/server/src/provider-login.ts) · [Passkey routes](../packages/server/src/passkeys.ts)
 
 ### Run failures
 
