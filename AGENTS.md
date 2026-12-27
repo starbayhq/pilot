@@ -8,4 +8,10 @@ The homepage and Pilot’s Handbook are in `website/`. Before you change them, r
 
 ## Commit messages
 
-Start each commit message with a lowercase type and an optional scope in parentheses. Follow it with a colon, a space, and a short imperative subject, as in `feat(web): add chat history` or `docs: clarify setup`.
+Use `type: summary` for regular commits and `type(website): summary` for changes under `website/`. Only website changes take a scope. Use a lowercase type, a colon and one space. Start the summary with a lowercase imperative verb. Keep it short and specific, preserve names like Starbay Pilot and README, and omit the final period.
+
+Choose the type that best describes the main change. Use `feat` for features, `fix` for bug fixes, `docs` for documentation, `test` for tests, `perf` for performance, `refactor` for restructuring and `chore` for maintenance. If the reason needs explaining, leave a blank line and add a short body.
+
+- `feat: read photos and PDFs from Telegram`
+- `fix: prevent duplicate replies to a Telegram album`
+- `docs(website): explain routines`
