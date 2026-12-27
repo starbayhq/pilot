@@ -24,7 +24,8 @@ async function workspaceRoot(workspace: string, dataDir: string) {
   return root;
 }
 
-async function workspacePath(root: string, path: string) {
+/** The real path of a file under the root. Refuses a hidden one, and one that a link or `..` leads to elsewhere. */
+export async function workspacePath(root: string, path: string) {
   if (!path || path.includes('\0') || isAbsolute(path) || hidden(path)) throw new Error('Path outside allowed workspace');
   const target = await realpath(resolve(root, path));
   if (!contains(root, target) || hidden(relative(root, target))) throw new Error('Path outside allowed workspace');

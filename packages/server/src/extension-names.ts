@@ -6,3 +6,4 @@ export const codemodeExtensionName = 'codemode';
 export const mcpExtensionPrefix = 'mcp.';
 export const mcpToolPrefix = 'mcp__';
 export const logbookExtensionName = 'mcp.logbook';
+export const skillsExtensionName = 'pilot.skills';

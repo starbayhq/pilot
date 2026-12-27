@@ -415,7 +415,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,
     { provider, offline }: { provider?: string; offline?: boolean }) {
-    const selected: Extension[] = enabled.filter(ext => !(offline && ext.online)
+    const selected: Extension[] = enabled.filter(ext => !(offline && ext.online) && (ext.available?.() ?? true)
       && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name)));
     let instructions = agent.instructions;
     if (provider === 'opencode-go') {

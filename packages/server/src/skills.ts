@@ -1,0 +1,106 @@
+import { isUtf8 } from 'node:buffer';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { defineTool, section } from '@earendil-works/pi-durable';
+import { compile, obj, opt, str } from '@earendil-works/pi-schema';
+import type { HostExtension } from '@starbayhq/pilot-core';
+import { workspacePath } from '@starbayhq/pilot-core/workspace';
+import { skillsExtensionName } from './extension-names.ts';
+import type { ExtensionFetch } from './extensions.ts';
+import { replacePrivateFile } from './private-file.ts';
+
+const maxBytes = 128 * 1024;
+const folder = /^[\p{L}\p{M}\p{N}]+(?:[ _-][\p{L}\p{M}\p{N}]+)*$/u;
+const change = compile(obj({ name: str({ maxLength: 64 }), text: opt(str()), base: opt(str()) }));
+
+/** When a skill applies: the description in its front matter, or its first line. */
+function purpose(text: string) {
+  const [, front, body = text] = /^---\r?\n([^]*?)\r?\n---\r?\n?([^]*)$/.exec(text) ?? [];
+  const given = front && /^description:[ \t]*(?:[>|][-+]?[ \t]*)?(.*(?:\r?\n(?:[ \t].*)?)*)/m.exec(front)?.[1];
+  return (given || body.trim().split('\n', 1)[0]!).replace(/^#+\s/, '').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2').slice(0, 1024);
+}
+
+/** A copied skill can hold links, and the data directory around it holds the sign-in keys. */
+async function readText(dir: string, file: string) {
+  const path = await workspacePath(await realpath(dir), file);
+  await using handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const info = await handle.stat();
+  const bytes = info.isFile() && info.size <= maxBytes && await handle.readFile();
+  if (!bytes || !isUtf8(bytes)) throw new Error('Not a text file of up to 128 KiB');
+  return bytes.toString();
+}
+
+/** Skills are the owner's instructions for one kind of work each, in `skills/<name>/SKILL.md` in the data directory. */
+export async function openSkills(dataDir: string): Promise<{ extension: HostExtension; fetch: ExtensionFetch }> {
+  const root = join(dataDir, 'skills');
+  let skills = new Map<string, string>();
+  async function load() {
+    const names = await readdir(root).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+    const found = await Promise.all(names.filter(name => folder.test(name)).sort().map(async name => {
+      const text = await readText(join(root, name), 'SKILL.md').catch(() => '');
+      if (text.trim()) return [[name, text] as const];
+      console.warn(`Skill ${name} was left out. It needs a SKILL.md with text, up to 128 KiB, in its own folder.`);
+      return [];
+    }));
+    skills = new Map(found.flat());
+  }
+  await load().catch(error => console.warn('Could not read the skills.', error));
+
+  const extension: HostExtension = {
+    name: skillsExtensionName,
+    available: () => skills.size > 0,
+    sections: [section('pilot_skills', () => 'The owner saved these skills, each with instructions for one kind of work. When a request fits one, read it with read_skill first and follow it. A skill replaces no approval.\n'
+      + Array.from(skills, ([name, text]) => `- ${name}: ${purpose(text)}`).join('\n'))],
+    tools: [defineTool({
+      name: 'read_skill', description: 'Read a skill, or another file in its folder that the skill names.', replay: 'safe',
+      outputLimits: { maxBytes, maxLines: Infinity },
+      parameters: obj({ name: str(), file: opt(str()) }),
+      async execute({ name, file = 'SKILL.md' }) {
+        if (!skills.has(name)) throw new Error('There is no such skill. Use a name from the list of skills.');
+        const text = await readText(join(root, name), file).catch(() => {
+          throw new Error('This skill has no such file, or it is hidden, not text or over 128 KiB.');
+        });
+        return { output: [{ type: 'text', text }] };
+      }
+    })]
+  };
+
+  async function respond(request: Request) {
+    const data: unknown = request.method === 'GET' ? undefined : await request.json().catch(() => null);
+    await load();
+    if (data !== undefined) {
+      const remove = request.method === 'DELETE';
+      if (!change.check(data) || !folder.test(data.name) || (!remove && (!data.text?.trim() || Buffer.byteLength(data.text) > maxBytes))) {
+        return Response.json({ error: 'Give the skill some text, up to 128 KiB, and a name with letters, digits and single spaces or hyphens.' }, { status: 400 });
+      }
+      const dir = join(root, data.name);
+      const file = join(dir, 'SKILL.md');
+      const text = remove ? undefined : data.text;
+      const saved = skills.get(data.name);
+      // A file can be there and be left out, for example because it is too long.
+      const leftOut = saved === undefined && await lstat(file).catch(() => undefined);
+      // A request whose answer was lost is sent again.
+      if (leftOut || (saved !== text && saved !== data.base)) {
+        return Response.json({ error: data.base === undefined ? 'There is a skill with this name already.'
+          : 'This skill was changed somewhere else. Copy your text, choose Cancel and open it again.' }, { status: 409 });
+      }
+      if (saved !== text) {
+        if (text === undefined) await rm(dir, { recursive: true });
+        else {
+          await mkdir(dir, { mode: 0o700, recursive: true });
+          await replacePrivateFile(file, text);
+        }
+        await load();
+      }
+    }
+    return Response.json(Array.from(skills, ([name, text]) => ({ name, text, purpose: purpose(text) })));
+  }
+  // One at a time, so that a save compares with what the one before it wrote.
+  let line: Promise<unknown> = Promise.resolve();
+  return { extension, fetch(request) {
+    const response = line.then(() => respond(request));
+    line = response.catch(() => {});
+    return response;
+  } };
+}

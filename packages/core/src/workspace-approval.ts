@@ -23,7 +23,10 @@ export type GuardedTool = ToolRegistration & {
 } & Online;
 /** Marks what sends the model's words to another service. A chat without web access goes without it. */
 type Online = { online?: true };
-export type HostExtension = Extension & Online;
+export type HostExtension = Extension & Online & {
+  /** Whether chats get it with their next message. Omit for always. */
+  available?(): boolean;
+};
 
 /** The state of the file that a write replaces, as it was when the user was asked. */
 export const requestedFile = createContextKey<JsonValue>('pilot.requested-file');

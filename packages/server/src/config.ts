@@ -5,7 +5,7 @@ import { formats } from '@earendil-works/pi-schema/formats';
 import { readConfigFile, type ConfigFile } from './config-file.ts';
 import { developmentProjectName, hostedSearchExtensionName, questionExtensionName } from '@starbayhq/pilot-core/contracts';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
-import { codemodeExtensionName, mcpExtensionPrefix, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName } from './extension-names.ts';
+import { codemodeExtensionName, mcpExtensionPrefix, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
 import { clockExtension } from './clock.ts';
 
@@ -15,7 +15,7 @@ const timeout = opt(int({ minimum: 1000, maximum: 3_600_000 }));
 const workspaceExtensions: readonly string[] = [projectCodingName, projectShellName];
 const defaultExtensions = [
   'pilot.delegate', 'pilot.routines', questionExtensionName, 'pilot.system-diagnostics', webArtifactsExtension.name, clockExtension.name,
-  hostedSearchExtensionName, publicWebExtensionName, ...workspaceExtensions
+  hostedSearchExtensionName, publicWebExtensionName, skillsExtensionName, ...workspaceExtensions
 ];
 const defaultModules = new Map([
   ['eclipse', resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs')]

@@ -16,7 +16,8 @@ import { loadAccessToken } from './auth.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
 import { clockExtension } from './clock.ts';
-import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectReadExtensionName } from './extension-names.ts';
+import { codemodeExtensionName, logbookExtensionName, mcpToolPrefix, projectReadExtensionName, skillsExtensionName } from './extension-names.ts';
+import { openSkills } from './skills.ts';
 import type { MissingServer } from './mcp.ts';
 import { awaitMcpServers } from './mcp-retry.ts';
 import { publicWebExtension } from './public-web.ts';
@@ -74,6 +75,11 @@ export async function start(file?: ConfigFile) {
       if (diagnosticsEnabled) extensions.push(systemDiagnosticsExtension);
       for (const extension of [webArtifactsExtension, clockExtension, publicWebExtension]) {
         if (config.enabledExtensions.includes(extension.name)) extensions.push(extension);
+      }
+      if (config.enabledExtensions.includes(skillsExtensionName)) {
+        const skills = await openSkills(data);
+        extensions.push(skills.extension);
+        extensionRoutes.set(skillsExtensionName, skills.fetch);
       }
       if (config.codingRoot && config.enabledExtensions.includes(projectReadExtensionName)) {
         const { createProjectReadExtension } = await import('./coding.ts');
