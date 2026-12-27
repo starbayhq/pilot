@@ -189,7 +189,7 @@ An answer can hold up to 8 MiB. The model gets up to 20 KB of its text, without 
 
 On a stateless call, `listCatalog()` reads all pages again within the call deadline. Pi needs the current parameter annotations to build the routing headers. Pilot checks the 128-tool limit again and requires exactly one match for the registered remote name before sending `tools/call`. A newly listed tool can reach the model only after startup discovery registers it. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
 
-Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the background GET stream and sets stream reconnection attempts to zero. The transport’s message limit is 8 MiB. Everything except PDFs goes through `toMcpModelContent()` and `limitMcpContent()` before Pi records the result. Long model-facing text keeps its beginning and end, cutting the middle to fit Pi’s 20 KB text limit. Pilot passes no file saver to either helper, so the adapter supplies no path to a full copy of the cut text. <Source file="packages/server/src/mcp.ts" /> <Source repo="pi" file="packages/mcp/README.md" />
+Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the background GET stream and sets stream reconnection attempts to zero. The transport’s message limit is 8 MiB. After setting PDFs aside, Pilot calls `toMcpModelContent()`. Except for Logbook, it then calls `limitMcpContent()`, which cuts the middle of long text to fit Pi’s 20 KB limit. Pilot passes no file saver to either helper, so the adapter supplies no path to a full copy of the cut text. <Source file="packages/server/src/mcp.ts" /> <Source repo="pi" file="packages/mcp/README.md" />
 
 `readPdf()` writes the first PDF of an answer to a temporary directory and gives it to `processPdf()`, the reader for attached PDFs. The model gets the text of each page and, if it accepts images, a rendering of each page. PDFs from all chats take turns. A further PDF in the same answer needs a call of its own. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/pdf.ts" />
 
@@ -197,9 +197,9 @@ Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the
 
 ## When the service is unavailable
 
-**During discovery.** Read the host’s startup log first. Successful discovery logs a tool count for that server. A bad JSON configuration for a selected server stops startup. A valid address whose service is down produces a discovery warning and leaves that extension with zero tools. Pilot still starts and uses the tools from other healthy servers. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+**During discovery.** The startup log gives a tool count or a warning for each server. A bad JSON configuration stops startup. If a service is down, Pilot starts without its tools. Check that the service is running. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-Pilot asks the missing server again after five seconds, then at growing intervals of up to five minutes. When the server answers, chats get its tools with their next message, without a restart. After a refusal, such as a rejected token, or an invalid catalog, fix the cause and restart Pilot. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="tests/mcp.test.ts" />
+Pilot tries again after five seconds, then at growing intervals of up to five minutes. When the server answers, chats get its tools with their next message. For “access denied” (HTTP 401 or 403), check the credentials and permissions, then restart Pilot. A bad catalog also needs a fix and a restart. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 <Aside>
 
@@ -209,11 +209,15 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 
 <DeepDive title="Which failures Pilot tries again">
 
-`serverDown()` counts a timeout, a failed connection, HTTP 408 and 429 and every status from 500 as a server that is down. Other HTTP statuses, protocol errors and catalog errors stay until someone changes the server or its entry. `awaitMcpServers()` waits 5, 10 and 20 seconds, doubling up to 300, and logs nothing while the server stays down. It passes what it found to `runtime.installExtension()`. Pilot saves no catalog, so descriptions and annotations come from the running server. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-retry.ts" />
+`serverDown()` checks the cause even when the server rejected the first connection. Pilot retries discovery after a failed connection, a timeout (including HTTP 408), too many requests (429) or a server error (500 and up). Other HTTP statuses, protocol errors and invalid catalogs stop discovery for that server. <Source file="packages/server/src/mcp.ts" />
+
+`awaitMcpServers()` waits 5, 10 and 20 seconds, doubling up to 300, and logs nothing while the server stays down. It passes what it found to `runtime.installExtension()`. Pilot saves no catalog, so descriptions and annotations come from the running server. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 </DeepDive>
 
-**During a lookup.** The host connects again for the call, so a tool discovered at startup can still time out in use. Connection setup, any catalog reads and the call share one deadline, 30 seconds by default. If you press **Stop response** during a call, the client closes the request. With a session it also tries to send `notifications/cancelled`. For a stateless call, closing the HTTP request is the cancellation. Either way the service may already have acted. The error says so for a tool that may change data. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
+**During a lookup.** If the server rejected the arguments, check what Pilot sent. If the tool changed, restart Pilot to load its new definition. For “the server reported an error”, check the server’s logs. <Source file="packages/server/src/mcp.ts" />
+
+Connecting, reading the catalog and calling the tool share one deadline, 30 seconds by default. **Stop response** closes the request. With a session, Pilot also tries to send `notifications/cancelled`. If the tool could have changed data, check the result before trying again. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp.test.ts" />
 
 **After a crash.** Imagine the service accepted a request and Pilot stopped before it could record the reply. Repeating a lookup might spend quota twice. Repeating a write might make the change twice. Pilot marks every MCP tool `replay: 'unsafe'`. On recovery, Pi records that the interrupted call may have partially run and gives that result to the model. The recovery test holds the lookup open, kills Pilot and reopens the chat. The service sees the accepted call exactly once. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/recovery.test.ts" />
 
