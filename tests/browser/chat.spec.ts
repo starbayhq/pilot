@@ -1804,6 +1804,8 @@ test('preserves selection and code controls when the running reply is saved', as
 });
 
 test('shows live search actions and restores the saved steps and sources on reload', async ({page,harness,isMobile}) => {
+  // Safari 17.4 and Firefox 125 can open the workspace but lack URL.parse.
+  if (isMobile) await page.addInitScript(() => Reflect.deleteProperty(URL, 'parse'));
   const [snapshot] = await seedChats(page.request, harness, ['Search activity']);
   snapshot.status = 'running';
   snapshot.messages = [{id:'1', role:'user', text:'Find the Pi docs.'}];
