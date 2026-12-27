@@ -412,7 +412,7 @@ In the web sidebar, open **Telegram** to see your questions and full answers, ch
 
 The bot messages you about any chat in two cases:
 
-- **It needs you.** The chat has waited a minute for you to approve an action or answer a question. The alert names the tool and its workspace. Each request sends one.
+- **It needs you.** The chat has waited a minute for you to approve an action or answer a question. Each request sends one alert. An approval alert names the tool and its workspace. Turning off `pilot.questions` also silences alerts for unanswered questions.
 - **It has ended.** A reply finished or failed, or a routine could not start, and no device has shown the result within a minute. You get one alert per chat until you open it, and one more if something in it fails after that. While a task that the reply delegated still runs, Pilot waits for its end before it says that the reply finished. Replies that you stop send none.
 
 An alert gives the title of the chat and links to it at `server.origin`, at the first result that you have not seen. A title can be the start of what you asked. The alert leaves out the reply and the tool's arguments, which can contain secrets. Decide in the web workspace: a reply in Telegram starts a normal message and approves nothing. Alerts go only to your account, never to the routine channel. If a routine channel is set when a routine runs, its result goes there and sends no alert. If Telegram cannot be reached, Pilot tries again until it gets through, you have read the result, or you have answered the request. An alert can therefore arrive late or, rarely, twice.

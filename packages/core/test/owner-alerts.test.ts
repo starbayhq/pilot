@@ -167,14 +167,18 @@ it.each(['the last one', 'the last one of a steered reply', 'another reply'])('n
   expect(alerts(ownerNotifier)).toEqual([waiting, waiting, { conversationId: id, title: 'Parent', entry: expect.any(Number), ended: 'finished' }]);
 });
 
-it.each([false, true])('tells the owner about a question only while it has no answer (answered: %s)', async answered => {
+it.each(['open', 'answered', 'disabled'])('tells the owner only about an open, enabled question (%s)', async state => {
   const ownerNotifier = notifier();
-  const runtime = await open({ ...options, ownerNotifier });
+  let runtime = await open({ ...options, ownerNotifier });
   const { id } = await runtime.create({ title: 'Export' });
   await runtime.submit(id, 'Ask me', 'one', { allowQuestions: true });
   await settled(runtime, id);
   await look();
-  if (answered) {
+  if (state === 'disabled') {
+    await runtime.close();
+    timers.clear();
+    runtime = await open({ ...options, ownerNotifier, questionsEnabled: false, dataDir: roots[0] });
+  } else if (state === 'answered') {
     await runtime.answer(id, { questionId: (await runtime.get(id)).messages.at(-1)!.id, answers: ['PDF'] });
     // The chat goes on to a command and is idle again before the minute is over.
     const request = await requested(runtime, id);
@@ -184,7 +188,7 @@ it.each([false, true])('tells the owner about a question only while it has no an
   }
   await look(60_000);
   await look(60_000);
-  expect(alerts(ownerNotifier)).toEqual(answered ? [] : [{ conversationId: id, title: 'Export', entry: expect.any(Number) }]);
+  expect(alerts(ownerNotifier)).toEqual(state === 'open' ? [{ conversationId: id, title: 'Export', entry: expect.any(Number) }] : []);
 });
 
 const daily = { name: 'Check', prompt: 'Check it.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
@@ -315,6 +319,15 @@ it('keeps trying until a message is through, also after a crash or with a new to
   await look();
   chats.push('Report');
   expect(titles()).toEqual(chats);
+  // A new result can replace a refused one between checks, during a two-minute retry pause.
+  await look(30_000);
+  await look(60_000);
+  ownerNotifier.send.mockClear();
+  await runtime.submit(report, 'Update it', 'again');
+  await settled(runtime, report);
+  await look();
+  await look(60_000);
+  expect(titles()).toEqual(['Report']);
   // The owner replaces the token and connects the same account.
   ownerNotifier.send.mockReset().mockResolvedValue(undefined);
   await runtime.connectAlerts(ownerNotifier.destination);

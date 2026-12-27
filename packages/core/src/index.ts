@@ -246,7 +246,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
 
   const registry = createRegistry();
-  const alerts = createOwnerAlerts(options.ownerNotifier, {
+  const alerts = createOwnerAlerts(options.ownerNotifier, questionsEnabled, {
     clock, commit: change => harness.commit(change, context), approvals: waitingApprovals
   });
   const questions = createQuestions(questionsEnabled);

@@ -38,7 +38,7 @@ type Due = { key: string; chat: ConversationId; alert: OwnerAlert; question?: En
  * chats themselves, so nothing gets lost while Pilot restarts, the service is down or nobody is connected. After a crash
  * or a lost answer from the service, the same message can go out twice.
  */
-export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, commit, approvals }: {
+export function createOwnerAlerts(notifier: OwnerNotifier | undefined, questionsEnabled: boolean, { clock, commit, approvals }: {
   clock: { now(): number; setTimer(callback: () => unknown, delayMs: number): () => void };
   commit: <T>(change: (tx: Tx) => Promise<T>) => Promise<T>;
   approvals: (tx: Tx) => Promise<WaitingApproval[]>;
@@ -74,15 +74,17 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
     const waiting: (WaitingApproval | Omit<WaitingApproval, 'tool'> & { question: EntryId })[] = [...questions].map(([chat, entry]) =>
       ({ chat, key: questionKey(entry), since: askedAt(entry), question: entry.id }));
     for (const call of await approvals(tx)) if (!(await tx.doc(Chat, call.chat)).archived) waiting.push(call);
-    const open = state.told.filter(key => waiting.some(item => item.key === key));
-    if (open.length < state.told.length) state.told = open;
+    const open = new Set(waiting.map(item => item.key));
+    const told = new Set(state.told).intersection(open);
+    if (told.size < state.told.length) state.told = [...told];
+    if (failed.size) for (const { key } of results) open.add(key);
+    for (const key of failed.keys()) if (!open.has(key)) failed.delete(key);
     const titled = async (chat: ConversationId) => ({ conversationId: String(chat), title: (await tx.doc(Chat, chat)).title, entry: await firstUnseen(tx, chat) });
     for (const { chat, key, since, ...call } of waiting) {
-      if (since + alertDelayMs > now || open.includes(key) || !ready(key)) continue;
+      if (since + alertDelayMs > now || told.has(key) || !ready(key) || (!questionsEnabled && 'question' in call)) continue;
       return 'question' in call ? { key, chat, alert: await titled(chat), question: call.question } : { key, chat, alert: { ...await titled(chat), ...call } };
     }
-    for (const { id: chat, since, answers, ...result } of results) {
-      const key = result.ended + ':' + chat;
+    for (const { id: chat, key, since, answers, ...result } of results) {
       if (since + alertDelayMs > now || !ready(key)) continue;
       if (result.ended === 'finished') {
         // The end of the work that a reply handed out is its news. A task that ended before the others has no prompt.
@@ -121,7 +123,7 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
         const state = await tx.doc(OwnerAlerts);
         if (state.destination !== destination) return;
         if (result) return markNews(tx, chat, result);
-        state.told = [...state.told, key];
+        state.told.push(key);
         if (question) await markAsked(tx, chat, question);
       });
     }
