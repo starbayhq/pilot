@@ -56,7 +56,7 @@ UI extension modules may evaluate before sign-in because their chunks are public
 
 To turn an installed UI extension off in your browser, uncheck it under **Settings → Extensions** and choose **Reload to apply**. You can enable it again in the same list. This preference covers the extension’s commands, components, search and palettes. Host tools are configured separately in TOML.
 
-Fetch the publisher’s next release into the sibling checkout, find its full commit ID, and inspect the diff against the active commit. Run the same `enable` command with the new commit. To roll back, enable the previous commit. To remove the extension from the UI, run `pnpm ui-extension disable checklist`. Rebuild and reload after each change. Disabling removes the active record. Previously approved snapshots remain on disk for rollback.
+Fetch the next release, review its diff against the active commit and run `enable` with the new full commit ID. To roll back, enable the previous commit. To remove the UI extension, run `pnpm ui-extension disable checklist`. Rebuild and reload after each change. Disabling removes the active record but keeps approved snapshots for rollback. A browser that turned off this ID remembers that choice on reinstall.
 
 The build ignores loose source folders under `packages/web/src/extensions/`. Put your extension in its own Git repository, commit the source and enable the reviewed commit as described in [Install from Git](#install-from-git).
 
@@ -78,7 +78,7 @@ add = ["example.checklist"]
 "example.checklist" = "../pilot-checklist-host/host/checklist.mjs"
 ```
 
-Restart Pilot. Enabled tools become available automatically, including in existing chats on their next message. A tools-only repository needs just this host setup. To disable a tool, remove its host enablement and restart. [Working tool module setup](server.md#custom-tool-extensions)
+Restart Pilot. Existing chats pick up the tools on their next message. A tools-only repository needs just this setup. To disable or remove the module, follow the [host instructions](server.md#custom-tool-extensions).
 
 ## Choose what to extend
 
@@ -93,7 +93,7 @@ Restart Pilot. Enabled tools become available automatically, including in existi
 
 ## Write your first UI command
 
-Follow the [local setup](../README.md#try-it) to install Pilot’s dependencies, run `pnpm dev` and unlock the workspace. Create `index.ts` in your extension’s Git repository, for example `../pilot-checklist/`. The type import below resolves against Pilot when the approved snapshot is built. A command-only extension can also use ordinary JavaScript in `index.js`.
+Follow the [local setup](../README.md#try-it) and create `index.ts` in your extension repository, for example `../pilot-checklist/`. The type import below resolves inside the approved snapshot. After enabling it, run `pnpm check` from Pilot’s root to catch misspelled fields. The web build alone skips type checking. Plain JavaScript in `index.js` works too.
 
 ```ts
 import type { UiExtension } from '../../lib/ui-extensions';
@@ -159,7 +159,7 @@ In `index.ts`, add `import ChecklistButton from './ChecklistButton.svelte';` and
 
 Use a unique extension ID starting with a lowercase letter, followed by lowercase letters, digits, dots, underscores or hyphens. Command names start with a slash and a lowercase letter and may continue with lowercase letters, digits, underscores or hyphens. Pilot reserves its built-in commands and registers enabled modules in extension ID order. An ID mismatch or command conflict prevents the whole module from registering.
 
-For compile errors, check the build output. For import or registration failures, open **Settings → Extensions → Browser extension errors**. UI contributions ship with the web client and run with the signed-in user’s workspace access.
+For compile errors, check the build output. For import or registration failures, open **Settings → Extensions → Browser extension errors**. If `available` or `search` throws, Pilot omits that command or those results and logs the error in the browser console.
 
 ## Add a theme
 
@@ -192,9 +192,16 @@ Pilot has one configurable agent. Edit the plain Markdown file `agents/chat.md`,
 
 Delegation is enabled by default through `pilot.delegate`. An explicit extension list must include it to offer delegation. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit model, thinking level, tools, and workspace; nested delegation is disabled. [Parallel delegation](server.md#parallel-delegation)
 
-For a capability that needs host access, start with the [clock module](../examples/tools/clock.mjs). It exports an extension name and tools. Pi prompt `sections` can supply shared instructions. The optional `namespace` describes its tools in Code Mode. Each tool describes its inputs with JSON Schema and implements `execute`. A tool that should ask you first needs an [`approval`](server.md#custom-tool-extensions). Register the module path in TOML and enable its name on the host. Restart Pilot and start or continue a chat. Host modules run with the service user’s OS privileges. [Example module setup](server.md#custom-tool-extensions)
+Start with the [clock module](../examples/tools/clock.mjs) and [host setup and approvals](server.md#custom-tool-extensions). A UI command can put a request in the draft with `context.setDraft('Use the clock to tell me the UTC time.')`. The host must enable the tool separately. The optional `namespace` describes a module’s tools in Code Mode.
 
-You can combine these pieces into one user-facing feature. For example, a UI command could call `context.setDraft('Use the clock tool to tell me the current UTC time.')`. The user can edit and send that request. A tool-capable model with the clock extension enabled can then call the host tool. Installing the UI command alone grants no host capability.
+For chat-specific instructions, add a prompt section beside `name`. This example uses a `Set` of numeric chat IDs called `pending`.
+
+```js
+sections: [{ key: 'todos', render: ({ conversationId }) =>
+  pending.has(conversationId) ? 'Check the pending tasks.' : undefined }]
+```
+
+Pi calls `render` before each model request, possibly several times per reply. Return `undefined` to omit the section. If it throws, Pi logs `extension_error` and keeps any previous text. Omit unused `tools` or `sections` arrays. Custom modules cannot register Pi task hooks. Update state in `execute` or handle a UI action in `fetch` below.
 
 ### Give a host tool its own database
 
@@ -240,7 +247,11 @@ Open the database when a tool first runs, as `notes()` does. Module startup and 
 
 Pi saves each tool call before `execute` runs. If Pilot stops mid-call, Pi reruns the call on the next start only when the tool sets `replay: 'safe'`. Otherwise the model gets an `interrupted` error and may request the same action in a new call. A rerun keeps the call’s `api.taskId`, and Pi never reuses a task ID in the same store. Keying each row on that ID with `INSERT OR IGNORE` makes a rerun harmless. [Tool recovery policy](adr-runtime.md#recovery-evidence)
 
-Build paths from `dataDir` rather than a fixed location. After a restore, Pilot passes the directory inside the restored copy, and the [backup procedure](backup.md) archives it with the rest of the store. A host module can expose its own HTTP endpoints by exporting `fetch(request, path)` alongside its name. Pilot forwards signed-in requests under `/api/v1/extensions/<name>/` and passes the remaining path, including its leading slash. Return a Web `Response`. Pilot checks the session and origin, strips cookie and authorization headers before dispatch, and limits the body to 8 MiB. Extension responses default to a sandboxed CSP that blocks scripts and subresources. Enabling the host module makes these endpoints available to all signed-in workspace clients. HTTP-only modules can omit `tools`. Model-callable tools require host enablement. Register and enable model tools like any other [host tool](#enable-a-host-tool-from-the-same-repository).
+Build paths from `dataDir` so [backups](backup.md) include the files and restores use the new location.
+
+To serve a panel, add `fetch(request, path)` beside `name` and return a Web `Response`. See the [`ExtensionFetch` type](../packages/server/src/extensions.ts). From the UI, `fetch(import.meta.env.BASE_URL + 'api/v1/extensions/example.notes/items')` reaches that module with `path === '/items'`, even under `/ai/`. Browser chat IDs are strings. HTTP-only modules can omit `tools`.
+
+All signed-in clients can reach an enabled module’s endpoints. Pilot checks the session and, except for GET and HEAD, the origin. It strips cookie and authorization headers and limits bodies to 8 MiB. Responses default to a sandboxed CSP that blocks scripts and subresources. Return an error response for expected failures. An unexpected exception gives the client a generic 500.
 
 ## Build a custom client
 

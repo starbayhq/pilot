@@ -289,7 +289,7 @@ Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see th
 
 ## Custom tool extensions
 
-A host extension adds tools that a model can call. Pilot already supplies a built-in UTC clock; use the [example UTC clock module](../examples/tools/clock.mjs) as a starting point. Its default export has a stable `name` and a `tools` array. Each tool supplies a name, description, JSON Schema `parameters`, and an async `execute(args, api, context)` function. Pi validates model arguments against the schema before calling the function. Return `{ output: [{ type: 'text', text: 'your result' }] }` for a text result. A module that stores data can default-export a function that receives its own directory under the data directory. [Give a host tool its own database](customization.md#give-a-host-tool-its-own-database)
+The [example UTC clock](../examples/tools/clock.mjs) has a default export with a stable `name` and a `tools` array. Each tool supplies a name, description, JSON Schema `parameters` and an async `execute(args, api, context)` function. Pi validates the model’s arguments before calling it. A module can also [supply instructions](customization.md#extend-what-the-model-can-do) or [receive a private directory and serve HTTP requests](customization.md#give-a-host-tool-its-own-database).
 
 1. Register the local module in your TOML file and select its name in `extensions.add`. This example disables the default `pilot.clock`, because the module supplies the same `current_time` tool.
 
@@ -302,10 +302,11 @@ A host extension adds tools that a model can call. Pilot already supplies a buil
    "example.clock" = "./examples/tools/clock.mjs"
    ```
 
-2. Pilot receives the enabled module automatically after restart.
-3. Restart Pilot and use a new or existing conversation. Select a tool-capable model and ask for the current UTC time.
+2. Restart Pilot. In a new or existing chat, select a tool-capable model and ask for the current UTC time. Local echo cannot call tools.
 
-A tool runs without asking unless it has an `approval` with a `scope`, the name of what a decision covers. Pilot then asks before each call in every chat, also with YOLO. Stopping a reply aborts `context.abortSignal`. Pass it to everything that takes time, because Pilot stops waiting for a tool after ten seconds but cannot end its work.
+Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
+
+Use `api.output` for live progress and return `output` for the final result. Pass `context.abortSignal` to slow operations. Ten seconds **after cancellation**, Pilot stops waiting but cannot end the work. Combine the signal with your own timeout for a per-call limit.
 
 ```js
 {
@@ -314,17 +315,24 @@ A tool runs without asking unless it has an `approval` with a `scope`, the name 
   parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
   approval: { scope: 'example.reports' },
   async execute({ text }, api, context) {
-    const response = await fetch('https://reports.example.com', { method: 'POST', body: text, signal: context.abortSignal });
+    const timeout = AbortSignal.timeout(30_000);
+    const signal = context.abortSignal ? AbortSignal.any([context.abortSignal, timeout]) : timeout;
+    api.output('Publishing…');
+    const response = await fetch('https://reports.example.com', { method: 'POST', body: text, signal });
     return { output: [{ type: 'text', text: 'Status ' + response.status }] };
   }
 }
 ```
 
-If two enabled modules supply a tool with the same name, chats get the one from the later module in the list.
+In TypeScript, check each tool literal with `satisfies GuardedTool`. In the [sibling layout](customization.md#package-an-extension-as-a-git-repository), a file in `pilot-checklist/host/` can use `import type { GuardedTool } from '../../pilot/packages/core/src/index.ts'`. Type-check host files in your own project.
+
+If two of your modules supply the same tool name, the later one in the list wins. To replace a built-in tool, disable its module.
 
 Pilot cannot tell where a module sends data, so a chat with [web access off](using-pilot.md#keep-a-chat-off-the-web) goes without it, including its prompt sections. If it sends nothing to another service, export `offline: true` beside `name` to keep it there.
 
-The host imports enabled modules at startup with the service user's privileges. Use operator-controlled paths. The TOML key must match the exported name. To disable a module, remove it from `extensions.add` (or your strict `extensions.enabled` list) and restart. Existing chats refresh offered tools on their next message.
+Use operator-controlled paths. Modules run with the service user’s privileges. Startup waits for each one, so defer slow work. The TOML key must match the exported name.
+
+To disable a module, remove it from `extensions.add` or `extensions.enabled` and restart. To uninstall, also remove its `extensions.modules` entry and any reference in `extensions.disabled`. Existing chats keep their history and refresh tools on the next message. Pilot leaves `extensions/<name>/` in the data directory.
 
 ## Routines
 
