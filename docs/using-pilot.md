@@ -91,7 +91,7 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
-Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. After a workspace switch, edits and commands require approval. A run also waits for you before it opens a hidden file without YOLO, reads service logs or [changes data in another app](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why and appears under **Needs attention**.
+Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. Edits, commands and reads of hidden files require approval unless YOLO still applies to that workspace. Switching workspaces clears that grant. Runs also wait for [service log and MCP approvals](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why and appears under **Needs attention**.
 
 Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 
@@ -133,7 +133,7 @@ Location settings persist across restarts. Every location stays off until you en
 
 File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
-YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: an [MCP tool](server.md#mcp-tools) that requires approval, a [routine](#routines) that Pilot creates, reschedules, resumes or gives a new prompt or service check, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
+YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: an [MCP tool](server.md#mcp-tools) that requires approval, creating or resuming a [routine](server.md#routines), changing its schedule, prompt or service check, renaming it when a Telegram channel is configured, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 
