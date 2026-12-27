@@ -126,7 +126,7 @@ In a saved chat, **Runtime** asks before you switch to another remote provider, 
 
 A file, service log, fetched page, or tool result can include instructions aimed at the agent. That is <Term id="prompt-injection">prompt injection</Term>. A model may act on those words even if you only asked it to read them. Pilot’s instructions tell it to treat such material as untrusted data, but don’t rely on that. The approvals apply when a tool runs, whatever led to the call. <Source file="agents/chat.md" /> <Source file="packages/core/src/index.ts" />
 
-Project edits, commands and reads of hidden files wait for you unless the chat has a YOLO grant. MCP tools that aren’t declared read-only, routine changes and service logs wait even with one. [Approvals and YOLO](/handbook/approvals-and-yolo/) shows each card. Other calls run at once, among them reads of visible project files, web lookups and the tools of your own modules. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+Project edits, commands and reads of hidden files wait for you unless the chat has a YOLO grant. MCP tools that aren’t declared read-only, routine changes, service logs and searches of your other chats wait even with one. [Approvals and YOLO](/handbook/approvals-and-yolo/) shows each card. Other calls run at once, such as reads of visible files, web lookups and tools of your own modules. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
 
 <Callout type="try" title="Read the arguments before approving">
 

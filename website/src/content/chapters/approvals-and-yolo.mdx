@@ -214,15 +214,16 @@ return tool.execute(args, api, withContextValue<ToolTime>(workspaceToolTime,
 
 ## Some actions ask in every chat
 
-A project scope can’t describe what happens outside the project. Three kinds of action therefore ask in every chat, with or without a workspace, and also when a [delegated child](/handbook/delegation/) or a scheduled prompt starts them. YOLO never answers for you here. <Source file="packages/core/src/index.ts" />
+A project scope can’t describe what happens outside the project. Four kinds of action therefore ask in every chat, with or without a workspace, and also when a [delegated child](/handbook/delegation/) or a scheduled prompt starts them. YOLO never answers for you here. <Source file="packages/core/src/index.ts" />
 
 | Action | When it asks | What the card shows |
 | --- | --- | --- |
 | Call a tool of an [MCP server](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) | Unless the server declares the tool read-only, or you set `"approval": "never"` for the server | The tool and its arguments |
 | Schedule a prompt with a [routine](/handbook/routines/) tool | When it adds or resumes a routine, or changes a prompt, schedule, service check or, with a channel, the name | The name, schedule, workspace and whole prompt |
+| Search your [other chats](/handbook/search-context-and-cost/#pilot-can-search-your-other-chats) | Each call | The words, and whether it searches archived chats |
 | Read service logs | Each call | The service, its scope and the number of lines. On macOS, the program and the last five minutes instead of a scope |
 
-An MCP tool can change data that Pilot can’t restore. A scheduled prompt runs later, when nobody is watching. A log can hold secrets, and what Pilot reads goes to the model provider. Routines that you create or edit yourself don’t ask. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
+An MCP tool can change data that Pilot can’t restore. A scheduled prompt runs later, when nobody is watching. A log or another chat can hold secrets, and what Pilot reads goes to the model provider. Routines that you create or edit yourself don’t ask. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
 <Callout type="gotcha" title="Tools of your own modules don’t ask">
 
@@ -234,7 +235,7 @@ Pilot asks before a tool of a [host module](/handbook/tools-and-extensions/#the-
 
 To let Pilot work without pausing, open **Runtime → Workspace approvals** and choose **YOLO in this chat**. <Term id="yolo">YOLO</Term> is advance approval for what this chat does in its current workspace: edits, commands, reads of hidden files and the other project tools. It doesn’t cover the actions in the table above. Pilot follows a project’s `AGENTS.md` or `CLAUDE.md`, so leave YOLO off for files you don’t trust. The composer then shows a **YOLO** badge. You can choose it for a new chat or change it between replies. On **This machine**, Bash still runs as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
-To start future workspace chats this way, open **Settings → Workspace**, select **Start new chats in YOLO mode**, and save. The setting starts off. You can still choose **Ask before edits and commands** for an individual draft. The browser remembers your explicit choice across a reload and when you use a slash command such as `/model`. If you retry a first send and it finds a chat with YOLO on, the browser switches it back to Ask before it sends an Ask-mode draft. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="tests/browser/workspace.spec.ts" />
+To start future workspace chats this way, open **Settings → Workspace**, select **Start new chats in YOLO mode**, and save. The setting starts off. You can still choose **Ask before edits and commands** for an individual draft. The browser remembers your explicit choice across a reload and when you use a slash command such as `/model`. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="tests/browser/workspace.spec.ts" />
 
 [Switch locations](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) and Core clears the grant. Switching back leaves YOLO off, even with the new-chat default on. The browser sends the <Term id="workspace-revision">workspace revision</Term> with a YOLO change so a stale tab gets 409 instead of approving work somewhere else. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -253,7 +254,7 @@ An approval can wait until you return, but the build you approve may need longer
 <Recap>
 
 - Project tools check cancellation, the workspace binding and supported operations. Without a YOLO grant, only `background_jobs` and reads of visible files skip the decision.
-- YOLO covers one chat’s work in its project. MCP tools that aren’t declared read-only, routine changes and service logs ask in every chat.
+- YOLO covers one chat’s work in its project. MCP tools that aren’t declared read-only, routine changes, service logs and searches of your other chats ask in every chat.
 - A decision names both a tool task and its current park, and waiting time is credited back to the reply.
 - Disabling a location interrupts pending requests there. Switching an idle chat clears YOLO.
 

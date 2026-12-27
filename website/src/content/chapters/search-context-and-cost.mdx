@@ -119,6 +119,14 @@ For a `pilot.resume` entry, `indexEntry()` indexes what you see in the transcrip
 
 </DeepDive>
 
+## Pilot can search your other chats
+
+Ask something like “What did we decide about the backup in the other chat?” and the model can call `search_chats`, which uses the sidebar’s index. A card first shows you the words, and any of them can match. Pilot searches only after you allow it, each time and [also with YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). A web page that misleads the model therefore can’t have your chats read unseen. <Source file="packages/server/src/other-chats.ts" />
+
+The model gets up to five chats. From each it reads the message that matched, the one before it and the answer after it, or the last two messages if only the title matched. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
+
+A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) is never found this way. Another chat could send its text out with a web tool, now or once you turn web access on there. <Source file="packages/server/src/other-chats.ts" />
+
 ## The meter measures the current context
 
 <Figure caption="Illustrative numbers. The meter divides the context in use by the selected model’s window.">
