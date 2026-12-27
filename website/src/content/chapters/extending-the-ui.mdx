@@ -137,7 +137,9 @@ In a new chat with **Starters** enabled, type a few words, pick a starter from i
 
 Suppose two modules both claim `/checklist`. The first valid one in ID order gets the name. The second module fails as a unit, including any valid slot it also offered. Names are committed only after every command in the module passes validation, so a broken module claims none. Built-in slash names are reserved before any imports register. An import or validation failure appears under **Browser extension errors** in **Settings → Extensions**. The registry test makes this concrete. One module lists an available name and then collides with a built-in name. A later valid module still gets the first name. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/test/load-ui-extensions.test.ts" />
 
-Once a command is registered, a throwing availability check hides that command and logs the error. If a search hook fails, `workspace-extensions.svelte.ts` logs the error and omits that hook’s results. App’s `setDraft()` also checks that the chat has stayed the same and the draft is still editable. If an asynchronous command finishes after you switch chats, its old context can’t use that function to write into the new draft. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
+If `available` or `search` throws, Pilot hides that command or those results and logs the error in the browser console. If you choose a result and its action fails, the error appears by the composer as long as you’re still in the same chat. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
+
+App’s `setDraft()` checks that the chat is still the same and the draft is editable. A command that finishes after you switch chats can’t use its old context to write into the new draft. <Source file="packages/web/src/App.svelte" />
 
 </DeepDive>
 
@@ -189,10 +191,11 @@ An external extension needs a local Git checkout with one `index.ts` or `index.j
 
 ```sh
 pnpm ui-extension enable checklist ../pilot-checklist '<full-commit>'
+pnpm check
 pnpm --filter @starbayhq/pilot-web build
 ```
 
-Rebuild only the web client, then reload. If Pilot runs under `/ai/`, add `--base=/ai/` to the build command. With `pnpm dev`, wait for the automatic rebuild. <Source file="package.json" /> <Source file="packages/web/vite.config.ts" />
+Run `pnpm check` to catch type errors the web build skips. For Pilot under `/ai/`, add `--base=/ai/` to the build command. With `pnpm dev`, wait for the automatic rebuild. Reload the page. <Source file="package.json" /> <Source file="packages/web/package.json" /> <Source file="packages/web/vite.config.ts" />
 
 The installer copies every regular file in the commit, including files the browser entry point never imports, into `packages/web/src/.pilot-ui/<id>-<commit>/`. The pointer at `packages/web/src/.pilot-ui-active/<id>.js` selects that snapshot. Editing the original checkout or moving a branch leaves the pointer and its copied files in place. <Source file="scripts/ui-extension.mjs" />
 
@@ -224,9 +227,9 @@ The installer copies the files into a staging directory, publishes it at `<id>-<
 
 In **Settings → Extensions**, uncheck an extension under **Browser extensions** and choose **Reload to apply**. Turning off an extension writes `1` to the local storage key `pilot.disabledExtension:<base>:<id>`. Turning it back on removes the key. The base path lets two deployments on the same origin have separate switches. The next page load applies the preference to imports and palette choices. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/extension-preferences.ts" />
 
-<Callout type="gotcha" title="Removing it from the build takes a rebuild">
+<Callout type="gotcha" title="The switch affects only this browser">
 
-The browser switch affects this browser’s next load of the workspace. To remove an external extension from a fresh build, run `pnpm ui-extension disable checklist`, rebuild, and reload. The installer removes the active pointer and keeps the saved revision for rollback. Use the browser switch for the bundled `prompt-starters` and `eclipse` modules. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" />
+To remove the example from the build, run `pnpm ui-extension disable checklist`, rebuild and reload. Pilot removes the active pointer and keeps the snapshots for rollback. If you reinstall the same ID, this browser remembers whether you turned it off. Use the browser switch for the bundled `prompt-starters` and `eclipse` modules. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/extension-preferences.ts" />
 
 </Callout>
 
@@ -272,7 +275,7 @@ Put your `index.html`, assets and `pilot-base-path.txt` in `packages/web/build/`
 
 For a first round trip, sign in and create or select a conversation through the [HTTP API](/handbook/http-api/). Serve the client on the configured origin so requests carry the session cookie and writes have the origin Hono expects. <Source file="packages/server/src/request-guards.ts" />
 
-Open an `EventSource` at `/api/v1/conversations/:id/events` and listen for `snapshot`. Read the JSON event’s `snapshot` field. Close the stream when you switch chats. Prefix every URL with the deployment’s base path. <Source file="packages/server/src/app.ts" />
+Open an `EventSource` at `/api/v1/conversations/:id/events` and listen for `snapshot`. For versions 1 and 2, replace the view with the event’s `snapshot` field. Close the stream when you switch chats. Prefix every URL with the deployment’s base path. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/server/src/app.ts" />
 
 Post `{text, requestId, expectedModel, workspaceRevision}` to `/api/v1/conversations/:id/messages`. Use `snapshot.model` and `snapshot.workspaceRevision ?? 0` to catch a concurrent switch. If your page shows web access as off, add `offline: true`, so that Pilot refuses the message once another tab has turned it on. Give each submission a fresh request ID and reuse it with the same payload on retry. Add `allowQuestions: true` only if you can show a question form and [post the answers](/handbook/http-api/#messages-and-runs) with `snapshot.pendingQuestionId` as `questionId`. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/server/src/app.ts" />
 
