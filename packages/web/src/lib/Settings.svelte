@@ -9,8 +9,9 @@
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
   import Passkeys from './Passkeys.svelte';
+  import Skills from './Skills.svelte';
 
-  const sections = ['Account', 'Workspace', 'Extensions'] as const;
+  const sections = ['Account', 'Workspace', 'Skills', 'Extensions'] as const;
   type Section = typeof sections[number];
   let { initialSection, installedExtensions, disabledAtLoad, extensionErrors, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, logout, close }: {
     initialSection: Section;
@@ -33,7 +34,7 @@
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   let active = $derived(initialSection);
-  let visitedWorkspace = $state(false);
+  let visited = $state<Partial<Record<Section, true>>>({});
   let dirty = $state(false);
   let signingOut = $state(false);
   let signOutError = $state('');
@@ -47,7 +48,7 @@
 
   function select(section: Section) {
     active = section;
-    if (section === 'Workspace') visitedWorkspace = true;
+    visited[section] = true;
     dialog.querySelector<HTMLButtonElement>('#settings-tab-' + section)?.focus();
   }
 
@@ -158,8 +159,12 @@
             {/if}
             {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
           </section>
-        {:else if visitedWorkspace}
+        {:else if !visited[section]}
+          <!-- Its settings load on the first visit. -->
+        {:else if section === 'Workspace'}
           <DeveloperWorkspace changed={workspaceChanged} bind:dirty/>
+        {:else}
+          <Skills/>
         {/if}
       </div>
     {/each}

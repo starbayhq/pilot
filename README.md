@@ -145,6 +145,7 @@ light mode.
 
 The core stays small, and extensions do the rest:
 
+- **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions) or [an MCP server](docs/server.md#mcp-tools).
 - **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
 - **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.

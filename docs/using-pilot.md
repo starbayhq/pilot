@@ -2,7 +2,7 @@
 
 The first start is in the [README](../README.md#try-it). This guide covers the workspace itself.
 
-[Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [Project access](#project-access) · [Instructions and tools](#instructions-and-tools)
+[Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [Project access](#project-access) · [Skills](#skills) · [Instructions and tools](#instructions-and-tools)
 
 ## Models
 
@@ -149,6 +149,12 @@ You can grant a dedicated, read-only directory through `pilot.workspace`.
 To remove workspace access from Pilot, disable the extension on the host.
 
 Use an operator-controlled workspace. Keep credentials outside it and prevent untrusted local writes during path resolution. Extensions run with the service user's OS privileges. [Trust boundary](server.md#trust-boundary)
+
+## Skills
+
+A skill is a text that tells Pilot how you want one kind of work done, such as your weekly review or the release notes of your app. Open **Settings → Skills** and choose **New skill**. Say in the first line when to use it, then write the steps in your own words. The model sees the names and first lines of your skills in every chat, and is told to read the whole text when a request fits. To be sure, name the skill in your message. Chats have a new skill from their next message. Text that you have not saved yet waits in the same browser tab, also when you close Settings.
+
+Each skill is a folder with a `SKILL.md` file in `skills` in Pilot’s data directory, the same format that other agents use. You can copy a skill from elsewhere into that folder. Read it first, because Pilot follows it like your own words. If the file has a `description` at the top, Pilot uses that instead of the first line. Open **Settings → Skills** once, or restart Pilot, so that it finds the new folder. A skill can hold other text files, and Pilot can read them when the skill mentions them. Each file can have up to 128 KiB. Pilot leaves out hidden files and links that lead out of the folder, and does not run scripts from there. Skills work in all chats, also with web access off, and approvals still apply. Their text goes to the model that you chose for the chat.
 
 ## Instructions and tools
 
