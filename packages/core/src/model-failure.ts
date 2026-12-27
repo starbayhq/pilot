@@ -1,3 +1,5 @@
+import type { AssistantMessage } from '@earendil-works/pi-ai';
+import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import type { ModelFailureReason } from './contracts.ts';
 
 // Provider diagnostics can quote prompts, headers, or tool payloads. Only return a fixed reason and HTTP status.
@@ -28,7 +30,9 @@ function failureReason(text: string, status: number | undefined, refresh: boolea
   if (status === 402 || /credit balance is too low|billing_error/i.test(text)) return 'quota';
   if (/insufficient_quota|quota exceeded|exceeded your current quota|billing limit|usage[_ -]?limit|free-models-per-day/i.test(text)) return 'quota';
   if (status === 429 || /rate[_ -]?limit|too many requests/i.test(text)) return 'rate_limit';
-  if (/context[_ ]length[_ ]exceeded|exceeds the context window|prompt (?:is )?too long/i.test(text)) return 'context_limit';
+  // Pi AI also knows GitHub Copilot’s “exceeds the limit of”, which here means a key’s allowance or the output limit.
+  const errorMessage = text.replace(/exceeds the limit of \d/gi, '');
+  if (isContextOverflow({ stopReason: 'error', errorMessage } as AssistantMessage)) return 'context_limit';
   if ((status !== undefined && status >= 500) || /overloaded|service unavailable|connection error|fetch failed/i.test(text)) return 'unavailable';
   if (refresh) return 'chatgpt_refresh';
   if (status === 400 && /"code"\s*:\s*"invalid_encrypted_content"/i.test(text)) return 'conversation_state';

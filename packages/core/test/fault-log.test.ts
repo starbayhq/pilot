@@ -34,6 +34,8 @@ it.each([
   ['OAuth refresh failed for openai: unknown provider failure', 'chatgpt_refresh', undefined],
   ['OpenAI API error (400): {"code":"invalid_encrypted_content","message":"private"}', 'conversation_state', 400],
   ['OpenAI API error (400): {"message":"private"}', 'request_rejected', 400],
+  ['400: max_tokens exceeds the limit of 4096', 'request_rejected', 400],
+  ["400: This endpoint's maximum context length is 128000 tokens. However, you requested about 131072 tokens.", 'context_limit', 400],
   ['OpenAI API error (401): {"message":"private"}', 'authentication', 401],
   [{ message: 'private' }, 'unknown', undefined]
 ] as const)('extracts safe diagnostics from %j', (detail, reason, status) => {
