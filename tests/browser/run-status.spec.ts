@@ -32,7 +32,7 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
 test('answers a side question while the response goes on, and keeps it out of the chat', async ({ page }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async ctx => {
-    if (contentText(ctx.messages.at(-1)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**.');
+    if (contentText(ctx.messages.at(-1)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**. See https://example.org/' + 'a'.repeat(120));
     await release.promise;
     return fauxAssistantMessage('Original answer.');
   } }, async host => {
@@ -48,6 +48,7 @@ test('answers a side question while the response goes on, and keeps it out of th
       await page.keyboard.type('Which file?');
       await page.keyboard.press('Enter');
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(message).toHaveValue('');

@@ -57,6 +57,6 @@
   p { margin:.5rem 0 .9rem; font-size:.8rem; }
   p:not(.error) { color:var(--muted); }
   input { flex:1; min-width:0; }
-  [role=status]:not(:empty) { margin-top:1rem; }
+  [role=status]:not(:empty) { margin-top:1rem; overflow-wrap:anywhere; }
   @media (max-width:760px) { .side { width:100%; padding:1.1rem 1rem calc(1rem + var(--dialog-bottom,0px)); } }
 </style>
