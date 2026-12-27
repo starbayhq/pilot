@@ -36,11 +36,6 @@ export async function findArtifact(tx: Tx, conversationId: ConversationId, id: s
   if (entry.conversationId === conversationId || await treeRoot(tx, entry.conversationId) === await treeRoot(tx, conversationId)) return entry;
 }
 
-export async function findWebArtifact(tx: Tx, conversationId: ConversationId, id: string) {
-  const entry = await findArtifact(tx, conversationId, id);
-  return WebArtifactEntry.is(entry) ? entry : undefined;
-}
-
 export function artifactMetadata(entry: EntryRecord): WebArtifactRef | undefined {
   if (isArtifact(entry)) {
     const { title, revises } = entry.data;
@@ -115,8 +110,8 @@ export const webArtifactsExtension = defineExtension({
       replay: 'safe',
       outputLimits: { maxBytes: artifactLimit, maxLines: artifactLimit },
       async execute({ id }, api, ctx) {
-        const entry = await api.commit(tx => findWebArtifact(tx, api.conversationId, id), ctx);
-        if (!entry) throw new Error('Web artifact not found in this chat or its delegation.');
+        const entry = await api.commit(tx => findArtifact(tx, api.conversationId, id), ctx);
+        if (!WebArtifactEntry.is(entry)) throw new Error('Web artifact not found in this chat or its delegation.');
         return { output: [{ type: 'text', text: entry.data.html }] };
       }
     })

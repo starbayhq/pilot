@@ -1472,8 +1472,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
     }
     const key = JSON.stringify([typeof chat === 'string' ? chat : String(chat.id), requestId, text, attachments]);
-    const receipt = sends.get(key) ?? deliver().finally(() => sends.delete(key));
-    sends.set(key, receipt);
+    const receipt = sends.getOrInsertComputed(key, () => deliver().finally(() => sends.delete(key)));
     return { ...await receipt, ...(snapshot && { snapshot }) };
   }
   async function resume(id: string, runId: string, options: Pick<SubmitOptions, 'expectedModel' | 'offline'> = {}) {

@@ -183,7 +183,7 @@ export interface ConversationSummary {
 export interface ConversationActivity {
   /** Waiting for a workspace decision, also when a delegated task asked for it. */
   waiting: ConversationSummary[];
-  /** The last reply ended with a question. */
+  /** A question waits for an answer. */
   asking: ConversationSummary[];
   /** A reply or a delegated task is running. */
   running: ConversationSummary[];

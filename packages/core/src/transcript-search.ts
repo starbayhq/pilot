@@ -34,12 +34,7 @@ export function createTranscriptIndex(harness: Harness) {
   const scopes = new Map<boolean, ReturnType<typeof createScope>>();
   return {
     search(query: string, archived = false, signal?: AbortSignal) {
-      let scope = scopes.get(archived);
-      if (!scope) {
-        scope = createScope(harness, archived);
-        scopes.set(archived, scope);
-      }
-      return scope.search(query, signal);
+      return scopes.getOrInsertComputed(archived, () => createScope(harness, archived)).search(query, signal);
     },
     close() { for (const scope of scopes.values()) scope.close(); }
   };
@@ -251,11 +246,7 @@ function createScope(harness: Harness, archived: boolean) {
             if (results.size === searchResultLimit) break;
           }
         }
-        const winners: number[] = [];
-        for (const id of results.keys()) {
-          const match = best.get(id);
-          if (match) winners.push(match.rowid);
-        }
+        const winners = Array.from(results.keys(), id => best.get(id)?.rowid).filter(rowid => rowid !== undefined);
         if (winners.length) {
           if (count >= rankBatch) {
             await setImmediate();

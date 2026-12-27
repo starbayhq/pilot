@@ -1,4 +1,3 @@
-/// <reference lib="es2025.iterator" />
 /// <reference lib="esnext.temporal" />
 import { isIP } from 'node:net';
 import { text } from 'node:stream/consumers';

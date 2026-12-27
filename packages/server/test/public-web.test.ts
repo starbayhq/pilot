@@ -53,8 +53,7 @@ it('makes one keyless Exa call and bounds results, URLs, titles and excerpts', a
 
   const { results } = await invoke('search_public_web', { query: ' API docs ' });
 
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith('https://mcp.exa.ai/mcp', {
+  expect(request).toHaveBeenCalledExactlyOnceWith('https://mcp.exa.ai/mcp', {
     method: 'POST', headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' },
     redirect: 'error', credentials: 'omit', body: expect.any(String), signal: expect.any(AbortSignal)
   });
@@ -178,8 +177,7 @@ it('sends a fragment-free URL to Jina Reader in a single keyless GET and bounds 
   await expect(invoke('read_url', { url: url + '#getting-started' })).resolves.toEqual({
     url, content: markdown + 'p'.repeat(24_000 - markdown.length), nextOffset: 24_000
   });
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith('https://r.jina.ai/' + url, {
+  expect(request).toHaveBeenCalledExactlyOnceWith('https://r.jina.ai/' + url, {
     method: 'GET', headers: { Accept: 'text/plain' },
     credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal)
   });

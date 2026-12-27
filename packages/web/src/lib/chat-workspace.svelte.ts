@@ -9,7 +9,7 @@ import { browserTimezone } from './dates';
 import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { workspaceSettingsKey } from './workspace-choice';
 
-/** With `top`, the message returns to that offset instead of the middle of the view. With `end`, its end goes there. */
+/** With `top`, the message returns to that offset instead of the middle of the view. With `end`, the ID is that of a result’s last entry, which can be a tool call. */
 type MessageTarget = { messageId: string; top?: number; end?: boolean };
 type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */

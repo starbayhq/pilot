@@ -77,8 +77,7 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
     const data: unknown = await request.json().catch(() => null);
     const chat = passage.check(data) && URL.parse(data.source.url);
     if (!chat || !/^https?:$/.test(chat.protocol)) return reply({ error: 'Expected text and the chat it comes from.' }, 400);
-    const saved = saves.get(data.id) ?? save(data.body, chat, data.source.title);
-    saves.set(data.id, saved);
+    const saved = saves.getOrInsertComputed(data.id, () => save(data.body, chat, data.source.title));
     try {
       return reply({ url: await saved }, 201);
     } catch (error) {
