@@ -1058,7 +1058,7 @@ test('keeps a Cancel press with its original upload across Back', async ({page,h
   } finally { release.resolve(); }
 });
 
-test('sends pasted images and a PDF, retries by reference and reopens originals after reload', async ({page,harness,message}) => {
+test('sends pasted images and a PDF, retries by reference and reopens originals after reload', { tag: '@launcher' }, async ({page,harness,message}) => {
   const pdf = makePdf('BT /F1 8 Tf 1 50 Td (A report about pears) Tj ET');
 
   await openWorkspace(page, harness);
