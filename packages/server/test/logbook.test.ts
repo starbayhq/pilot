@@ -3,9 +3,9 @@ import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
-import type { Extension } from '@earendil-works/pi-durable';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { logbookNotes, tagNewNotes } from '../src/logbook.ts';
+import { logbookNotes } from '../src/logbook.ts';
+import { loadMcpExtensions, type MissingServer } from '../src/mcp.ts';
 
 type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
 let server: Server, url: string, written: Call[];
@@ -41,6 +41,8 @@ beforeEach(async () => {
     }
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'logbook', version: '1' } }
+      : method === 'tools/list' ? { tools: [{ name: req.url === '/read' ? 'read' : 'write', inputSchema: { type: 'object', properties: {} },
+        description: req.url === '/large' ? 'x'.repeat(25_000) : 'A tool' }] }
       : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
       : looks ? { content: [{ type: 'text', text: look(params) }] } : { ...answer, content: [{ type: 'text', text: answer?.text }] };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
@@ -136,11 +138,21 @@ it('says why nothing was saved and lets the same passage try again', async () =>
   expect(await save({ id: 'two', body: 'Text', source })).toMatchObject({ status: 502, data: { error: expect.stringContaining('did not confirm') } });
 });
 
-it('asks for the tag only if the agent can write', () => {
-  const tool = (name: string) => ({ name: 'mcp__logbook__' + name, description: '', parameters: {}, execute: vi.fn() });
-  const [writes, reads, other] = [{ name: 'mcp.logbook', tools: [tool('write')] }, { name: 'mcp.logbook', tools: [tool('read')] }, { name: 'mcp.docs', tools: [tool('write')] }] as Extension[];
-  expect(tagNewNotes(writes!).sections).toHaveLength(1);
-  expect([tagNewNotes(reads!), tagNewNotes(other!)]).toEqual([reads, other]);
+it('asks for the tag only if the agent can write to Logbook', async () => {
+  const [writes, other] = await loadMcpExtensions([{ name: 'logbook', url }, { name: 'docs', url }]);
+  const [reads] = await loadMcpExtensions([{ name: 'logbook', url: url + '/read' }]);
+  expect(writes!.sections?.map(s => s.key)).toEqual(['logbook_tag']);
+  expect(other!.sections).toEqual([]);
+  expect(reads!.sections).toEqual([]);
+});
+
+it('adds the tag after tool discovery when Logbook recovers with a large catalog', async () => {
+  const missing: MissingServer[] = [];
+  const down = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 502 }));
+  await loadMcpExtensions([{ name: 'logbook', url: url + '/large' }], [], missing);
+  down.mockRestore();
+  const found = await missing[0]!.find(AbortSignal.timeout(5000));
+  expect(found?.find(ext => ext.name === 'mcp.logbook')?.sections?.map(s => s.key)).toEqual(['mcp_discovery_logbook', 'logbook_tag']);
 });
 
 it('leads to Logbook and to a new entry there', async () => {

@@ -172,6 +172,7 @@ function instructionSections(server: McpServer, instructions = '') {
 
 async function discover(server: McpServer, allowSearch: boolean, down: Set<McpServer>, abort?: AbortSignal): Promise<HostExtension> {
   const name = mcpExtensionPrefix + server.name;
+  const logbook = name === logbookExtensionName;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   try {
     const extension: HostExtension = await withClient(server, Math.min(requestTimeout(server), discoveryTimeout), abort, async (client, signal) => {
@@ -180,7 +181,7 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
       const remoteNames = new Set<string>();
       // A request that waited while the operator moved the server to another address asks again.
       const approval = { scope: 'mcp:' + createHash('sha256').update(server.url).digest('base64url') };
-      const tools = catalog.map(({ name: remoteName, description, inputSchema, annotations }): GuardedTool => {
+      let tools = catalog.map(({ name: remoteName, description, inputSchema, annotations }): GuardedTool => {
         const input = normalizeMcpInputSchema(inputSchema);
         if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
           throw new CatalogError('invalid or duplicate tool definition');
@@ -205,7 +206,7 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
             const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
             const content = await toMcpModelContent(server.name, rest);
             // Logbook limits its answers itself. Without their middle, an agent would replace a note that it has not read whole.
-            const output = name === logbookExtensionName ? content : (await limitMcpContent(content)).content;
+            const output = logbook ? content : (await limitMcpContent(content)).content;
             if (pdf) {
               const { model } = await api.agent(ctx);
               const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
@@ -224,8 +225,12 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
           // Each server names itself, so a chat hears only of those that it has.
           sections.push(section(`mcp_discovery_${server.name}`,
             () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
-          return { ...bare, sections, tools: tools.map(tool => ({ ...tool, deferred: true })) };
+          tools = tools.map(tool => ({ ...tool, deferred: true }));
         }
+      }
+      if (logbook && remoteNames.has('write')) {
+        sections.push(section('logbook_tag',
+          () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
       }
       return { ...bare, sections, tools };
     });

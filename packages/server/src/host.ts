@@ -5,7 +5,7 @@ import { flushCompileCache } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
-import { createRuntime, type HostExtension, type PilotRuntime } from '@starbayhq/pilot-core';
+import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
 import pilot from '../../../package.json' with { type: 'json' };
@@ -86,20 +86,16 @@ export async function start(file?: ConfigFile) {
         }
         const { loadMcpExtensions } = await import('./mcp.ts');
         const missing: MissingServer[] = [];
-        let found = await loadMcpExtensions(mcpServers, extensions, missing);
-        let tag = (extension: HostExtension) => extension;
+        extensions.push(...await loadMcpExtensions(mcpServers, extensions, missing));
         const logbook = mcpServers.find(server => server.name === 'logbook');
         if (logbook) {
-          const { logbookNotes, tagNewNotes } = await import('./logbook.ts');
+          const { logbookNotes } = await import('./logbook.ts');
           extensionRoutes.set(logbookExtensionName, logbookNotes(logbook));
-          tag = tagNewNotes;
-          found = found.map(tag);
         }
         if (missing.length) {
           const { awaitMcpServers } = await import('./mcp-retry.ts');
-          findMissing = () => awaitMcpServers(missing, extension => runtime.installExtension(tag(extension)), shutdown.signal);
+          findMissing = () => awaitMcpServers(missing, runtime.installExtension, shutdown.signal);
         }
-        extensions.push(...found);
       }
       // Unfinished and overdue work starts after this function. What can stop the start has to do so before.
       if (config.authMode === 'passkey') passkeys = await openPasskeyStore(data, config.origin, recovery);
