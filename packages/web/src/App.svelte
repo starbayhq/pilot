@@ -129,19 +129,17 @@
   });
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
-    run: async () => {
-      const owner = active;
-      try { await entry.run(uiContext); }
-      catch (e) { if (owner === active) report(e); }
-    }
+    run: () => runAction(() => entry.run(uiContext))
   }))]);
+  async function runAction(run: Action['run']) {
+    const owner = active;
+    try { await run(); }
+    catch (e) { if (owner === active) report(e); }
+  }
   async function launch(item: SwitcherItem) {
     drawer = false;
     await tick();
-    if (stage !== 'ready') return;
-    const owner = active;
-    try { await item.run(); }
-    catch (e) { if (owner === active) report(e); }
+    if (stage === 'ready') await runAction(() => item.run());
   }
 
   function closePanels(changed: boolean) {
