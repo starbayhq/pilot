@@ -19,7 +19,10 @@ it('searches other chats after the user approves, and never finds one without we
   let result = '';
   const opening: Promise<PilotRuntime> = createRuntime({ dataDir: root.path, mockResponse: ({ messages }: { messages: Message[] }) => {
     const last = messages.findLast(message => message.role !== 'system')!;
-    if (last.role === 'toolResult') result = contentText(last.content);
+    if (last.role === 'toolResult' && last.toolName === 'search_chats') result = contentText(last.content);
+    if (last.role === 'user' && contentText(last.content).includes('Delegate the lookup')) {
+      return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Look up zebra-4821' }), { stopReason: 'toolUse' });
+    }
     const [, archived, query] = last.role === 'user' && /Look (up|in the archive for) (\S+)/.exec(contentText(last.content)) || [];
     if (query) return fauxAssistantMessage(fauxToolCall('search_chats', { query, ...(archived !== 'up' && { archived: true }) }), { stopReason: 'toolUse' });
     const n = messages.filter(message => message.role === 'toolResult' && message.toolName === 'step').length;
@@ -28,15 +31,17 @@ it('searches other chats after the user approves, and never finds one without we
   } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [createOtherChats(() => opening), { name: 'steps', tools: [step] }] }));
   const runtime = await opening;
   const ask = async (id: string, text: string, { allow = true, attachments = [] as { name: string; text: string }[] } = {}) => {
+    result = '';
     await runtime.submit(id, text, crypto.randomUUID(), { attachments });
     let decided: string | undefined;
     for await (const state of runtime.watch(id, AbortSignal.timeout(10_000))) {
-      const waiting = state.liveTools?.find(tool => tool.approval)?.approval;
+      const child = state.delegations?.[0];
+      const waiting = child?.approvals?.[0]?.approval ?? state.liveTools.find(tool => tool.approval)?.approval;
       if (waiting && waiting.taskId !== decided) {
         decided = waiting.taskId;
-        await runtime.approveWorkspace(id, waiting.taskId, allow, waiting.park);
+        await runtime.approveWorkspace(child?.conversationId ?? id, waiting.taskId, allow, waiting.park);
       }
-      if (state.status === 'idle') return result;
+      if (state.status === 'idle' && (!child || child.status === 'completed')) return result;
     }
     throw new Error('Still running.');
   };
@@ -56,6 +61,7 @@ it('searches other chats after the user approves, and never finds one without we
     const found = await look(id, 'Look up zebra-4821');
     expect(found.chats).toMatchObject([{ title: 'Release', messages: [{ from: 'assistant', text: 'Noted.' }, { from: 'user', text: expect.stringMatching(/^….+zebra-4821\.$/) }, { from: 'assistant', text: 'Agreed.' }] }]);
     expect((await look(id, 'Look in the archive for zebra-4821')).chats.map(chat => chat.title)).toEqual(['Old']);
+    expect((await look(id, 'Delegate the lookup of zebra-4821')).chats).toEqual(found.chats);
 
     // Its owner can turn web access on later, so a chat without it finds no other one either.
     const quiet = await runtime.create({ offline: true });
