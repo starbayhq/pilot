@@ -85,13 +85,14 @@ it.each([
 it('finds a taken port before unfinished or overdue work starts', async () => {
   vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
   vi.spyOn(process, 'umask').mockReturnValue(0o077);
-  const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', new Error('address in use'))); return server; } });
+  const busy = Object.assign(new Error('address in use'), { code: 'EADDRINUSE', port: 1969 });
+  const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', busy)); return server; } });
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], authMode: 'token' });
+  loadConfig.mockResolvedValue({ port: 1969, dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], authMode: 'token' });
   const work = vi.fn();
   createRuntime.mockImplementation(async (_options, load) => { await load(); work(); });
   const { start } = await import('../src/host.ts');
-  await expect(start()).rejects.toThrow('address in use');
+  await expect(start()).rejects.toThrow('Port 1969 is already in use. Stop the other service or change server.port.');
   expect(work).not.toHaveBeenCalled();
   expect(closeSandbox).toHaveBeenCalledOnce();
 });

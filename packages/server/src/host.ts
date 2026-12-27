@@ -45,7 +45,10 @@ export async function start(file?: ConfigFile) {
   const base = baseFile.trim();
   if (!/^\/(?:[\w-]+\/)*$/.test(base)) throw new Error('Invalid web build base path. Rebuild with pnpm build.');
   const basePath = base.slice(0, -1);
-  await mkdir(config.dataDir, { mode: 0o700, recursive: true });
+  await mkdir(config.dataDir, { mode: 0o700, recursive: true }).catch(error => {
+    if (!['EACCES', 'EPERM', 'EROFS'].includes(error.code)) throw error;
+    throw new Error(`Pilot can’t create ${config.dataDir}. Check the parent folder’s permissions or change storage.data_dir.`);
+  });
   const data = await realpath(config.dataDir);
   await access(data, constants.W_OK).catch(() => { throw new Error(`Pilot can’t write to ${data}. Check the permissions of this folder and whether its disk is read-only.`); });
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
@@ -152,6 +155,12 @@ export async function start(file?: ConfigFile) {
       process.off('SIGINT', stop);
       process.off('SIGTERM', stop);
     }
+  } catch (error) {
+    const { code, port } = (error ?? {}) as { code?: string; port?: number };
+    if (code === 'EADDRINUSE' && port === config.port) {
+      throw new Error(`Port ${port} is already in use. Stop the other service or change server.port.`);
+    }
+    throw error;
   } finally {
     shutdown.abort();
     await draining;
