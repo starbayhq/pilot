@@ -95,6 +95,12 @@ function trimConversation<T extends { title?: string; model?: string }>(input: T
   return input;
 }
 
+/** Node's own code, and SQLite's from any of the databases. */
+function isDiskFull(error: unknown): boolean {
+  const { code, errcode, cause } = (error ?? {}) as { code?: unknown; errcode?: unknown; cause?: unknown };
+  return code === 'ENOSPC' || errcode === 13 || (!!cause && isDiskFull(cause));
+}
+
 export function createApp(options: {
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
@@ -310,7 +316,7 @@ export function createApp(options: {
     if (error instanceof RuntimeError) return c.json({ error: error.message, code: error.code }, error.status);
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
     console.error(JSON.stringify({ event: 'request_failed', method: c.req.method }));
-    return c.json({ error: 'Internal server error.' }, 500);
+    return c.json({ error: isDiskFull(error) ? 'The disk of the Pilot server is full. Free some space and try again.' : 'Internal server error.' }, 500);
   });
   return Object.assign(app, { closeProviderLogin: login.close });
 }

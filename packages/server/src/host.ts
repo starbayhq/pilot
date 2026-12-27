@@ -145,7 +145,8 @@ export async function start(file?: ConfigFile) {
     };
     void runtime.closed.then(end => {
       if (end.kind === 'failed') {
-        console.error(JSON.stringify({ event: 'storage_failed' }));
+        // SQLite's own text for the error code, such as “database or disk is full”.
+        console.error(JSON.stringify({ event: 'storage_failed', reason: (end.error as { errstr?: string } | undefined)?.errstr }));
         process.exitCode = 1;
         stop();
       }

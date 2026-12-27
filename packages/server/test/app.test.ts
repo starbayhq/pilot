@@ -712,8 +712,12 @@ it('dispatches extension subpaths behind session and origin checks at a custom b
   }
 });
 
-it.each([new Error('private extension details'), 'private extension details', { secret: 'private extension details' }])(
-  'contains extension failures in the API error response (%j)', async failure => {
+it.each([
+  [new Error('private extension details'), 'Internal server error.'], ['private extension details', 'Internal server error.'],
+  [{ secret: 'private extension details' }, 'Internal server error.'],
+  [new Error('private path', { cause: Object.assign(new Error('database or disk is full'), { errcode: 13 }) }), 'The disk of the Pilot server is full. Free some space and try again.']
+])(
+  'contains extension failures in the API error response (%j)', async (failure, error) => {
     using log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const handle = vi.fn(async () => { throw failure; });
     const host = createApp({ runtime, dataDir: dir, token, origin,
@@ -725,7 +729,7 @@ it.each([new Error('private extension details'), 'private extension details', { 
     expect(response.headers.get('Content-Type')).toContain('application/json');
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
-    expect(await response.json()).toEqual({ error: 'Internal server error.' });
+    expect(await response.json()).toEqual({ error });
     expect(log).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: 'request_failed', method: 'GET' }));
   }
 );
