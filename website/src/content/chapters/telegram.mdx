@@ -44,14 +44,14 @@ You leave your desk while Pilot works. Your Telegram bot tells you when Pilot fi
 Open **Settings** and choose **Set up Telegram**. The chat offers the same once a reply has run for 20 seconds. If you answer **No, thanks**, that browser stops asking. <Source file="packages/web/src/lib/TelegramSetup.svelte" /> <Source file="packages/web/src/lib/TelegramOffer.svelte" />
 
 1. **Create your bot.** Send `/newbot` to BotFather, Telegram’s own bot. Give yours a name, and a username that ends in “bot”.
-2. **Paste its token.** BotFather answers with a token. You can paste the whole message. Pilot finds the token and checks it with Telegram.
+2. **Paste its token.** BotFather answers with a token. You can paste the whole message. Pilot finds the token and checks it with Telegram. If you sign in with a passkey, Pilot asks for it here.
 3. **Press Start.** Choose **Open @your_bot** and press **Start**. If you use Telegram on another device, send the bot the message that Pilot shows.
 
-The bot confirms the connection and tells you about replies that ended during setup. The link works once and expires after 15 minutes. Don’t share it. The bot answers only the account that uses it. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
+The bot confirms the connection and tells you about replies that ended during setup. The link works once and expires after 15 minutes. Don’t share it. If you reload the page before that, paste the token again. The bot answers only the account that uses it. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
 
-Closing the dialog asks Pilot to cancel setup. If Pilot can’t confirm cancellation, it warns you. You can close again to leave, but the link may still work. <Source file="packages/web/src/lib/TelegramSetup.svelte" />
+Closing the dialog cancels the setup. If Pilot can’t confirm that, it warns you, and the link may still work. <Source file="packages/web/src/lib/TelegramSetup.svelte" />
 
-Give Pilot its own bot. Settings warns if another app reads its messages, Telegram rejects the token or a message may not have reached you. **Manage Telegram → Disconnect** makes Pilot forget the bot. <Source file="packages/server/src/telegram-connection.ts" />
+Give Pilot its own bot. Settings warns if another app reads its messages, Telegram rejects the token or a message may not have reached you. **Manage Telegram → Disconnect** makes Pilot forget the bot. Check the account there after a passkey recovery, because it stays connected. <Source file="packages/server/src/telegram-connection.ts" />
 
 <Callout type="gotcha" title="Telegram can read these messages">
 
@@ -61,7 +61,7 @@ Messages between you and a bot are not end-to-end encrypted. Whoever holds your 
 
 <DeepDive title="How a link finds the right account">
 
-`start()` calls Telegram’s `getMe` with the token and creates a code from 24 random bytes. Only the browser session that began the setup receives the link with that code. The host then reads the bot’s messages until a person sends exactly `/start` and the code in a private chat. Text from anyone else goes nowhere. A new setup ends the one before it, and signing out ends yours. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/src/telegram.ts" />
+`start()` calls Telegram’s `getMe` with the token and creates a code from 24 random bytes. In passkey mode, it runs only after a fresh passkey confirmation, which works once, in the same session, for two minutes. A connection outlasts the session that made it, so an open browser alone must not be enough. Only the answer that starts the setup carries the link with the code. Later status requests leave it out. The host then reads the bot’s messages until a person sends exactly `/start` and the code in a private chat. Text from anyone else goes nowhere. A new setup ends the one before it, and signing out ends yours. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 Pilot saves the token, the account and the bot’s name in `telegram.json` in the data directory, which only its own system user can read. The browser never gets the token back. Changes to the file and to the connection run one at a time. Right before the file gets its name, the host checks that you have not cancelled or signed out. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="packages/server/src/private-file.ts" />
 
@@ -169,7 +169,7 @@ If the host misses several scheduled times, the [routine alarm](/handbook/routin
 
 </Aside>
 
-Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, or an answer has more than 32,768 characters, the first 4,096 arrive as plain text. The web conversation has the rest. <Source file="packages/server/src/telegram-format.ts" /> <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
+Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, if it takes over a second, or if an answer has more than 32,768 characters, the first 4,096 arrive as plain text. The web conversation has the rest. <Source file="packages/server/src/telegram-format.ts" /> <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
 
 If the model itself runs out of space for the answer, the message starts with “Response cut short at the model’s output limit.” You get the partial text, and Pilot says if it skipped proposed tool calls. A reply that ends without text arrives as “The response finished without text.” A routine that ends in either way counts as **failed**. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
 

@@ -275,7 +275,7 @@ While a history request is in flight, `Transcript` keeps messages displaced by t
 
 `TranscriptView` renders an unmatched live tool separately, checking first for an approval. A collapsed group mounts its activities on first expansion. <Source file="packages/web/src/lib/TranscriptView.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
-The Markdown renderer also keeps work it can reuse. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. <Source file="packages/web/src/lib/Markdown.svelte" />
+The Markdown renderer also keeps work it can reuse. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. If parsing takes longer than about a second, the reply stays plain text. <Source file="packages/web/src/lib/Markdown.svelte" />
 
 </DeepDive>
 
