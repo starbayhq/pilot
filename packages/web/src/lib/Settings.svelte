@@ -9,15 +9,13 @@
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
   import Passkeys from './Passkeys.svelte';
-  import Skills from './Skills.svelte';
+  import type { createExtensions } from './workspace-extensions.svelte';
 
-  const sections = ['Account', 'Workspace', 'Skills', 'Extensions'] as const;
-  type Section = typeof sections[number];
-  let { initialSection, installedExtensions, disabledAtLoad, extensionErrors, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, logout, close }: {
-    initialSection: Section;
-    installedExtensions: readonly string[];
-    disabledAtLoad: ReadonlySet<string>;
-    extensionErrors: string[];
+  const tabs = ['Account', 'Workspace', 'Skills', 'Extensions'] as const;
+  type Section = typeof tabs[number];
+  let { initialSection, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, logout, close }: {
+    initialSection: 'Account' | 'Workspace';
+    extensions: ReturnType<typeof createExtensions>;
     unsavedDrafts: boolean;
     reattachFiles: boolean;
     workspaceChanged: () => Promise<void>;
@@ -33,17 +31,18 @@
   let { provider, telegram } = $derived(runtime);
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
-  let active = $derived(initialSection);
+  let sections = $derived(tabs.filter(tab => tab !== 'Skills' || extensions.host?.includes('pilot.skills')));
+  let active: Section = $derived(initialSection);
   let visited = $state<Partial<Record<Section, true>>>({});
   let dirty = $state(false);
   let signingOut = $state(false);
   let signOutError = $state('');
   let extensionError = $state('');
   let savedDisabled = $state.raw<ReadonlySet<string>>(new Set());
-  let needsReload = $derived(installedExtensions.some(id => savedDisabled.has(id) !== disabledAtLoad.has(id)));
+  let needsReload = $derived(extensions.installed.some(id => savedDisabled.has(id) !== extensions.disabled.has(id)));
 
   function readPreferences() {
-    savedDisabled = readDisabledExtensions(installedExtensions);
+    savedDisabled = readDisabledExtensions(extensions.installed);
   }
 
   function select(section: Section) {
@@ -63,6 +62,7 @@
   }
 
   onMount(() => {
+    extensions.ensureHost();
     readPreferences();
     dialog.showModal();
     select(active);
@@ -131,10 +131,10 @@
           <section class="extensions" aria-labelledby="extensions-title">
             <div class="extension-heading">
               <h3 id="extensions-title">Browser extensions</h3>
-              <span>{installedExtensions.length - savedDisabled.size} of {installedExtensions.length} enabled</span>
+              <span>{extensions.installed.length - savedDisabled.size} of {extensions.installed.length} enabled</span>
             </div>
             <p class="trust"><strong>Only enable extensions you trust.</strong> They can read your chats, send messages and change settings. Disabling them won’t undo those changes.</p>
-            {#each installedExtensions as id (id)}
+            {#each extensions.installed as id (id)}
               {const details = $derived(extensionDetails(id))}
               <label title={id}>
                 <input type="checkbox" checked={!savedDisabled.has(id)}
@@ -152,19 +152,19 @@
               {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
               <button type="button" disabled={busy} onclick={() => window.location.reload()}>Reload to apply</button>
             {/if}
-            {#if extensionErrors.length}
-              <details><summary>Browser extension errors ({extensionErrors.length})</summary>
-                <ul>{#each extensionErrors as message}<li>{message}</li>{/each}</ul>
+            {#if extensions.registry.errors.length}
+              <details><summary>Browser extension errors ({extensions.registry.errors.length})</summary>
+                <ul>{#each extensions.registry.errors as message}<li>{message}</li>{/each}</ul>
               </details>
             {/if}
             {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
           </section>
-        {:else if !visited[section]}
-          <!-- Its settings load on the first visit. -->
-        {:else if section === 'Workspace'}
+        {:else if section === 'Workspace' && visited.Workspace}
           <DeveloperWorkspace changed={workspaceChanged} bind:dirty/>
-        {:else}
-          <Skills/>
+        {:else if section === 'Skills' && visited.Skills}
+          {#await import('./Skills.svelte') then { default: Skills }}
+            <Skills/>
+          {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
         {/if}
       </div>
     {/each}

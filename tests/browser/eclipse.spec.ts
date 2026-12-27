@@ -50,6 +50,8 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+    await expect(settings.getByRole('tab', { name: 'Skills' })).toBeVisible();
+    if (enabled) expect(requests).toEqual([harness.url + '/api/v1/extensions']);
     await settings.getByRole('tab', { name: 'Extensions' }).click();
     const eclipse = settings.getByRole('checkbox', { name: 'Eclipse', exact: true });
     await expect(eclipse).toBeChecked({ checked: !enabled });

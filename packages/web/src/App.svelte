@@ -376,7 +376,7 @@
   {#if panel === 'settings' || panel === 'workspace-settings'}
     {#await loadSettings() then Settings}
       <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : 'Account'}
-        installedExtensions={extensions.installed} disabledAtLoad={extensions.disabled} extensionErrors={uiRegistry.errors} unsavedDrafts={drafts.unsaved.size > 0}
+        {extensions} unsavedDrafts={drafts.unsaved.size > 0}
         reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
         {logout} {openProvider} {openTelegram} close={() => panel = null}/>

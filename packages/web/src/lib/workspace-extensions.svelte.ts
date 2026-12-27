@@ -16,7 +16,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   let request: AbortController | undefined;
 
   async function refresh() {
-    if (!ready() || !registry.usesHostExtensions) return;
+    if (!ready()) return;
     request?.abort();
     request = new AbortController();
     const { signal } = request;
@@ -26,14 +26,12 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
     } catch (error) {
       // Keep the last known list and open extension panels on failure.
       if (!signal.aborted) handleUnauthorized(error);
-    }
+    } finally { if (!signal.aborted) request = undefined; }
   }
   $effect(() => {
-    void refresh();
-    return () => {
-      request?.abort();
-      host = undefined;
-    };
+    if (!ready()) return;
+    if (registry.usesHostExtensions) void refresh();
+    return () => { request?.abort(); request = undefined; host = undefined; };
   });
 
   async function search(query: string, context: UiContext): Promise<SwitcherItem[]> {
@@ -53,6 +51,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   return {
     installed, disabled, refresh, search,
     async load() { registry = await loading; },
+    ensureHost() { if (!host && !request) void refresh(); },
     get registry() { return registry; },
     get host() { return host; }
   };
