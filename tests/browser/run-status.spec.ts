@@ -149,6 +149,7 @@ test('offers another try when a request fails before any text and names an empty
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('The model stopped before its answer. Pilot asked it to finish.')).toBeVisible();
     await expect(page.getByText('The model finished without a reply.')).toHaveCount(1);
+    await expect(page.locator('footer').getByRole('status')).toHaveText('No reply from the model');
     await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
     await expect(page.locator('article.user')).toHaveCount(2);
     await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
@@ -205,6 +206,7 @@ test('labels calls skipped at the model output limit after a reload', async ({ p
     const resume = page.getByRole('button', { name: 'Resume response' });
     const notice = page.getByText('The model reached its output limit.').last();
     await expect(resume).toBeVisible();
+    await expect(page.locator('footer').getByRole('status')).toHaveText('Reply cut short at the output limit');
     await page.reload();
     await expect(notice).toBeVisible();
     const group = page.locator('.tool-group > summary').last();

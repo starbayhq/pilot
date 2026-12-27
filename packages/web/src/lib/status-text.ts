@@ -60,7 +60,11 @@ export function describeChatStatus(chat?: Pick<ConversationSnapshot, 'status' | 
   if (chat.status === 'running') return 'Replying…';
   if (chat.pendingQuestionId) return 'Waiting for your answer';
   if (chat.status === 'failed') return 'Response failed';
-  return chat.messages.at(-1)?.role === 'assistant' ? 'Reply finished' : 'Ready';
+  const last = chat.messages.at(-1);
+  if (last?.role !== 'assistant') return 'Ready';
+  if (last.outputLimited) return 'Reply cut short at the output limit';
+  if (!last.text.trim() && !last.calls?.length && !last.sources?.length) return 'No reply from the model';
+  return 'Reply finished';
 }
 
 export function describeStoppedResponse(tasks: Delegation[] = []) {
