@@ -5,6 +5,8 @@ import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
 import pilot from '../../package.json' with { type: 'json' };
 import { test, type Harness } from './harness.ts';
 
+test.use({ inProcess: true });
+
 async function openChatOptions(button: Locator) {
   await button.locator('..').hover();
   await button.click();
@@ -234,7 +236,7 @@ test('opens lazy workspace dialogs after a fresh load', async ({page,harness,isM
   await expect(routines).toBeFocused();
 });
 
-test('sign in, stream, refresh, manage conversation and sign out',async ({page,harness,isMobile}) => {
+test('sign in, stream, refresh, manage conversation and sign out', { tag: '@launcher' }, async ({page,harness,isMobile}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(harness.url);
@@ -1385,7 +1387,7 @@ test('keeps runtime settings on screen when a phone unfolds', async ({page,harne
   await expect(panel).toBeHidden();
 });
 
-test('keeps the model, approval mode and steering controls readable on narrow screens', async ({page,harness,message,isMobile}) => {
+test('keeps the model, approval mode and steering controls readable on narrow screens', { tag: '@launcher' }, async ({page,harness,message,isMobile}) => {
   const [snapshot] = await seedChats(page.request, harness, ['Review a change']);
   snapshot.status = 'running';
   snapshot.model = 'provider/a-long-model-name';
@@ -2760,7 +2762,7 @@ test('composer slash suggestions complete, dismiss and run commands without send
   await expect(session).toBeHidden();
 });
 
-test('runtime choices support keyboard navigation and pointer dismissal',async ({page,harness}) => {
+test('runtime choices support keyboard navigation and pointer dismissal', { tag: '@launcher' }, async ({page,harness}) => {
   await openWorkspace(page, harness);
   const trigger = page.getByRole('button',{name:/Runtime settings/});
   const panel = page.getByRole('dialog',{name:'Runtime settings'});
@@ -3047,7 +3049,7 @@ test('offers ChatGPT credit settings only for a connected plan that reached its 
   await expect(usage).toHaveCount(0);
 });
 
-test('/login opens provider setup without submitting a chat message', async ({page,harness,isMobile,message}) => {
+test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,isMobile,message}) => {
   let connected = false;
   let started = false;
   let failNextPoll = true;
@@ -3363,7 +3365,7 @@ test.describe('conversation settings', () => {
   });
 });
 
-test('configures a recurring local service check in a chat', async ({ page, harness, isMobile }) => {
+test('configures a recurring local service check in a chat', { tag: '@launcher' }, async ({ page, harness, isMobile }) => {
   test.skip(!['linux', 'darwin'].includes(process.platform), 'Local service checks require systemd or launchd');
   const [chat] = await seedChats(page.request, harness, ['Service watch']);
   await page.goto(harness.url + '/chats/' + chat.id);

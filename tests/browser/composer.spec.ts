@@ -3,6 +3,8 @@ import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { openWorkspace, streamSnapshot } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
+test.use({ inProcess: true });
+
 async function openIdleChat(page: Page, harness: Harness) {
   const api = harness.url + '/api/v1';
   const headers = { Origin: harness.origin };
