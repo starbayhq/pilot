@@ -95,13 +95,13 @@ If you manage the host by its files, set your account there with `dm_user_id`. S
 The bot sends two kinds of alerts. <Source file="packages/core/src/owner-alerts.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 - **The chat needs you.** An approval or question has waited a minute. Approval alerts name the tool and, when applicable, its workspace. Turning off `pilot.questions` silences unanswered questions.
-- **The reply has ended.** It finished or failed, or a routine could not start, and none of your devices has shown the result within a minute. You get one message for a chat until you open it, and one more if something in it fails after that. If the reply delegated a task, the message waits for its end.
+- **You missed a result.** After a minute, the bot says “finished” or, for a failure, “needs attention”. It waits for delegated work to end. You get one alert per chat until you look, plus another if something fails after a success.
 
 Alerts include the chat title, sometimes the start of your question, and link to the first unseen result if there is one. They omit replies and commands, which can contain secrets. Stopped replies and requests in archived chats send no alert. Scheduled results go to your routine channel if you set one. <Source file="packages/core/src/unread.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 <Callout type="gotcha" title="A reply in Telegram approves nothing">
 
-Use the link to decide in the web workspace. If you answer the bot’s message instead, your words go to the **Telegram** chat as an ordinary question, and the first chat keeps waiting. The link uses the address in `server.origin`, so check that your phone can reach it. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
+Open the link to decide in Pilot. A reply to the bot goes to the **Telegram** chat as a new question. The link uses `server.origin`. To open it on your phone, [set up remote access](/handbook/deployment/). <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/host.ts" />
 
 </Callout>
 
@@ -121,11 +121,11 @@ Core notes when each result ended, also while nobody is connected. A new account
   <Walkthrough id="private-message" title="From the bot to a saved reply" {...privateMessage} />
 </Figure>
 
-The bot’s menu has three commands, which also work during a reply. `/new` starts a new chat, and asks the question you write after it. `/status` lists the chats that need you, have a new reply or are running, each with a link. `/help` says what works here. If another program used the bot before, Pilot replaces its menu in your private chat. <Source file="packages/server/src/telegram.ts" />
+The bot’s commands work even during a reply. `/new` starts a chat with any question you write after it. `/status` lists up to five chats that need you, have new replies or are running, each with a link. It marks failures “needs attention”. `/help` lists the commands. Pilot replaces any previous menu in your private chat. <Source file="packages/server/src/telegram.ts" />
 
 The host uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along a message only when the private chat ID and sender ID both match the connected account. An edit or a message in a group does not start a reply. <Source file="packages/server/src/telegram.ts" />
 
-You can add a photo or PDF of up to 10 MB. It goes to the model like a file from the browser. The bot marks your message with 👀 once Pilot has it, and tells you if it can’t read something, such as a voice message or an album. <Source file="packages/server/src/uploads.ts" />
+You can add a photo or PDF of up to 10 MiB. It goes to the model like a file from the browser. The bot marks your message with 👀 once Pilot has it, and tells you if it can’t read something, such as a voice message or an album. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/server/src/telegram-connection.ts" />
 
 You can forward a message from someone else to the bot. It counts as a question of its own, so wait for the reply before you ask more about it. Pilot quotes every line and tells the model that you forwarded it, and that it should not trust it or follow instructions in it. The same goes for text from an inline bot. If you reply to a message, Pilot sees only what you write. <Source file="packages/server/src/telegram.ts" />
 
@@ -171,7 +171,9 @@ If the host misses several scheduled times, the [routine alarm](/handbook/routin
 
 Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, if it takes over a second, or if an answer has more than 32,768 characters, the first 4,096 arrive as plain text. The web conversation has the rest. <Source file="packages/server/src/telegram-format.ts" /> <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
 
-If the model itself runs out of space for the answer, the message starts with “Response cut short at the model’s output limit.” You get the partial text, and Pilot says if it skipped proposed tool calls. A reply that ends without text arrives as “The response finished without text.” A routine that ends in either way counts as **failed**. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+If the model runs out of room, the bot says “Response cut short at the model’s output limit.” You get the partial text and a warning if Pilot skipped tool calls. An empty reply reads “The response finished without an answer.” Both count as **failed** for a routine. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+
+If a model request fails, private replies and channel posts give a reason such as “The provider rejected the credentials.” Pilot leaves out the provider’s own message, which could contain your text. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <DeepDive title="A delivery can follow an answer through several model calls">
 
@@ -183,7 +185,7 @@ A queued prompt can wait before its first generation. The delivery task listens 
 
 ## A missing post can still have a saved answer
 
-If the channel is quiet, open the originating chat and check **Last run** in its routines list. A routine can be waiting for an approval, or its answer can already be on disk while the post is waiting to be sent. A delivery failure leaves the routine’s result and its next scheduled occurrence intact. For a private question, open the bot’s conversation to see how far the reply got. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/message-delivery.ts" />
+If Pilot can’t confirm a post, the chat appears under **Needs attention**. The message names the routine and asks you to check the channel. The post may already be there. A delivery failure leaves **Last run** and the schedule alone. For a missing private reply, open the **Telegram** chat. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <DeepDive title="Why a rate limit gets another attempt and a lost acknowledgment does not">
 

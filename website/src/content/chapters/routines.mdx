@@ -238,7 +238,7 @@ For creation, the editor sends `expectedModel` and the current workspace revisio
 
 </DeepDive>
 
-A Telegram bot can send you a link once Monday’s update is there, or post the update itself to a channel. The post waits through approvals and tool calls, then reports the final answer, failure, or stop. A delivery problem leaves the result available in the chat. [Telegram chats and routine notifications](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) follows the post from the saved receipt to the channel. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
+Your [Telegram bot](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence) can send you a link to Monday’s update or post the result to a channel. If Pilot can’t confirm the post, it asks you to check the channel and lists the chat under **Needs attention**. **Last run** still shows how the routine itself ended. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <Recap>
 
