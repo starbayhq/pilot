@@ -417,7 +417,7 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 
 ### Snapshot and message shapes
 
-`snapshot()` and `chatMessage()` in `view.ts` build these objects. `GET /conversations` returns [conversation summaries](../packages/core/src/contracts.ts), including pin and workspace settings. Chat search adds a `snippet`.
+`snapshot()` and `chatMessage()` in `view.ts` build these objects. `GET /conversations` returns [conversation summaries](../packages/core/src/contracts.ts), including pin and workspace settings. Chat search adds `snippet` and, for message matches, `messageId`.
 
 | `ConversationSnapshot` field | Meaning | Derived from |
 | --- | --- | --- |
@@ -437,7 +437,7 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 | `delegations` | Child task identities, titles, states, approvals, and published artifacts | Durable task records and child snapshots |
 | `pendingQuestionId`, `pendingQuestion` | The question that waits for an answer. `pendingQuestion` holds its message if later messages, such as replies to routines, have pushed it out of `messages`. A frame with it has `version` 2, so that a tab from before the field asks for a reload | The last entry and `pilot.chat` |
 | `resumableRunId`, `unanswered` | The run that Resume continues, and `true` when that run failed before any text or tool result | `pi.live.runFailure`, the last entry and `pilot.chat` |
-| `undelivered` | Accepted steering as `{id, text, earlier?}` that no request included before its run failed. `earlier` marks steering from before the last run, which Resume leaves out | `pilot.chat` `steers` |
+| `undelivered` | Accepted steering as `{id, text, earlier?}` that no request included before its run failed. Resume skips `earlier` items from an older run or a disabled workspace | `pilot.chat` `steers` |
 | `partial` | Text of the in-flight response, `''` when none | `pi.live.generation.message` |
 | `liveSearches` | Hosted searches of the in-flight response, present only when nonempty | `pilot` metadata on that partial |
 | `liveTools` | The current tool round as `{callId?, name, status, output, approval?}`, with `status` one of `pending`, `running`, `sleeping`, `waiting`, or `done`. A call awaiting a decision carries a [workspace or external approval request](server.md#http-interface). A `read_web_artifact` slot has empty `output`. | `pi.live.tools` |
@@ -445,12 +445,12 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 
 | `ChatMessage` field | Present on | Meaning and source |
 | --- | --- | --- |
-| `id`, `role`, `text` | Every message | The message ID, the mapped role, and Pi AI’s `contentText()` of the content. For an attachment entry, `text` is the prompt alone. A successful `read_web_artifact` result shows a fixed line in place of the HTML, and a failed `publish_web_artifact` result drops the arguments that a validation error repeats. |
+| `id`, `role`, `text` | Every message | The message ID, the mapped role, and Pi AI’s `contentText()` of the content. For an attachment entry, `text` is the prompt alone. A successful `read_web_artifact` result shows a fixed line in place of the HTML, and failed `publish_web_artifact` and `ask_user` results omit arguments repeated in validation errors. |
 | `timestamp` | Pi messages and routine failures | Milliseconds, from the Pi message, or the scheduled time of a routine that could not start |
 | `attachments` | User messages from `pilot.attachment-message` | Inline files have `name` and `text`. Uploads have `id`, `name`, `mimeType` and optional `mode` for images and PDFs. |
-| `routineName` | User messages from `pilot.routine-message` | The routine’s name when it sent the prompt |
+| `routineName`, `workspaceName` | User messages from `pilot.routine-message` | The routine’s name and, when it runs in an earlier workspace, that workspace’s name |
 | `notice` | System messages that stand in for Pilot’s automatic request to finish a reply | `true`, with the notice as `text` |
-| `calls` | Model replies | Tool calls other than `ask_user` as `{id, name, arguments}` with indented JSON arguments. A `publish_web_artifact` call shows only its `title` and `revises`. |
+| `calls` | Model replies | Calls other than `ask_user` as `{id, name, arguments}` with indented JSON arguments, or `[]` if none. A `publish_web_artifact` call shows only its `title` and `revises`. |
 | `failed` | Assistant, tool and system messages | `stopReason` `error` or `aborted` for an assistant, `isError` for a tool, and `true` for routine failures and failed reports |
 | `searches`, `sources` | Assistant messages with search metadata | `readSearchMetadata()`, with a saved `running` search reported as `interrupted` |
 | `name`, `callId` | Tool results | The tool name and provider call ID |
