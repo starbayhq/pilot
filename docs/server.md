@@ -1,6 +1,6 @@
 # Running Pilot
 
-From the repository root, run `pnpm build` followed by `pnpm start`. Open the `url` printed by the server (default `http://127.0.0.1:1969/`). At first startup Pilot generates a 256-bit access token in `data/access-token`. Read it locally and paste it into the sign-in field. The startup log gives the file path. Treat the token as a password.
+From the repository root, run `pnpm build` followed by `pnpm start`. Open the `url` printed by the server (default `http://127.0.0.1:1969/`). In the default token mode, Pilot creates a 256-bit token in `data/access-token` at first startup. Read it locally and paste it into the sign-in field. The startup log gives the file path. Treat the token as a password.
 
 The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML assets of at least 1 KiB. Vite uses Brotli quality 4 in watch mode for faster rebuilds and quality 11 for one-off builds. The server negotiates precompressed files when available. Hashed assets are cached as immutable, and other static files use `no-cache`. The model catalog, chat list, activity, search results, chat snapshots and history pages support gzip or deflate for responses of at least 1 KiB. API responses use `no-store`. Event streams compress only their first frame, the chat snapshot, for clients that accept deflate.
 
@@ -133,7 +133,7 @@ api_models = [
 
 Restart Pilot and open **Runtime** in the composer. Startup checks the IDs against the installed Pi catalog and requires each selected provider’s key. The provider verifies access when you send a request. A key alone never enables a model. Keep client subscription tokens out of these settings.
 
-Select [OpenCode Go](https://opencode.ai/docs/console/go/) in **Runtime** for a chat you start yourself. Use it only with your own account. Choose **Check usage** for [plan limits and local reset times](https://opencode.ai/docs/console/go/#usage). Pause active routines before switching. Go chats use local titles and exclude scheduling, delegation and automated Telegram replies. If the server restarts during model generation, choose **Resume response** to continue. Turn off **Use balance** in OpenCode Console to prevent charges beyond your allowance.
+Select [OpenCode Go](https://opencode.ai/docs/console/go/) in **Runtime** for a chat you start yourself. Use it only with your own account. Choose **Check usage** for [plan limits and local reset times](https://opencode.ai/docs/console/go/#usage). Pause active routines before switching. Go chats use local titles and exclude scheduling, delegation and automated Telegram replies. After a restart during generation, choose **Resume response** or **Try again**. Turn off **Use balance** in OpenCode Console to prevent charges beyond your allowance.
 
 Pilot uses a Gemini API key. Google limits [direct AI Ultra sign-in](https://aistudio.google.com/docs/google-ai-plan-in-other-apps) to listed apps. Pilot does not run the separate [Antigravity agent](https://antigravity.google/terms/) or accept its credentials.
 
