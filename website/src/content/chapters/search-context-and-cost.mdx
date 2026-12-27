@@ -125,7 +125,7 @@ Ask something like “What did we decide about the backup in the other chat?” 
 
 The model gets up to five other chats. It sees the matching message and, when available, the messages before and after it. A title match alone returns up to the last two messages. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
 
-A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) is never found this way. Another chat could send its text out with a web tool, now or once you turn web access on there. <Source file="packages/server/src/other-chats.ts" />
+The search leaves out your current chat, even when a [delegated task](/handbook/delegation/) searches on its behalf. It also skips chats with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). Another chat could send their text out with a web tool, now or once you turn web access on there. <Source file="packages/server/src/other-chats.ts" />
 
 ## The meter measures the current context
 
