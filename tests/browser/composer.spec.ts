@@ -97,6 +97,8 @@ test('a tap that takes focus from Message still reaches its button', async ({ pa
   await message.tap();
   await expect(form).not.toHaveClass(/collapsed/);
   await expect(approve).toBeEnabled();
+  // The stream above ends at once. The line about it moves the button too, so measure after that.
+  await expect(page.getByText('Reconnecting…')).toBeVisible();
   const { x, y, width, height } = (await approve.boundingBox())!;
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }]);
