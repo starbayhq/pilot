@@ -1,7 +1,17 @@
-import { WebAuthnError } from '@simplewebauthn/browser';
-import { ApiError } from './api';
+import {
+  startAuthentication, WebAuthnError, type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
+} from '@simplewebauthn/browser';
+import { api, ApiError } from './api';
 
 export type AccessMode = { mode: 'token' } | { mode: 'passkey'; setup: boolean; recovery: boolean };
+
+export async function confirmPasskey(change: { name: string } | { remove: string } | { telegram: true }, current: () => boolean) {
+  const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>('passkeys/change/options', 'POST', change);
+  if (!current()) return;
+  const response = await startAuthentication({ optionsJSON });
+  if (!current()) return;
+  return api<{ options?: PublicKeyCredentialCreationOptionsJSON; signedOut?: boolean }>('passkeys/change/verify', 'POST', response);
+}
 
 export function passkeyError(error: unknown) {
   if (error instanceof ApiError) return error.message;

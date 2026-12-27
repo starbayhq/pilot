@@ -13,10 +13,11 @@
 <script lang="ts">
   import { connectionDialog } from './connection-dialog.svelte';
   import { api, controlTimeout } from './api';
+  import { confirmPasskey, passkeyError } from './passkey';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import MessageActions from './MessageActions.svelte';
 
-  let { runtime, close }: { runtime: ChatRuntime; close: () => void } = $props();
+  let { runtime, passkeyMode, close }: { runtime: ChatRuntime; passkeyMode: boolean; close: () => void } = $props();
   let dialog: HTMLDialogElement;
   const { request, begin, poll, handleUnauthorized } = connectionDialog(() => dialog, update);
   let token = $state('');
@@ -29,7 +30,13 @@
 
   async function update(action: 'refresh' | 'start' | 'cancel' | 'disconnect' = 'refresh') {
     const current = begin(action);
+    let confirming = action === 'start' && passkeyMode;
     try {
+      if (confirming) {
+        await confirmPasskey({ telegram: true }, current);
+        if (!current()) return;
+        confirming = false;
+      }
       let next: TelegramStatus;
       if (action === 'start') next = await api('telegram/connection', 'POST', { token });
       else if (action === 'disconnect') next = await api('telegram/connection', 'DELETE');
@@ -43,7 +50,7 @@
       if (action === 'start') token = '';
     } catch (e) {
       if (!current() || handleUnauthorized(e)) return;
-      request.error = e instanceof Error ? e.message : 'Could not reach Pilot.';
+      request.error = confirming ? passkeyError(e) : e instanceof Error ? e.message : 'Could not reach Pilot.';
     } finally {
       if (current()) {
         request.busy = false;

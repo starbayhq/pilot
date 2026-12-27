@@ -412,7 +412,7 @@
   {/if}
   {#if showTelegram}
     {#await loadTelegramSetup() then TelegramSetup}
-      <TelegramSetup {runtime} close={() => showTelegram = false}/>
+      <TelegramSetup {runtime} {passkeyMode} close={() => showTelegram = false}/>
     {:catch}{@render dialogLoadError()}{/await}
   {/if}
 {/if}

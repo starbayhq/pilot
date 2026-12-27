@@ -58,6 +58,12 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await createPasskey(page, 'Setup code', setupCode, 'Original key');
     await expect(stat(join(data, 'passkeys/setup-code'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect((await settings()).getByRole('button', { name: 'Remove Original key' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Set up Telegram' }).click();
+    const telegram = page.getByRole('dialog', { name: 'Telegram', exact: true });
+    await telegram.getByLabel('Bot token').fill('not a token');
+    await telegram.getByRole('button', { name: 'Continue' }).click();
+    await expect(telegram.getByRole('alert')).toContainText('not a bot token');
+    await telegram.getByRole('button', { name: 'Close Telegram dialog' }).click();
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await signIn();
 

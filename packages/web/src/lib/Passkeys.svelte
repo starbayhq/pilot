@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import {
-    browserSupportsWebAuthn, startAuthentication, startRegistration, WebAuthnAbortService,
-    type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
+    browserSupportsWebAuthn, startRegistration, WebAuthnAbortService, type PublicKeyCredentialCreationOptionsJSON
   } from '@simplewebauthn/browser';
   import { api, ApiError, getUnauthorizedHandler } from './api';
-  import { passkeyError } from './passkey';
+  import { confirmPasskey, passkeyError } from './passkey';
 
   const handleUnauthorized = getUnauthorizedHandler();
   let keys = $state<{ id: string; name: string }[]>();
@@ -36,13 +35,9 @@
     busy = true;
     error = '';
     try {
-      const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>('passkeys/change/options', 'POST', change);
-      if (closed) return;
-      const response = await startAuthentication({ optionsJSON });
-      const result = await api<{ options: PublicKeyCredentialCreationOptionsJSON } | { signedOut: boolean }>(
-        'passkeys/change/verify', 'POST', response
-      );
-      if ('options' in result) registration = result.options;
+      const result = await confirmPasskey(change, () => !closed);
+      if (!result) return;
+      if (result.options) registration = result.options;
       else if (result.signedOut) handleUnauthorized(new ApiError(401, 'Passkey removed. Sign in with another passkey.'));
       else await load();
     } catch (problem) { report(problem); }
