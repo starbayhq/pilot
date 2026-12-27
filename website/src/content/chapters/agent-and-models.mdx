@@ -6,6 +6,9 @@ terms:
   - id: thinking-level
     term: Thinking level
     definition: A setting that asks a compatible model to use a particular level of reasoning effort.
+  - id: skill
+    term: Skill
+    definition: A text by the owner that tells the model how to do one kind of work, read only when a request fits.
 ---
 
 export const modelPaths = {
@@ -125,6 +128,12 @@ For each model request, `createTurnContext()` supplies details about the workspa
 Open `agents/chat.md` in your Pilot checkout. It is ordinary Markdown. To use another file, set `instructions = "./my-agent.md"` under `[agent]` and restart Pilot. Keep the new file nonempty. <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/config.ts" />
 
 </Callout>
+
+## A skill teaches one kind of work
+
+The text of `agents/chat.md` goes with every request. A <Term id="skill">skill</Term> holds instructions for one kind of work, such as your weekly review. Open **Settings → Skills** and choose **New skill**. Say in the first line when to use it. The model sees that line in every chat, and is told to read the rest with `read_skill` when a request fits. To be sure, name the skill in your message. <Source file="packages/web/src/lib/Skills.svelte" /> <Source file="packages/server/src/skills.ts" />
+
+Each skill is a folder in `data/skills/` with a `SKILL.md` file, the format that other agents use. You can copy one into it. Read it first, because the model follows it like your own words. The next visit to **Settings → Skills** or a restart finds the new folder. `read_skill` opens visible text files inside that folder and runs nothing. A skill replaces no approval, and its text goes to the chat’s model provider. <Source file="packages/server/src/skills.ts" /> <Source file="packages/server/test/skills.test.ts" />
 
 ## A chat saves the settings it will use
 

@@ -164,7 +164,7 @@ To find your ID, send `/start` to your bot privately. With the token in your env
 
 ## Extensions and their backends
 
-The default list includes ten built-in extensions and the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+The default list includes eleven built-in extensions and the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
 `pilot.questions` lets the agent finish a turn with up to three questions. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
 

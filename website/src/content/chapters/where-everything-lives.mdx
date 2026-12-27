@@ -185,6 +185,11 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
             { name: 'metadata.json', layer: 'store', note: 'ID, name, type and size' }
           ] }
         ] },
+        { name: 'skills/', kind: 'dir', layer: 'store', note: 'One folder per skill', children: [
+          { name: '<name>/', kind: 'dir', layer: 'store', children: [
+            { name: 'SKILL.md', layer: 'store', note: 'Your instructions for one kind of work' }
+          ] }
+        ] },
         { name: 'extensions/', kind: 'dir', layer: 'store', note: 'State owned by host modules', children: [
           { name: 'eclipse/', kind: 'dir', open: true, layer: 'store', note: 'Shared notebook', children: [
             { name: 'notes.sqlite', layer: 'store', note: 'Markdown notes', body: 'Eclipse opens this file on first use. Signed-in browsers on this Pilot instance share it.' }
