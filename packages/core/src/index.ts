@@ -249,7 +249,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const alerts = createOwnerAlerts(options.ownerNotifier, {
     clock, commit: change => harness.commit(change, context), approvals: waitingApprovals
   });
-  registry.install(alerts.extension);
   const questions = createQuestions(questionsEnabled);
   registry.install(questions);
   const drain = createDrain(() => harness);
@@ -317,7 +316,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
   const externalScopes = new Map<string, string | undefined>();
   function installExtension(extension: HostExtension) {
-    if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, alerts.extension.name, chatHistory.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
+    if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, chatHistory.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
     for (const name of [questionTool, historyTool]) if (extension.tools?.some(tool => tool.name === name)) throw new Error(name + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
     for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);

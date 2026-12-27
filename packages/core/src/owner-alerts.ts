@@ -1,6 +1,4 @@
-import {
-  defineDoc, defineExtension, defineTask, type ConversationId, type EntryId, type EntryRecord, type Tx
-} from '@earendil-works/pi-durable';
+import { defineDoc, type ConversationId, type EntryId, type EntryRecord, type Tx } from '@earendil-works/pi-durable';
 import { Chat } from './chat.ts';
 import type { DeliveryTarget } from './message-delivery.ts';
 import { openQuestions } from './questions.ts';
@@ -32,12 +30,6 @@ const OwnerAlerts = defineDoc<{ destination?: string; told: string[]; noting?: t
 });
 const questionKey = ({ id }: EntryRecord) => 'question:' + id;
 const askedAt = ({ model }: EntryRecord) => model?.[0]?.timestamp ?? 0;
-// Earlier versions saved a task for each request. Without a definition, those that remain would stay in the store.
-const Retired = defineTask<object, { phase: 'send' }, null>({
-  name: 'pilot.waiting-alert', version: 1, initial: () => ({ phase: 'send' }),
-  phases: { send: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'completed', result: null } }), ctx) },
-  abort: (_task, runtime, ctx) => runtime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), ctx)
-});
 
 type Due = { key: string; chat: ConversationId; alert: OwnerAlert; question?: EntryId; result?: { ended: Ended; upTo: EntryId } };
 
@@ -140,7 +132,6 @@ export function createOwnerAlerts(notifier: OwnerNotifier | undefined, { clock, 
     });
   }
   return {
-    extension: defineExtension({ name: 'pilot.waiting-alerts', tasks: [Retired] }),
     connect,
     /** Call it before saved work goes on. An account from the configuration can be another one than last time. */
     async start() {
