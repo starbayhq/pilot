@@ -211,10 +211,12 @@ export function watchConversation(id: string, apply: (snapshot: ConversationSnap
   function stop() {
     close();
     finishRecovery();
-    document.removeEventListener('visibilitychange', visibilityChanged);
+    document.removeEventListener('visibilitychange', connectionChanged);
+    window.removeEventListener('offline', connectionChanged);
+    window.removeEventListener('online', connectionChanged);
   }
 
-  function visibilityChanged() {
+  function connectionChanged() {
     if (document.hidden) {
       close();
       finishRecovery();
@@ -285,7 +287,9 @@ export function watchConversation(id: string, apply: (snapshot: ConversationSnap
     source.onerror = resync;
   }
 
-  document.addEventListener('visibilitychange', visibilityChanged);
+  document.addEventListener('visibilitychange', connectionChanged);
+  window.addEventListener('offline', connectionChanged);
+  window.addEventListener('online', connectionChanged);
   connect();
   return Object.assign(stop, {
     // On tab resume either the first snapshot or the 750 ms notice refreshes the workspace.

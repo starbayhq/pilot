@@ -311,7 +311,7 @@ function watchTestConversation() {
   vi.stubGlobal('EventSource', Source);
   const document = Object.assign(new EventTarget(), { hidden: false });
   vi.stubGlobal('document', document);
-  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout }));
   function setHidden(hidden: boolean) {
     document.hidden = hidden;
     document.dispatchEvent(new Event('visibilitychange'));
@@ -427,6 +427,17 @@ it('replaces a stalled stream on demand once and cancels pending notices on hide
   expect(Source.opened).toHaveLength(5);
   expect(views).toHaveLength(2);
   expect(reconnecting).not.toHaveBeenCalled();
+});
+
+it('replaces a silent stream as soon as the network returns', () => {
+  const { Source, stop } = watchTestConversation();
+  Source.opened[0].send('snapshot', { version: 1, snapshot: first });
+  window.dispatchEvent(new Event('online'));
+  expect(Source.opened[0].readyState).toBe(Source.CLOSED);
+  expect(Source.opened).toHaveLength(2);
+  stop();
+  window.dispatchEvent(new Event('online'));
+  expect(Source.opened).toHaveLength(2);
 });
 
 it('requires a first snapshot and recovers a silent visible stream while leaving hidden tabs idle', async () => {
