@@ -1,4 +1,4 @@
-import type { ConversationActivity, ConversationSummary } from '@starbayhq/pilot-core/contracts';
+import type { ConversationActivity, ConversationSnapshot, ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadSvelteModule } from './svelte-module.ts';
 
@@ -104,6 +104,18 @@ it('keeps a failure until its own message was on screen, and reports each place 
   await sent(7);
   expect(requests[5].chats).toHaveLength(300);
   expect(requests[6].chats).toEqual([...requests[4].chats as unknown[], { id: '1', messageId: '5.0' }]);
+});
+
+it.each(['Reconnecting', 'Disconnected'])('keeps a polled approval when the open stream is %s', connection => {
+  const { workspace } = open();
+  const chat = { id: '1', title: 'Trains' } as ConversationSummary;
+  Object.assign(workspace.active, { id: chat.id, connection });
+  workspace.active.transcript.snapshot = { ...chat, status: 'running' } as ConversationSnapshot;
+  workspace.updateActivity({ waiting: [chat], asking: [], running: [], unread: [] }, performance.now());
+  const attention = workspace.attention;
+  vi.stubGlobal('location', new URL('https://pilot.example/chats/new'));
+  workspace.choose({ id: '', archived: false });
+  expect([attention, workspace.mark(chat.id)]).toMatchObject([[chat], 'approval']);
 });
 
 it('takes the marks off a chat that was archived, also while an earlier poll is on its way', async () => {

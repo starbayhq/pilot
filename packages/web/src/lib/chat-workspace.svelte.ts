@@ -118,7 +118,7 @@ class PendingSend {
 export class ChatWorkspace {
   rows = $state.raw<ConversationSummary[]>([]);
   byId = $derived(new Map(this.rows.map(row => [row.id, row])));
-  // The activity poll marks chats that are not open. The open chat follows its own stream, which a hidden tab closes.
+  // The open chat follows its own stream while connected. Otherwise the next poll takes over.
   #marks = new SvelteMap<string, ChatMark>();
   #polled = $state(false);
   // The server knows which results the owner has seen on any device. Each poll replaces the list.
@@ -214,7 +214,7 @@ export class ChatWorkspace {
    */
   updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number, before = this.byId) {
     if (asked < this.#confirmedAt) return false;
-    this.#polled = document.hidden;
+    this.#polled = document.hidden || this.active.connection !== 'Connected';
     for (const row of [...running, ...asking, ...waiting, ...unread]) if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
@@ -303,7 +303,7 @@ export class ChatWorkspace {
   #reset(id = '') {
     const { current, id: previous, mark } = this.active;
     // The stream can know more than the last poll.
-    if (current) {
+    if (current && !this.#polled) {
       if (mark) this.#marks.set(previous, mark);
       else this.#marks.delete(previous);
     }
