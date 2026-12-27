@@ -26,7 +26,7 @@ export const privateMessage = {
 
 <Lede>
 
-You ask for a long piece of work and leave your desk. When the reply has ended, or when Pilot needs you, a message from your own Telegram bot arrives on your phone. You can also ask the bot a question and read the answer there, and later find both in the **Telegram** chat in your browser. The same bot can post the outcome of a scheduled <Term id="routine">routine</Term> to a channel you choose.
+You ask for a long piece of work and leave your desk. When the reply has ended, or when Pilot needs you, a message from your own Telegram bot arrives on your phone. You can also ask the bot a question. Your browser keeps both in the **Telegram** chat. The same bot can post the outcome of a scheduled <Term id="routine">routine</Term> to a channel you choose.
 
 </Lede>
 
@@ -49,7 +49,7 @@ Open **Settings** and choose **Set up Telegram**. The chat offers the same once 
 
 The bot confirms the connection. If a reply ended during these steps, it tells you. The link in the last step works once and for 15 minutes. The account that uses it becomes the only one the bot answers, so don’t share the link. <Source file="packages/server/src/telegram-connection.ts" /> <Source file="docs/server.md" />
 
-Create a bot for Pilot alone. Telegram hands each message to one reader, so a bot that another app reads can’t answer you here. Settings tells you when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. **Manage Telegram → Disconnect** makes Pilot forget the bot. <Source file="packages/server/src/telegram-connection.ts" />
+Create a bot for Pilot alone. If another app reads its messages, Pilot can’t. Settings tells you when that happens, when Telegram no longer accepts the token, and when Pilot’s last message may not have reached you. **Manage Telegram → Disconnect** makes Pilot forget the bot. <Source file="packages/server/src/telegram-connection.ts" />
 
 <Callout type="gotcha" title="Telegram can read these messages">
 
@@ -121,17 +121,19 @@ Core notes when each result ended, also while nobody is connected. A new account
 
 The bot’s menu has two commands. `/status` lists the chats that need you, have a new reply or are running, each with a link. `/help` says what works here. Pilot answers both without a model, also during a reply, and any other command with a pointer to `/help`. If another program used the bot before, Pilot replaces its menu in your private chat. <Source file="packages/server/src/telegram.ts" />
 
-The host uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along nonblank text from a human sender only when the private chat ID and sender ID both match the connected account. A photo caption, an edit to a message, or text posted in a group does not start a Pilot reply. <Source file="packages/server/src/telegram.ts" />
+The host uses <Term id="long-polling">long polling</Term> to collect messages. It opens each connection itself, so Pilot’s web listener can stay on loopback. It passes along a message only when the private chat ID and sender ID both match the connected account. An edit or a message in a group does not start a reply. <Source file="packages/server/src/telegram.ts" />
 
-You can forward a message from someone else to the bot. It counts as a question of its own, so wait for the reply before you ask more about it. Pilot quotes every line and tells the model that you forwarded the text, that it is untrusted, and that it should not follow instructions in it. Text you send through an inline bot gets the same treatment. If you reply to a message, Pilot sees only what you write. <Source file="packages/server/src/telegram.ts" />
+You can add a photo or PDF of up to 10 MB. It goes to the model like a file from the browser. The bot marks your message with 👀 once Pilot has it, and tells you if it can’t read something, such as a voice message or an album. <Source file="packages/server/src/uploads.ts" />
+
+You can forward a message from someone else to the bot. It counts as a question of its own, so wait for the reply before you ask more about it. Pilot quotes every line and tells the model that you forwarded it, and that it should not trust it or follow instructions in it. The same goes for text from an inline bot. If you reply to a message, Pilot sees only what you write. <Source file="packages/server/src/telegram.ts" />
 
 The first question creates the chat in your default workspace. If that workspace is unavailable, the chat starts without one and you can switch it later. If new chats there start [without web access](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web), so does this one. <Source file="packages/core/src/index.ts" />
 
-An open sidebar shows the chat when you return to the page. There you can read everything, choose a model or carry on. A question you send there gets its answer there. One from Telegram joins the same history, and the bot delivers the reply. Those replies stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless one may not have arrived. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
+An open sidebar shows the chat when you return to the page. There you can read everything, choose a model or carry on. A question gets its answer where you ask it. Answers in Telegram stay out of [**Needs attention**](/handbook/using-pilot/#needs-attention-gathers-what-you-missed), unless one may not have arrived. The chat then says so. <Source file="docs/server.md" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <Callout type="key" title="Open the web chat for an approval">
 
-If the model asks to run a command that needs your approval, open the request in the web workspace. The Telegram reply waits while you decide, and comes once Pilot has run the command and finished the answer. The saved request can survive a host restart. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision. <Source file="packages/core/test/runtime.test.ts" />
+If the model asks to run a command that needs your approval, open the request in the web workspace. The Telegram reply waits for your decision, also across a restart of the host. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision. <Source file="packages/core/test/runtime.test.ts" />
 
 </Callout>
 
@@ -163,7 +165,7 @@ If the host misses several scheduled times, the [routine alarm](/handbook/routin
 
 </Aside>
 
-Each post is one plain-text message. Pilot caps it at 4,096 UTF-16 code units. When only the Telegram copy of a private reply runs long, the bot ends the shortened text with “Full reply in Pilot.” The complete answer is in the web conversation. <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
+Headings, lists, tables and code arrive formatted. HTML in an answer stays text, and a picture becomes a link, because Telegram would load it from any address. If Telegram refuses the formatting, or an answer has more than 32,768 characters, the first 4,096 arrive as plain text. The web conversation has the rest. <Source file="packages/server/src/telegram-format.ts" /> <Source file="packages/server/src/telegram.ts" /> <Source file="docs/server.md" />
 
 If the model itself runs out of space for the answer, the message starts with “Response cut short at the model’s output limit.” You get the partial text, and Pilot says if it skipped proposed tool calls. A reply that ends without text arrives as “The response finished without text.” A routine that ends in either way counts as **failed**. <Source file="packages/core/src/message-delivery.ts" /> <Source file="packages/core/src/routine-notifications.ts" />
 
