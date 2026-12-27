@@ -113,7 +113,9 @@ export class ChatRuntime {
       this.#settings.offline ||= undefined;
       if (this.#projects?.projects?.includes(patch.project)) rememberProject(patch.project, this.location);
     } else if (patch.yolo !== undefined) this.#settings.yolo = patch.yolo;
-    else if (patch.offline !== undefined) this.#settings.offline = patch.offline || (this.offlineByDefault ? false : undefined);
+    else if (patch.offline !== undefined) {
+      this.#settings.offline = patch.offline || (this.offlineByDefault || this.draft.creation?.offline ? false : undefined);
+    }
     if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
       this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
     }

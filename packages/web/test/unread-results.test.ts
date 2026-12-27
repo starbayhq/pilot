@@ -173,3 +173,17 @@ it('keeps each change to a chat when answers cross', async () => {
   await restore;
   expect(workspace.rows).toMatchObject([{ title: 'Boats', archived: false, pinnedAt: 2 }]);
 });
+
+it('keeps web access on for the retry of a rejected first message', async () => {
+  const { workspace } = open();
+  const { runtime } = workspace;
+  runtime.changeDraft({ model: 'faux/faux-1' });
+  runtime.changeDraft({ offline: true });
+  runtime.updateDraft({ text: 'Look this up', attachments: [] });
+  const send = workspace.send();
+  await sent(1);
+  answer(0, 429);
+  await send;
+  runtime.changeDraft({ offline: false });
+  expect(runtime.creationSettings.offline).toBe(false);
+});
