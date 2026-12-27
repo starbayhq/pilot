@@ -135,18 +135,23 @@ it('keeps count of the minute and of what it has said across restarts, and start
   expect(alerts(ownerNotifier)).toHaveLength(2);
 });
 
-it.each([false, true])('names the parent chat of each specialist that waits, and says that the chat finished after the last one or another reply (%s)', async another => {
+it.each(['the last one', 'the last one of a steered reply', 'another reply'])('names the parent chat of each specialist that waits, and says that the chat finished after %s', async after => {
   const ownerNotifier = notifier();
-  const runtime = await open({ ...options, ownerNotifier });
+  const steer = after.includes('steered') && Promise.withResolvers<string>();
+  const runtime = await open({ ...options, ownerNotifier, mockResponse: async (...request) => {
+    if (steer && lastMessage(request[0])?.role === 'user') await runtime.submit(id, 'Thanks', 'steer', { steerId: await steer.promise }).catch(() => {});
+    return mockResponse(...request);
+  } });
   const { id } = await runtime.create({ title: 'Parent' });
-  await runtime.submit(id, 'Delegate it', 'one');
+  const { id: prompt } = await runtime.submit(id, 'Delegate it', 'one');
+  if (steer) steer.resolve(prompt);
   const tasks = async () => (await runtime.get(id)).delegations ?? [];
   await eventually(async () => expect((await tasks()).map(task => task.approvals?.length)).toEqual([1, 1]));
   await settled(runtime, id);
   await look();
   await look(60_000);
   const waiting = { conversationId: id, title: 'Parent', entry: expect.any(Number), tool: 'bash' };
-  if (another) await runtime.submit(id, 'Thanks', 'two');
+  if (after === 'another reply') await runtime.submit(id, 'Thanks', 'two');
   else for (const task of [0, 1]) {
     expect(alerts(ownerNotifier)).toEqual([waiting, waiting]);
     const { conversationId, approvals } = (await tasks())[task];

@@ -57,10 +57,12 @@ export function createWorkers(options: {
     // Pi reads nothing more once this commit has written something, as a signal does even for a wait that has just run out.
     await closeResult(tx, parent);
     const { run } = await tx.doc(LiveDoc, parent);
+    // A reply that is being stopped collects nothing more.
+    const collecting = run && !(await tx.task(run.taskId))?.abortRequested;
     const waiters = await Promise.all((w.waiters ?? []).map(waiter => tx.signal(waiter, Changed, key(w), {})));
     delete w.waiters;
     // Once that reply is over, nobody collects the result unless a later one waits for it. The chat says that there is one.
-    if (status !== 'stopped' && !waiters.includes('delivered') && !run?.inputs.includes(w.askedBy!)) {
+    if (status !== 'stopped' && !(collecting && (waiters.includes('delivered') || run.inputs.includes(w.askedBy!)))) {
       await addResult(tx, parent, `Delegated task “${w.title}” ${status === 'failed' ? 'failed' : 'finished'}.`, status === 'failed',
         { conversationId: String(w.child), title: w.title, status });
     }

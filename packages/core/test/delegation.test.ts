@@ -36,8 +36,10 @@ function blocker(cleanup?: Promise<void>) {
         releases.set(key, resolve);
         ctx.abortSignal?.addEventListener('abort', () => resolve(), { once: true });
       });
-      if (ctx.abortSignal?.aborted) await cleanup;
-      else completed.add(key);
+      if (ctx.abortSignal?.aborted) {
+        active.delete(key);
+        await cleanup;
+      } else completed.add(key);
       return { output: [{ type: 'text' as const, text: key + ' finished' }] };
     }
   })] });
@@ -101,6 +103,28 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   // The live search index must keep the child's answer out of top-level history.
   expect(await runtime.search('answer')).toMatchObject([{ id: parent.id, snippet: 'C answer' }]);
   expect((await runtime.sessionInfo(parent.id)).specialists?.count).toBe(2);
+});
+
+it('tells about a task that ends while its parent is being stopped', async () => {
+  const cleanup = Promise.withResolvers<void>();
+  const hold = blocker(cleanup.promise);
+  const runtime = await open({ extensions: [hold.extension], mockResponse: ctx => {
+    if (text(ctx) === 'task') return lastMessage(ctx)?.role === 'toolResult' ? done() : tool('hold', { key: 'task' });
+    return lastMessage(ctx)?.role === 'toolResult' ? tool('hold', { key: 'parent' }) : tool('delegate', { task: 'task' });
+  } });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'start', 'start');
+  await vi.waitFor(() => expect(hold.active.size).toBe(2));
+  const stopped = runtime.stop(id);
+  try {
+    await vi.waitFor(() => expect(hold.active.has('parent')).toBe(false));
+    hold.release('task');
+    await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
+    expect((await runtime.get(id)).status).toBe('running');
+  } finally { cleanup.resolve(); }
+  await stopped;
+  const { messages } = await finished(runtime, id);
+  expect((await runtime.activity()).unread).toMatchObject([{ id, replies: [messages.findLast(message => message.text === 'Delegated task “task” finished.')?.id] }]);
 });
 
 it('bounds active children, releases parent run slots while waiting, and returns child results', async () => {
