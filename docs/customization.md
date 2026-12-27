@@ -254,7 +254,7 @@ To bring up a minimal chat client, implement this round trip first. All paths be
 
 1. In token mode, prompt for the workspace token and post `{token}` as JSON to `/session`. In passkey mode, use the WebAuthn sign-in routes. Serve the client on the configured origin so the browser supplies the matching Origin on writes and sends the session cookie on API requests. [Sign-in routes](server.md#http-interface)
 2. Post `{}` to `/conversations` and take the conversation ID from the returned snapshot.
-3. Open an `EventSource` at `/conversations/:id/events` under the API prefix. Listen for the named `snapshot` event. Each version 1 payload contains the current snapshot, so replace the displayed conversation window on each update. Close the stream when switching conversations.
+3. Open an `EventSource` at `/conversations/:id/events` under the API prefix. Listen for the named `snapshot` event. For both versions 1 and 2, replace the displayed conversation window with the payload’s `snapshot`. Close the stream when switching conversations.
 4. Post `{text, requestId}` to `/conversations/:id/messages`. Generate a UUID for each new submission and reuse it with the same payload on retry. A 202 response acknowledges submission. Render the reply as it arrives on the stream.
 
 While a snapshot has `pendingQuestionId`, the chat waits for an answer, whatever its `status`. The message with that ID holds `questions`, a list of `{question, options: [{label, description}]}`. Once later messages have pushed it out of `messages`, find it in `pendingQuestion`. Post the answers to `/conversations/:id/answers`.
