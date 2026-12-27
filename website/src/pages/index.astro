@@ -103,17 +103,17 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
     <section class="wrap split" id="start">
       <div class="words">
         <h2>Try it</h2>
-        <p>Use Node.js 26 LTS (at least 26.13.1) and pnpm 12.30.1. No account at hand? Skip step 3. Pilot starts with <strong>Local echo</strong>, a test model that repeats what you send.</p>
+        <p>Use Node.js 26 LTS (at least 26.13.1) and pnpm 12.30.1. No model account yet? Skip step 3. <strong>Local echo</strong> only repeats your message. Connect a model to get an answer.</p>
         <p>To reach Pilot from another device, <a href={pagePath('deployment')}>put it on a server</a>.</p>
       </div>
       <div>
         <Commands />
         <ol class="steps">
-          <li>Open <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
+          <li>Wait for <code>ready</code> in the terminal. Open <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
           <li>Unlock Pilot with the token from <code>data/access-token</code>.</li>
-          <li>Open <strong>Settings</strong> and choose <strong>Connect ChatGPT</strong>, or add an API key.</li>
-          <li>Say hello.</li>
-          <li>Choose <strong>Set up Telegram</strong> in <strong>Settings</strong> to hear on your phone when a task you left has ended or needs you.</li>
+          <li>Open <strong>Settings</strong> at the foot of the sidebar and choose <strong>Connect ChatGPT</strong>, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
+          <li>Ask “How does a passkey work?”</li>
+          <li>Want phone alerts? In <strong>Settings</strong>, choose <a href={pagePath('telegram') + '#you-connect-your-own-bot-in-settings'}><strong>Set up Telegram</strong></a>.</li>
         </ol>
       </div>
     </section>
