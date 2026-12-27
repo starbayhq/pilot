@@ -183,7 +183,8 @@ export function createTelegram(configuredUser: number | undefined, chatUrl: (id:
 
   const messenger: DirectMessenger = {
     get destination() { return connection?.destination; },
-    send: (message, signal) => through(signal, (target, signal) => target.say(message.text, signal, message.messageId, message.plain ? undefined : telegramHtml(message.text)))
+    send: ({ text, messageId, plain, link }, signal) =>
+      through(signal, (target, signal) => target.say(text, signal, messageId, plain ? undefined : telegramHtml(text), link))
   };
   const notifier: OwnerNotifier = {
     get destination() { return connection?.destination; },

@@ -219,20 +219,39 @@ it('replies privately to the original message and keeps long replies within Tele
   vi.stubGlobal('fetch', fetch);
   const { destination, say } = direct();
   expect(destination).toBe('telegram:dm:123:321');
-  await say('Friday at 10.', signal, 87);
-  await say('🌳'.repeat(3000), signal, 88);
-  await say('**Friday**', signal, 89, telegramHtml('**Friday**'));
+  const link = { conversationId: '7', entry: 42 };
+  const url = 'https://pilot.example/chats/7#end-42';
+  await say('Friday at 10.', signal, 87, undefined, link);
+  await say('🌳'.repeat(3000), signal, 88, undefined, link);
+  await say('**Friday**', signal, 89, telegramHtml('**Friday**'), link);
   const [reply, longer, formatted] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)));
   expect(reply).toEqual({
     chat_id: 321, text: 'Friday at 10.', reply_parameters: { message_id: 87, allow_sending_without_reply: true },
     link_preview_options: { is_disabled: true }, reply_markup: { remove_keyboard: true }
   });
   expect(longer.text.length).toBeLessThanOrEqual(4096);
-  expect(longer.text.isWellFormed() && longer.text.endsWith('Full reply in Pilot.')).toBe(true);
+  expect(longer.text.isWellFormed() && longer.text.endsWith('…\n\nFull reply in Pilot\n' + url)).toBe(true);
   expect(formatted).toEqual({
     chat_id: 321, rich_message: { html: '<p><strong>Friday</strong></p>\n' }, reply_parameters: { message_id: 89, allow_sending_without_reply: true },
     reply_markup: { remove_keyboard: true }
   });
+  const sources = { ...link, label: 'Sources in Pilot' };
+  const answer = '~~~\n' + '🌳'.repeat(2046);
+  fetch.mockResolvedValueOnce(Response.json({ ok: false }, { status: 400 }));
+  await say(answer, signal, 90, telegramHtml(answer), sources);
+  const [rich, plain] = fetch.mock.calls.slice(3).map(([, init]) => JSON.parse(String(init!.body)));
+  expect(rich.rich_message.html).toContain('</pre>');
+  expect(rich.rich_message.html.endsWith('<p><a href="' + url + '">Sources in Pilot</a></p>')).toBe(true);
+  expect(plain).toMatchObject({ chat_id: 321, link_preview_options: { is_disabled: true } });
+  expect(plain.text.length).toBeLessThanOrEqual(4096);
+  expect(plain.text.endsWith('…\n\nSources in Pilot\n' + url)).toBe(true);
+  expect(plain.text).not.toContain('�');
+  const full = 'x'.repeat(32_768);
+  await say(full, signal, 91, telegramHtml(full), sources);
+  const suffix = '…\n\nSources in Pilot\n' + url;
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]!.body)).text).toBe('x'.repeat(4096 - suffix.length) + suffix);
+  await say('Failed.', signal, 92, undefined, { ...link, label: 'Details in Pilot' });
+  expect(JSON.parse(String(fetch.mock.calls.at(-1)![1]!.body)).text).toBe('Failed.\n\nDetails in Pilot\n' + url);
 });
 
 it('alerts only the owner, with a link and no way to approve by reply', async () => {

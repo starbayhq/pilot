@@ -9,10 +9,12 @@ const token = '123456789:AAEabcdefghijklmnopqrstuvwxyz-_12345';
 function fakeTelegram() {
   const original = globalThis.fetch;
   let updates: object[] = [];
+  const replies: string[] = [];
   globalThis.fetch = async (url, init) => {
     if (!String(url).startsWith('https://api.telegram.org/')) return original(url, init);
     if (!String(url).includes(token)) return Response.json({ ok: false }, { status: 401 });
     if (String(url).endsWith('/getMe')) return Response.json({ ok: true, result: { username: 'my_pilot_bot' } });
+    if (String(url).endsWith('/sendRichMessage')) replies.push(JSON.parse(String(init!.body)).rich_message.html);
     if (!String(url).endsWith('/getUpdates')) return Response.json({ ok: true });
     await new Promise(resolve => setTimeout(resolve, 50));
     init!.signal!.throwIfAborted();
@@ -25,6 +27,11 @@ function fakeTelegram() {
       const from = { id: 321, is_bot: false, username: 'owner' };
       updates.push({ update_id: 1, message: { message_id: 1, from, chat: { id: 321, type: 'private' }, text: '/start ' + new URL(link).searchParams.get('start') } });
     },
+    replies,
+    ask() {
+      const from = { id: 321, is_bot: false };
+      updates.push({ update_id: 2, message: { message_id: 2, from, chat: { id: 321, type: 'private' }, text: 'Show me the report.' } });
+    },
     restore() { globalThis.fetch = original; }
   };
 }
@@ -33,7 +40,11 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
   const telegram = fakeTelegram();
   const release = Promise.withResolvers<void>();
   try {
-    await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Done.'); } }, async host => {
+    await withBrowserHost({ mockResponse: async ({ messages }) => {
+      await release.promise;
+      return messages.some(msg => msg.role === 'user' && JSON.stringify(msg.content).includes('Show me the report.'))
+        ? fauxAssistantMessage('Partial report', { stopReason: 'length' }) : fauxAssistantMessage('Done.');
+    } }, async host => {
       await page.clock.install();
       await openWorkspace(page, host);
       await send(page, 'Write the report.');
@@ -87,6 +98,14 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await expect(dialog.getByRole('status')).toContainText('Connected to @owner');
       await dialog.getByRole('button', { name: 'Done' }).click();
       await expect(settings).toContainText('Connected to @owner');
+      telegram.ask();
+      await expect.poll(() => telegram.replies[0]).toContain('Details in Pilot');
+      const url = /href="([^"]+)"/.exec(telegram.replies[0])![1];
+      expect(url).toMatch(/\/chats\/\d+#end-\d+$/);
+      const tab = await page.context().newPage();
+      await tab.goto(url);
+      await expect(tab.getByRole('article').filter({ hasText: 'Partial report' })).toBeFocused();
+      await tab.close();
       await settings.getByRole('button', { name: 'Manage Telegram' }).click();
       await dialog.getByRole('button', { name: 'Disconnect' }).click();
       await expect(dialog.getByLabel('Bot token')).toBeVisible();

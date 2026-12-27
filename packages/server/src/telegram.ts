@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { RuntimeError, type OwnerAlert, type RoutineNotification, type RoutineNotifier } from '@starbayhq/pilot-core';
+import { RuntimeError, type DirectMessenger, type OwnerAlert, type RoutineNotification, type RoutineNotifier } from '@starbayhq/pilot-core';
 import { uploadLimit, type ConversationActivity, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
-import { telegramHtml } from './telegram-format.ts';
+import { escape, telegramHtml } from './telegram-format.ts';
 
 const textLimit = 4096;
 
@@ -57,10 +57,10 @@ export function telegramBot(token: string) {
     });
   }
   /** Send the text, formatted if there is `html` for it. */
-  async function send(chatId: string | number, value: string, signal: AbortSignal, { html, replyTo, reply_markup }: { html?: string; replyTo?: number; reply_markup?: object } = {}) {
-    const suffix = replyTo ? '…\n\nFull reply in Pilot.' : '…';
-    let text = value.slice(0, textLimit).toWellFormed();
-    if (value.length > textLimit) text = text.slice(0, textLimit - suffix.length).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + suffix;
+  async function send(chatId: string | number, value: string, signal: AbortSignal, { html, replyTo, reply_markup, footer = '' }: { html?: string; replyTo?: number; reply_markup?: object; footer?: string } = {}) {
+    if (!footer && replyTo && value.length > textLimit) footer = '\n\nFull reply in Pilot.';
+    const room = textLimit - footer.length;
+    const text = (value.length <= room ? value : value.slice(0, room - 1).replace(/[\uD800-\uDBFF]$/u, '').trimEnd() + '…').toWellFormed() + footer;
     const request = (method: string, content: object) => post(method, {
       chat_id: chatId, ...content, reply_markup,
       ...(replyTo && { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
@@ -266,7 +266,13 @@ export function telegramOwner(bot: TelegramBot, userId: number, chatUrl: (id: st
   return {
     destination: 'telegram:dm:' + bot.id + ':' + userId,
     /** It also takes away the buttons that another program left below the message field. */
-    say: (text: string, signal: AbortSignal, replyTo?: number, html?: string) => bot.send(userId, text, signal, { html, replyTo, reply_markup: { remove_keyboard: true } }),
+    say(text: string, signal: AbortSignal, replyTo?: number, html?: string, link?: Parameters<DirectMessenger['send']>[0]['link']) {
+      const url = link && chatUrl(link.conversationId) + (link.entry ? '#end-' + link.entry : '');
+      const footer = url && (link.label || text.length > textLimit) ? '\n\n' + (link.label ?? 'Full reply in Pilot') + '\n' + url : '';
+      if (html && url && link.label && footer.length < textLimit) html += '<p><a href="' + escape(url) + '">' + escape(link.label) + '</a></p>';
+      if (link?.label && html && html.length > 32_768) html = undefined;
+      return bot.send(userId, text, signal, { html, replyTo, footer: footer.length < textLimit ? footer : '', reply_markup: { remove_keyboard: true } });
+    },
     /** Show at once that Pilot has the message. The answer can take minutes. */
     seen: (messageId: number, signal: AbortSignal) =>
       bot.post('setMessageReaction', { chat_id: userId, message_id: messageId, reaction: [{ type: 'emoji', emoji: '👀' }] }, signal, 15_000),

@@ -3,7 +3,7 @@ import { Marked } from 'marked';
 
 // Telegram knows only these named entities.
 const entity = /&(?!(?:lt|gt|amp|quot|apos|nbsp|hellip|[mn]dash|[lr][sd]quo|#\d+|#x[\da-fA-F]+);)/g;
-const escape = (text: string) => text.replace(entity, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const escape = (text: string) => text.replace(entity, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
  * Only the tags written here and by Marked for plain Markdown may reach Telegram. It would load a picture from any

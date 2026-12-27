@@ -6,13 +6,15 @@ import {
 import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
 import { attachmentMessage, type PreparedAttachment } from './attachments.ts';
-import { Chat, selectedModel, workspacePin, type Metadata } from './chat.ts';
+import { Chat, latestEntry, selectedModel, workspacePin, type Metadata } from './chat.ts';
 import { messageLimit, type ConversationInput, type WorkspaceChoice } from './contracts.ts';
 import { AttachmentMessage, messages } from './view.ts';
 import { restoreQuestion } from './questions.ts';
 import { addResult, closeResult } from './unread.ts';
 
-export type DirectMessenger = DeliveryTarget<{ messageId: number; text: string; plain?: boolean }>;
+export type DirectMessenger = DeliveryTarget<{
+  messageId: number; text: string; plain?: boolean; link?: { conversationId: string; entry?: number; label?: string };
+}>;
 type Answer = { submission: SubmissionId } | { notice: string };
 type ReplyInput = { destination: string; messageId: number; answer: Answer };
 /** The first chat with a bot and its owner keeps the receipts of all their messages, also after /new. */
@@ -45,9 +47,12 @@ export function createDirectMessages(sender: DirectMessenger | undefined, runtim
       if ('notice' in answer) return { messageId, text: answer.notice, plain: true };
       const result = await readAnswer(tx, receipt);
       const text = 'text' in result ? result.text
-        : (result.failure ?? 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + ').')
-          + ' Open the conversation in Pilot for details.';
-      return { messageId, text };
+        : result.failure ?? 'Pilot could not finish this response (' + result.reason.replaceAll('_', ' ') + ').';
+      const label = 'text' in result && result.sources ? 'Sources in Pilot' : 'reason' in result || result.cutoff ? 'Details in Pilot' : undefined;
+      const { conversationId, answer: end, entry } = result.receipt;
+      // An unanswered receipt has only the prompt. The chat can end with a notice, a summary or the failure itself.
+      const last = end ?? (entry && (await latestEntry(tx, conversationId, { minEntryId: entry, wanted: row => messages([row]).length > 0 }))?.id) ?? entry;
+      return { messageId, text, link: { conversationId: String(conversationId), entry: last, label } };
     }, async (tx, id) => {
       await closeResult(tx, id);
       await addResult(tx, id, 'One of Pilot’s messages may not have reached Telegram.', true);

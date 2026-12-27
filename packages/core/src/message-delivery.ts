@@ -1,7 +1,8 @@
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { AssistantEntry, LiveDoc, SubmissionSettled, defineTask, type ConversationId, type EntryId, type SubmissionId, type SubmissionRecord, type TaskId, type Tx } from '@earendil-works/pi-durable';
-import { modelFailureReasons } from './contracts.ts';
+import { isCitationUrl, modelFailureReasons } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
+import { readSearchMetadata } from './search-metadata.ts';
 import { isEmptyReply } from './view.ts';
 
 export interface DeliveryTarget<Message> {
@@ -21,7 +22,7 @@ export async function readAssistant(tx: Tx, answer: EntryId) {
   return { assistant, task: entry?.byTaskId, cutoff };
 }
 
-type Answer = { text: string; task?: TaskId; cutoff?: string } | { reason: string; failure?: string };
+type Answer = { text: string; task?: TaskId; cutoff?: string; sources?: boolean } | { reason: string; failure?: string };
 export async function readAnswer(tx: Tx, receipt?: SubmissionRecord): Promise<Answer & { receipt: SubmissionRecord }> {
   if (receipt?.status === 'unanswered') {
     const failure = receipt.reason === 'model_error' ? modelFailureReasons[modelFailure(receipt.detail).reason] : undefined;
@@ -30,7 +31,8 @@ export async function readAnswer(tx: Tx, receipt?: SubmissionRecord): Promise<An
   if (receipt?.type !== 'input' || receipt.status !== 'done') throw new Error('Missing terminal submission receipt.');
   const { assistant, task, cutoff } = await readAssistant(tx, receipt.answer);
   const text = assistant ? contentText(assistant.content).trim() : '';
-  return { receipt, text: cutoff ? [cutoff, text].filter(Boolean).join('\n') : text, task, cutoff };
+  const sources = readSearchMetadata(assistant).sources?.some(source => isCitationUrl(source.url));
+  return { receipt, sources, text: cutoff ? [cutoff, text].filter(Boolean).join('\n') : text, task, cutoff };
 }
 
 const first = { phase: 'send', attempt: 0 } as const;
