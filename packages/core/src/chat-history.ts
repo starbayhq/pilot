@@ -90,7 +90,8 @@ async function read(api: ToolExecutionApi, ctx: Context, id: string, offset = 0)
   const entry = await api.commit(tx => tx.entry(Number(id) as EntryId), ctx);
   const found = entry?.conversationId === api.conversationId ? saved(entry) : undefined;
   if (!found) throw new Error('This chat has no saved text under that entry ID.');
-  const end = offset + readLength;
+  let end = offset + readLength;
+  if ((found.text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
   return output({ ...found.source, offset, text: found.text.slice(offset, end).toWellFormed(), ...(end < found.text.length && { nextOffset: end }) });
 }
 

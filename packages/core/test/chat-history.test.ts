@@ -119,7 +119,7 @@ it('finds a fact that the summary dropped, and offers the tool only from the sum
 });
 
 it('reads a long result in parts, continues a search past its limit and stays inside its chat', async () => {
-  const log = 'one line of the log\n'.repeat(900) + 'needle at the end';
+  const log = 'x'.repeat(7999) + '🚀' + 'one line of the log\n'.repeat(500) + 'needle at the end';
   const chat = await openChat({ extensions: [defineExtension({ name: 'test.build', tools: [defineTool({
     name: 'build', description: 'Build.', parameters: obj({}), replay: 'safe',
     async execute() { return { output: [{ type: 'text', text: log }] }; }
@@ -138,7 +138,7 @@ it('reads a long result in parts, continues a search past its limit and stays in
   const [older, start, end] = chat.results.splice(0);
   expect(older.matches!.map(match => match.text)).toEqual(['needle 1', 'needle 0']);
   expect(older.searchedTo).toBeUndefined();
-  expect(start).toMatchObject({ entry, offset: 0, nextOffset: 8000, text: log.slice(0, 8000) });
+  expect(start).toMatchObject({ entry, offset: 0, nextOffset: 7999, text: log.slice(0, 7999) });
   expect(end).toMatchObject({ offset, text: log.slice(offset) });
   expect(end.nextOffset).toBeUndefined();
 
