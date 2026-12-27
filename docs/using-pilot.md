@@ -101,15 +101,15 @@ To receive routine results in a Telegram channel, configure a bot and channel on
 
 Ask Pilot to make an interactive demo, calculator, or widget. **Open preview** runs the artifact in a sandboxed frame and **Download HTML** saves its source. Ask for a revision in the same chat to publish a new version alongside the original. Artifacts are self-contained HTML documents with inline CSS and JavaScript.
 
-The preview has no storage, cookies, navigation, or popups, and its policy blocks fetches and external resources. Browsers still let its scripts open WebRTC connections, which can send data from the artifact, or text typed into it, to another host. Keep sensitive information out of previews. Opening downloaded HTML separately runs it outside Pilot’s sandbox. [Web artifacts](server.md#web-artifacts)
+The preview has no storage, cookies, top-level navigation or popups, and its policy blocks fetches and external resources. Browsers still let its scripts open WebRTC connections, which can send data from the artifact, or text typed into it, to another host. Keep sensitive information out of previews. Opening downloaded HTML separately runs it outside Pilot’s sandbox. [Web artifacts](server.md#web-artifacts)
 
 ## Web search
 
-Pilot prefers the model provider’s built-in tools for searching and opening pages. Including a URL in a message does not automatically send it to Jina Reader. Request timestamps ground relative dates without a separate clock call. `current_time` remains available for a fresh reading.
+Pilot prefers the model provider’s built-in tools for searching and opening pages. Including a URL in a message does not automatically send it to Jina Reader. Request timestamps ground relative dates without a separate clock call. The `pilot.clock` extension supplies `current_time` for a fresh UTC reading.
 
 Hosted search (`pilot.web-search`) is enabled by default, including when you configure extra tools with `extensions.add`. Compatible OpenAI models support hosted search through ChatGPT sign-in or an API key, and DeepSeek Flash supports it through a DeepSeek API key. Expand the search activity in the transcript to see the reported queries or pages. Source links supplied by the provider stay with the answer when you reopen the conversation. **Copy source links** copies those URLs, one per line. **Copy Markdown** keeps the answer as written.
 
-Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. The built-in `pilot.clock` tool provides current UTC time for requests such as “the past 24 hours.” Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
+Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
 ### Keep a chat off the web
 
