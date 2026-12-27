@@ -54,7 +54,7 @@ To steer a reply in progress, type a correction and press **Enter** or use **Ste
 
 Use delegation for small independent tasks: Pilot can start several child agents, continue its own work, and collect their results. Children receive an explicit assignment and inherit the parent’s model, thinking level, allowed tools, and selected workspace. Their status and approval requests appear in the parent chat. **Stop response** ends the parent reply and shows how many delegated tasks remain active. When a task ends after the reply, the chat says so and appears under **Needs attention**. Open the task to read its result, or ask Pilot about it. A finished task stays below the messages that it belongs to, and your next message goes below it. Choose **Cancel** on a task to stop its current assignment. If it stays at **stopping**, you can choose **Cancel** again. This leaves background jobs running and preserves completed actions.
 
-Successful commands collapse to a single line with a check mark. Expand the row to read the full output and inspect **Arguments**. In a code block, **Wrap long lines** changes how the code fits on screen. **Copy** keeps the original line breaks.
+Successful commands collapse to a single line with a check mark. Expand the row to read the saved output and inspect **Arguments**. In a code block, **Wrap long lines** changes how the code fits on screen. **Copy** keeps the original line breaks.
 
 Choose **Resume response** above the composer if you stop a reply, it hits a time, turn or output limit, or the provider fails. Pilot continues in the same chat using saved results and the end of the reply. If the model had not started to answer, the button reads **Try again** and repeats your message with its files. Tool requests cut short by the model’s output limit are marked **not run**. Your unsent draft stays in the composer.
 
@@ -133,7 +133,7 @@ Location settings persist across restarts. Every location stays off until you en
 
 File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
-YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: a tool from an [MCP server](server.md#mcp-tools) that may change data, a [routine](#routines) that Pilot adds, changes or resumes, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
+YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: an [MCP tool](server.md#mcp-tools) that requires approval, a [routine](#routines) that Pilot creates, reschedules, resumes or gives a new prompt or service check, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 
@@ -150,7 +150,7 @@ You can grant a dedicated, read-only directory through `pilot.workspace`.
 3. Restart Pilot. Existing chats pick up the enabled workspace tools on the next message.
 4. Ask “Where is this function called?” The tools can list directories, search for literal text with line numbers, and read UTF-8 files up to 16 KiB. For a review of staged or uncommitted changes, attach the diff.
 
-To remove workspace access from Pilot, disable the extension on the host.
+To remove this reader, disable `pilot.workspace` and restart.
 
 Use an operator-controlled workspace. Keep credentials outside it and prevent untrusted local writes during path resolution. Extensions run with the service user's OS privileges. [Trust boundary](server.md#trust-boundary)
 
