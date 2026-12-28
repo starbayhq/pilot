@@ -19,7 +19,7 @@
   fieldset .metadata { margin-top:-.6rem; }
   .actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.9rem; }
   fieldset .actions { margin-top:.2rem; }
-  .actions > button,.continue { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
+  .actions > button,.continue { display:flex; align-items:center; gap:.4rem; max-width:100%; font-size:.8rem; text-align:start; overflow-wrap:anywhere; }
   .continue { width:fit-content; margin-top:.7rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
   .code { display:flex; align-items:center; gap:.5rem; margin-top:.3rem; }
   @media (pointer:coarse) {

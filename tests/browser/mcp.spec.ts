@@ -287,8 +287,11 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
 test('signs in to web servers that use another sign-in address or need a client, and shows the result on the way back', async ({ page, harness }) => {
   const web = (name: string): McpServerView => ({ name, source: 'settings', kind: 'web', target: 'https://' + name + '.example/mcp', state: 'signin', tools: [] });
   const redirectUrl = harness.url + '/api/v1/mcp/callback';
-  const { servers, sent } = await standIn(page, [web('docs'), web('linear')], undefined, (body, name) =>
-    body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1' } }
+  const farHost = 'accounts.example.' + 'longpartofaname.'.repeat(8) + 'other.example';
+  const far = { ...web('far'), tools: [{ name: 'change', title: '\u202eegnahc', asks: true }] };
+  const { servers, sent } = await standIn(page, [web('docs'), web('linear'), far], undefined, (body, name) =>
+    name === 'far' ? body ? { json: { url: 'https://' + farHost + '/authorize' } } : { status: 400, json: { authorizationServer: 'https://' + farHost } }
+    : body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1' } }
       : body ? { json: { clientRequired: true, redirectUrl } }
         : name === 'linear' ? { status: 400, json: { error: 'Enter the address of the authorization server this service uses.' } }
           : { status: 400, json: { authorizationServer: 'https://login.example', error: 'This server asks you to sign in at https://login.example. Confirm only if you trust this address.' } });
@@ -320,6 +323,19 @@ test('signs in to web servers that use another sign-in address or need a client,
   await expect(link).toHaveAttribute('href', 'https://login.example/authorize?state=1');
   expect(sent.slice(-5).map(item => item.body)).toEqual([null, { authorizationServer: 'https://login.example' }, null,
     { authorizationServer: 'https://login.example' }, { clientId: 'pilot-1', clientSecret: 's3cret', authorizationServer: 'https://login.example' }]);
+
+  // The end of a long host name tells whose it is, so it stays in view. A tool's title cannot turn Pilot's own mark around.
+  await row('far').locator('summary').click();
+  await signIn('far').click();
+  const width = async (part: ReturnType<typeof row>) => (await part.boundingBox())!.width;
+  const go = row('far').getByRole('button', { name: 'Sign in at ' + farHost });
+  expect(await width(go)).toBeLessThan(await width(row('far')));
+  await go.click();
+  expect(await width(row('far').getByRole('link', { name: 'Continue to ' + farHost }))).toBeLessThan(await width(row('far')));
+  expect(await row('far').locator('small').evaluate(({ firstChild: text }) => {
+    const [first, last] = [0, text!.textContent!.length - 1].map(at => { const range = document.createRange(); range.setStart(text!, at); range.setEnd(text!, at + 1); return range.getBoundingClientRect().left; });
+    return first < last;
+  })).toBe(true);
 
   // The service sends the owner back. Settings opens on the server they left for, and the mark leaves the address.
   await page.route('https://login.example/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
