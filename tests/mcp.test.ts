@@ -330,6 +330,20 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
   } finally { await server.close(); }
 });
 
+it('suggests auto instead of retrying a server that cannot speak the selected protocol', async () => {
+  const server = await serveMcp();
+  try {
+    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const missing: MissingServer[] = [];
+    await loadMcpExtensions([
+      { name: 'legacy', url: server.url + '/legacy', protocol: '2026-07-28' },
+      { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' }
+    ], [], missing);
+    expect(missing.map(server => server.reason)).toEqual(['failed', 'failed']);
+    expect(warn.mock.calls.flat()).toEqual([expect.stringContaining('auto'), expect.stringContaining('auto')]);
+  } finally { await server.close(); }
+});
+
 it('retries discovery but never replays a tool call when the server expires a session', async () => {
   const server = await serveMcp();
   try {

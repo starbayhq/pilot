@@ -120,6 +120,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           instructions
         } }, { sessionId: `fixture-${nextSession++}` });
       case 'server/discover':
+        if (req.url === '/legacy') return reply({ result: { supportedVersions: ['2025-11-25'], capabilities: { tools: {} } } });
         return stateless ? reply({ result: { supportedVersions: [revision], capabilities: { tools: {} }, instructions } })
           : reply({ error: { code: -32601, message: 'Method not found' } });
       case 'notifications/initialized':

@@ -114,6 +114,12 @@ async function withClient<T>(server: McpServer, timeout: number, abort: AbortSig
     return result;
   } catch (error) {
     if (abort?.aborted) throw new McpAbortError();
+    // A session-based server can reject server/discover or list only earlier versions. Pi throws a plain Error for the latter.
+    if (!connected && server.protocol === STATELESS_PROTOCOL_VERSION && (error instanceof McpError
+      ? error.code === JSON_RPC_ERROR_CODES.methodNotFound || error.code === -32022
+      : error instanceof Error && error.message.startsWith("MCP server supports none of this client's protocol versions:"))) {
+      error = new CatalogError(`the server does not support ${server.protocol}. Set protocol to "auto" and restart Pilot`);
+    }
     throw new ServerError(`MCP ${mcpExtensionPrefix}${server.name}: ${deadline.aborted ? 'request timed out' : failure(error)}.`,
       deadline.aborted || serverDown(error), error);
   } finally {
