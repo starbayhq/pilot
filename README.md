@@ -50,8 +50,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-1. Wait for `ready` in the terminal, then open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
-2. Unlock Pilot with the token from `data/access-token`.
+1. Leave the terminal running. Look for `ready` in the build output, then open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
+2. Open `data/access-token` in the cloned `pilot` folder with a text editor. Paste its contents into **Access token** and choose **Open workspace**. Keep it private.
 3. Open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or [add an API key](docs/server.md#api-models).
 4. Ask “How does a passkey work?”
 5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.

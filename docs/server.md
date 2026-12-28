@@ -1,6 +1,8 @@
 # Running Pilot
 
-From the repository root, run `pnpm build` followed by `pnpm start`. Open the `url` printed by the server (default `http://127.0.0.1:1969/`). In the default token mode, Pilot creates a 256-bit token in `data/access-token` at first startup. Read it locally and paste it into the sign-in field. The startup log gives the file path. Treat the token as a password.
+After [installing dependencies](../README.md#try-it), stop `pnpm dev` with Ctrl+C if it’s running. From the repository root, run `pnpm build` followed by `pnpm start`. Open the exact `url` on the `ready` line (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed.
+
+In the default token mode, Pilot creates a 256-bit token in `data/access-token` at first startup. Read it locally and paste it into the sign-in field. The startup log gives the file path. Treat the token as a password.
 
 The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML assets of at least 1 KiB. Vite uses Brotli quality 4 in watch mode for faster rebuilds and quality 11 for one-off builds. The server negotiates precompressed files when available. Hashed assets are cached as immutable, and other static files use `no-cache`. The model catalog, chat list, activity, search results, chat snapshots and history pages support gzip or deflate for responses of at least 1 KiB. API responses use `no-store`. Event streams compress only their first frame, the chat snapshot, for clients that accept deflate.
 
@@ -116,7 +118,7 @@ For access over a tailnet, keep the loopback listener, restrict access through y
 
 ### API models
 
-Set the keys in the server process environment. Under `[runtime]` in `config.toml`, list only the models you want to offer. Each signed-in user can spend the configured account’s balance. A chat’s next reply can send earlier messages, attachments and tool results to the selected provider. Where available, scheduled prompts use the chat’s current model too.
+Set the keys in the server process environment. If you start Pilot in a terminal, export the key in that same terminal before starting Pilot. Under `[runtime]` in `config.toml`, list only the models you want to offer. If you copied `config.example.toml`, edit the existing `[runtime]` section. Each signed-in user can spend the configured account’s balance. A chat’s next reply can send earlier messages, attachments and tool results to the selected provider. Where available, scheduled prompts use the chat’s current model too.
 
 ```toml
 [runtime]
