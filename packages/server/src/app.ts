@@ -180,7 +180,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      if (patch.entry || patch.approval || patch.offline) confirm?.(c, 'mcp');
+      if (patch.entry || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()) }));

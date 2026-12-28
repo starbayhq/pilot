@@ -194,7 +194,7 @@ it('accepts one MCP change per passkey confirmation, separate from Telegram', as
       expect((await add(confirmed)).status).toBe(403);
     }
     const patch = async (change: object) => (await post('/mcp/servers/docs', change, session, origin, 'PATCH')).status;
-    for (const more of [{ entry: { command: 'other' } }, { approval: 'never' }, { offline: true }]) expect(await patch(more)).toBe(403);
+    for (const more of [{ entry: { command: 'other' } }, { approval: 'never' }, { offline: true }, { enabled: true }]) expect(await patch(more)).toBe(403);
     expect(await patch({ enabled: false, approval: null, offline: false })).toBe(200);
   } finally { await mcp.close(); }
 });

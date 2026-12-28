@@ -165,7 +165,7 @@
               {:else}
                 <button type="button" disabled={busy || state === 'off'} onclick={() => act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + name + ' again.')}>Read again</button>
               {/if}
-              {#if own}<button type="button" disabled={busy} onclick={() => act(server, path => api(path, 'PATCH', { enabled: state === 'off' }))}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
+              {#if own}<button type="button" disabled={busy} onclick={() => act(server, path => api(path, 'PATCH', { enabled: state === 'off' }), '', state === 'off')}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
               {#if own || forum}
                 <button type="button" class="delete" disabled={busy} onclick={() => {
                   if (window.confirm('Remove ' + name + '? Pilot forgets its address and its keys.')) void act(server, path => api(path, 'DELETE'), 'Removed ' + name + '.');

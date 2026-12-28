@@ -230,7 +230,7 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding, editing or turning it on, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
 
 ### What a program can reach
 
@@ -516,7 +516,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
 | GET | `/mcp/servers` | List server targets, status and tools without credentials. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
-| POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
+| POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. In passkey mode, adding requires a fresh MCP confirmation, and so does a patch that sets `entry`, `enabled: true`, `offline: true` or `approval: "never"`. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
 | POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. A 400 response may include a separate sign-in origin in `authorizationServer`. Send it back only after the owner confirms it. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
