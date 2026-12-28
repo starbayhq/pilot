@@ -200,6 +200,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   const answer = settings.getByLabel('Answer from the forum');
+  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toContainText('it can read everything that Pilot can');
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://old.example.com/admin/config/mcp/settings');
   const finish = settings.getByRole('button', { name: 'Finish' });
   await expect(finish).toBeDisabled();
@@ -229,6 +230,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await settings.getByLabel('Let Pilot manage the forum').check();
   await settings.getByRole('button', { name: 'Connect' }).click();
   const leave = settings.getByRole('link', { name: 'Continue to new.example.com' });
+  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toHaveCount(0);
   await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth2/mcp/authorize?state=1');
   await expect(leave).not.toHaveAttribute('target');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, admin: true });

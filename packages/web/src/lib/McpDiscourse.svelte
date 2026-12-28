@@ -12,9 +12,10 @@
   import McpSignIn from './McpSignIn.svelte';
   import MessageActions from './MessageActions.svelte';
 
-  let { address, servers, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { address, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
     address: string;
     servers: McpServerView[];
+    unconfined?: boolean;
     passkeyMode: boolean;
     reload: () => Promise<void>;
     done: (name: string) => void;
@@ -72,6 +73,7 @@
   <McpSignIn name={signIn.name} {passkeyMode} initial={signIn}/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
 {:else if signIn?.url && pending?.state === 'signin' && !error}
+  <p>Pilot will run <code>@discourse/mcp</code> on its machine.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <form onsubmit={event => { event.preventDefault(); void send('mcp/discourse/' + signIn!.name, { payload: payload.trim() }); }}>
