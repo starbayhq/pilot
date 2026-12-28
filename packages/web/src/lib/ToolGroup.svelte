@@ -3,9 +3,10 @@
   import { describeToolStatus } from './status-text';
   import Icon from './Icon.svelte';
   import ToolActivity from './ToolActivity.svelte';
+  import { toolLabel } from './tool-summary';
 
   let { calls, transcript }: { calls: ToolCall[]; transcript: Transcript } = $props();
-  let names = $derived([...new Set(calls.map(call => call.name))]);
+  let names = $derived([...new Set(calls.map(call => toolLabel(call.name)))]);
   let rows = $derived(calls.map(call => {
     const activity = transcript.activity(call);
     const waiting = activity && 'approval' in activity && activity.approval;

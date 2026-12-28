@@ -12,6 +12,13 @@ function excerpt(value: string) {
   return line.length > 140 ? graphemeSlice(line, 0, 139) + '…' : line;
 }
 
+/** `mcp__discourse__discourse_search` is `search on discourse`. A narrow screen shows only the start, which all tools of a server share. */
+export function toolLabel(name: string) {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
+  // Many servers repeat their own name in each tool. `discourse-2` is the second one of its kind.
+  return server ? tool.replace(new RegExp('^' + server.replace(/-\d+$/, '') + '_(?=.)', 'i'), '') + ' on ' + server : name;
+}
+
 export function toolPurpose(name: string, args?: string) {
   if (!args) return '';
   try {
@@ -44,7 +51,7 @@ export function toolPurpose(name: string, args?: string) {
       case 'workspace_list': return excerpt('List ' + (field('path') || '.'));
       case 'find':
       case 'grep': return field('pattern') && excerpt('Find ' + field('pattern'));
-      default: return '';
+      default: return name.startsWith('mcp__') ? excerpt(field('query')) : '';
     }
   } catch { return ''; } // Text that is not JSON has no summary.
 }

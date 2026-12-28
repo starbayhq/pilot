@@ -15,6 +15,7 @@
   import { readArguments, requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import { describeSchedule } from './routine-schedule';
+  import { toolLabel } from './tool-summary';
   import { localShellHint } from './workspace-choice';
 
   let { id, name, approval }: {
@@ -100,7 +101,7 @@
 <section aria-label="Workspace approval">
   <strong>
     {#if routine}{name === 'update_routine' ? 'Save this changed routine' : name === 'pause_routine' ? 'Resume this routine' : 'Schedule this routine'}?
-    {:else if approval.external}Approve {name}?
+    {:else if approval.external}Approve {toolLabel(name)}?
     {:else}Approve {name} in {approval.workspaceName ?? 'this workspace'}?{/if}
   </strong>
   {#if routine}

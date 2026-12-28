@@ -7,6 +7,7 @@ import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts } from './drafts';
 import { browserTimezone } from './dates';
 import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
+import { toolLabel } from './tool-summary';
 import { workspaceSettingsKey } from './workspace-choice';
 
 /** With `top`, the message returns to that offset instead of the middle of the view. With `end`, the ID is that of a result’s last entry, which can be a tool call. */
@@ -37,7 +38,7 @@ const reportRead = (chats: ReadMark[]) => request('conversations/read', {
 type Preview = { text: string; files: string[]; previousUser?: string; messageId?: string };
 
 function delegationNotice(child: Delegation) {
-  const names = child.approvals?.map(item => item.name).join(', ');
+  const names = child.approvals?.map(item => toolLabel(item.name)).join(', ');
   return names ? [`${child.title} needs approval for ${names}.`] : [];
 }
 

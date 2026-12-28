@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
+import { toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
 
 it('keeps ordinary lines and Windows line endings separate from progress rewrites', () => {
   expect(toolText('abcdef\r1234\rXY')).toBe('XY34ef');
@@ -41,6 +41,12 @@ it('summarizes fallback web calls by query or page and retains failures', () => 
   expect(toolPurpose('read_url', '{"url":"https://user:pass@example.org/"}')).toBe('');
   expect(toolOutcome('read_url', '{"content":"Timetable"}', false)).toBe('');
   expect(toolOutcome('search_public_web', 'Exa rate limit reached.', true)).toBe('Exa rate limit reached.');
+});
+
+it('names an MCP tool before its server and shows what a search looks for', () => {
+  expect(['mcp__discourse-2__discourse_search', 'mcp__mail__send', 'mcp__mail__mail_', 'read_url'].map(name => toolLabel(name)))
+    .toEqual(['search on discourse-2', 'send on mail', 'mail_ on mail', 'read_url']);
+  expect(toolPurpose('mcp__discourse__discourse_search', '{"query":"sourdough starter"}')).toBe('sourdough starter');
 });
 
 it('truncates after folding whitespace and escaping hidden characters on long lines', () => {
