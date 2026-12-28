@@ -70,7 +70,7 @@ export async function imageInfo(bytes: Buffer, mimeType: string, name: string): 
   if (!dimensions) throw new RuntimeError(400, `Pilot could not read ${name}. Check that it opens or choose another image.`);
   const { width, height } = dimensions;
   if (!width || !height || width * height > 32_000_000) {
-    throw new RuntimeError(400, 'Choose an image with valid dimensions up to 32 megapixels.');
+    throw new RuntimeError(400, `Choose a copy of ${name} with valid dimensions up to 32 megapixels.`);
   }
   const orientation = exifOrientation(bytes);
   const pixels = orientation >= 5 ? `${height}×${width}` : `${width}×${height}`;

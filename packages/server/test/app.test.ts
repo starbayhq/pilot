@@ -614,6 +614,10 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect(await (await upload(png.subarray(0, 8))).json()).toEqual({
     error: 'Pilot could not read Résumé.png. Check that it opens or choose another image.'
   });
+  const large = Buffer.from(png);
+  large.writeUInt32BE(8000, 16);
+  large.writeUInt32BE(6000, 20);
+  expect(await (await upload(large)).json()).toEqual({ error: 'Choose a copy of Résumé.png with valid dimensions up to 32 megapixels.' });
   expect((await upload(png, { 'X-Filename': '%2Fescape' })).status).toBe(400);
   expect((await upload(Buffer.alloc(10 * 1024 * 1024 + 1))).status).toBe(413);
   const receipt = await upload(png);
