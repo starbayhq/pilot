@@ -1,4 +1,4 @@
-import { captureClipboard, openWorkspace, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { captureClipboard, openWorkspace, refreshSnapshot, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
 import { formatMessageText, messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
@@ -1338,6 +1338,7 @@ test('opens a live delegated transcript and keeps it readable after completion a
   await transcript.getByRole('button', {name:'Retry'}).click();
   await expect(transcript.getByText('Reading the patch.')).toBeVisible();
   child.partial = 'Checking invalidation.';
+  await refreshSnapshot(page);
   await expect(transcript.getByText('Checking invalidation.')).toBeVisible();
   child.partial = '';
   child.status = 'idle';
@@ -1346,6 +1347,7 @@ test('opens a live delegated transcript and keeps it readable after completion a
   const artifacts = [{id:'31', conversationId:delegation.conversationId, title:'Cache demo'}];
   parent.messages = [{id:'2', role:'tool', name:'wait_delegate', text:'Clear the cache on writes.', delegation:{...delegation, status:'completed', artifacts}}];
   parent.delegations = [{...delegation, status:'completed', artifacts}];
+  await refreshSnapshot(page);
   await expect(toggle).toContainText('completed');
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
@@ -1366,6 +1368,7 @@ test('opens a live delegated transcript and keeps it readable after completion a
   await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'Review the patch', 'What next?', 'Ship it.']);
   // Until the chat says how it ended, it stays at the end.
   parent.messages = [{id:'11', role:'tool', name:'delegate', text:'Started.', delegation}, ...parent.messages];
+  await refreshSnapshot(page);
   await expect(page.locator('.thread > :is(article, .delegation)')).toContainText(['Tests pass.', 'What next?', 'Ship it.', 'Review the patch']);
 });
 
@@ -1592,6 +1595,7 @@ test('caps long Bash output, pauses following on scroll-up and preserves the out
   })).toBeLessThanOrEqual(1);
   await expect.poll(() => fromEnd(running)).toBeLessThan(2);
   tool.output += toolLines(201, 250);
+  await refreshSnapshot(page);
   await expect(running).toContainText('line 250');
   await expect.poll(() => fromEnd(running)).toBeLessThan(2);
 
@@ -1603,11 +1607,13 @@ test('caps long Bash output, pauses following on scroll-up and preserves the out
     getSelection()!.setBaseAndExtent(text, start, text, start + 'line 249'.length);
   });
   tool.output += toolLines(251, 300);
+  await refreshSnapshot(page);
   await expect(running).toContainText('line 300');
   expect(await page.evaluate(() => getSelection()?.toString())).toBe('line 249');
   expect(await scrollTop(running)).toBe(paused);
   await scrollBox(running, 'end');
   tool.output += toolLines(301, 350);
+  await refreshSnapshot(page);
   await expect(running).toContainText('line 350');
   await expect.poll(() => fromEnd(running)).toBeLessThan(2);
 
@@ -1615,6 +1621,7 @@ test('caps long Bash output, pauses following on scroll-up and preserves the out
   snapshot.runId = undefined;
   snapshot.messages.push({id:'3', role:'tool', name:'bash', failed:true, text:tool.output});
   snapshot.liveTools = [];
+  await refreshSnapshot(page);
   const stopped = page.locator('.tool-activity').filter({hasText:'bash · failed'}).locator('pre');
   await expect(stopped).toBeVisible();
   await expect(stopped).toHaveText(tool.output);
@@ -1674,6 +1681,7 @@ test('holds trimmed output and progress rewrites until the reader returns to the
   let paused = await scrollBox(running, -100);
   tool.output = retained + 'Progress: 10%\r';
   snapshot.partial = 'Received trimmed output.';
+  await refreshSnapshot(page);
   await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
   expect(await running.textContent()).toBe(initial);
   expect(await scrollTop(running)).toBe(paused);
@@ -1684,6 +1692,7 @@ test('holds trimmed output and progress rewrites until the reader returns to the
   paused = await scrollBox(running, -100);
   tool.output += 'Progress: 20%\r\n' + appended;
   snapshot.partial = 'Received a progress update.';
+  await refreshSnapshot(page);
   await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
   expect(await running.textContent()).toBe(retained + 'Progress: 10%');
   expect(await scrollTop(running)).toBe(paused);
@@ -1733,6 +1742,7 @@ for (const location of ['chat', 'delegated transcript']) {
     snapshot.runId = '108';
     snapshot.liveTools = [replacement];
     snapshot.partial = 'Received the second call.';
+    await refreshSnapshot(page);
     await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
     await page.locator('.tool-group > summary').click();
     if (specialist) expect(await specialist.evaluate(element => element.isConnected)).toBe(true);
@@ -1740,6 +1750,7 @@ for (const location of ['chat', 'delegated transcript']) {
     await expect.poll(() => fromEnd(running)).toBeLessThan(2);
 
     replacement.output += toolLines(301, 350);
+    await refreshSnapshot(page);
     await expect(running).toHaveText(replacement.output);
     await expect.poll(() => fromEnd(running)).toBeLessThan(2);
   });
@@ -1763,6 +1774,7 @@ test('keeps the transcript in place after a small upward scroll while a tool str
   const paused = await scrollBox(transcript, -30);
   await expect(latest).toBeVisible();
   tool.output += toolLines(3, 7);
+  await refreshSnapshot(page);
   await expect(running).toContainText('line 7');
   expect(await scrollTop(transcript)).toBe(paused);
 
@@ -1771,6 +1783,7 @@ test('keeps the transcript in place after a small upward scroll while a tool str
   const resumed = await scrollTop(transcript);
   expect(resumed).toBeGreaterThan(paused + 30);
   tool.output += toolLines(8, 13);
+  await refreshSnapshot(page);
   await expect(running).toContainText('line 13');
   await expect.poll(() => scrollTop(transcript)).toBeGreaterThan(resumed + 30);
 });
@@ -1831,6 +1844,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   ];
   snapshot.liveSearches = searches;
   snapshot.liveTools = [{name:'read_file', status:'running', output:''}];
+  await refreshSnapshot(page);
   const activity = page.locator('.search-activity');
   await expect(activity.locator('.preview').filter({hasText:'pi-durable documentation'})).toBeVisible();
   await expect(activity.getByText('running', {exact:true})).toBeVisible();
@@ -1839,6 +1853,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   searches[0].queries = ['pi-durable documentation', 'pi-durable examples'];
   searches[0].status = 'completed';
   searches.push({id:'s2', status:'failed', action:'open_page', url:'https://example.org/pi'});
+  await refreshSnapshot(page);
   await expect(activity.locator(':scope > summary')).toContainText('2 calls');
   await expect(activity.getByText('failed', {exact:true})).toBeVisible();
   await expect(page.getByText('Waiting for response…')).toBeHidden();
@@ -1854,6 +1869,7 @@ test('shows live search actions and restores the saved steps and sources on relo
       {url:'https://name@example.org/', title:'Credentialed source'}, {url:'https://example.org/docs#usage', title:'www.example.net'}
     ]
   });
+  await refreshSnapshot(page);
   await expect(page.getByText('Here are the docs.')).toBeVisible();
   await page.reload();
   await expect(activity).toHaveCount(1);
@@ -1951,6 +1967,7 @@ test('preserves the full transcript when streaming advances during history loadi
   try {
     snapshot.before = 3;
     snapshot.messages = [message(3), message(4)];
+    await refreshSnapshot(page);
     await expect(page.getByText('Message 4', {exact:true})).toBeVisible();
   } finally {
     release.resolve();
@@ -1967,14 +1984,17 @@ test('preserves the full transcript when streaming advances during history loadi
   // A reconnect can return an entry that was previously retained in history.
   snapshot.before = undefined;
   snapshot.messages = [1, 2, 3, 4, 5].map(message);
+  await refreshSnapshot(page);
   await expect(page.getByText('Message 5', {exact:true})).toBeVisible();
   snapshot.before = 4;
   snapshot.messages = [4, 5, 6].map(message);
+  await refreshSnapshot(page);
   await expect(transcript).toHaveText([/Message 1/, /Message 2/, /Message 3/, /Message 4/, /Message 5/, /Message 6/]);
 
   // After a long disconnect the next page must start at the fresh window's cursor.
   snapshot.before = 20;
   snapshot.messages = [21, 22].map(message);
+  await refreshSnapshot(page);
   await expect(transcript).toHaveText([/Message 21/, /Message 22/]);
   await expect(page.getByRole('button',{name:'Load earlier messages'})).toBeVisible();
 });
@@ -2091,6 +2111,7 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
     await expect.poll(() => requests).toEqual(['?before=110&around=50']);
     chat.before = 100;
     chat.messages = rows(101, 124);
+    await refreshSnapshot(page);
     await expect(row(101)).toBeAttached();
   } finally { release.resolve(); }
   await expect(row(50)).toBeFocused();
@@ -2118,6 +2139,7 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   // Reconnection can supply part of the missing interval. Never request it twice.
   chat.before = 90;
   chat.messages = rows(91, 124);
+  await refreshSnapshot(page);
   await expect(row(91)).toBeAttached();
   await gap.click();
   await expect(page.locator('.history-gap')).toHaveCount(0); // its button has another name while it loads

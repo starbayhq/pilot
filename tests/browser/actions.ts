@@ -39,6 +39,11 @@ export function streamSnapshot(page: Page, snapshot: ConversationSnapshot) {
   }));
 }
 
+// The fixture closes the stream after each snapshot. Reconnect when the next one is ready.
+export function refreshSnapshot(page: Page) {
+  return page.evaluate(() => window.dispatchEvent(new Event('online')));
+}
+
 export async function captureClipboard(page: Page) {
   let copied: string | undefined;
   await page.exposeFunction('captureCopy', (value: string) => { copied = value; });

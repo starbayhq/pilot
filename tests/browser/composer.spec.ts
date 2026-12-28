@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openWorkspace, streamSnapshot } from './actions.ts';
+import { openWorkspace, refreshSnapshot, streamSnapshot } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -212,6 +212,7 @@ test('a press on Stop still counts after a tool round, but not for the next repl
     await stop.focus();
     await stop.dispatchEvent('pointerdown');
     Object.assign(snapshot, change);
+    await refreshSnapshot(page);
     await expect(page.getByText(change.partial!, { exact: true })).toBeVisible();
     await (sameReply ? expect(stop) : expect(stop).not).toBeFocused();
     await stop.dispatchEvent('click', { detail: 1 });
@@ -226,6 +227,7 @@ test('a press on Stop still counts after a tool round, but not for the next repl
   // A later snapshot confirms the stop even though the POST reply was lost.
   await expect(page.getByRole('alert')).toContainText('Could not reach Pilot.');
   Object.assign(snapshot, { status: 'stopped', runId: undefined, responseId: undefined, partial: '' });
+  await refreshSnapshot(page);
   await expect(stop).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
