@@ -56,6 +56,6 @@ The first message pins the chat to the location and project shown in the compose
 | Select **Switch workspace** in an idle chat | Keep the transcript and model. Start with manual approvals. Files, existing schedules and detached services remain in the original location. |
 | Change the default from local to SSH | New chats open on SSH. An existing local chat and its worker keep using local while it is enabled. Identically named projects on the two machines have separate files. |
 | Disable a location | Block new tool calls there, cancel pending approvals and request cancellation of active calls. Chat history stays readable. The UI explains which location a chat needs. Detached Docker services keep running until explicitly stopped. |
-| Lose the SSH connection | Mark that location unavailable and keep the chat bound to it. Let the owner retry on the same destination when it returns. To continue locally, select **This machine** and confirm the switch. |
+| Lose the SSH connection | Keep the chat on SSH. After a lost command connection, Pilot can check the location with a new login. Even if it still works, check the project before repeating a command or file change. |
 
 With one location checked, new chats use it automatically. Unchecking every location turns workspace tools off. Re-enabling a location lets a chat use its original project again once its identity is verified. Interrupted commands require a fresh request.

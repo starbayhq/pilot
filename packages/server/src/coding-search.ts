@@ -41,7 +41,7 @@ export function projectSearch(run: (request: SearchRequest, ctx: Context) => Pro
     }),
     defineTool({
       name: 'find',
-      description: 'Find project files by name. Skips hidden and ignored files.',
+      description: 'Find project files by name. A directory search skips hidden and ignored files.',
       parameters: obj({
         pattern: str({ minLength: 1, maxLength: 256, description: 'Glob for the file name, or for the path below the searched directory if it has a slash. For example *.ts or src/**/*.{ts,js}.' }), path
       }), replay, outputLimits,

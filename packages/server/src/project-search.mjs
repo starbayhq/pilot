@@ -312,7 +312,8 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
     if (mode === 'grep') grep(base, parts.at(-1));
     else add(shown(base));
   }
-  return finish(named ? 'No matches.' : 'No matches. Hidden, ignored and large files were skipped.');
+  return finish(named ? 'No matches.' : mode === 'find' ? 'No matches. Hidden and ignored files were skipped.'
+    : 'No matches. Hidden, ignored and large files were skipped.');
 
   /** Every notice fits on the last line, so that the limit on the output cannot cut one off. */
   function finish(empty) {
