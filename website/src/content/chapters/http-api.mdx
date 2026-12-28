@@ -25,7 +25,7 @@ API paths in the tables start **after** `/api/v1`. For a build at `/ai/`, `/mode
 
 After the host check, the mounted `/api/*` middleware sets `Cache-Control: no-store`. The events route also specifies `no-transform`. Every method except GET and HEAD must carry an `Origin` equal to the host’s configured origin (scheme, host and any nondefault port, with no trailing slash), including on public sign-in requests. A missing or mismatched origin gives 403. Next, a protected request without a live session gives 401. The request body limit is 128 KiB, with 10 MiB for `POST /api/v1/uploads` and 8 MiB for paths beginning with `/api/v1/extensions/`, under the build’s base. Exceeding the applicable limit gives 413. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/config.ts" />
 
-Body shapes below use `?` for an optional field. Send `Content-Type: application/json` for a JSON body, including `{}`. The shared parser returns 415 for a different media type and 400 for invalid JSON or fields. JSON objects reject extra fields unless the schema explicitly allows them. Field limits that use `boundedText()` count UTF-16 code units, after trimming where specified. Unless a row says otherwise, success is 200 and JSON. Hono also dispatches HEAD to GET on the built-in GET routes and drops the body. Use the GET route’s session, inputs and status for HEAD. The rows call out two handlers that explicitly take a different path for HEAD. When a row lists no body, the handler needs none. Listed errors add to the common checks above. Host errors use `{error}`, with an optional `code` for runtime errors. Unknown or unmounted API paths give 404 after middleware, if the request has passed the session check. Unexpected exceptions give 500. Extension handlers supply their own responses. <Source file="packages/server/src/request.ts" /> <Source repo="pi" file="packages/schema/README.md" /> <Source file="packages/server/src/app.ts" />
+Body shapes below use `?` for an optional field. Send `Content-Type: application/json` for a JSON body, including `{}`. The shared parser returns 415 for a different media type and 400 for invalid JSON or fields. JSON objects reject extra fields unless the schema explicitly allows them. Field limits that use `boundedText()` count UTF-16 code units, after trimming where specified. Unless a row says otherwise, success is 200 and JSON. Hono also dispatches HEAD to GET on the built-in GET routes and drops the body. Use the GET route’s session, inputs and status for HEAD. The rows call out two handlers that explicitly take a different path for HEAD. When a row lists no body, the handler needs none. Listed errors add to the common checks above. Host errors use `{error}`, with an optional `code` for runtime errors. Unknown or unmounted API paths give 404 after middleware, if the request has passed the session check. Unexpected exceptions give 500. Extension handlers parse their own bodies and supply their own responses. <Source file="packages/server/src/request.ts" /> <Source repo="pi" file="packages/schema/README.md" /> <Source file="packages/server/src/app.ts" />
 
 ## Access and sessions
 
@@ -242,6 +242,18 @@ Provider sign-in is separate from workspace access. `mountProviderLogin()` regis
 | `Any /extensions/:name/*` <br /> **Session** Required <br /> **Body** Defined by the extension handler <br /> **Returns** Defined by the handler <br /> **Errors** 404 no handler for this name, plus handler-specific errors |
 
 The host strips `Cookie` and `Authorization` before handing the request to the extension. The handler receives the request and the path below its mount. If the reply has no Content Security Policy, the host supplies a sandbox policy. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/test/app.test.ts" />
+
+### Skills
+
+With `pilot.skills` enabled, these routes require a session and return the full list of [skills](/handbook/agent-and-models/#a-skill-teaches-one-kind-of-work). Each item has `name`, `text` and `purpose`. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/skills.ts" />
+
+| Route and contract |
+| --- |
+| `GET /extensions/pilot.skills/` <br /> Reloads the list from disk. |
+| `PUT /extensions/pilot.skills/` <br /> **Body** `{name,text,base?}`. Omit `base` to create a skill. To edit one, send its previous text as `base`. |
+| `DELETE /extensions/pilot.skills/` <br /> **Body** `{name,base}`. Send the previous text as `base`. Deletes the whole folder, including any other files in it. |
+
+Use up to 64 characters for the name. Separate words of letters and digits with a single space, hyphen or underscore. A bad name or blank text gives 400, as does text over 128 KiB. A conflicting edit or a `SKILL.md` that Pilot couldn’t load gives 409. If the change is already on disk, repeating it returns the list. <Source file="packages/server/src/skills.ts" /> <Source file="packages/web/src/lib/Skills.svelte" />
 
 ### Eclipse Notes
 

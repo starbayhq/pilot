@@ -164,7 +164,7 @@ In your own workspace’s Network panel, reload a chat and compare the response 
 
 <DeepDive title="The body limit depends on the route">
 
-The API middleware selects 128 KiB for ordinary requests, 10 MiB for `POST /api/v1/uploads`, and 8 MiB for extension paths. These limits count bytes. The checks inside Core and the schema can apply different limits to individual fields. A body over its route’s limit gets 413, a JSON route with the wrong media type gets 415, and malformed JSON or a schema mismatch gets 400. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/request.ts" />
+The API middleware selects 128 KiB for ordinary requests, 10 MiB for `POST /api/v1/uploads`, and 8 MiB for extension paths. These limits count bytes. The checks inside Core and the schema can apply different limits to individual fields. A body over its route’s limit gets 413. The shared JSON parser returns 415 for the wrong media type and 400 for malformed JSON or a schema mismatch. Extension handlers parse their own requests. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/server/src/request.ts" />
 
 ```ts title="packages/server/src/request.ts" source
 export async function body<T>(c: Context, schema: Validator<T>): Promise<T> {
