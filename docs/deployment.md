@@ -198,7 +198,9 @@ When you want a repository, ask Pilot to clone the repository URL into a folder 
 
 To deploy a release, run `git fetch --tags` in the checkout, choose a published `vMAJOR.MINOR.PATCH` tag, and read its release notes with `git show --no-patch <tag>`. Use that tag as the revision in the update procedure below. After restarting, the `ready` event in `journalctl -u pilot` reports the server version. [Versioning](../CONTRIBUTING.md#versioning)
 
-Stop local jobs, run `sudo systemctl stop pilot` and stop any other writers, including a rootless Docker engine that stores files under `/var/lib/pilot`. Keep Pilot stopped through the backup and build. The service account owns the private store, so use these commands from `/opt/pilot` instead of the local backup example. The commands below omit MCP programs’ files in `/var/cache/pilot/mcp-home/`. [Save any you need separately](backup.md#what-the-archive-holds). Keep the backup private and check that every command succeeds before updating.
+Let MCP calls finish and pause any routines you can’t safely repeat. A routine that runs after the backup can run again when you restore it. Stop local jobs, run `sudo systemctl stop pilot` and stop any other writers, including a rootless Docker engine that stores files under `/var/lib/pilot`. Keep Pilot stopped through the backup and build.
+
+The service account owns the private store, so use these commands from `/opt/pilot` instead of the local backup example. They include connections added in Settings. [Save MCP programs’ files](backup.md#what-the-archive-holds) in `/var/cache/pilot/mcp-home/` separately, along with any `mcp.config` file outside the two directories below. Keep the backup private and check that every command succeeds before updating.
 
 ```sh
 umask 077
@@ -211,6 +213,10 @@ umask 022
 
 Check out the intended revision in `/opt/pilot`, run `pnpm install --frozen-lockfile` and `pnpm build --base=/ai/`. If either fails, leave Pilot stopped. A failed web build can leave the new server alongside the old web client. To go back, run `git checkout "$(cat "$backup_dir/revision")"` and repeat both commands.
 
-If the new server has already started, stop it and the other writers before going back. Restore the matching backup too, since opening the store can change its format. Move the current store and configuration aside first. Extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. The unit hides home directories. Keep the originals until you have checked your chats, [MCP connections and local projects](backup.md#restore-a-trusted-backup).
+If the new server has already started, stop it and the other writers before going back. Restore the matching backup too, since opening the store can change its format. First set aside the current store, configuration and `/var/cache/pilot/mcp-home/` if present. Keep this copy private. Pilot can delete program folders that the restored store no longer uses. Extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. Restore any files you saved separately. The unit hides home directories.
 
-Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Restart any required Docker engine, run `sudo systemctl start pilot` and repeat both health checks. Keep a single Pilot process on the store.
+Chats, approvals and forum connections added since the backup stay in the copy you set aside. Updating again won’t merge the two copies. Posts and grants on the forum survive a rollback. Check before posting again and revoke any access you no longer need on the forum.
+
+Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Restart any required Docker engine, run `sudo systemctl start pilot` and repeat both health checks. Keep a single Pilot process on the store. Check your chats, [MCP connections and local projects](backup.md#restore-a-trusted-backup) before resuming routines.
+
+Pilot 0.4.0 can’t use servers added in Settings. Its `read_url` tool can send an address to Jina Reader without asking, even after a chat used MCP or searched other chats. [Turn off web access](using-pilot.md#keep-a-chat-off-the-web) in sensitive chats.
