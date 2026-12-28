@@ -18,6 +18,7 @@ const devices = ['null', 'zero', 'full', 'random', 'urandom', 'shm'].map(name =>
 const run = promisify(execFile);
 const within = (path: string, dir: string) => path === dir || path.startsWith(dir === '/' ? dir : dir + '/');
 const real = (path: string) => { try { return realpathSync(path); } catch { return path; } };
+const entries = (path: string) => { try { return readdirSync(path, { withFileTypes: true }); } catch { return []; } }; // Not listed, not opened.
 const isDirectory = (path: string) => { try { return statSync(path).isDirectory(); } catch { return; } };
 
 /**
@@ -86,7 +87,7 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
     const directory = isDirectory(path);
     if (directory === undefined || closed.some(dir => within(path, dir))) return [];
     if (directory && closed.some(dir => within(dir, path))) {
-      return readdirSync(path, { withFileTypes: true }).flatMap(entry => entry.isSymbolicLink() ? [] : rules(join(path, entry.name), write));
+      return entries(path).flatMap(entry => entry.isSymbolicLink() ? [] : rules(join(path, entry.name), write));
     }
     return [[path, (directory ? write ? '' : 'execute,read-file,read-dir' : write ? 'read-file,write-file,truncate' : 'execute,read-file')]];
   }

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { createServer as createSocket, type AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
@@ -631,7 +631,7 @@ it('shares the stateless timeout across connection setup and tool execution', as
       docs: { url: server.url + '/mcp', protocol: '2026-07-28', timeout: 1 }
     });
     const config = await loadConfig(path);
-    await mkdir(config.dataDir);
+    await mkdir(config.dataDir, { mode: 0o700 });
     const cache = await loadMcpExtensions(config.dataDir, config.mcpServers);
     await cache.start();
     await cache.close();
@@ -851,8 +851,9 @@ const confinable = () => { try { return execFileSync('setpriv', ['--help'], { en
 it.runIf(confinable())('keeps a program and its children away from Pilot, other servers and local sockets', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-attack-'));
   const { data, cache, work } = await folders(dir.path);
-  const config = join(dir.path, 'config');
-  await mkdir(config);
+  const unlisted = join(dir.path, 'unlisted'); // Pilot may enter this folder around its own files, but not list it.
+  const config = join(unlisted, 'config');
+  await mkdir(config, { recursive: true });
   vi.stubEnv('CACHE_DIRECTORY', cache);
   const profile = (name: string) => join(data, `mcp-${name}-00000000-0000-4000-8000-000000000000.json`);
   const files = [join(data, 'durable.sqlite'), join(config, 'config.toml'), join(cache, 'compiled'), profile('discourse-2')];
@@ -871,6 +872,7 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
     return JSON.parse((result.output as { text: string }[])[0].text);
   };
   try {
+    await chmod(unlisted, 0o300);
     await mcp.start();
     expect(mcp.list()).toMatchObject([{ state: 'ready' }, { state: 'ready' }]);
     expect(mcp.list()[0].unconfined).toBeUndefined();
@@ -884,7 +886,7 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
     expect(await call(0, JSON.stringify({ files, pid: process.pid, socket: address }))).toEqual({
       read: closed, write: closed, child: 'closed', debug: 'EPERM', socket: 'EPERM', profile: 'open', home: 'open'
     });
-  } finally { await mcp.close(); socket.close(); }
+  } finally { await chmod(unlisted, 0o700); await mcp.close(); socket.close(); }
 }, 20_000);
 
 it('reports missing, noisy, slow and failed programs without printing their secrets', async () => {

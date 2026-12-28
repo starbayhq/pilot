@@ -12,7 +12,7 @@ export const instructions = 'Link to a page as https://docs.example.com/ and its
 // The program sits outside the checkout and Pilot's data, which are closed to it.
 export async function folders(root: string) {
   const [data, cache, work] = ['data', 'cache', 'work'].map(name => join(root, name));
-  for (const dir of [data, cache, work]) await mkdir(dir);
+  for (const dir of [data, cache, work]) await mkdir(dir, { mode: 0o700 });
   await copyFile(new URL('./mcp-program.mjs', import.meta.url), join(work, 'program.mjs'));
   return { data, cache, work };
 }
