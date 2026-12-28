@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import type { ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -132,10 +134,14 @@ it('lets running work finish before it closes the store, and ends a stop that ha
   const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
   const handle = vi.spyOn(process, 'once');
   const limits = vi.spyOn(globalThis, 'setTimeout');
-  const starting = Promise.withResolvers<void>();
-  const server = Object.assign(new EventEmitter(), { listen: () => starting.resolve(), close: () => server.emit('close') });
+  const http = await vi.importActual<typeof import('node:http')>('node:http');
+  const stream = Promise.withResolvers<ServerResponse>();
+  const server = http.createServer((_request, response) => { response.flushHeaders(); stream.resolve(response); });
+  const disconnected = vi.fn();
+  server.once('close', disconnected);
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token' });
+  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token',
+    host: '127.0.0.1', port: 0 });
   const drained = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
   const drain = vi.fn(() => drained.promise);
@@ -145,11 +151,14 @@ it('lets running work finish before it closes the store, and ends a stop that ha
 
   const { start } = await import('../src/host.ts');
   const running = start();
-  await starting.promise;
-  server.emit('listening');
   await vi.waitFor(() => expect(handle.mock.calls.some(([event]) => event === 'SIGTERM')).toBe(true));
+  // A browser keeps the connection of an event stream that has ended.
+  http.get({ port: (server.address() as AddressInfo).port, agent: new http.Agent({ keepAlive: true }) }, response => response.resume());
+  const response = await stream.promise;
   handle.mock.calls.find(([event]) => event === 'SIGTERM')![1]();
   expect(drain).toHaveBeenCalledExactlyOnceWith(15_000);
+  response.end();
+  await vi.waitFor(() => expect(disconnected).toHaveBeenCalled());
   await new Promise(setImmediate);
   expect(close).not.toHaveBeenCalled();
   drained.resolve();

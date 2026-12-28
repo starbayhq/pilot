@@ -131,6 +131,8 @@ export async function start(file?: ConfigFile) {
       if (shutdown.signal.aborted) return;
       shutdown.abort();
       server.close();
+      // A browser keeps the connection of an event stream that has ended.
+      setInterval(() => server.closeIdleConnections(), 50).unref();
       setTimeout(() => server.closeAllConnections(), 5000).unref();
       draining = runtime.drain(drainMs);
       // A tool can ignore its cancellation. The next start recovers its run, as after a crash.
