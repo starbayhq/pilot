@@ -155,7 +155,7 @@ Each <Term id="tool-round">tool round</Term> counts toward the run’s cap. “T
 
 You can resume any of these, and every reply that failed or that you stopped. The button says **Try again** if the run left no text or tool result. It starts a fresh run with your saved message and files, and keeps your draft. Switching locations removes the option. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-If a reply fails before the model reads your guidance, the text stays above the composer as **Not delivered**. Resuming sends it along. You can also copy or remove it. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+If a reply fails before the model reads a queued message, the text stays above the composer. Resuming includes **Not delivered** messages. Copy anything marked **Not delivered earlier** to send it yourself. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 A routine that cannot start says why in its chat and appears as **Failed** under **Needs attention**. It has no run to resume. Fix the cause, then choose **Run now** or wait for the next occurrence. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/unread.ts" />
 
@@ -197,7 +197,7 @@ A temporary provider error can get seven retries over about a minute. The first 
 
 If a reply needs a summary to continue and the summary fails, the chat can report “Earlier messages could not be summarized.” Open the context meter for the last compaction failure. A background summary can fail while the reply itself succeeds. If the model could not finish or read the last summary request, Pilot builds the next needed summary from excerpts without calling a model. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="tests/browser/run-status.spec.ts" />
 
-**Stop response** sends the ID of the step on screen. If the same reply has moved on, Core stops its current step. `abortRun()` withdraws queued corrections and marks the run for cancellation in one commit. Delegated tasks keep running. **Resume response** sends `runId`, `expectedModel` and `offline`. A duplicate Resume returns the saved receipt. A stale run ID without a receipt gets 409. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+**Stop response** sends the ID of the step on screen. If the same reply has moved on, Core stops its current step. `abortRun()` withdraws queued messages and marks the run for cancellation in one commit. Delegated tasks keep running. **Resume response** sends `runId`, `expectedModel` and `offline`. A duplicate Resume returns the saved receipt. A stale run ID without a receipt gets 409. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 After interruption, `followUpInput()` can include the last 16,384 UTF-16 code units of the partial reply and its cited links in the assistant role. This works for Resume and a typed follow-up. An output-limited reply already stays in context. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 

@@ -99,7 +99,7 @@ The first text-only send has two jobs. `POST /api/v1/conversations` creates the 
     ]}
     rows={[
       { label: 'Committed history', cells: { tab: 'Stays in SQLite.', stop: 'Stays in SQLite.', crash: 'Stays in SQLite.' } },
-      { label: 'Model request in flight', cells: { tab: 'Keeps running on the host.', stop: 'Gets up to 15 seconds to finish. After that it can be sent again on restart.', crash: 'Counts as a failed attempt. An ordinary request can be sent again if the deadline and retry budget allow.' } },
+      { label: 'Model request in flight', cells: { tab: 'Keeps running on the host.', stop: 'Gets up to 15 seconds to finish. An ordinary request can resume on restart. OpenCode Go waits for you.', crash: 'Counts as a failed attempt. An ordinary request can be sent again if the deadline and retry budget allow.' } },
       { label: 'Running tool call', cells: { tab: 'Keeps running on the host.', stop: 'Gets up to 15 seconds to finish. After that it recovers as it does after a crash.', crash: 'Runs again if the tool is replay-safe. Otherwise the model gets an interrupted result.' } },
       { label: 'Tool parked for approval', cells: { tab: 'Keeps waiting for a decision.', stop: 'The wait can resume if the location is still enabled.', crash: 'The wait can resume if the location is still enabled.' } },
       { label: 'Browser watch', cells: { tab: 'Ends with the tab.', stop: 'Ends when the host shuts down.', crash: 'Connection drops.' } }
@@ -115,7 +115,7 @@ When the next process opens the store and resumes pending work, Pi can send an u
 
 <Aside>
 
-The chat’s **Stop response** button targets the run you’re watching. Pilot checks that this reply is still running and withdraws queued corrections when it stops the run. The host stays up for your other chats. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+The chat’s **Stop response** button targets the run you’re watching. Pilot checks that this reply is still running and withdraws queued corrections and follow-ups when it stops the run. The host stays up for your other chats. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 
@@ -131,7 +131,7 @@ The chat’s **Stop response** button targets the run you’re watching. Pilot c
 
 If the host stays up and the *provider connection* drops, what the provider has already sent matters. An early temporary failure can get up to seven retries over about a minute. Pilot rules out a retry for rejected credentials, exhausted quota or a rejected request. Once the host has seen answer text, hosted search activity or a source citation, a live error ends that generation. The transcript can keep a partial answer or an interrupted search even when no answer text arrived. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/generation-retry.test.ts" />
 
-**OpenCode Go** needs a person at the controls. At startup, Pilot stops a recovered generation for that provider to avoid automatically repeating a request you may already have paid for. You can choose **Resume response** yourself. <Source file="packages/core/src/index.ts" />
+**OpenCode Go.** If Pilot restarts during a reply or a summary the reply is waiting for, the chat shows **Response stopped**. The provider may have charged for the request already. Pilot keeps queued text for you to send with **Resume response** or **Try again**. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/api-models.test.ts" /> <Source file="packages/web/src/lib/status-text.ts" />
 
 You can also resume after a stop, a time or turn limit, another failed run, or a reply that has no answer or was cut short by the model’s output limit. When a run ended before any text or tool result, the button reads **Try again**. Pilot can pass the end of an interrupted reply back in the `assistant` role. The continuation asks the model to check the workspace before retrying an interrupted action. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 

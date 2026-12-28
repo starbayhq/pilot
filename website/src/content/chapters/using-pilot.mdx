@@ -72,19 +72,19 @@ Press **Send**. At a keyboard, <Kbd>Enter</Kbd> sends and <Kbd>Shift Enter</Kbd>
 
 You remember that the integration tests use a different price list. Type “Only check `importer.test.ts`” and choose **Steer**. Sending a correction while Pilot works is called <Term id="steering">steering</Term>. The correction waits above the message box until Pilot can take it into account. Save any files for your next message. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot reads your correction after the current round of tools, or in a new reply if the final answer is already coming in. For a separate request, choose **Send after this reply** beside **Steer**. Pilot finishes the current reply first. While a message waits, you can copy or remove it. <Source file="packages/web/src/lib/MessageActions.svelte" />
+Pilot reads your correction after the current round of tools, or in a new reply if the final answer is already coming in. For a separate request, choose **Send after this reply** beside **Steer** or press **Alt+Enter**. Pilot answers these requests in order, one reply at a time. While a message waits, you can copy or remove it. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/ComposerInput.svelte" /> <Source file="packages/core/src/index.ts" />
 
 To ask something without changing the work, such as “Which file are you on?”, type `/side`. The model answers from what the chat has so far, without tools. The work goes on, and the chat keeps neither the question nor the answer. <Source file="packages/web/src/lib/SideQuestion.svelte" />
 
 <Callout type="gotcha" title="Stop discards queued messages">
 
-Copy any waiting correction before choosing **Stop response**. To stop [delegated work](/handbook/delegation/), choose **Cancel** on the task. If it stays at **stopping**, choose **Cancel** again. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+Copy any waiting messages you want to keep before choosing **Stop response**. To stop [delegated work](/handbook/delegation/), choose **Cancel** on the task. If it stays at **stopping**, choose **Cancel** again. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 </Callout>
 
-Choose **Resume response** to let Pilot continue after a stop, a failure or a limit. If the reply failed before the model had written anything, the button reads **Try again** and repeats your message with its files. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
+Choose **Resume response** to let Pilot continue after a stop, a failure or a limit. If the run ended without text or a tool result, the button reads **Try again**. Your draft stays in the box. <Source file="packages/core/src/view.ts" />
 
-A reply can also fail while your correction is still in the queue. The correction then stays above the message box, marked **Not delivered**. **Resume response** or **Try again** sends it along. Sending a different message drops it. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
+If the reply fails while a message is waiting, the text stays above the message box. **Resume response** or **Try again** includes any text marked **Not delivered**. Copy anything marked **Not delivered earlier** if you still need it. Sending a new message clears the list. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/core/src/index.ts" />
 
 ## Answer a question or approve an action
 

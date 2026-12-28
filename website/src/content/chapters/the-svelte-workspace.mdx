@@ -16,7 +16,7 @@ export const workspace = {
       { id: 'delegate', label: 'DelegateTranscript', body: 'Opens a specialist’s own transcript. While it is collapsed, the delegateActivity snippet in ConversationThread can still render WorkspaceApproval cards for pending decisions.' },
       { id: 'artifact', label: 'WebArtifact', body: 'Shows a saved HTML preview card or a file download card. ChatEntry renders a direct artifact, and ConversationThread renders a specialist’s handed-back cards below its disclosure.' }
     ] },
-    { id: 'dock', label: 'Message form', layer: 'browser', body: 'Composer connects the draft to ComposerInput and calls ChatWorkspace.send(). During an interactive reply you can [steer the response](/handbook/the-core-runtime/#admission) with text. A message the reply never took stays above the form as **Not delivered**.', children: [
+    { id: 'dock', label: 'Message form', layer: 'browser', body: 'Composer connects the draft to ComposerInput and calls ChatWorkspace.send(). During an interactive reply you can [steer the response](/handbook/the-core-runtime/#admission) or send a message for after it. If the reply fails, queued text stays above the form as **Not delivered**.', children: [
       { id: 'composer', label: 'ComposerInput', body: 'Handles the text area, attachments, and the slash menu.' },
       { id: 'questions', label: 'QuestionPanel', body: 'Keeps your choices separate from the message draft. You can answer or fold the form away.' },
       { id: 'runtime', label: 'RuntimePicker', body: 'Choose the model, reasoning effort and approval mode. The panel can also offer location and project choices for a new draft.' },

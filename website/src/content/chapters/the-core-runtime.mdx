@@ -131,11 +131,13 @@ An ordinary send starts a run. A busy chat rejects it with 409. If the chat is f
 
 **Steering a reply.** Suppose you ask for a report, then remember it should cover only Friday. Type “Friday only” and choose **Steer** or press Enter. The correction appears above the message box. Use **×** to remove it while it’s queued. Files have to wait until the reply finishes. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a new run. **Stop response** discards the queue. If the run fails first, the corrections stay above the message box as **Not delivered**, and **Resume response** sends them along. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/view.ts" />
+Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a new run. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/view.ts" />
 
 Core checks that `steerId` names the live run’s first input and that the model and workspace still match. A correction shares the run’s deadline.
 
 **Sending after this reply.** Now suppose you also want the report as a table, but only once it’s finished. Type the request and choose **Send after this reply**, or press **Alt+Enter**. Core admits it with Pi’s `whenBusy: 'followUp'`. Each of these messages gets a run of its own, one after the other, with a fresh deadline. The model can’t ask you a question while one waits. A correction sent during the final answer can join the first of them. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
+
+**Stop response** discards both kinds of waiting message. If the run fails or times out, **Resume response** sends the text marked **Not delivered** together in one request. It leaves out **Not delivered earlier**, which can also appear if you disable the workspace while a call waits for approval. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 Answering a question form is different. Pilot has ended its turn, so `answer()` starts a run with a fresh budget and a request ID derived from the question. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
 
@@ -230,9 +232,9 @@ The finishing window is the smaller of `run_timeout_ms` and 90,000 ms. Core uses
 
 Foreground Bash calls `withWorkspaceToolTime()`, which uses the runtime callback when one is installed. `runOnToolTime()` records `startedAt` and `limitMs` for the calling conversation. While the command runs, expiry adds the full reservation. Core refuses to start the reserved operation if the saved deadline has already passed. When the operation ends and its context has not been aborted, `finishToolTime()` adds the elapsed command time up to the cap, clears the reservation, and Core queues another expiry check. This can bring the next check forward. Reservations take 1–3,600,000 whole milliseconds. Across locations, `bashDefinition` accepts 1–3,600 seconds and defaults to 60. A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) has a separate lifetime. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/server/src/development-workspace.ts" />
 
-At startup, Core interrupts workspace work at disabled locations and recovers routines. For each chat with outstanding inputs it discards stranded corrections and calls `checkRunDeadline(id, true)`. Downtime counts, but an approval can stay parked. An expired run gets no finishing window. Core withdraws expired queued inputs before aborting the task. <Source file="packages/core/src/index.ts" />
+At startup, Core interrupts workspace work at disabled locations and recovers routines. For each chat with outstanding inputs it discards stranded inputs and calls `checkRunDeadline(id, true)`. Downtime counts, but an approval can stay parked. An expired run gets no finishing window. Core withdraws expired queued inputs before aborting the task. <Source file="packages/core/src/index.ts" />
 
-An interrupted OpenCode Go generation stops for your review even if it has time left. The provider may have charged for it already. Once every chat has had its check, Core calls `harness.resume()`. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/contracts.ts" />
+If OpenCode Go was writing a reply or summarizing earlier messages so the reply could continue, Core stops the run and keeps queued text for Resume. The provider may have charged for the interrupted request already. Once every chat has had its check, Core calls `harness.resume()`. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 </DeepDive>
 
@@ -267,7 +269,7 @@ Compare `submit()`’s return value in `packages/core/src/index.ts` with `runId`
 
 `resume()` validates a positive, safe integer written as a decimal task ID and derives the request ID `resume:<taskId>`. Core first checks shutdown and finds the writable chat. Inside the commit an existing resume receipt returns immediately. Otherwise Core applies the usual fresh admission checks and compares the requested task ID with `resumableTask()`. A different or absent ID returns 409. `switchedSinceRun` makes the old task ineligible. Resuming a scheduled run preserves `routineWorkspace` and leaves the run unattended. The next fresh input clears the saved `closeoutRun` marker, and Pi clears `runFailure` when a new run starts. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
-For an abort or model error, Core looks for a partial reply from that task. `followUpInput()` takes up to 16,384 UTF-16 code units from the end of the text. The model sees it as part of its earlier reply. An output-limited reply stays in context already. The new `pilot.resume` entry appears as **Resume response** or **Try again**, followed by the corrections it delivered. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
+For an abort or model error, Core looks for a partial reply from that task. `followUpInput()` takes up to 16,384 UTF-16 code units from the end of the text. The model sees it as part of its earlier reply. An output-limited reply stays in context already. The new `pilot.resume` entry appears as **Resume response** or **Try again**, followed by any queued text it delivered. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" />
 
 </DeepDive>
 
