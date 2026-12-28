@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { access, constants, mkdir, readFile, realpath } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { flushCompileCache } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getRequestListener } from '@hono/node-server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
@@ -28,7 +28,7 @@ const stopMs = 28_000;
 
 export async function start(file?: ConfigFile) {
   process.umask(0o077);
-  const { path: configFile, mcpServers, mcpFile, routineChannel, dmUserId, ...config } = await loadConfig(file);
+  const { mcpServers, mcpFile, configFiles, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
   const shutdown = new AbortController();
   const telegram = createTelegram(dmUserId, id => config.origin + base + 'chats/' + id, shutdown.signal);
@@ -83,8 +83,7 @@ export async function start(file?: ConfigFile) {
         extensions.push(feature.extension);
       }
       workspaceApproval ??= await openLocations();
-      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName),
-        [configFile, dirname(configFile), ...mcpFile ? [mcpFile] : []]);
+      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName), configFiles);
       resources.defer(mcp.close);
       extensions.push(...mcp.extensions());
       // Unfinished and overdue work starts after this function. What can stop the start has to do so before.

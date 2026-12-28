@@ -162,11 +162,11 @@ export async function loadConfig(file?: string | ConfigFile) {
   const flags: Partial<Record<RuntimeFlag, boolean>> = {};
   for (const { name, flag } of builtins) if (flag) flags[flag] = enabled.has(name);
   return {
-    path, host, port, origin: origin.origin, localOrigin, authMode,
+    host, port, origin: origin.origin, localOrigin, authMode,
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
-    enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, ...flags,
+    enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',
       ssh_config: dev.ssh_config && resolve(root, dev.ssh_config) } : undefined,
