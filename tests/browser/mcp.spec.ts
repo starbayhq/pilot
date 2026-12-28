@@ -281,6 +281,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum.locator('summary')).toContainText('Sign-in needed · Read only');
   await forum.locator('summary').click();
   await expect(forum).toContainText('Waiting for approval on the forum.');
+  await expect(forum).not.toContainText('/admin/config/mcp/access');
   await expect(forum.getByRole('button', { name: 'Read again' })).toHaveCount(0);
   // The list notices the approval by itself, so that "Start again" does not end a forum that has just connected.
   const waiting = { ...servers[0] };
@@ -341,10 +342,12 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await leave.click();
   await expect(forum.locator('summary')).toContainText('Sign-in needed · Manage the forum');
   await expect(forum.getByText(/Sign-in was declined/)).toBeVisible();
+  await expect(forum.getByText(/page is private/)).toContainText('https://new.example.com/admin/config/mcp/access');
   await expect(forum.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   Object.assign(servers[0], { state: 'ready', message: undefined, tools: discourseTools });
   await forum.getByRole('button', { name: 'Read again' }).click();
   await expect(forum.locator('summary')).toContainText('Ready · Manage the forum, with private messages · 11 tools');
+  await expect(forum).not.toContainText('/admin/config/mcp/access');
   page.once('dialog', dialog => dialog.accept());
   await forum.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');
@@ -397,6 +400,7 @@ test('signs in to web servers that use another sign-in address or need a client,
 
   // When the server names one other address, the owner confirms it with one press. Without a name the owner enters it.
   await row('linear').locator('summary').click();
+  await expect(row('linear')).not.toContainText('/admin/config/mcp/access');
   await signIn('linear').click();
   await expect(row('linear').getByRole('alert')).toHaveText('Enter the address of the authorization server this service uses.');
   await row('linear').getByLabel('Sign-in address of the service').fill('https://login.example');

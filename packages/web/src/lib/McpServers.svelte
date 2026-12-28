@@ -125,6 +125,9 @@
           <div class="body">
             {#if message}<p class={['message', { problem: state !== 'signin' }]}>{message}</p>
             {:else if state === 'starting' && server.kind === 'program'}<p role="status">A first start can take a minute while the program is installed.</p>{/if}
+            {#if state === 'signin' && server.kind === 'web' && server.discourse && server.target.endsWith('/mcp')}
+              <p>If Discourse says “That page is private”, ask an admin to allow your group at <code>{server.target.slice(0, -4)}/admin/config/mcp/access</code>.</p>
+            {/if}
             {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode}/>{/if}
             <h4>{forum ? 'Forum' : server.kind === 'program' ? 'Program on Pilot’s machine' : 'Web address'}</h4>
             <code>{server.target}</code>
