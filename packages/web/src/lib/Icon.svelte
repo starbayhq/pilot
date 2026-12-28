@@ -33,7 +33,8 @@
     menu: 'M4 6h16M4 12h16M4 18h16',
     alert: 'M12 6v7m0 4v.1',
     dots: 'M5 12h.1m6.8 0h.1m6.8 0h.1',
-    minus: 'M6 12h12'
+    minus: 'M6 12h12',
+    external: 'M14 4h6v6m0-6-9 9m7 1v6H4V6h6'
   };
 </script>
 <script lang="ts">

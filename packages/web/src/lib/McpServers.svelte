@@ -57,6 +57,7 @@
     section.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
   }
 
+  /** `confirm`: the change gives the server more access, so a passkey confirms it. */
   async function act({ name }: McpServerView, request: (path: string) => Promise<unknown>, done = '', confirm = false) {
     busy = true;
     feedback = undefined;
@@ -83,7 +84,11 @@
   {:else}
     <p>An MCP server gives Pilot more tools, such as your forum, your notes or your tickets. Every chat can use them.</p>
     {#if servers}
-      {#if !servers.length}<p class="empty">No server yet. Add your first one below.</p>{/if}
+      <div class="actions">
+        <button type="button" class="primary" onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
+        <button type="button" onclick={() => show('discourse')}>Discourse forum</button>
+      </div>
+      {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
         {const { name, state, tools, message } = $derived(server)}
         {const asking = $derived(server.approval === 'never' ? 0 : tools.filter(tool => tool.asks).length)}
@@ -101,7 +106,7 @@
             {#if message}<p class="message">{message}</p>
             {:else if state === 'starting' && server.kind === 'program'}<p role="status">A first start can take a minute while the program is installed.</p>{/if}
             {#if signIn[name] && state === 'signin'}
-              <a class="continue" href={signIn[name]} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open the sign-in page ↗</a>
+              <a class="continue" href={signIn[name]} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open the sign-in page <Icon name="external"/></a>
             {:else if state === 'signin'}
               <button type="button" class="primary" disabled={busy} onclick={() => act(server, async path => { signIn[name] = (await api<{ url: string }>(path + '/sign-in', 'POST')).url; })}>Sign in</button>
             {/if}
@@ -120,7 +125,7 @@
               <p id={'mcp-ask-' + name} class="metadata">Pilot asks you before it uses a tool that can change something. Tools that only read never ask.</p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}
-                  onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }))}>Keep in chats without web access
+                  onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)}>Keep in chats without web access
               </label>
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
             {:else}
@@ -151,10 +156,6 @@
           </div>
         </details>
       {/each}
-      <div class="actions add">
-        <button type="button" class="primary" onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
-        <button type="button" onclick={() => show('discourse')}>Discourse forum</button>
-      </div>
     {:else if !feedback}<p role="status">Loading servers…</p>
     {:else}<button type="button" onclick={() => { feedback = undefined; void load(); }}>Retry</button>{/if}
     {#if feedback && !feedback.name}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
@@ -169,7 +170,7 @@
   .error { color:var(--danger); }
   .empty { margin:.9rem 0; padding:.9rem; border:1px dashed var(--control-border); text-align:center; }
   details { margin:.4rem 0 0; padding:0; }
-  h3 + p + details { margin-top:.9rem; }
+  .actions + details { margin-top:.9rem; }
   summary { display:flex; align-items:center; gap:.7rem; padding:.45rem .8rem; list-style:none; }
   summary::-webkit-details-marker { display:none; }
   summary:focus-visible { outline-offset:-2px; }
@@ -196,7 +197,6 @@
   li small { margin-inline-start:.5rem; padding:0 .3rem; border:1px solid var(--control-border); font-size:.68rem; white-space:nowrap; }
   li span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
   .actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.9rem; }
-  .actions.add { margin-top:1rem; }
   button,.continue { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
   .delete { margin-inline-start:auto; color:var(--danger); }
   .continue { width:fit-content; margin-top:.7rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }

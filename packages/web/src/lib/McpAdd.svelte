@@ -4,6 +4,7 @@
   import { api, getUnauthorizedHandler } from './api';
   import { finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
+  import Icon from './Icon.svelte';
   import MessageActions from './MessageActions.svelte';
 
   let { ready, servers, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
@@ -22,6 +23,8 @@
   let problem = $state('');
   let drafts = $state<(McpDraft & { skip?: boolean; error?: string })[]>([]);
   let chosen = $derived(drafts.filter(draft => !draft.skip));
+  let unfilled = $derived(chosen.some(draft => draft.fields.some(field => field.hint && !field.value.trim())));
+  let field: HTMLTextAreaElement | undefined = $state();
   let site = $state('');
   let write = $state(false);
   let signIn = $state.raw<{ url: string; code: string; name: string }>();
@@ -31,6 +34,8 @@
 
   function understand() {
     const result = readMcpInput(text);
+    // A pasted JSON leaves the field at its last lines. Show its start beside what Pilot understood.
+    if (!drafts.length && typeof result !== 'string') field!.scrollTop = 0;
     [drafts, problem] = typeof result === 'string' ? [[], result] : [result, ''];
     error = '';
   }
@@ -81,7 +86,7 @@
 
 {#if signIn}
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
-  <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} ↗</a>
+  <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <p>If the forum asks for a code, give it this one:</p>
   <div class="code"><code>{signIn.code}</code><MessageActions text={signIn.code}/></div>
   <p role="status">Waiting for you on the forum…</p>
@@ -107,7 +112,7 @@
     <fieldset disabled={busy}>
       <label for="mcp-paste">Web address, command or JSON</label>
       <p id="mcp-paste-hint">Paste what the server’s page tells you to use. Pilot shows what it understood before it adds anything.</p>
-      <textarea id="mcp-paste" bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
+      <textarea id="mcp-paste" bind:this={field} bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
         autocapitalize="off" autocomplete="off" spellcheck="false"
         placeholder={'https://mcp.example.com/mcp\nnpx -y @example/mcp --site https://forum.example\n{ "mcpServers": { … } }'}></textarea>
       <div id="mcp-understood" aria-live="polite">
@@ -125,7 +130,7 @@
             </label>
             {#each draft.fields as field (field.list + field.key)}
               <label><span>{field.label}{#if field.prefix.trim()}<small> after “{field.prefix.trim()}”</small>{/if}</span>
-                <input type={field.secret ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={field.secret}
+                <input type={field.hint ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={!!field.hint} placeholder={field.hint}
                   autocapitalize="off" autocomplete="off" spellcheck="false">
               </label>
             {/each}
@@ -135,7 +140,7 @@
       </div>
       <div class="actions">
         <button type="button" onclick={cancel}>Cancel</button>
-        <button class="primary" disabled={!chosen.length}>{busy ? 'Adding…' : chosen.length > 1 ? 'Add ' + chosen.length + ' servers' : 'Add server'}</button>
+        <button class="primary" disabled={!chosen.length || unfilled}>{busy ? 'Adding…' : chosen.length > 1 ? 'Add ' + chosen.length + ' servers' : 'Add server'}</button>
       </div>
     </fieldset>
   </form>
@@ -163,13 +168,13 @@
   code { font-size:.78rem; line-height:1.5; overflow-wrap:anywhere; }
   .actions { display:flex; gap:.5rem; margin-top:.2rem; }
   button,.continue { font-size:.8rem; }
-  .continue { display:inline-block; margin:.8rem 0 .5rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
+  .continue { display:inline-flex; align-items:center; gap:.4rem; margin:.8rem 0 .5rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
   .code { display:flex; align-items:center; gap:.5rem; margin:.3rem 0 .6rem; }
   .code code { font-size:1.15rem; font-weight:600; letter-spacing:.06em; }
   .continue + p,.code + p { margin-top:.6rem; }
   [role=status] + .actions { margin-top:.9rem; }
   @media (pointer:coarse) {
     input:not([type=checkbox]),textarea { font-size:1rem; }
-    .option,.continue { min-height:44px; align-content:center; }
+    .option,.continue { min-height:44px; }
   }
 </style>

@@ -74,6 +74,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await paste.fill('API_KEY=<your key> npx -y @example/notes-mcp@latest --site https://notes.example');
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('Pilot will run this program on the machine where Pilot runs.');
   await expect(settings.getByLabel('Name')).toHaveValue('notes');
+  // The README's example is a hint, and the field stays empty until the owner has given the real value.
+  await expect(settings.getByLabel('API_KEY')).toHaveAttribute('placeholder', '<your key>');
+  await expect(add).toBeDisabled();
   await settings.getByLabel('Name').fill('logbook');
   await settings.getByLabel('API_KEY').fill('s3cret');
   if (isMobile) expect((await settings.getByLabel('Name').boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -110,7 +113,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await settings.getByLabel('Forum address').fill('forum.example.com');
   await settings.getByLabel('Let Pilot write posts').check();
   await settings.getByRole('button', { name: 'Connect' }).click();
-  await expect(settings.getByRole('link', { name: 'Open forum.example.com ↗' })).toHaveAttribute('href', /^https:\/\/forum\.example\.com\//);
+  await expect(settings.getByRole('link', { name: 'Open forum.example.com' })).toHaveAttribute('href', /^https:\/\/forum\.example\.com\//);
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true });
   servers.at(-1)!.state = 'starting';

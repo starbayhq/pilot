@@ -3,7 +3,7 @@ import { finishMcpEntry, readMcpInput, type McpDraft } from '../src/lib/mcp-entr
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
-const labels = (draft: McpDraft) => draft.fields.map(field => field.label + (field.secret ? '?' : '=' + field.value));
+const labels = (draft: McpDraft) => draft.fields.map(field => field.label + (field.hint ? '?' : '=' + field.value));
 
 it('reads a web address and suggests a name from its host', () => {
   expect(brief(' https://mcp.linear.app/mcp ')).toEqual([{ name: 'linear', url: 'https://mcp.linear.app/mcp' }]);
@@ -47,6 +47,7 @@ it('reads JSON in the forms that READMEs use', () => {
 it('asks for each secret and puts the answers back where they belong', () => {
   const [web] = read(JSON.stringify({ url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer ${input:token}', 'X-Team': 'blue' } }));
   expect(labels(web)).toEqual(['Authorization?', 'X-Team=blue']);
+  expect(web.fields[0]).toMatchObject({ hint: '${input:token}', prefix: 'Bearer ', value: '' });
   web.fields[0].value = 'abc';
   expect(finishMcpEntry(web)).toEqual({ url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer abc', 'X-Team': 'blue' } });
   web.fields[0].value = 'Bearer abc';

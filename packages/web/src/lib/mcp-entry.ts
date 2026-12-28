@@ -1,7 +1,11 @@
 /** One entry of the usual `mcpServers` form. */
 export type McpEntry = { command: string; args: string[]; env?: Record<string, string> } | { url: string; headers?: Record<string, string> };
 /** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
-export interface McpField { list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string; prefix: string; secret: boolean }
+export interface McpField {
+  list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string; prefix: string;
+  /** The README's example, such as `<your key>`. The owner has to replace it. */
+  hint?: string;
+}
 export interface McpDraft { name: string; entry: McpEntry; fields: McpField[] }
 
 const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+|\bx{3,}\b|\.{3}|…/i;
@@ -81,7 +85,7 @@ function draft(entry: McpEntry, name = ''): McpDraft {
     if (!hit && !always) return;
     const before = hit ? text.slice(0, hit.index) : '';
     // "Bearer <token>" and "--key=<key>" keep their start, so the field takes the secret alone.
-    fields.push({ list, key, label, secret: !!hit, value: hit ? '' : text, prefix: /[\s=]$/.test(before) ? before : '' });
+    fields.push({ list, key, label, hint: hit?.[0], value: hit ? '' : text, prefix: /[\s=]$/.test(before) ? before : '' });
   };
   if ('url' in entry) for (const [key, value] of Object.entries(entry.headers ?? {})) add('headers', key, key, value);
   else {
