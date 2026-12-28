@@ -99,7 +99,7 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
   if (timedOut || error instanceof McpTimeoutError) {
     return 'command' in server && !connection.tools
       ? 'starting the program timed out. The first npx or uvx install can take a while. Check network access or increase timeout'
-      : 'request timed out';
+      : 'request timed out. Check the server or increase its "timeout" setting (in seconds)';
   }
   if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
     : 'the program printed something other than MCP messages on stdout. Send logs to stderr';

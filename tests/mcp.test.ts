@@ -435,7 +435,7 @@ it.each([
   ['is too large', { content: [{ type: 'text', text: 'x'.repeat(8 * 1024 * 1024) }] }, {},
     'the answer is larger than 8 MiB. Ask for less at once.'],
   ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
-    'request timed out. The action may already have happened. Check before you try again.'],
+    'request timed out. Check the server or increase its "timeout" setting (in seconds). The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
     'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings.'],
   ['requires input from the client', { stateless: 'fallback' as const, callError: -32021 }, {},
