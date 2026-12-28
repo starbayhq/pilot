@@ -20,7 +20,7 @@ const bashArguments = {
 
 export const bashDefinition = {
   name: 'bash',
-  description: 'Run Bash in the selected project. Local and SSH projects support network access and services managed by Docker or the account. Docker shell commands run without network access in /workspace.',
+  description: 'Run Bash in a fresh project shell with stdin closed. Local and SSH have network access. For persistent work use managed services or local bash_background. Docker runs offline in /workspace.',
   parameters: obj({
     ...bashArguments,
     timeout: opt(int({ minimum: 1, maximum: 3600, description: 'Foreground command timeout in seconds. Defaults to 60.' }))
