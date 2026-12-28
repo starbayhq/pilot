@@ -115,6 +115,8 @@ Commit `index.ts` in the extension repo, then run `pnpm ui-extension enable chec
 
 Pilot calls `available(context)` to decide when to offer a command. Its `run(context)` can be synchronous or return a promise. The context supplies `conversationId` (`null` on a new chat), the selected `model` ID, its catalog entry `modelInfo` when available, the current `draft` text and `canEditDraft`. The optional `uiExtensions` list contains the IDs that registered successfully. Use `setDraft(text)` to update the text while preserving the draft’s attachments and focusing the composer. [UI extension types](../packages/web/src/lib/ui-extensions.ts)
 
+Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context.renameAssistant?.()` to open the shared name editor. The owner chooses one name for all devices.
+
 ### Respond to server capabilities
 
 Set `usesHostExtensions: true` on the UI extension to request the shared list of enabled host extension IDs. Pilot fetches it after sign-in and updates `context.hostExtensions` when it arrives. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
