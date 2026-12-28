@@ -244,9 +244,13 @@ A program runs as Pilot’s system user, even when the chat uses SSH or Docker. 
 
 With the protection in place, the program has its own writable home. It can read system folders such as `/usr`, `/etc` and `/opt` and normally the folder of its command. Pilot keeps its own files private except for the Discourse program’s own profile. Unix sockets are blocked, so a server that starts with `docker run` won’t work.
 
-A directory named as `cwd` or as an absolute path in the arguments can give the program **read and write access** there. Give it only the directory it needs. A program that can edit your shell’s startup files can get out.
+An existing directory named as `cwd` or as an absolute path in the arguments can give the program **read and write access** there. Give it only the directory it needs. A program that can edit your shell’s startup files can get out.
 
 It can still reach the network, including local services. It can see running processes and their arguments, stop Pilot or change file permissions.
+
+To keep a database or memory file after **Remove**, create a dedicated directory, set `cwd` to its absolute path and tell the program to save the file there. A file path in `args` or `env` alone grants no access to the directory.
+
+For Playwright MCP and Chrome DevTools MCP, **Ready** means Pilot got the tool list. The first browser call still needs a browser installed on Pilot’s machine. Without a display, add `--headless` to `args`. If Chromium reports “No usable sandbox”, check that the service user can run Chrome with its sandbox enabled. Pilot’s file restrictions don’t replace the browser’s sandbox.
 
 ### Connect a Discourse forum
 
