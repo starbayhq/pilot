@@ -186,7 +186,7 @@ The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 wh
 
 An answer can be up to 8 MiB. Pilot passes pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
 
-If the first start after an upgrade finds no saved tool lists, Pilot waits up to five seconds for web servers in your MCP file before resuming replies. A call waiting for approval during an upgrade from 0.4.0 can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) because Pilot checks the connection settings as well as the address. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
+If the first start after an upgrade finds no saved tool lists, Pilot waits up to five seconds for web servers in your MCP file before resuming replies. A call waiting for approval during an upgrade from 0.5.0 or earlier can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) because Pilot also checks the tool’s definition. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
 
 If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
