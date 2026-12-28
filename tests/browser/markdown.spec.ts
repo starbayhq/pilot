@@ -265,6 +265,19 @@ test('keeps selection and horizontal scroll while highlighted fences grow', asyn
 });
 
 test('retains completed list items and table rows while appending to the open block', async ({ page }) => {
+  await page.addStyleTag({ content: '.table-scroll { width: 200px; overflow-x: auto }' });
+  const positions = await page.evaluate(() => {
+    const { update } = window.markdownFixture;
+    let text = 'Summary.\n\nName | Value\n--- | ---\nAlpha | ' + 'x'.repeat(100);
+    update('');
+    update(text);
+    document.querySelector('.table-scroll')!.scrollLeft = 80;
+    return ['more', '\nBeta | Two', '\n\nDone.', '\n'].map(chunk => {
+      update(text += chunk);
+      return document.querySelector('.table-scroll')!.scrollLeft;
+    });
+  });
+  expect(positions).toEqual([80, 80, 80, 80]);
   const results = await page.evaluate(() => {
     const { update, full } = window.markdownFixture;
     const root = document.querySelector('.markdown')!;

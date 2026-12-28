@@ -365,7 +365,7 @@
 
     const last = openBlock;
     openBlock = undefined;
-    const retainedEnd = incremental ? settledEnd : null;
+    let retainedEnd = incremental ? settledEnd : null;
     // A rewrite can put unrelated code at the same index. Drop its old copy and wrap state.
     const bars = (!append ? [] : incremental ? openBars : root.querySelectorAll('.code-bar')).values();
     const focused = document.activeElement;
@@ -398,6 +398,15 @@
     settledEnd = prefix?.lastChild ?? retainedEnd;
     prefix?.append(tail);
     const content = prefix ?? tail;
+    // Keep the scroll position when the first row grows or the table settles.
+    const first = retainedEnd ? retainedEnd.nextSibling : root.firstChild;
+    if (incremental && token?.type === 'table' && first instanceof Element && first.classList.contains('table-scroll')) {
+      const table = content.firstElementChild!;
+      first.replaceChildren(...table.childNodes);
+      if (settledEnd === table) settledEnd = first;
+      table.remove();
+      retainedEnd = first;
+    }
     if (retainedEnd) {
       while (root.lastChild !== retainedEnd) root.lastChild!.remove();
       root.append(content);
