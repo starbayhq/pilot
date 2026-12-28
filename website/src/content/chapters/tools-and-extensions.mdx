@@ -263,7 +263,7 @@ OpenAI reports search items and annotations in its event stream or terminal resp
 
 Ask Pilot to check `https://nodejs.org/api/fs.html`. The link alone doesn’t open the page. If search results and the provider’s tools miss a detail, `read_url` can send the address to Jina Reader. It returns the page as Markdown. <Source file="packages/server/src/public-web.ts" />
 
-Once the chat uses an [MCP tool](/handbook/mcp-tools/), Pilot asks before sending Jina Reader an address you didn’t write in the chat. Pilot can send the link above at once. It asks about a new link it found on a forum. This holds for routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" />
+Once the chat or a delegated task uses an [MCP tool](/handbook/mcp-tools/) or searches other chats, Pilot asks before sending Jina Reader a new address. It can still send a link you supplied, like the one above. This applies even in YOLO mode. <Source file="packages/core/src/workspace-approval.ts" />
 
 Both web extensions are on by default. When hosted search is off or unavailable, `search_public_web` can ask Exa for titles, URLs and excerpts. Searches through the provider or Exa run without approval. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
 
@@ -277,7 +277,7 @@ When it selects hosted search, `hostedSearchPayload()` removes `search_public_we
 
 `read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends it to `https://r.jina.ai/` and sends a GET. It returns the normalized URL and up to 24,000 code units of page content. `nextOffset` says where to read on. <Source file="packages/server/src/public-web.ts" />
 
-`pageReview()` counts MCP calls and searches of other chats in a chat and all its delegated tasks. Only addresses you wrote in the main chat or a routine’s prompt count as yours, not forwarded messages or quoted lines. Approval covers one call and later parts of that page. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
+`pageReview()` counts links in your messages and routine prompts. It ignores quoted lines and Telegram forwards. After an approved read succeeds, the same chat or task can read later parts without asking again. Starting at the top again needs a new decision. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
 
 Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
 
