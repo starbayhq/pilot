@@ -12,7 +12,6 @@ import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-work
 import {
   createMcpToolName, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
-import { compile, obj } from '@earendil-works/pi-schema';
 import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
@@ -27,7 +26,6 @@ import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 const deferredCatalogBytes = 24 * 1024;
 const forumBasics = new Set(['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic']);
-const objectSchema = compile(obj({}, { open: true }));
 type Connections = ReturnType<typeof mcpConnections>;
 
 // Most servers mirror their JSON in the first text block. Memory and Filesystem also wrap a list, file or image in one field.
@@ -86,13 +84,6 @@ function checkInTime(name: string, parameters: object, args: unknown) {
   return args as Record<string, unknown>;
 }
 
-// What a server says about using its tools, such as how to link to what they return.
-function instructionSections(server: McpServer, instructions = '') {
-  const text = instructions.trim().slice(0, 4000);
-  return text && [section(`mcp_instructions_${server.name}`,
-    () => `The MCP server ${mcpExtensionPrefix}${server.name} describes its tools like this:\n${text}`, { tag: !/[A-Z]/.test(server.name) })];
-}
-
 const resources: Tool = {
   name: 'resources', description: 'List resources and templates, or read a listed URI.', annotations: { readOnlyHint: true },
   inputSchema: { type: 'object', properties: { uri: { type: 'string', minLength: 1 }, page: { type: 'integer', minimum: 1 } }, additionalProperties: false }
@@ -109,18 +100,18 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName && 'url' in server;
   const remoteNames = new Set<string>();
-  const direct = new Set<string>();
   const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
   // Not for an address that is partly masked.
   const site = discourse && 'url' in server && serverUrl === server.url && serverUrl.endsWith('/mcp') ? serverUrl.slice(0, -4) : undefined;
-  let tools = offered(catalog).map((tool, index): GuardedTool => {
+  const offeredTools = offered(catalog);
+  let tools = offeredTools.map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
     const resource = index === catalog.tools.length;
     const input = normalizeMcpInputSchema(inputSchema);
-    if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
+    if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !record(input.properties)) {
       throw new CatalogError('invalid or duplicate tool definition');
     }
     remoteNames.add(remoteName);
@@ -132,7 +123,6 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
     );
     if (!readOnly) writes.add(toolName);
-    if (server.discourse && forumBasics.has(remoteName)) direct.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
@@ -159,7 +149,12 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       }
     };
   });
-  const sections = tools.length && instructionSections(server, catalog.instructions) || [];
+  const sections = [];
+  const instructions = catalog.instructions?.trim().slice(0, 4000);
+  if (tools.length && instructions) {
+    sections.push(section(`mcp_instructions_${server.name}`,
+      () => `The MCP server ${name} describes its tools like this:\n${instructions}`, { tag: !/[A-Z]/.test(server.name) }));
+  }
   if (site) sections.push(section('mcp_forum_' + server.name,
     () => `In answers and posting confirmations for ${name}, link to ${site}/t/{topic_id} for a topic or ${site}/p/{post_id} for a post.`, { tag: false }));
   if (allowSearch && server.exposure !== 'direct') {
@@ -168,7 +163,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       // Each server names itself, so a chat hears only of those that it has.
       sections.push(section(`mcp_discovery_${server.name}`,
         () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
-      tools = tools.map(tool => direct.has(tool.name) ? tool : { ...tool, deferred: true });
+      tools = tools.map((tool, i) => server.discourse && forumBasics.has(offeredTools[i].name) ? tool : { ...tool, deferred: true });
     }
   }
   if (logbook && remoteNames.has('write')) {
