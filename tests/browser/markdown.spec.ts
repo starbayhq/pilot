@@ -433,14 +433,18 @@ test('shows the plain text of a reply that cannot be formatted', async ({ page }
   await expect(page.locator('body > .plain')).toHaveText(text + ' and more');
 });
 
-test('keeps LaTeX source as written, but not an escaped link or bracket', async ({ page }) => {
+test('keeps LaTeX source and placeholders as written, but not an escaped link or bracket', async ({ page }) => {
   const formula = '\\(a_1 * b_2 * \\frac{x}{y}\\)';
   const block = ['\\[', '\\begin{pmatrix} a \\\\', 'b \\end{pmatrix}', '\\]'].join('\n');
+  const dollars = 'At $5, $\\hat{y}_i = \\sum_{j=1}^n w_j x_{ij}$ for $_n$.';
+  const placeholder = 'cp <project>/a <my-app> $HOME/a_b_ US$';
   await page.evaluate(text => window.markdownFixture.update(text), [
-    'With ' + formula + ' and *text*.', block, '\\[not a link\\](https://example.org) \\*plain\\*', '`\\(code\\)`', 'An open \\(bracket'
+    'With ' + formula + ' and *text*.', block, '\\[not a link\\](https://example.org) \\*plain\\*', '`\\(code\\)`', 'An open \\(bracket',
+    dollars, '$$\n' + block + '\n$$', placeholder, '<kbd>$X</kbd> *or* `$Y`$'
   ].join('\n\n'));
   expect(await page.locator('.markdown > p').allInnerTexts()).toEqual([
-    'With ' + formula + ' and text.', block, '[not a link](https://example.org) *plain*', '\\(code\\)', 'An open (bracket'
+    'With ' + formula + ' and text.', block, '[not a link](https://example.org) *plain*', '\\(code\\)', 'An open (bracket',
+    dollars, '$$\n' + block + '\n$$', placeholder, '$X or $Y$'
   ]);
-  await expect(page.locator('.markdown em')).toHaveText(['text']);
+  await expect(page.locator('.markdown em')).toHaveText(['text', 'or']);
 });

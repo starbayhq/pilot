@@ -7,11 +7,14 @@
     checkbox: ({ checked }) => checked ? '☑ ' : '☐ ',
     image(token) {
       return this.link({ ...token, type: 'link' });
-    }
+    },
+    // A placeholder such as <project> looks like a tag. Only real tags may disappear.
+    html: ({ text }) => text.replace(/<(?=\/?([a-z][\w-]*))/gi, (open, tag) =>
+      tag.includes('-') || document.createElement(tag) instanceof HTMLUnknownElement ? '&lt;' : open)
   } });
   // Markdown would drop the backslashes around \( \) and \[ \] and format the math inside. Keep the LaTeX source.
-  // \[text\](url) is an escaped link. The limit bounds the search in a reply full of openings.
-  const math = /^(?:\\\([\s\S]{1,2000}?\\\)|\\\[[\s\S]{1,2000}?\\\](?![([]))/;
+  // \[text\](url) is an escaped link, and $5 or $HOME is no formula. The limits bound the search in a reply full of openings.
+  const math = /^(?:\\\([\s\S]{1,2000}?\\\)|\\\[[\s\S]{1,2000}?\\\](?![([])|\$\$[^`]{1,2000}?\$\$|\$(?!\s)[^$`\n]{1,500}(?<![\s\\])\$(?!\w))/;
   let deadline = 0;
   function checkTime() {
     if (performance.now() >= deadline) throw new RangeError('Markdown formatting timed out.');
@@ -19,9 +22,9 @@
   // Marked calls these two again and again, also for nested blocks. A block extension would turn tabs in lists into spaces.
   parser.use({
     tokenizer: { heading() { checkTime(); return false; } },
-    extensions: [{ name: 'math', level: 'inline', tokenizer(source) {
+    extensions: [{ name: 'math', level: 'inline', start: source => source.indexOf('$'), tokenizer(source) {
       checkTime();
-      const raw = source[0] === '\\' && math.exec(source)?.[0];
+      const raw = math.exec(source)?.[0];
       if (raw) return { type: 'math', raw };
     }, renderer({ raw }) {
       return this.parser.renderer.text({ type: 'text', raw, text: raw }).replaceAll('\n', '<br>');
