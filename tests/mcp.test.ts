@@ -631,7 +631,7 @@ it('shares the stateless timeout across connection setup and tool execution', as
 }, 10_000);
 
 const program = (cwd: string, mode = 'normal') => ({
-  command: process.execPath, cwd, args: [join(cwd, 'program.mjs'), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential', '--header', 'X-Auth: fixture-header'],
+  command: process.execPath, cwd, args: [join(cwd, 'program.mjs'), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential', '--header', 'X-Auth: fixture-header', '--pat', 'fixture-pat'],
   env: { KEY: 'fixture-key' }
 });
 const alive = (pid: number) => {

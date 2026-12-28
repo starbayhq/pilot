@@ -24,7 +24,7 @@ export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const sensitive = /(?:key|token|secret|password|passwd|authorization|credential|cookie|bearer|signature|auth|private)/i;
+const sensitive = /key|token|secret|password|passwd|authorization|credential|cookie|bearer|signature|auth|private|\b(?:pat|pass|pwd|dsn)\b/i;
 const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|eyJ|xox[baprs]-)/;
 const mask = '•••';
 
