@@ -64,9 +64,9 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 ## Files and images
 
-Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. A text-only model receives selectable text labeled by page. An image-capable model also sees a rendering of each page, including scans, charts, and diagrams. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
+Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. Both get the selectable text by page. A text-only model also gets filled form fields and typed annotations. An image-capable model gets a picture of each page. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
-Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Each PDF can have up to 12 pages and 32,768 characters of selectable text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
+Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
 
 ## Appearance and notes
 

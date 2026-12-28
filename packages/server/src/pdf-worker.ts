@@ -18,7 +18,7 @@ new Worker(`
 const maxPages = 12;
 const maxPageEdge = 1536;
 const maxText = 32_768;
-const tooMuchText = 'PDFs can contain up to 32,768 characters of selectable text. Try fewer pages.';
+const tooMuchText = 'PDFs can contain up to 32,768 characters of extracted text. Try fewer pages.';
 const maxPngBytes = 512 * 1024;
 // The full-page scan scores 0.50 after scaling, below text and flat graphics.
 const minMatchingNeighbours = 0.55;
