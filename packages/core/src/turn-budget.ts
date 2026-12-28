@@ -111,7 +111,10 @@ async function modelWindow(api: HookApi, ctx: Context) {
 
 /** Messages without what a summary cannot use, such as the middle of long tool results. */
 export function summarySource(messages: readonly Message[]) {
-  const source = modelMessages(messages, summaryToolResult);
+  // Pi serializes only text. Keep the date that "today" referred to, including in a plain-text fallback.
+  const source = modelMessages(messages, message => message.role === 'user'
+    ? { ...message, content: new Date(message.timestamp).toISOString() + '\n' + contentText(message.content) }
+    : summaryToolResult(message));
   addSummaryCitations(source);
   return source;
 }

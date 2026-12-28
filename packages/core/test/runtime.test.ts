@@ -760,7 +760,7 @@ it('leaves an empty reply alone on the reserved final turn and when the user has
   expect(state.messages.slice(-2).map(m => m.text)).toEqual(['Skip the log.', 'Done.']);
 });
 
-it('keeps failures and continuation offsets in the summary without shortening live tool results', async () => {
+it('keeps request times, failures and continuation offsets in the summary without shortening live tool results', async () => {
   const middle = 'middle of output';
   const extension = defineExtension({ name: 'test.tools', tools: [
     defineTool({
@@ -778,19 +778,20 @@ it('keeps failures and continuation offsets in the summary without shortening li
       }
     })
   ] });
-  let summary = '', live = '';
+  let summary = '', live = '', datedRequest = '';
   const options: Partial<RuntimeOptions> = { extensions: [extension], mockResponse: ctx => {
     const last = ctx.messages.at(-1)!;
     if (getCurrentSystemPrompt(ctx.messages).includes('context summarization assistant')) summary = contentText(last.content);
     else if (last.role === 'toolResult') live = ctx.messages.filter(m => m.role === 'toolResult').map(m => contentText(m.content)).join('\n');
-    else if (last.role === 'user' && inputText(last) === 'Check.') {
+    else if (last.role === 'user' && inputText(last) === 'Check yesterday’s build.') {
+      datedRequest = new Date(last.timestamp).toISOString() + '\n' + inputText(last);
       return fauxAssistantMessage([fauxToolCall('bash', {}), fauxToolCall('read', {})], { stopReason: 'toolUse' });
     }
     return fauxAssistantMessage('Done.');
   } };
   let runtime = await open(options);
   const { id } = await runtime.create();
-  await runtime.submit(id, 'Check.', 'check');
+  await runtime.submit(id, 'Check yesterday’s build.', 'check');
   await settled(runtime, id);
   expect(live).toContain(middle);
   await runtime.close();
@@ -798,6 +799,7 @@ it('keeps failures and continuation offsets in the summary without shortening li
   runtime = await open({ ...options, dataDir: roots[0] });
   await runtime.submit(id, 'Continue.', 'compact');
   await settled(runtime, id);
+  expect(summary).toContain(datedRequest);
   expect(summary).toContain('[bash failed]');
   expect(summary).toContain('Build started');
   expect(summary).toContain('Failed check: version mismatch');
@@ -902,7 +904,7 @@ it.each(['blocking', 'background'])('replaces a %s summary that hit its output l
     await settled(runtime, id);
   }
   expect(summaries).toBe(1);
-  expect(requests.at(-1)).toMatch(/No model summarized them[\s\S]*User: Deploy only to staging\./);
+  expect(requests.at(-1)).toMatch(/No model summarized them[\s\S]*User: \d{4}-.*Z\nDeploy only to staging\./);
   expect((await runtime.get(id)).lastCompactionFailure).toBeUndefined();
 
   // The next summary fails too. Another thinking level makes it worth asking the model again.
