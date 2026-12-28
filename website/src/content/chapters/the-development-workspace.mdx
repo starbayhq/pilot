@@ -115,7 +115,7 @@ export const bashFlow = local => ({
     { from: 'bash', to: 'pilot', kind: 'event', label: 'Stream output', title: local ? 'Local pipes carry command output back to Pilot' : 'SSH carries command output back to Pilot', body: 'Bash inherits the runner’s standard output and standard error. The host forwards both streams to the tool output as the command runs.' },
     { from: 'bash', to: 'runner', kind: 'reply', label: 'Process exit', title: 'The runner gets the exit status', body: 'The runner uses Bash’s exit code, or 1 if there is no code. If the runner’s timer expires, it kills the group, then prints a timeout message and sets its own exit code to 124 when the child exits.' },
     { from: 'runner', to: 'bash', label: 'Kill group', title: 'The runner cleans up the command group', body: 'Any children still in the group are stopped. A service Docker owns has its own lifecycle.' },
-    { from: 'runner', to: 'pilot', kind: 'reply', label: 'Exit status', title: 'The tool records the exit code', body: 'For a completed call, Pilot shows the code as a diagnostic and treats a nonzero code as an error. Over SSH, 254 and 255 trigger extra checks.' }
+    { from: 'runner', to: 'pilot', kind: 'reply', label: 'Exit status', title: 'The tool records the exit code', body: 'For a completed call, Pilot shows the code as a diagnostic and treats a nonzero code as an error. After 254, it checks the project directory again. Over SSH, 255 means that the connection failed.' }
   ]
 });
 
@@ -240,7 +240,7 @@ While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first.
 
 With `pilot.coding` in either location, ask Pilot to attach a saved project file. `publish_file` reads it through the same helper after approval or with matching YOLO. For an SSH project the bytes come back over SSH. The copy lives with the chat on the Pilot host, where you can [download it](/handbook/files-and-artifacts/#pilot-publishes-a-copy-of-a-project-file). <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
-An enabled SSH machine stays selected if its startup connection fails or a tool call detects a dropped link. Settings shows **Unavailable** with the reason. Once the machine is reachable, use **Retry connection** in **Settings → Workspace** to reopen it without restarting Pilot. Existing chats regain tool access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+An enabled SSH machine stays selected if its startup connection fails or a tool call detects a dropped link. Settings shows **Unavailable** with the reason. If the link drops during a command or a file change, the agent learns that the outcome is unknown and that it should check the project before trying again. Once the machine is reachable, use **Retry connection** in **Settings → Workspace** to reopen it without restarting Pilot. Existing chats regain tool access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <Figure caption="On This machine, the same request passes through local pipes. Both child processes run with the service user’s permissions." wide>
   <Walkthrough id="development-bash-local" title="A foreground Bash call on the Pilot host" {...bashFlow(true)} />
@@ -290,7 +290,7 @@ With named entries alone, an `openProject` runner request creates or verifies `.
 
 For a Bash or file call the runner enters the resolved working directory inside the project with `process.chdir(cwd)`. From there, `identify()` follows the relative path back to the project root and compares its identity with the one the chat saved. A mismatch ends the call with status 254. If the check succeeds and the input stream is still open, Bash or the remote file helper inherits the runner’s current directory. Renaming the folder before the child starts won’t redirect it. Local file operations use the checked directory directly. <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/test/development-runner.test.ts" />
 
-Over SSH, status 255 on a Bash call triggers a read-only inspection because Bash can also exit 255. A 255 on the inspection or another non-Bash request reports the location unavailable. The lifecycle callback closes the binding and notifies watchers, so Settings can offer **Retry connection**. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+OpenSSH exits with 255 when it can’t connect or loses the connection. The runner passes on a command’s own 255 as 250, so `invoke()` can tell them apart. After a lost Bash call, it inspects the directory through a new login. If that fails too, or if any other request ends with 255, it reports the location unavailable. That also ends the calls that other chats have running there. The lifecycle callback closes the binding and notifies watchers, so Settings can offer **Retry connection**. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 </DeepDive>
 

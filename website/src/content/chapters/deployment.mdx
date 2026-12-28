@@ -166,7 +166,7 @@ With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash`
 
 A [local background job](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) can outlive the Pilot process. Restarting the supplied systemd unit stops the whole service group, including job supervisors. <Source file="docs/server.md" /> <Source file="deploy/linux/pilot.service" />
 
-**SSH machine.** Prepare a separate unprivileged Linux account with Bash, Node.js 18 or newer, and a writable projects directory. Keep that account away from Pilot’s credentials and the host’s rootful socket. For Docker workloads, give the account its own rootless engine and enable linger for its systemd user manager. <Source file="docs/deployment.md" />
+**SSH machine.** Prepare a separate unprivileged Linux account with Bash, Node.js 18 or newer, and a writable projects directory. An SSH login without a terminal must find `node` on its PATH and print nothing to standard output. Keep that account away from Pilot’s credentials and the host’s rootful socket. For Docker workloads, give the account its own rootless engine and enable linger for its systemd user manager. <Source file="docs/deployment.md" />
 
 Install the OpenSSH client on the Pilot host and give the service account a dedicated client key. Add its public key to the development account’s `authorized_keys` and record the verified server key in a known-hosts file. In `/etc/pilot/development.ssh`, define `Host development` with the remote `HostName`, and point `IdentityFile` and `UserKnownHostsFile` to files the unit can read, such as files under `/var/lib/pilot/ssh/`. <Source file="docs/deployment.md" />
 

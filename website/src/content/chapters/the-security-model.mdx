@@ -203,7 +203,7 @@ A host key identifies the SSH server. The operator verifies it and puts it in th
 Pilot runs SSH without a terminal and in batch mode. It requires strict host-key checking, clears forwarding rules, and disables agent and X11 forwarding. The runner rejects a root real or effective user ID, or a username different from the expected one. For SSH, `inspect()` rejects the remote account if its machine ID and Unix user ID both match Pilot’s. That check depends on the local machine ID and Unix user ID being available. The operator still has to arrange distinct permissions and keep the Pilot credentials and rootful engine out of the development account’s reach. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="docs/deployment.md" />
 
 ```ts title="packages/server/src/development-workspace.ts" source
-const { identity, machine, uid } = JSON.parse(result.stdout);
+const { identity, machine, uid } = probe;
 if (typeof identity !== 'string' || !identity
     || (!local && machine === localMachine.trim() && uid === process.getuid?.())) {
   throw new Error('Configure a development account separate from the Pilot service account.');
