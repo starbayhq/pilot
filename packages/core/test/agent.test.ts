@@ -12,6 +12,6 @@ it('loads plain Markdown instructions and rejects empty or missing files', async
     expect(await loadAgent(path)).toEqual({ instructions: 'Help with the whole task.' });
     await writeFile(path, ' \n');
     await expect(loadAgent(path)).rejects.toThrow('must not be empty');
-    await expect(loadAgent(join(dir, 'missing.md'))).rejects.toThrow();
+    await expect(loadAgent(join(dir, 'missing.md'))).rejects.toThrow(/missing\.md.*agent\.instructions/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
