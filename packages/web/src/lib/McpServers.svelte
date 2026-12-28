@@ -136,7 +136,7 @@
                     } else box.checked = true;
                   }}>Ask before changes
               </label>
-              <p id={'mcp-ask-' + name} class="metadata">Pilot asks you before it uses a tool that can change something. Tools that only read never ask.</p>
+              <p id={'mcp-ask-' + name} class="metadata">Pilot asks you before it uses a tool, unless the server says that the tool only reads.</p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}
                   onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)

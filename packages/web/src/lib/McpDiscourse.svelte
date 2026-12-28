@@ -73,13 +73,12 @@
   <McpSignIn name={signIn.name} {passkeyMode} initial={signIn}/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
 {:else if signIn?.url && pending?.state === 'signin' && !error}
-  <p>Pilot will run <code>@discourse/mcp</code> on its machine.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>
+  <p>Pilot will run <code>@discourse/mcp</code> on its machine.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write} Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <form onsubmit={event => { event.preventDefault(); void send('mcp/discourse/' + signIn!.name, { payload: payload.trim() }); }}>
     <fieldset disabled={busy}>
       {#if signIn.hint}<p>{signIn.hint}</p>{/if}
-      {#if admin}<p>The older connection requests read and write access. The management choice only applies to the forum’s own server.</p>{/if}
       {#if signIn.code}
         <p>If the forum asks for a code, give it this one:</p>
         <div class="code"><code>{signIn.code}</code><MessageActions text={signIn.code}/></div>
@@ -110,9 +109,9 @@
       </label>
       <p id="mcp-forum-address">{#if forum}Pilot connects to <strong>{forum}</strong>{:else}The address that you open your forum with, or a link to one of its topics.{/if}</p>
       <label class="option"><input type="checkbox" bind:checked={write} onchange={event => { if (!event.currentTarget.checked) admin = false; }} aria-describedby="mcp-write-hint">Let Pilot write posts</label>
-      <p id="mcp-write-hint" class="metadata">Also write posts, drafts, private messages and chat, react, vote and mark solutions. By default Pilot asks before each change.</p>
+      <p id="mcp-write-hint" class="metadata">Also write posts, drafts, private messages and chat, react, vote and mark solutions. On a forum without an MCP server of its own, this allows everything that your account may do. By default Pilot asks before each change.</p>
       <label class="option"><input type="checkbox" bind:checked={admin} disabled={!write} aria-describedby="mcp-admin-hint">Let Pilot manage the forum</label>
-      <p id="mcp-admin-hint" class="metadata">Also moderate, manage members, groups, categories, tags, documentation indexes, themes, webhooks and site settings, use Data Explorer and read reports and source code. Requires writing and the forum’s own MCP server.</p>
+      <p id="mcp-admin-hint" class="metadata">Also edit your profile, moderate, manage members, groups, categories, tags, documentation indexes, themes, webhooks and site settings, use Data Explorer and read reports and source code. Requires writing and the forum’s own MCP server.</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
         <button type="button" onclick={cancel}>Cancel</button>
