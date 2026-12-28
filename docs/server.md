@@ -230,7 +230,9 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding, editing or turning it on, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. You can also paste the `claude mcp add` or `codex mcp add` line from its README. A `--bearer-token-env-var` names a variable in Pilot’s environment. Review the server details before you add it.
+
+On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding, editing or turning it on, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
 
 ### What a program can reach
 

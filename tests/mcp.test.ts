@@ -17,6 +17,7 @@ import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
+import { finishMcpEntry, readMcpInput } from '../packages/web/src/lib/mcp-entry.ts';
 import { folders, instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -968,6 +969,14 @@ it('evicts the longest idle session, then releases the others after ten idle min
 it('masks addresses in long text from a server without stalling', () => {
   const server = parseMcpServer('docs', { url: 'https://docs.example.com/mcp' });
   expect(redact(server, 'See https://me:pw@a.example/x?key=1#top, http://b.example/y')).toBe('See https://a.example/x?••• http://b.example/y');
+  for (const line of ['claude mcp add --transport http docs https://docs.example/mcp --header "Authorization: Bearer secret-one"',
+    'codex mcp add docs --env KEY=secret-one -- npx notes --api-key secret-two']) {
+    const pasted = readMcpInput(line);
+    if (typeof pasted === 'string') throw new Error(pasted);
+    const parsed = parseMcpServer('docs', finishMcpEntry(pasted[0]));
+    expect(redact(parsed, 'secret-one')).toBe('•••');
+    if ('command' in parsed) expect(redact(parsed, parsed.args!.join(' '))).toBe('notes --api-key •••');
+  }
   const started = performance.now();
   redact(server, 'http://a@'.repeat(20_000));
   expect(performance.now() - started).toBeLessThan(2000);

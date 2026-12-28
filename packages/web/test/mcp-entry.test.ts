@@ -25,6 +25,28 @@ it('reads a command with quotes, leading values and continued lines', () => {
   expect(brief('docker run -i --rm ghcr.io/github/github-mcp-server')[0].name).toBe('github');
   expect(brief('node /opt/tools/weather/index.js')[0].name).toBe('index');
   expect(brief('npx -y @upstash/context7-mcp')[0].name).toBe('context7');
+  // As the READMEs of Playwright, Terraform, Context7 and GitHub have them.
+  expect(brief('codex mcp add playwright npx "@playwright/mcp@latest"')).toEqual([{ name: 'playwright', command: 'npx', args: ['@playwright/mcp@latest'] }]);
+  expect(brief('claude mcp add terraform -s user -t http \\\n  https://mcp.example/mcp')).toEqual([{ name: 'terraform', url: 'https://mcp.example/mcp' }]);
+  expect(brief('claude mcp add --scope user --header "API_KEY: a:b" --transport http context7 https://mcp.context7.com/mcp'))
+    .toEqual([{ name: 'context7', url: 'https://mcp.context7.com/mcp', headers: { API_KEY: 'a:b' } }]);
+  expect(brief('claude mcp add github -e TOKEN=abc -- docker run -i --rm -e TOKEN image')).toEqual([
+    { name: 'github', command: 'docker', args: ['run', '-i', '--rm', '-e', 'TOKEN', 'image'], env: { TOKEN: 'abc' } }
+  ]);
+  expect(brief(`claude mcp add-json hub '{"type":"http","url":"https://hub.example/mcp"}'`)).toEqual([{ name: 'hub', url: 'https://hub.example/mcp' }]);
+  expect(brief('codex mcp add docs --url https://docs.example/mcp --bearer-token-env-var DOCS_TOKEN'))
+    .toEqual([{ name: 'docs', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer ${DOCS_TOKEN}' } }]);
+  const launch = ' -- npx -y notes --key <key> -- --env A=B';
+  const notes = read('codex mcp add notes --env TEAM="a b" --env KEY=a=b' + launch);
+  expect(notes).toEqual(read('claude mcp add --env TEAM="a b" KEY=a=b --transport stdio notes' + launch));
+  expect(notes[0].entry).toEqual({ command: 'npx', args: ['-y', 'notes', '--key', '<key>', '--', '--env', 'A=B'], env: { TEAM: 'a b', KEY: 'a=b' } });
+  expect(labels(notes[0])).toEqual(['TEAM=a b', 'KEY=a=b', '--key?']);
+  for (const line of ['codex mcp add docs --url https://docs.example -- npx other', 'claude mcp add --transport sse docs https://docs.example/sse',
+    'claude mcp add notes --env missing -- run', 'codex mcp add notes --', 'claude mcp add-json notes', 'claude mcp add notes --client-secret hidden -- npx notes']) {
+    expect(readMcpInput(line)).toMatch(/Paste the server’s web address.*command after --/);
+  }
+  expect(readMcpInput('KEY=secret claude mcp add notes -- npx notes')).toMatch(/Paste a web address/);
+  expect(readMcpInput('{"command":"codex","args":["mcp","add","notes","--","npx","notes"]}')).toMatch(/found no server/);
   expect(readMcpInput('npx "open')).toBe('A quote in this command is not closed.');
   expect(readMcpInput('  ')).toBe('Paste a web address, a command or JSON.');
 });
@@ -50,6 +72,7 @@ it('reads JSON in the forms that READMEs use', () => {
 
 it('asks for each secret and puts the answers back where they belong', () => {
   const [web] = read(JSON.stringify({ url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer ${input:token}', 'X-Team': 'blue' } }));
+  expect(read('claude mcp add --transport http example https://api.example.com/mcp --header "Authorization: Bearer ${input:token}" --header "X-Team: blue"')[0]).toEqual(web);
   expect(labels(web)).toEqual(['Authorization?', 'X-Team=blue']);
   expect(web.fields[0]).toMatchObject({ hint: '${input:token}', prefix: 'Bearer ', value: '' });
   web.fields[0].value = 'abc';

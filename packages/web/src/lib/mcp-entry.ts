@@ -57,6 +57,7 @@ function program(parts: string[], env?: Record<string, string>): McpEntry | unde
     given[parts[first].slice(0, at)] = parts[first].slice(at + 1);
   }
   const [command, ...args] = parts.slice(first);
+  if (/(^|[\\/])(claude|codex)(\.exe)?$/i.test(command) && args.some((word, i) => word === 'mcp' && args[i + 1]?.startsWith('add'))) return;
   env = strings({ ...given, ...env });
   return command ? { command, args, ...(env && { env }) } : undefined;
 }
@@ -121,6 +122,33 @@ function draft(entry: McpEntry, name = '', settings?: unknown): McpDraft {
   return { name: name.replace(/[^A-Za-z0-9_-]+/g, '-') || suggest(entry) || 'server', entry, fields };
 }
 
+/** The parts of a `claude mcp add` or `codex mcp add` line. An option that the owner would not see in the review is refused. */
+function addLine(parts: string[]) {
+  const short: Record<string, string> = { '-t': '--transport', '-e': '--env', '-H': '--header', '-s': '--scope' };
+  const pair = /^[A-Za-z_]\w*=/, env: string[] = [], headers: Record<string, string> = {};
+  let name = '', url = '';
+  while (parts.length && parts[0] !== '--') {
+    const part = parts.shift()!;
+    if (!part.startsWith('-')) {
+      if (!name) name = part;
+      else if (address(part)) url = part;
+      else { parts.unshift('--', part); break; } // Many READMEs leave out the dashes before the command.
+      continue;
+    }
+    const flag = short[part] ?? part, value = parts.shift() ?? '', header = /^([^:\s]+):\s*(.+)$/.exec(value);
+    if (flag === '--url') url = value;
+    else if (flag === '--header' && header) headers[header[1]] = header[2];
+    else if (flag === '--bearer-token-env-var' && /^\w+$/.test(value)) headers.Authorization = 'Bearer ${' + value + '}';
+    else if (flag === '--env' && pair.test(value)) {
+      env.push(value);
+      while (pair.test(parts[0])) env.push(parts.shift()!);
+    } else if (flag !== '--scope' && (flag !== '--transport' || value === 'sse')) return;
+  }
+  const entry = url ? !parts.length && !env.length && entryOf({ url, headers })
+    : !Object.keys(headers).length && program([...env, ...parts.slice(1)]);
+  return entry && draft(entry, name);
+}
+
 /**
  * Read what a server's README gives: a web address, a command, or JSON in any of the usual forms
  * (`mcpServers`, VS Code's `servers`, one named entry, one bare entry). Answers with the reason if it cannot.
@@ -133,6 +161,11 @@ export function readMcpInput(input: string): McpDraft[] | string {
   }
   if (!/^[{"]/.test(text)) {
     const parts = words(text);
+    if (parts && /^(claude|codex) mcp add(-json)?$/.test(parts.slice(0, 3).join(' '))) {
+      if (parts[2] === 'add-json' && parts.length === 5) return readMcpInput(`{${JSON.stringify(parts[3])}:${parts[4]}}`);
+      const added = parts[2] === 'add' && addLine(parts.slice(3));
+      return added ? [added] : 'Pilot can’t read this line. Paste the server’s web address, the command after -- or its JSON.';
+    }
     const entry = parts && program(parts);
     return entry ? [draft(entry)] : parts ? 'Paste a web address, a command or JSON.' : 'A quote in this command is not closed.';
   }

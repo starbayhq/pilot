@@ -125,7 +125,12 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText('This JSON is not complete.')).toBeVisible();
   await paste.fill('https://mcp.example.com/mcp?key=${OPENAI_API_KEY}');
   await expect(settings.getByText('Pilot fills in ${OPENAI_API_KEY} from its own environment.')).toBeVisible();
-  await paste.fill('API_KEY=<your key> npx -y @example/notes-mcp@latest --site https://notes.example');
+  await paste.fill('claude mcp add --transport http sentry https://mcp.sentry.dev/mcp --header "Authorization: Bearer <key>"');
+  await expect(settings.getByRole('group', { name: 'Web server' })).toContainText('https://mcp.sentry.dev/mcp');
+  await expect(settings.getByLabel('Name')).toHaveValue('sentry');
+  await expect(settings.getByLabel(/Authorization/)).toHaveAttribute('type', 'password');
+  await expect(add).toBeDisabled();
+  await paste.fill('codex mcp add notes --env API_KEY=<your key> -- npx -y @example/notes-mcp@latest --site https://notes.example');
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('Pilot will run this program on the machine where Pilot runs.');
   // As on macOS, where Pilot can't lock a program away.
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('where it comes from. On this system it can read everything that Pilot can');
