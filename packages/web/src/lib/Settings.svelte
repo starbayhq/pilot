@@ -75,6 +75,7 @@
     select(active);
     // The row works without the status, and its dialog reports an error.
     void runtime.refreshTelegram().catch(() => {});
+    return () => { if (visited.MCP) void extensions.refresh(); };
   });
 
   function toggleExtension(id: string, input: HTMLInputElement) {
