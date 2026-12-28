@@ -374,6 +374,20 @@ it('keeps Pi argument repair for legacy and stringified edit calls', async () =>
   expect(await readFile(join(root, path), 'utf8')).toBe('ABC');
 });
 
+it('rejects unsupported write and edit options before changing the file', async () => {
+  const path = 'notes.txt', edit = { oldText: 'first', newText: 'next' };
+  await writeFile(join(root, path), 'first\n');
+  const results = await run(
+    fauxToolCall('write', { path, content: 'last\n', append: true }),
+    fauxToolCall('edit', { path, ...edit, replace_all: true }),
+    fauxToolCall('edit', { path, edits: [{ ...edit, line: 99 }] })
+  );
+  for (const [index, key] of ['append', 'replace_all', 'line'].entries()) {
+    expect(results[index]).toMatchObject({ failed: true, text: expect.stringContaining(key) });
+  }
+  expect(await readFile(join(root, path), 'utf8')).toBe('first\n');
+});
+
 it('writes and edits files up to 512 KiB with the content kept out of the command line', async () => {
   const call = await tools();
   const content = 'x'.repeat(300 * 1024) + '\nend\n';

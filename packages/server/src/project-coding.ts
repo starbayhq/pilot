@@ -46,6 +46,9 @@ const reader = {
 };
 const edit = { ...createEditTool(), replay: 'unsafe' as const };
 const write = { ...createWriteTool(), replay: 'unsafe' as const };
+// Pi accepts extra fields. Silently ignoring options such as append can destroy existing content.
+edit.parameters = { ...edit.parameters, additionalProperties: false };
+write.parameters = { ...write.parameters, additionalProperties: false };
 
 const publishFileDefinition = {
   name: 'publish_file',
@@ -108,9 +111,11 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
       ...edit,
       async execute({ path, edits }, _api, ctx) {
         if (!edits.length) throw new Error('Supply at least one replacement.');
-        // Pi's schema permits extra properties. Keep only the replacements on the wire.
-        const changes = edits.map(({ oldText, newText }) => ({ oldText, newText }));
-        await request(path, ctx, { edits: changes });
+        for (const [i, change] of edits.entries()) {
+          const key = Object.keys(change).find(key => key !== 'oldText' && key !== 'newText');
+          if (key !== undefined) throw new Error(`Unknown field edits[${i}].${key}. Supply only oldText and newText.`);
+        }
+        await request(path, ctx, { edits });
         return { output: [{ type: 'text', text: 'Successfully replaced ' + edits.length + ' block(s) in ' + path + '.' }] };
       }
     }), defineTool({
