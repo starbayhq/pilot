@@ -394,6 +394,8 @@ export function createRoutines(options: {
         const match = state.items.find(item => item.state === 'active' && sameDefinition(item) && isDeepStrictEqual(item.workspace, pin));
         if (match) return match;
       }
+      // The chat shows how a one-off went, so one that was sent leaves room for the next routine.
+      state.items = state.items.filter(item => item.state !== 'finished' || item.lastRun?.submissionId === undefined);
       if (state.items.length >= routineLimit) throw new RuntimeError(409, `A chat can have ${routineLimit} routines. Delete one to add another.`);
       const item: StoredRoutine = {
         ...(pin && { workspace: pin }),
@@ -418,6 +420,8 @@ export function createRoutines(options: {
         if (!definition.condition) delete item.condition;
       }
       Object.assign(item, definition);
+      // The last run of a finished one-off used the text from before this edit, which the chat does not show.
+      if (item.state === 'finished') item.lastRun = null;
       revise(item);
       return item;
     };

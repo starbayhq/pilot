@@ -3700,8 +3700,18 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   await expect(page.getByText('Local echo: Run while closed.', { exact: true })).toBeVisible();
   await composer.fill('/routines');
   await composer.press('Enter');
+  // The chat shows the result of a completed one-off, so the list leaves it out and the next routine replaces it.
+  await expect(dialog.getByText('No routines in this chat.')).toBeVisible();
+  const saved = await page.request.post(api + '/routines', { headers: { Origin: harness.origin }, data: {
+    name: 'Yearly report', prompt: 'Run every year.', schedule: { kind: 'cron', expression: '0 9 1 1 *', timezone: 'UTC' }
+  } });
+  await expect(await page.request.post(api + '/routines/' + (await saved.json()).id + '/run', { headers: { Origin: harness.origin }, data: {} })).toBeOK();
+  await expect.poll(async () => (await lastRun())?.status).toBe('completed');
+  await page.reload();
+  await composer.fill('/routines');
+  await composer.press('Enter');
   await expect(dialog.getByText(/Last run.*completed/)).toBeVisible();
-  const reply = page.locator('article').filter({ hasText: 'Local echo: Run while closed.' });
+  const reply = page.locator('article').filter({ hasText: 'Local echo: Run every year.' });
   await dialog.getByRole('button', { name: 'View in chat' }).click();
   await expect(reply).toBeFocused();
 
@@ -3720,7 +3730,7 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'All routines', exact: true }).click();
   const view = page.getByRole('dialog', { name: 'All routines' }).getByRole('button', { name: 'View in chat' });
-  await expect(view).toHaveAccessibleDescription('One-off report');
+  await expect(view).toHaveAccessibleDescription('Yearly report');
   await view.click();
   const stream = await opening.promise;
   await expect(page.getByRole('dialog')).toHaveCount(0);

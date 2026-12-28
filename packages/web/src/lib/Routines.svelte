@@ -71,7 +71,9 @@
         const focused = dialog.querySelector<HTMLElement>('section :focus, .foot :focus');
         const row = focused?.closest<HTMLElement>('[data-routine]');
         const top = focused?.offsetTop;
-        groups = result.filter(group => group.routines.length);
+        // A one-off that completed is only a message in its chat. One that failed or waits still needs the owner.
+        groups = result.map(group => ({ ...group, routines: group.routines.filter(item => item.state !== 'finished' || item.lastRun?.status !== 'completed') }))
+          .filter(group => group.routines.length);
         if (deleting && !groups[0]?.routines.some(confirmingDelete)) deleting = undefined;
         stale = ''; failures = 0;
         if (focused) {

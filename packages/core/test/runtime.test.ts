@@ -3967,6 +3967,15 @@ it('rearms an edited schedule and discards paused and deleted occurrences across
     expect(delivered.map(message => [message.routineName, message.text])).toEqual([['Updated', 'Updated prompt']]);
     await expect(runtime.routines.setPaused(id, pause.id, false)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/Edit its time/) });
     expect((await runtime.routines.list(id)).find(item => item.id === pause.id)).toMatchObject({ state: 'paused', revision: 2, lastRun: null });
+    // The next routine removes a one-off that was sent, but not a later edit that no run has used.
+    const names = async () => {
+      await runtime.routines.create(id, { ...original, name: 'Next', schedule: { ...schedule, localTime: '2027-02-04T01:00' } });
+      return (await runtime.routines.list(id)).map(item => item.name);
+    };
+    await runtime.routines.edit(id, move.id, { ...updated, name: 'Corrected' });
+    expect(await names()).toContain('Corrected');
+    await runtime.routines.run(id, move.id);
+    expect(await names()).toEqual(['Pause', 'Next', 'Next']);
   } finally { clock.mockRestore(); }
 });
 
