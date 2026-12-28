@@ -63,7 +63,10 @@
     .trigger { min-width:44px; padding-inline:0; justify-content:center; }
   }
   @media (max-width:760px) {
-    .context-panel { inset:.5rem .5rem max(.5rem, env(safe-area-inset-bottom)); width:auto; margin:auto 0 0; max-height:stretch; }
+    .context-panel {
+      --bottom:max(.5rem, env(safe-area-inset-bottom));
+      inset:auto .5rem var(--bottom); width:auto; margin:0; max-height:calc(100dvh - .5rem - var(--bottom));
+    }
     .stats,.close { min-height:40px; }
   }
 </style>
