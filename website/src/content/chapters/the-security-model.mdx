@@ -164,7 +164,7 @@ A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot�
 
 After a chat uses an MCP tool or searches your other chats, `read_url` asks before sending Jina Reader an address you didn’t write in the chat. Check the whole address, including anything after `?`. This also covers routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-Web searches through your provider or Exa can still send private text without asking. So can tools an MCP server marks as read-only. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp.ts" />
+Web searches and read-only MCP tools can still send private text without asking. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
@@ -268,7 +268,7 @@ When that disk fails or the host stops mid-run, what do you need to recover the 
 <Recap>
 
 - A browser session opens the full workspace and can change execution settings. Every app on the same hostname can use or receive its cookie, whatever the port.
-- Web searches and read-only MCP tools can send chat text without asking. After MCP use or a chat search, check new page addresses before you approve them.
+- Web searches and read-only MCP tools can send chat text without asking. Check new page addresses before you approve them.
 - Host and UI extensions run with application privileges. Commands on This machine share the service user’s access to the data directory.
 
 </Recap>
