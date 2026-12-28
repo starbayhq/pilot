@@ -8,7 +8,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { onMount, tick } from 'svelte';
-  import { visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
+  import { isCitationUrl, visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
@@ -34,6 +34,8 @@
   let source = $derived(routine?.prompt ?? approval.arguments);
   let text = $derived(visibleArguments(source).arguments);
   let edit = $derived(name === 'edit' && requestedEdit(text));
+  let forum = $derived(approval.discourse && approval.serverUrl?.endsWith('/mcp') && isCitationUrl(approval.serverUrl)
+    ? approval.serverUrl.slice(0, -4) : undefined);
   let fields = $derived(routine ? [] : readArguments(text));
   let box: HTMLDivElement;
   let more = $state(false);
@@ -148,7 +150,10 @@
         {#if block}
           <h3 class="exact">{name}</h3>
           <pre class="exact">{#if name === 'command'}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
-        {:else}<code class="exact">{name}: {text}</code>{/if}
+        {:else}
+          {const kind = $derived(forum && /^[1-9]\d*$/.test(text) && Number.isSafeInteger(Number(text)) && /^(topic|category|post)_id$/.exec(name)?.[1])}
+          <code class="exact">{name}: {text}{#if kind}<a href={forum + '/' + kind[0] + '/' + text} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {kind} <Icon name="external"/></a>{/if}</code>
+        {/if}
       {:else}<pre class={{ exact: !routine }} dir={routine ? 'auto' : undefined}>{text}</pre>{/each}
     {/if}
   </div>
@@ -172,6 +177,7 @@
   .request { display:grid; grid-template-columns:minmax(0,1fr); gap:.45rem; overflow-wrap:anywhere; max-height:min(26rem,50dvh); overflow:auto; font-size:.8rem; }
   pre { margin:0; }
   h3, pre, code { white-space:break-spaces; overflow-wrap:anywhere; }
+  .request a { display:inline-flex; align-items:center; gap:.2rem; margin-left:.7rem; color:var(--accent-text); font-family:var(--pilot-font); }
   .request pre { overflow:visible; padding:.7rem; line-height:1.6; counter-reset:line; }
   details pre { max-height:15rem; overflow:auto; }
   /* Numbers tell a new line, which can run a command of its own, from a long one that wraps. */

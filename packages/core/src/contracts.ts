@@ -291,6 +291,7 @@ export interface WorkspaceApprovalRequest {
   external?: true;
   /** The web address of the MCP server when the call asked, masked as in Settings. */
   serverUrl?: string;
+  discourse?: true;
   /** The routine that this action would save, with invisible characters shown as in `arguments`. */
   routine?: RoutineReview;
   taskId: string;

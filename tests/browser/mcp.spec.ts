@@ -96,6 +96,32 @@ test('shows the full address and explains the approval for a page read after MCP
   await expect(card.locator('.request')).toHaveText('url: "' + url + '"');
 });
 
+test('links only positive whole IDs on the saved forum in an approval', async ({ page, harness }) => {
+  await openWorkspace(page, harness);
+  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Forum post' } });
+  const snapshot: ConversationSnapshot = await created.json();
+  const site = 'https://forum.example.org/community';
+  const ids = { topic_id: 8, category_id: 4, post_id: 12 };
+  snapshot.status = 'running';
+  snapshot.liveTools = [ids, { topic_id: -2, category_id: 0, post_id: 2.5 }, { topic_id: '8', post_id: 1e20 }, ids, ids].map((args, i) => ({
+    name: 'mcp__discourse__discourse_create_post', status: 'sleeping', output: '',
+    approval: { taskId: String(i + 1), park: 1, external: true, ...i !== 3 && { discourse: true as const },
+      serverUrl: i === 4 ? 'javascript:alert(1)/mcp' : site + '/mcp', arguments: JSON.stringify({ ...args, site: 'https://other.example.org' }) }
+  }));
+  await streamSnapshot(page, snapshot);
+  await page.goto(harness.url + '/chats/' + snapshot.id);
+  const cards = page.getByRole('region', { name: 'Workspace approval' });
+  await expect(cards).toHaveCount(5);
+  await expect(cards.getByRole('link')).toHaveCount(3);
+  for (const [name, path] of [['topic', '/t/8'], ['category', '/c/4'], ['post', '/p/12']]) {
+    const link = cards.first().getByRole('link', { name: 'Open ' + name });
+    await expect(link).toHaveAttribute('href', site + path);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+  }
+});
+
 test('returns to Notes as soon as Logbook is turned off', async ({ page, harness }) => {
   await standIn(page, [{ name: 'logbook', source: 'settings', kind: 'web', target: 'https://notes.example/mcp', state: 'ready', tools: [] }]);
   await openWorkspace(page, harness);

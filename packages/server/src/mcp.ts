@@ -105,7 +105,7 @@ function offered(catalog: Catalog) {
   return [...catalog.tools, { ...resources, name }];
 }
 
-function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
+function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call'], discourse: boolean): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName && 'url' in server;
   const remoteNames = new Set<string>();
@@ -114,6 +114,8 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
+  const site = discourse && serverUrl?.endsWith('/mcp') && !serverUrl.includes('•••') && 'url' in server && serverUrl === server.url
+    ? serverUrl.slice(0, -4) : undefined;
   let tools = offered(catalog).map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
     const resource = index === catalog.tools.length;
@@ -134,7 +136,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
-      approval: { scope: resource ? scope + ':resources' : scope, serverUrl, onlyOnChange: readOnly || server.approval === 'never' },
+      approval: { scope: resource ? scope + ':resources' : scope, serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
@@ -158,6 +160,8 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     };
   });
   const sections = tools.length && instructionSections(server, catalog.instructions) || [];
+  if (site) sections.push(section('mcp_forum_' + server.name,
+    () => `In answers and posting confirmations for ${name}, link to ${site}/t/{topic_id} for a topic or ${site}/p/{post_id} for a post.`, { tag: false }));
   if (allowSearch && server.exposure !== 'direct') {
     const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
     if (tools.length > 64 || Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
@@ -271,7 +275,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (allowSearch) install(search() ?? { name: 'tool-search', available: () => false });
   }
   function build(m: Managed, catalog: Catalog) {
-    const ext = extension(m.server, m.id, catalog, allowSearch, pool.call);
+    const ext = extension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server));
     const names = new Set<string>();
     for (const other of managed.values()) if (other.server.name !== m.server.name) {
       for (const tool of other.extension.tools ?? []) names.add(tool.name);

@@ -703,7 +703,11 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
   await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
   expect(server.methods).toEqual(['server/discover', 'tools/list', 'tools/list']);
-  const tools = host.mcp.extensions()[0].tools!;
+  const { tools = [], sections = [] } = host.mcp.extensions()[0];
+  const prompt = (await Promise.all(sections.map(s => s.render({} as never, {} as never)))).join(' ');
+  expect(prompt).toContain(site + '/t/{topic_id}');
+  expect(prompt).toContain(site + '/p/{post_id}');
+  expect(tools.find(t => t.name.endsWith('__discourse_create_post'))).toMatchObject({ approval: { discourse: true, serverUrl: site + '/mcp' } });
   expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
   const resources = tools.at(-1)!;
   expect(tools.slice(0, -1).map(t => t.name)).toContain('mcp__discourse__resources');
