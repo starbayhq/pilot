@@ -91,8 +91,8 @@ test('shows the full address and explains the approval for a page read after MCP
   await streamSnapshot(page, snapshot);
   await page.goto(harness.url + '/chats/' + snapshot.id);
   const card = page.getByRole('region', { name: 'Workspace approval' });
-  await expect(card).toContainText('this chat used an MCP server');
-  await expect(card).toContainText('private text before Pilot sends this address to Jina Reader');
+  await expect(card).toContainText('This chat has used an MCP server');
+  await expect(card).toContainText('check that the address contains no private text');
   await expect(card.locator('.request')).toHaveText('url: "' + url + '"');
 });
 
@@ -317,7 +317,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
   await expect(privateMessages).not.toBeChecked();
   await privateMessages.check();
-  await expect(settings).toContainText('Searches through your model provider or Exa and read-only MCP tools can send private text without asking.');
+  await expect(settings).toContainText('Your model provider sees what Pilot reads');
   await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/write posts, react, vote and mark solutions/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toHaveAccessibleDescription(/moderate.*webhooks and site settings.*Data Explorer/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();

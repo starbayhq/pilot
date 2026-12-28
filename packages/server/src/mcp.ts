@@ -114,8 +114,8 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
-  const site = discourse && serverUrl?.endsWith('/mcp') && !serverUrl.includes('•••') && 'url' in server && serverUrl === server.url
-    ? serverUrl.slice(0, -4) : undefined;
+  // Not for an address that is partly masked.
+  const site = discourse && 'url' in server && serverUrl === server.url && serverUrl.endsWith('/mcp') ? serverUrl.slice(0, -4) : undefined;
   let tools = offered(catalog).map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
     const resource = index === catalog.tools.length;

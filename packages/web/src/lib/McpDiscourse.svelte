@@ -105,13 +105,12 @@
   <form onsubmit={event => { event.preventDefault(); void connect(); }}>
     <fieldset disabled={busy}>
       <p>You sign in on the forum. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes.</p>
-      <p>Searches through your model provider or Exa and read-only MCP tools can send private text without asking.</p>
       <label>Forum address
         <input bind:value={site} required inputmode="url" aria-describedby="mcp-forum-address" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://forum.example.com">
       </label>
       <p id="mcp-forum-address">{#if forum}Pilot connects to <strong>{forum}</strong>{:else}The address that you open your forum with, or a link to one of its topics.{/if}</p>
       <label class="option"><input type="checkbox" bind:checked={privateMessages} aria-describedby="mcp-private-hint">Include private messages, drafts and chat</label>
-      <p id="mcp-private-hint" class="metadata">Allow Pilot to read these and, if you allow writing below, to write them too.</p>
+      <p id="mcp-private-hint" class="metadata">Allow Pilot to read these and, if you allow writing below, to write them too. Your model provider sees what Pilot reads, and a web search can contain parts of it.</p>
       <label class="option"><input type="checkbox" bind:checked={write} onchange={event => { if (!event.currentTarget.checked) admin = false; }} aria-describedby="mcp-write-hint">Let Pilot write posts</label>
       <p id="mcp-write-hint" class="metadata">Also write posts, react, vote and mark solutions. On a forum without an MCP server of its own, this allows everything that your account may do. By default Pilot asks before each change.</p>
       <label class="option"><input type="checkbox" bind:checked={admin} disabled={!write} aria-describedby="mcp-admin-hint">Let Pilot manage the forum</label>
