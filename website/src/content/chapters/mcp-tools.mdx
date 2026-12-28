@@ -78,7 +78,7 @@ Before you approve a post, check the text and the web server’s address on the 
 
 Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
 
-After a chat uses an MCP tool, Pilot asks before [sending a page address to Jina Reader](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) unless you wrote it in the chat. Web searches through your provider or Exa can still send private text without asking. So can read-only MCP tools. <Source file="docs/server.md" />
+After a chat uses an MCP tool or searches your other chats, Pilot asks before [sending a page address to Jina Reader](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) unless you wrote it in the chat. Web searches through your provider or Exa can still send private text without asking. So can read-only MCP tools. <Source file="docs/server.md" />
 
 Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes MCP tools from that chat by default. **Keep in chats without web access** makes an exception for one server. It still gets the arguments. Choose it only for a server you trust to stay off the web. <Source file="packages/web/src/lib/McpServers.svelte" />
 
