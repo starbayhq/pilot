@@ -27,6 +27,7 @@ async function projectFile(path, createParents = false) {
 }
 
 function requireRegularFile(info) {
+  if (info.isDirectory()) throw new Error('This path is a directory. Use ls or supply a file name.');
   if (!info.isFile() || info.nlink !== 1) throw new Error('Use a regular project file without symbolic or hard links.');
 }
 

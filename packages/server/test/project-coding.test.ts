@@ -352,6 +352,19 @@ it('targets the literal project path even when Pi would fold it into a different
   }
 });
 
+it('does not turn directory paths or a home prefix into a different file', async () => {
+  const call = await tools();
+  await writeFile(join(root, 'menu.ts'), 'home');
+  await mkdir(join(root, 'src'));
+  await expect(call('write', { path: 'menu.ts/', content: 'gone' })).rejects.toThrow('file name');
+  await expect(call('edit', { path: 'menu.ts/.', edits: [{ oldText: 'home', newText: 'shop' }] })).rejects.toThrow('file name');
+  await expect(call('read', { path: 'menu.ts/' })).rejects.toThrow('file name');
+  await expect(call('read', { path: 'src' })).rejects.toThrow('directory');
+  await expect(call('write', { path: '~/menu.ts', content: 'lost' })).rejects.toThrow('~/');
+  await expect(readFile(join(root, '~/menu.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await readFile(join(root, 'menu.ts'), 'utf8')).toBe('home');
+});
+
 it('accepts a 512 KiB replacement even when both strings expand sixfold on stdin', async () => {
   const path = 'escaped.txt';
   const oldText = '\x01'.repeat(512 * 1024), newText = '\x02'.repeat(512 * 1024);

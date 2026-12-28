@@ -60,10 +60,17 @@ const publishFileDefinition = {
 const noSearch = () => Promise.reject(new Error('Select a project.'));
 export const projectFileTools = [reader, ...projectSearch(noSearch), edit, write, publishFileDefinition];
 
+// Check the spelling before resolve() turns "file/" or "file/." into "file".
+function checkFilePath(path: string) {
+  if (!path.trim() || path.includes('\0') || !path.isWellFormed()) throw new Error('Supply a valid project file path.');
+  if (Buffer.byteLength(path) > 4096) throw new Error('Use a project path up to 4 KiB.');
+  if (path.startsWith('~/')) throw new Error('Omit the ~/ prefix. Use ./~/ for a directory named ~ in the project.');
+  if (/(?:^|\/)\.{0,2}$/.test(path)) throw new Error('End the path with a file name. Use ls to list a directory.');
+}
+
 export function projectCoding({ file, search = noSearch, root }: Workspace) {
   async function request(path: string, ctx: Context, change?: Change) {
-    if (!path.trim() || path.includes('\0') || !path.isWellFormed()) throw new Error('Supply a valid project file path.');
-    if (Buffer.byteLength(path) > 4096) throw new Error('Use a project path up to 4 KiB.');
+    checkFilePath(path);
     const { stdout, stderr } = await file(path, ctx, change);
     let result;
     try { result = JSON.parse(stdout); }
@@ -76,6 +83,7 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
     return { data: Buffer.from(data, 'base64'), mtimeMs };
   }
   async function readFile(args: { path: string; offset?: number; limit?: number }, api: ToolExecutionApi, ctx: Context) {
+    checkFilePath(args.path);
     const files = new Map<string, Promise<ProjectFile>>();
     const load = (path: string) => files.getOrInsertComputed(path, () => read(path, ctx));
     const env = {
