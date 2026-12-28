@@ -47,7 +47,8 @@
   .pending-file { font-size:.82rem; color:var(--muted); }
   .sent-files { display:flex; flex-wrap:wrap; align-items:flex-start; gap:.65rem; margin:.35rem 0 0; padding:0; list-style:none; }
   .sent-files li, .sent-files a { display:flex; flex-direction:column; align-items:flex-start; max-width:100%; }
-  .sent-files a { gap:.3rem; color:var(--accent-text); font-size:.82rem; overflow-wrap:anywhere; }
+  .sent-files a { gap:.3rem; justify-content:center; min-width:var(--activity-height,auto); min-height:var(--activity-height,auto);
+    color:var(--accent-text); font-size:.82rem; overflow-wrap:anywhere; }
   .sent-files img { width:180px; max-width:100%; height:120px; object-fit:scale-down; background:var(--surface); border-radius:var(--radius-sm); }
   .sent-files small { color:var(--muted); font-size:.72rem; }
   .speaker { color:var(--muted); }
