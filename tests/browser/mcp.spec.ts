@@ -48,7 +48,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
         if (body.site.includes('manual')) return route.fulfill({ json: { name, clientRequired: true,
           redirectUrl: new URL(request.url()).origin + '/api/v1/mcp/callback',
           hint: 'Ask a forum admin to create a client at ' + body.site + '/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.' } });
-        return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1', redirect: true } });
+        return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1&scope=mcp:users:write', redirect: true } });
       }
       servers.push({ name, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
       const hint = 'An admin can turn on the forum’s own MCP server at ' + body.site + '/admin/config/mcp/settings.';
@@ -242,7 +242,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await settings.getByRole('button', { name: 'Connect' }).click();
   const leave = settings.getByRole('link', { name: 'Continue to new.example.com' });
   await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toHaveCount(0);
-  await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth2/mcp/authorize?state=1');
+  await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth2/mcp/authorize?state=1&scope=mcp:users:write');
+  await expect(settings.getByText('Pilot asks for these rights: mcp:users:write')).toBeVisible();
   await expect(leave).not.toHaveAttribute('target');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, admin: true });
   await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
@@ -293,7 +294,7 @@ test('signs in to web servers that use another sign-in address or need a client,
   const far = { ...web('far'), tools: [{ name: 'change', title: '\u202eegnahc', asks: true }] };
   const { servers, sent } = await standIn(page, [web('docs'), web('linear'), far], undefined, (body, name) =>
     name === 'far' ? body ? { json: { url: 'https://' + farHost + '/authorize' } } : { status: 400, json: { authorizationServer: 'https://' + farHost } }
-    : body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1' } }
+    : body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1&scope=read+%E2%80%AEadmin' } }
       : body ? { json: { clientRequired: true, redirectUrl } }
         : name === 'linear' ? { status: 400, json: { error: 'Enter the address of the authorization server this service uses.' } }
           : { status: 400, json: { authorizationServer: 'https://login.example', error: 'This server asks you to sign in at https://login.example. Confirm only if you trust this address.' } });
@@ -322,7 +323,7 @@ test('signs in to web servers that use another sign-in address or need a client,
   await row('docs').getByLabel('Client ID').fill('pilot-1');
   await row('docs').getByLabel('Client secret').fill('s3cret');
   await signIn('docs').click();
-  await expect(link).toHaveAttribute('href', 'https://login.example/authorize?state=1');
+  await expect(row('docs').getByText('Pilot asks for these rights: read \\u202eadmin')).toBeVisible();
   expect(sent.slice(-5).map(item => item.body)).toEqual([null, { authorizationServer: 'https://login.example' }, null,
     { authorizationServer: 'https://login.example' }, { clientId: 'pilot-1', clientSecret: 's3cret', authorizationServer: 'https://login.example' }]);
 
@@ -333,6 +334,7 @@ test('signs in to web servers that use another sign-in address or need a client,
   const go = row('far').getByRole('button', { name: 'Sign in at ' + farHost });
   expect(await width(go)).toBeLessThan(await width(row('far')));
   await go.click();
+  await expect(row('far').getByText('The service decides which rights Pilot gets.')).toBeVisible();
   expect(await width(row('far').getByRole('link', { name: 'Continue to ' + farHost }))).toBeLessThan(await width(row('far')));
   expect(await row('far').locator('small').evaluate(({ firstChild: text }) => {
     const [first, last] = [0, text!.textContent!.length - 1].map(at => { const range = document.createRange(); range.setStart(text!, at); range.setEnd(text!, at + 1); return range.getBoundingClientRect().left; });

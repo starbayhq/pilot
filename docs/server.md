@@ -260,7 +260,7 @@ To update the program, or if npm no longer has this version, stop Pilot and chan
 
 ### Sign in to a web server
 
-When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again. **Remove** deletes the saved credentials and requests revocation when the service offers it on the sign-in host. If Pilot can’t confirm revocation, revoke access in your account settings on the service.
+When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Settings names the host and the rights that Pilot asks for before you leave. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again. **Remove** deletes the saved credentials and requests revocation when the service offers it on the sign-in host. If Pilot can’t confirm revocation, revoke access in your account settings on the service.
 
 Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, Pilot names it and waits until you enter it yourself. Check it with the service first: the server you added gets the access you approve there. Pilot refuses a service that spreads its sign-in over several hosts. Use an access token in an `Authorization` header if it offers one. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
   import MessageActions from './MessageActions.svelte';
@@ -50,6 +51,8 @@
 
 {#if answer.url}
   <p>Sign in there within ten minutes, in this browser. Afterwards you come back to this page.</p>
+  {const scope = $derived(new URL(answer.url).searchParams.get('scope'))}
+  <p>{#if scope}Pilot asks for these rights: <code class="exact">{visibleArguments(scope).arguments}</code>{:else}The service decides which rights Pilot gets.{/if}</p>
   <a class="continue" href={answer.url} referrerpolicy="no-referrer" onclick={leave}>Continue to {new URL(answer.url).host}</a>
 {:else if named}
   <p><strong>{name} signs you in at {new URL(named).host}</strong>, not at its own address. Go on only if you know that this address belongs to the service.</p>
