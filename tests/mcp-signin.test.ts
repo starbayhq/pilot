@@ -1,7 +1,7 @@
 import { constants, hash, publicEncrypt } from 'node:crypto';
-import { mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdtempDisposable, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../packages/server/src/app.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
@@ -249,16 +249,22 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
     auth_pairs: [{ site, user_api_key: key, user_api_client_id: server.params.client_id }]
   });
   await host.mcp.close();
-  const restored = await pilot(dir.path);
+  // A backup is restored to another folder. The keys there keep their guard and are revoked on removal.
+  await using backup = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  await cp(dir.path, backup.path, { recursive: true });
+  await rm(args[5]);
+  const restored = await pilot(backup.path);
+  await vi.waitFor(() => expect(restored.mcp.list().map(m => m.state)).toEqual(['ready', 'ready']), 5000);
+  const profile = (entry: { args: string[] }) => join(backup.path, basename(entry.args[5]));
   expect((await restored.remove(start.name)).status).toBe(200);
-  await expect(stat(args[5])).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(profile(entries.discourse))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(server.revoked[0].get('User-Api-Key')).toBe(key);
   expect(server.revoked[0].get('User-Api-Client-Id')).toBe(server.params.client_id);
   server.redirect = true;
   const failed = await restored.remove(other.name);
   expect(failed.status).toBe(502);
   expect(await failed.text()).toContain('Revoke Pilot');
-  await expect(stat(entries[other.name].args[5])).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(profile(entries[other.name]))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
   expect(restored.mcp.list()).toEqual([]);
 }, 15_000);

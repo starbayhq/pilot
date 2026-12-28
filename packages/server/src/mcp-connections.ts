@@ -9,7 +9,7 @@ import {
   StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
-import { discourseEnvironment } from './mcp-discourse.ts';
+import { discourseProgram } from './mcp-discourse.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import type { McpIssue } from '@starbayhq/pilot-core/contracts';
 import { redact, type McpServer } from './mcp-config.ts';
@@ -178,9 +178,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const client = c.client = new CatalogClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
       const env = await (environment ??= programEnvironment(dataDir));
-      const forum = await discourseEnvironment(dataDir, server);
-      c.transport = new StdioTransport({ command: server.command, args: server.args, cwd: server.cwd, inheritEnv: false,
-        env: { ...env, ...server.env, ...forum }, maxMessageBytes, maxStderrBytes: 4096 });
+      const forum = await discourseProgram(dataDir, server);
+      c.transport = new StdioTransport({ command: server.command, args: forum?.args ?? server.args, cwd: server.cwd, inheritEnv: false,
+        env: { ...env, ...server.env, ...forum?.env }, maxMessageBytes, maxStderrBytes: 4096 });
       c.transport.onError(error => {
         if (c.client !== client || (error as NodeJS.ErrnoException).code === 'EPIPE') return;
         c.badOutput = error;

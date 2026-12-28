@@ -1,6 +1,6 @@
 import { constants, generateKeyPair, privateDecrypt, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { RuntimeError } from '@starbayhq/pilot-core';
@@ -31,11 +31,12 @@ async function post(site: string, path: string, body: object, signal?: AbortSign
 }
 
 // Only Pilot's own profiles belong to the entry. Never delete or send a key from a user-supplied --profile path.
+// Go by the file name: a restored backup lives in another directory than the one in the entry.
 function profile(data: string, server: McpServer) {
-  if (!('command' in server) || !/^discourse(-\d+)?$/.test(server.name)) return;
-  const path = server.args?.[5];
-  const prefix = join(data, 'mcp-' + server.name + '-');
-  if (server.args?.[4] === '--profile' && path?.startsWith(prefix) && /^[a-f0-9-]{36}\.json$/.test(path.slice(prefix.length))) return path;
+  if (!('command' in server) || !/^discourse(-\d+)?$/.test(server.name) || server.args?.[4] !== '--profile') return;
+  const file = basename(server.args[5] ?? '');
+  const prefix = 'mcp-' + server.name + '-';
+  if (file.startsWith(prefix) && /^[a-f0-9-]{36}\.json$/.test(file.slice(prefix.length))) return join(data, file);
 }
 
 async function pair(path: string): Promise<Pair> {
@@ -43,9 +44,9 @@ async function pair(path: string): Promise<Pair> {
   return key;
 }
 
-export async function discourseEnvironment(data: string, server: McpServer) {
+export async function discourseProgram(data: string, server: McpServer) {
   const path = profile(data, server);
-  if (!path) return;
+  if (!path || !('command' in server)) return;
   const { site, user_api_key } = await pair(path);
   server.credentials = [user_api_key];
   // @discourse/mcp 0.4.1 uses fetch for its API and uploads. A redirect must never carry
@@ -55,7 +56,7 @@ export async function discourseEnvironment(data: string, server: McpServer) {
       if (new URL(url).origin !== ${JSON.stringify(signInUrl(site).origin)}) throw new Error("Unexpected forum address");
       return send(url, { ...init, redirect: "error" });
     };`;
-  return { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') };
+  return { args: server.args!.with(5, path), env: { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') } };
 }
 
 export async function removeDiscourse(data: string, server: McpServer, next?: McpServer) {
