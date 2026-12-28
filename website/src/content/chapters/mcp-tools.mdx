@@ -26,11 +26,11 @@ Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the
 | **Let Pilot write posts** | Write posts, react, vote and mark solutions. |
 | **Let Pilot manage the forum** | Moderate, manage members and change settings, among other admin tasks. Requires writing. |
 
-Choose **Connect**. If you see **Open**, read the warning below first. Otherwise, check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
+Choose **Connect**. For **Open**, read the warning below first. For **Client ID**, [register a client](#sign-in-to-a-web-server). Check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Back in Settings, expand `discourse`. If sign-in stopped, choose **Sign in**. Once **Ready** appears, check the tools. The forum can grant less than you asked for.
+Back in Settings, expand `discourse`. If sign-in stopped, choose **Sign in**. Once **Ready** appears, check the tools. The forum can grant less than you asked for. <Source file="packages/server/src/mcp-oauth.ts" />
 
-**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
+**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, enter the forum address again and choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpDiscourse.svelte" />
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
@@ -48,7 +48,7 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
 
 In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. A `claude mcp add` or `codex mcp add` line works too. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
-Pilot runs the command on its machine to list tools, before any chat uses them. Check the publisher and pin the version. Check references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+Pilot runs the command on its machine to list tools, before any chat uses them. Check the publisher, the package version and references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Fill in any missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep a server in chats without web access. You choose those settings yourself. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
@@ -80,7 +80,7 @@ Before you approve a post, check the text and the web server’s address on the 
 
 Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
 
-After MCP use or a search of other chats, [new page addresses can need approval](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page). Searches and read-only tools can still send private text without asking. <Source file="docs/server.md" />
+After MCP use or a search of other chats, Pilot asks before [sending Jina Reader a link you didn’t supply](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page). Web searches and read-only MCP tools can still send private text without asking. <Source file="docs/server.md" />
 
 Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes MCP tools from that chat by default. **Keep in chats without web access** makes an exception for one server. Choose it only for a server you trust to stay off the web. <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -190,7 +190,7 @@ The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 wh
 
 An answer can be up to 8 MiB. Pilot passes pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
 
-With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A changed tool definition can make a waiting call [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you). <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
+With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A waiting call can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) if its tool definition changes or the saved approval didn’t include that definition. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
 
 If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 

@@ -174,7 +174,7 @@ To find your ID, send `/start` to your bot privately. With the token in your env
 
 [Local service checks](/handbook/routines/#a-service-check-can-leave-the-chat-quiet) use the separate `pilot.system-diagnostics` grant on Linux and macOS. The host probes systemd or launchd regardless of which project location the chat uses. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/system-diagnostics.ts" />
 
-The operator describes the **SSH machine** or **Docker** destination in TOML. The owner enables a project <Term id="workspace-location">location</Term> in **Settings → Workspace** and chooses the default for new chats. **This machine** needs no destination table. In passkey mode you confirm with your passkey when enabling it. Approved commands run as the Pilot service user and can read the chat database, the saved model login and the API keys. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Configure **SSH machine** or **Docker** in TOML. Enable a <Term id="workspace-location">location</Term> in **Settings → Workspace** and choose the default for new chats. **This machine** needs no TOML table. In passkey mode, confirm with your passkey. Approved commands run as Pilot’s service user and can read chats, saved logins and API keys. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) compares the options. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 | Key | Type | Default | Accepted values and effect |
 | --- | --- | --- | --- |
