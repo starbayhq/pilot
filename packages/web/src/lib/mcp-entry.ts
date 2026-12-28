@@ -15,7 +15,7 @@ interface McpField {
 export interface McpDraft { name: string; entry: McpEntry; fields: McpField[] }
 
 const assignment = /^[A-Za-z_]\w*=/;
-const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+(?: [\w-]+)*|(?:\bx{3,}\b|\.{3}|…)[\w-]*/gi;
+const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|(?<!\$\{)\b(?:your|my)[-_ ][\w-]+(?: [\w-]+)*|(?:\bx{3,}\b|\.{3}|…)[\w-]*/gi;
 const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
 const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
 

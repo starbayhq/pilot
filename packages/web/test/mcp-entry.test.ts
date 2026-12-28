@@ -36,6 +36,7 @@ it('reads a command with quotes, leading values and continued lines', () => {
   expect(brief(`claude mcp add-json hub '{"type":"http","url":"https://hub.example/mcp"}'`)).toEqual([{ name: 'hub', url: 'https://hub.example/mcp' }]);
   expect(brief('codex mcp add docs --url https://docs.example/mcp --bearer-token-env-var DOCS_TOKEN'))
     .toEqual([{ name: 'docs', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer ${DOCS_TOKEN}' } }]);
+  expect(labels(read('codex mcp add docs --url https://docs.example/mcp --bearer-token-env-var MY_TOKEN')[0])).toEqual(['Authorization=Bearer ${MY_TOKEN}']);
   const launch = ' -- npx -y notes --key <key> -- --env A=B';
   const notes = read('codex mcp add notes --env TEAM="a b" --env KEY=a=b' + launch);
   expect(notes).toEqual(read('claude mcp add --env TEAM="a b" KEY=a=b --transport stdio notes' + launch));
