@@ -356,17 +356,16 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (!await replacePrivateFile(path, contents, () => !forum?.aborted)) {
         throw new RuntimeError(409, 'Forum sign-in cancelled.');
       }
-      if (old) {
-        clearTimeout(old.retry);
-        void pool.remove(old.server, next?.server);
-      }
+      clearTimeout(old?.retry);
+      const retiring = old && pool.remove(old.server, next?.server);
       set(name, next);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
       const replaced = old && old.id !== next?.id;
       const removal = replaced && oauth.remove(name);
       if (next) void refresh(next);
-      await removal;
+      // A queued add with the same command must not reuse a home that is still being deleted.
+      await Promise.all([retiring, removal]);
       if (replaced) await removeDiscourse(data, old.server, next?.server);
       if (next) return view(next, programs.unconfined);
     });

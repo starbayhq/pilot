@@ -804,8 +804,8 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
     vi.stubEnv('PATH', PATH);
     await mcp.change('docs');
     await uncertain;
-    await vi.waitFor(() => expect(alive(reopened.pid)).toBe(false), 5000);
-    await vi.waitFor(() => expect(stat(a.home)).rejects.toMatchObject({ code: 'ENOENT' }), 5000);
+    expect(alive(reopened.pid)).toBe(false);
+    await expect(stat(a.home)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(call(1, 'obsolete', write)).rejects.toThrow();
     expect(await events()).not.toContain('obsolete');
     await mcp.change('docs', { entry: program(work, 'large') }, true);
