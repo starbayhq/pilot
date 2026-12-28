@@ -20,11 +20,10 @@ export function requestedEdit(text: string) {
     const args = JSON.parse(text);
     if (typeof args?.path !== 'string' || !args.path || Object.keys(args).length !== 2 ||
         !Array.isArray(args.edits) || !args.edits.length || args.edits.length > 20) return;
-    const edits: { oldText: string; newText: string }[] = [];
     for (const edit of args.edits) {
       if (typeof edit?.oldText !== 'string' || typeof edit.newText !== 'string' || Object.keys(edit).length !== 2) return;
-      edits.push(edit);
     }
+    const edits: { oldText: string; newText: string }[] = args.edits;
     return { path: visibleArguments(JSON.stringify(args.path)).arguments, edits };
   } catch { /* Text that is not JSON has no preview. */ }
 }
