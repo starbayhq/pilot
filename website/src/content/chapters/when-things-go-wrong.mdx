@@ -95,7 +95,7 @@ Once the host accepts your input, the outcome comes through the conversation sna
 
 A failed call stays in the transcript. Open its activity row for the error. The model can still answer after a failure. <Source file="packages/web/src/lib/ChatEntry.svelte" />
 
-For a [connected server](/handbook/mcp-tools/#when-the-service-is-unavailable), choose **Open MCP servers**. Pilot retries unreachable servers. Check refused keys, then choose **Read again**. Verify any interrupted change before retrying. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-connections.ts" />
+If the chat says a [connected server](/handbook/mcp-tools/#when-the-service-is-unavailable) needs you to sign in again, choose **Open MCP servers**. Expand the server and choose **Sign in**. Pilot retries unreachable servers. For **Access refused**, check the key and choose **Read again**. Verify any interrupted change before retrying. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-connections.ts" />
 
 “The tool did not stop in time.” means a tool was still busy 10 seconds after Stop or the time limit. The reply ended without it, but its work may go on, so check the result yourself. <Source file="packages/core/src/index.ts" />
 
