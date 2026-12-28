@@ -119,7 +119,7 @@ The bundled `prompt-starters` module registers the toolbar button and the `/star
 
 <Aside>
 
-`UiContext` is what App passes to a command or slot. It includes the conversation ID, selected model and reasoning effort, registered extension IDs, draft text, and whether the draft is editable. When `setDraft()` accepts an edit, it keeps the current attachments and focuses the message box if it is mounted. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/App.svelte" />
+`UiContext` is what App passes to a command or slot. It includes the conversation ID, selected model and reasoning effort, registered extension IDs, draft text, and whether the draft is editable. The optional `assistantName` holds the shared name. If available, `renameAssistant()` opens the name editor. When `setDraft()` accepts an edit, it keeps the current attachments and focuses the message box if it is mounted. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/App.svelte" />
 
 </Aside>
 
