@@ -1804,6 +1804,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (key === undefined) return;
           // The call may have asked again since the user saw the request, for example after an approval under an earlier workspace.
           if (request.park !== park || key !== approvalKey(request.workspaceScope, park)) return 'changed';
+          // A replacement can still be discovering its tools. Waking a missing tool would lose the pending request.
+          if (allow && request.external && !externalScopes.has(slot.name)) {
+            throw new RuntimeError(409, 'This tool is unavailable. Try again when it is connected or deny the request.');
+          }
           if (await tx.signal(taskId, WorkspaceDecision, key, { allow }) !== 'delivered') return;
           const now = clock.now();
           (await tx.doc(Chat, conv.id)).deadline += Math.max(0, now - (request.requestedAt ?? record.startedAt ?? now));

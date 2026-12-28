@@ -666,6 +666,8 @@ it('restores a parked approval from disk and asks again after a server changes u
     const pending = (await restarted.get(id)).liveTools[0].approval!;
     expect(pending.stale).toBeUndefined();
     expect(changed.extensions()[0].tools).toBeUndefined();
+    restarted.installExtension(changed.extensions()[0]);
+    await expect(restarted.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });
     await changed.start(restarted.installExtension);
     expect((await restarted.get(id)).liveTools[0].approval?.stale).toBe(true);
     await restarted.approveWorkspace(id, pending.taskId, true, pending.park);
