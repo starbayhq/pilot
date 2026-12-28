@@ -43,6 +43,7 @@ it('reads a command with quotes, leading values and continued lines', () => {
   expect(notes[0].entry).toEqual({ command: 'npx', args: ['-y', 'notes', '--key', '<key>', '--', '--env', 'A=B'], env: { TEAM: 'a b', KEY: 'a=b' } });
   expect(labels(notes[0])).toEqual(['TEAM=a b', 'KEY=a=b', '--key?']);
   for (const line of ['codex mcp add docs --url https://docs.example -- npx other', 'claude mcp add --transport sse docs https://docs.example/sse',
+    'claude mcp add docs https://docs.example/mcp https://other.example/mcp', 'codex mcp add docs https://docs.example/mcp --url https://other.example/mcp',
     'claude mcp add notes --env missing -- run', 'codex mcp add notes --', 'claude mcp add-json notes', 'claude mcp add notes --client-secret hidden -- npx notes']) {
     expect(readMcpInput(line)).toMatch(/Paste the server’s web address.*command after --/);
   }

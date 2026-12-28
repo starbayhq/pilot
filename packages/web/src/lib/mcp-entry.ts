@@ -134,12 +134,12 @@ function addLine(parts: string[]) {
     const part = parts.shift()!;
     if (!part.startsWith('-')) {
       if (!name) name = part;
-      else if (address(part)) url = part;
+      else if (!url && address(part)) url = part;
       else { parts.unshift('--', part); break; } // Many READMEs leave out the dashes before the command.
       continue;
     }
     const flag = short[part] ?? part, value = parts.shift() ?? '', header = /^([^:\s]+):\s*(.+)$/.exec(value);
-    if (flag === '--url') url = value;
+    if (flag === '--url' && !url) url = value;
     else if (flag === '--header' && header) headers[header[1]] = header[2];
     else if (flag === '--bearer-token-env-var' && /^\w+$/.test(value)) headers.Authorization = 'Bearer ${' + value + '}';
     else if (flag === '--env' && assignment.test(value)) {
