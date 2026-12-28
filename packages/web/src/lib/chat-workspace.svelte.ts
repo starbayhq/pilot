@@ -193,6 +193,12 @@ export class ChatWorkspace {
     const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision } = s;
     const row = this.byId.get(id);
     if (row && (row.workspaceRevision ?? 0) > (workspaceRevision ?? 0)) return;
+    if (archived && !row?.archived) {
+      // Archiving on any device clears the results and hides the question. An earlier poll can still list them.
+      this.#listed = this.#listed.filter(([chat]) => chat !== id);
+      if (this.#marks.get(id) === 'question') this.#marks.delete(id);
+      this.#confirmedAt = performance.now();
+    }
     const summary = { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision };
     if (!row) this.rows = [summary, ...this.rows].sort((a, b) => b.createdAt - a.createdAt);
     else if ((Object.keys(summary) as (keyof ConversationSummary)[]).some(key => summary[key] !== row[key])) {
@@ -498,12 +504,6 @@ export class ChatWorkspace {
         this.drafts.set(id, { ...draft, settings: { model, thinkingLevel: patch.model ? result.thinkingLevel : thinkingLevel, offline } });
       }
       if (patch.location !== undefined) this.runtime.rememberProject(result.project, result.location);
-      if (patch.archived) {
-        // The server has dropped its results, and it no longer waits for an answer.
-        this.#listed = this.#listed.filter(([chat]) => chat !== id);
-        if (this.#marks.get(id) === 'question') this.#marks.delete(id);
-        this.#confirmedAt = performance.now();
-      }
       // Even if the chat already had these values here, an open search refreshes and a poll under way is out of date.
       this.rows = this.rows.map(row => row.id === id ? { ...row } : row);
       if (owner === this.active && id === owner.id && patch.archived !== undefined) {

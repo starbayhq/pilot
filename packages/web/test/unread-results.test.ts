@@ -128,6 +128,11 @@ it('takes the marks off a chat that was archived, also while an earlier poll is 
   expect(await saved).toBe(true);
   expect(poll('7.0', early)).toBe(false);
   expect(marks()).toEqual([undefined, 'new']);
+  // The other chat was archived on another device. Its stream reports the change before the next poll.
+  const before = performance.now();
+  workspace.remember({ ...workspace.byId.get('2')!, archived: true });
+  expect(marks()).toEqual([undefined, undefined]);
+  expect(poll('7.0', before)).toBe(false);
 });
 
 it('reports a result again that the server refused to take as read', async () => {
