@@ -377,9 +377,13 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       const replaced = old && old.id !== next?.id;
       const removal = replaced && oauth.remove(name);
       if (next) void refresh(next);
-      // A queued add with the same command must not reuse a home that is still being deleted.
-      await Promise.all([retiring, removal]);
-      if (replaced) await removeDiscourse(data, old.server, next?.server);
+      try {
+        await removal;
+        if (replaced) await removeDiscourse(data, old.server, next?.server);
+      } finally {
+        // Even if revocation failed, a queued add must not reuse a home that is still being deleted.
+        await retiring;
+      }
       if (next) return view(next, programs.unconfined);
     });
     changes = write.then(() => {}, () => {});
