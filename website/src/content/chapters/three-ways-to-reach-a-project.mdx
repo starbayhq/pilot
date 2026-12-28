@@ -147,7 +147,7 @@ The operator describes an SSH destination in `[extensions.development_workspace]
 
 </Aside>
 
-On a fresh installation, the owner opens **Settings → Workspace** with every location off. A missing `workspace-settings.json` leaves all locations off even if `durable.sqlite` already exists. Select where Pilot may work. With more than one location selected, choose **Default for new chats**. When you click **Save changes**, Pilot checks each newly enabled location before writing the choices to `workspace-settings.json` on the server. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
+Open **Settings → Workspace**. Without `workspace-settings.json`, all locations start off, even with an existing chat database. Select locations. If you select more than one, choose **Default for new chats**. Choose **Save changes**. In passkey mode, confirm with your passkey when enabling **This machine**. Pilot checks each new location before saving. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 The same panel has a separate **Start new chats in YOLO mode** checkbox. It starts off. Enabling it gives each new chat with workspace access a grant for its own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 

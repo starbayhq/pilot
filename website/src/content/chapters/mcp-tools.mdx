@@ -48,7 +48,7 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
 
 In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. A `claude mcp add` or `codex mcp add` line works too. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
-A command runs on Pilot’s machine. Check the publisher and use an exact package version. Check references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" />
+Pilot runs the command on its machine to list tools, before any chat uses them. Check the publisher and pin the version. Check references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Fill in any missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep a server in chats without web access. You choose those settings yourself. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
@@ -60,7 +60,7 @@ In passkey mode, confirm additions and sign-ins, including **Finish**. Confirm a
 
 Use the service’s Streamable HTTP address, often ending in `/mcp`. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
-Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Follow the sign-in link in the same browser within ten minutes. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
+Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
 <Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
   <ForumScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
@@ -100,15 +100,15 @@ Pilot normally gives the model a server’s whole tool list. If a server has mor
 
 Some servers also list documents or other *resources*. Pilot can read one without asking if its address or a matching address pattern appeared on the list for this chat’s current connection. After reconnecting, Pilot needs to list them again. <Source file="packages/server/src/mcp-connections.ts" />
 
-A long call can report progress. Open the activity row to see the latest update. Each update gives the server more time, within a limit. The tool’s result replaces the progress report. <Source file="packages/core/src/view.ts" /> <Source file="tests/mcp.test.ts" />
+Open the activity row for progress during a long call. The result replaces the last update. <Source file="packages/core/src/view.ts" /> <Source file="tests/mcp.test.ts" />
 
 ## When the service is unavailable
 
-If the chat says your forum needs a new sign-in, choose **Open MCP servers** above the message box. Expand the forum and choose **Sign in**. Pilot keeps your choice about private messages. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+For a sign-in alert, choose **Open MCP servers** above the message box. Expand the forum and choose **Sign in**. Pilot remembers your private message choice. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 **Not reachable** means Pilot keeps trying. You may still see the last tool list. For **Access refused**, check the key and permissions. For **Could not start**, expand the server to see why. After a fix, choose **Read again**. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" />
 
-A reply can go missing after the forum has published a post. Check the topic before asking Pilot to try again. Pilot doesn’t automatically repeat an interrupted write. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="tests/recovery.test.ts" />
+If a post gets no confirmation, check the topic before trying again. Pilot doesn’t automatically repeat an interrupted write. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="tests/recovery.test.ts" />
 
 ## Connect a server and grant its tools to Pilot
 

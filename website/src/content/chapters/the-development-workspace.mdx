@@ -167,7 +167,7 @@ Bash can download dependencies from registries the account can reach. Installed 
 
 <Callout type="key" title="The account sets the boundary">
 
-The selected folder tells Bash where to start. On This machine, an approved command runs with the Pilot service user’s access to its files, including the chat database, the saved model login, API keys and tokens. Enable This machine in **Settings → Workspace**. On SSH machine, use a separate login and keep those files outside that login’s permissions. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Bash starts in the selected folder. Enable **This machine** in **Settings → Workspace** and confirm with your passkey in passkey mode. Approved commands can read the service user’s files, including chats and keys. For **SSH machine**, use a separate login without that access. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 </Callout>
 

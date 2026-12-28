@@ -222,7 +222,7 @@ Canonical here means the Linux path already has its normalized spelling, with no
 
 The loader trims extension names and rejects duplicates. Use the exact name, such as `pilot.bash`, in every list. An unknown name stops startup, and a name cannot be both added and disabled. <Source file="packages/server/src/config.ts" />
 
-A disabled custom module must have a registered path. A disabled `mcp.<server>` name needs `[mcp]` and a valid name. Disabling alone loads no tools. Module keys must be unique after trimming. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
+Even a disabled module needs a registered path. Disabled `mcp.<server>` entries need `[mcp]` and valid names. Module keys must be unique after trimming. A chat with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) goes without a custom module that supplies tools or prompt sections, unless the module exports `offline: true`. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/extensions.ts" />
 
 `[extensions.modules]` cannot replace a built-in, even a disabled one. The exception is `eclipse`. A path for it replaces the bundled path. To use that file, select `"eclipse"` in `add` or in your strict `enabled` list. A path alone leaves Notes off. To switch to the bundled module, remove the path, keep `"eclipse"` in any strict allowlist and restart Pilot. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/test/extension-config.test.ts" />
 
@@ -230,7 +230,7 @@ The production bundle reads the TOML file before calling `start()`. When `add` o
 
 By default, `pilot.mcp` lets signed-in users add <Term id="mcp">MCP</Term> servers in Settings, including programs that run as Pilot’s system user. Disable it or omit it from a strict allowlist to hide the tab and ignore those entries. Servers selected from your own file still work. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-With `[mcp]` present, Pilot reserves `mcp.` names for entries in the file’s `mcpServers` object. Keep the file outside `storage.data_dir`. Settings has its own `mcp.json` there. Selecting a server with the same name as a saved Settings entry stops startup when both are active. So does a missing selected entry or an unset `${VAR}` in its `url`, `headers`, `args` or `env`. A missing variable in a saved Settings entry affects only that server. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+`[mcp]` reserves `mcp.` names for entries in your file’s `mcpServers` object. Keep it outside `storage.data_dir`, where Settings keeps its own `mcp.json`. A selected entry that’s missing, duplicates a Settings name or lacks a variable in `url`, `headers`, `args` or `env` stops startup. In Settings a missing variable affects only that server. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Pilot normally offers [catalog search](/handbook/mcp-tools/#when-the-model-searches-the-catalog) above 64 tools or from 24 KiB of definitions per server. Set `"exposure": "direct"` to offer them all immediately. By default, Pilot asks before each tool the server doesn’t declare read-only. Setting `"approval": "never"` skips that check for new calls. <Source file="packages/server/src/mcp.ts" />
 
@@ -259,6 +259,7 @@ A configured API-key model requires its key at startup. Put the model ID in TOML
 | `PILOT_TELEGRAM_BOT_TOKEN` | Telegram client. BotFather token required for `dm_user_id` or `routine_channel`. A bot you connect in Settings doesn’t use it. |
 | `PILOT_PASSKEY_RECOVERY` | Startup. Exactly `1` requests recovery mode. It requires passkey authentication and an already enrolled passkey. |
 | `PI_OAUTH_CALLBACK_HOST` | ChatGPT login. A nonempty value other than `127.0.0.1` blocks login. |
+| `CACHE_DIRECTORY` | MCP programs. When set, Pilot keeps `mcp-home/` here. <Source file="packages/server/src/mcp-confine.ts" /> |
 | `NODE_COMPILE_CACHE` | Node. Supplies an operator-managed compile cache directory. A nonempty value skips Pilot’s automatic cache setup. |
 | `NODE_DISABLE_COMPILE_CACHE` | Any value, including an empty string, skips Pilot’s automatic setup. The Linux deployment guide uses `1` to disable Node’s cache for the systemd service. |
 | `SystemRoot` | Windows diagnostics. Locates Windows executables and supplies `SystemRoot` and `WINDIR` to diagnostic commands. |
