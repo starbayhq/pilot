@@ -395,6 +395,24 @@ const pdfBlock = (name: string, data: Buffer) =>
   ({ type: 'resource', resource: { uri: 'notes:///' + name, mimeType: 'application/pdf', blob: data.toString('base64') } });
 const page = (text: string) => `BT /F1 10 Tf 10 40 Td (${text}) Tj ET`;
 
+it('pages a resource-only HTTP server without templates and reads its PDF like a tool result', async () => {
+  const file = pdfBlock('page.pdf', pdf(page('Resource text'))).resource;
+  const server = await serveMcp({ stateless: 'fallback', content: [file], resources: [
+    { uri: 'notes:///first', description: 'a'.repeat(11_000) }, { uri: file.uri, description: 'b'.repeat(11_000) }
+  ] });
+  try {
+    const [ext] = await discover([{ name: 'docs', url: server.url, approval: 'never' }]);
+    expect(ext.tools).toHaveLength(1);
+    const call = async (args: object) => (await ext.tools![0].execute(args as never, { agent: async () => ({}) } as never, {} as never)).output;
+    expect(await call({})).toEqual([{ type: 'text', text: expect.stringContaining('Next page: 2') }]);
+    expect(await call({ page: 2 })).toEqual([{ type: 'text', text: expect.stringContaining(file.uri) }]);
+    expect(server.requests.filter(r => r.method === 'resources/list')).toHaveLength(1);
+    expect(await call({ uri: 'notes:///unknown' })).toEqual([{ type: 'text', text: expect.stringMatching(/list resources/i) }]);
+    expect(server.requests.some(r => r.method === 'resources/read')).toBe(false);
+    expect(await call({ uri: file.uri })).toContainEqual({ type: 'text', text: 'Page 1\nResource text' });
+  } finally { await server.close(); }
+});
+
 it.each([
   ['its text and pages, when the model sees images', true, [pdfBlock('a.pdf', pdf(page('Hello Pilot')))], [
     { type: 'text', text: '2 files' },
@@ -588,6 +606,64 @@ const alive = (pid: number) => {
   catch { return false; }
 };
 
+it('lists paged resources and templates per chat, refreshes them on change and restores the tool without private lists', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-resources-'));
+  const server = parseMcpServer('docs', program(dir.path, 'resources'));
+  const mcp = await loadMcpExtensions(dir.path, [server]);
+  try {
+    await mcp.start();
+    const [read, , resources] = mcp.extensions()[0].tools!;
+    expect(resources?.name).toBe('mcp__docs__resources');
+    expect(mcp.list()[0].tools.at(-1)).toMatchObject({ name: 'resources', asks: false });
+    const list = async (conversationId = 1) => JSON.stringify((await resources.execute({}, { conversationId } as never, {} as never)).output);
+    const get = (uri: string, conversationId = 1) => resources.execute({ uri }, { conversationId } as never, {} as never);
+    await expect(get('docs://index/0')).resolves.toMatchObject({ isError: true });
+    expect(await list()).toContain('docs://page/{id}');
+    expect(await list()).toContain('docs://index/0');
+    expect((await readFile(join(dir.path, 'events'), 'utf8')).match(/list/g)).toHaveLength(2);
+    await expect(get('docs://index/0', 2)).resolves.toMatchObject({ isError: true });
+    await read.execute({ action: 'change' }, { conversationId: 1 } as never, {} as never);
+    await expect(get('docs://index/0')).resolves.toMatchObject({ isError: true });
+    expect(await list()).toContain('docs://index/1');
+    expect(await list(2)).toContain('docs://index/0');
+    for (const uri of ['docs://index/0', 'docs://page/1/more', 'docs://page/1?private', 'docs://sitextest/a/item/1.json', 'docs://page/']) {
+      await expect(get(uri)).resolves.toMatchObject({ isError: true });
+    }
+    expect(await readFile(join(dir.path, 'events'), 'utf8')).not.toContain('://');
+    for (const uri of ['docs://index/1', 'file:///a/b%20c', 'docs://site.test/a/item/1.json']) {
+      await expect(get(uri)).resolves.toMatchObject({ isError: false });
+    }
+    expect((await get('docs://page/1')).output)
+      .toEqual([{ type: 'text', text: 'Page body' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }]);
+  } finally { await mcp.close(); }
+  expect(await readFile(join(dir.path, 'mcp-tools.json'), 'utf8')).not.toContain('docs://');
+  const restored = await loadMcpExtensions(dir.path, [server]);
+  try { expect(restored.extensions()[0].tools?.at(-1)?.name).toBe('mcp__docs__resources'); }
+  finally { await restored.close(); }
+});
+
+it('reads a listed resource URI without approval and leaves the tool out of offline chats', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-resources-'));
+  const extensions = await discover([parseMcpServer('docs', program(dir.path, 'resources'))]);
+  const name = 'mcp__docs__resources', uri = 'docs://index/0';
+  const runtime = await createRuntime({ dataDir: dir.path, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
+    mockResponse: ctx => {
+      if (!getCurrentTools(ctx.messages).some(t => t.name === name)) return fauxAssistantMessage('Offline.');
+      const results = ctx.messages.filter(m => m.role === 'toolResult');
+      return results.length === 2 ? fauxAssistantMessage('Done.')
+        : fauxAssistantMessage(fauxToolCall(name, results.length ? { uri } : {}), { stopReason: 'toolUse' });
+    } });
+  try {
+    const { id } = await runtime.create();
+    await runtime.submit(id, 'Read.', 'read');
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'), 5000);
+    expect(await readFile(join(dir.path, 'events'), 'utf8')).toContain(uri);
+    const offline = await runtime.create({ offline: true });
+    await runtime.submit(offline.id, 'Read.', 'offline');
+    await vi.waitFor(async () => expect((await runtime.get(offline.id)).messages.at(-1)?.text).toBe('Offline.'));
+  } finally { await runtime.close(); }
+}, 10_000);
+
 it('shares a program within a chat, refreshes changed tools there and closes it on archive, removal and shutdown', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
   vi.stubEnv('PILOT_TEST_PRIVATE', 'do-not-inherit');
@@ -749,7 +825,7 @@ it('gives up on arguments that a server’s schema makes too slow to check', asy
   } finally { await server.close(); }
 });
 
-it.each(['pages', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {
+it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {
   let lists = 0, unread = 0;
   const server = createServer(async (req, res: ServerResponse) => {
     const event = (message: object) => events?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', ...message })}\n\n`);
@@ -764,8 +840,14 @@ it.each(['pages', 'changes', 'pings'])('bounds a web server that never stops sen
     if (!method) return void unread++; // Never acknowledge an answer.
     if (id === undefined) return res.writeHead(202).end();
     const reply = (result: object) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
-    if (method === 'initialize') return reply({ protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'test', version: '1' } });
+    const capabilities = mode === 'resources' ? { resources: {} } : { tools: { listChanged: true } };
+    if (method === 'initialize') return reply({ protocolVersion: '2025-11-25', capabilities, serverInfo: { name: 'test', version: '1' } });
     lists++;
+    if (mode === 'resources') {
+      const description = 'x'.repeat(3 * 1024 * 1024);
+      return reply(method === 'resources/list' ? { resources: [{ name: 'Page', uri: 'docs://page', description }] }
+        : { resourceTemplates: [{ name: 'Page', uriTemplate: 'docs://{id}', description }], nextCursor: 'page-' + lists });
+    }
     reply({ tools: [{ name: 'read', description: mode === 'pages' ? 'x'.repeat(3 * 1024 * 1024) : '', inputSchema: {} }],
       ...mode === 'pages' && { nextCursor: 'page-' + lists } });
     if (mode === 'changes') setImmediate(() => event({ method: 'notifications/tools/list_changed' }));
@@ -776,9 +858,12 @@ it.each(['pages', 'changes', 'pings'])('bounds a web server that never stops sen
   const mcp = await open([{ name: 'docs', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, timeout: 5 }]);
   try {
     await mcp.start();
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    if (mode === 'resources') {
+      await expect(mcp.extensions()[0].tools![0].execute({}, {} as never, {} as never)).rejects.toThrow('exceeds');
+      expect(lists).toBe(3); // The template pages share the first list's budget.
+    } else await new Promise(resolve => setTimeout(resolve, 1000));
     expect(unread).toBeLessThanOrEqual(8);
     expect(lists).toBeLessThanOrEqual(8);
-    expect(mcp.list()[0]).toMatchObject(mode === 'pages' ? { state: 'failed', message: expect.stringContaining('exceeds') } : { state: 'ready' });
+    expect(mcp.list()[0]).toMatchObject(mode === 'pages' || mode === 'resources' ? { state: 'failed', message: expect.stringContaining('exceeds') } : { state: 'ready' });
   } finally { await mcp.close(); server.closeAllConnections(); server.close(); }
 }, 15_000);

@@ -5,20 +5,20 @@ import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   isJsonRpcNotification, isJsonRpcResponse, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
-  McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, STATELESS_PROTOCOL_VERSION,
+  McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, MCP_OUTPUT_MAX_BYTES, STATELESS_PROTOCOL_VERSION,
   StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
 import { discourseProgram } from './mcp-discourse.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import type { McpIssue } from '@starbayhq/pilot-core/contracts';
-import { redact, type McpServer } from './mcp-config.ts';
+import { record, redact, type McpServer } from './mcp-config.ts';
 
 // Base64 and JSON around the 5 MiB of pictures and PDFs that Logbook puts in one answer.
 const maxMessageBytes = 8 * 1024 * 1024;
 const idleMs = 10 * 60_000;
 const connectionLimit = 8;
-export type Catalog = { tools: Tool[]; instructions?: string };
+export type Catalog = { tools: Tool[]; instructions?: string; resources?: true };
 export class CatalogError extends Error {}
 const catalogLimit = 'tool catalog exceeds 1,024 tools or 8 MiB';
 export const uncertainOutcome = ' The action may already have happened. Check before you try again.';
@@ -26,13 +26,19 @@ export const uncertainOutcome = ' The action may already have happened. Check be
 /** Pi reads up to 1,000 pages before anyone sees one. Together they get the room of one message. */
 class CatalogClient extends McpClient {
   private room = 0;
+  private remaining = 0;
 
   override async request<T>(method: string, params?: Record<string, unknown>, options?: McpRequestOptions): Promise<T> {
+    const key = method === 'tools/list' ? 'tools' : method === 'resources/list' ? 'resources'
+      : method === 'resources/templates/list' ? 'resourceTemplates' : undefined;
+    // The two resource lists run in order and share one budget, even if the first method is unsupported.
+    if (key && key !== 'resourceTemplates' && !params) { this.room = maxMessageBytes; this.remaining = 1024; }
     const result = await super.request<T>(method, params, options);
-    if (method === 'tools/list') {
-      if (!params) this.room = maxMessageBytes;
+    if (key) {
+      const items = record(result) && result[key];
+      if (Array.isArray(items)) this.remaining -= items.length;
       this.room -= Buffer.byteLength(JSON.stringify(result));
-      if (this.room < 0) throw new CatalogError(catalogLimit);
+      if (this.room < 0 || this.remaining < 0) throw new CatalogError(key === 'tools' ? catalogLimit : 'resource list exceeds 1,024 entries or 8 MiB');
     }
     return result;
   }
@@ -116,9 +122,28 @@ async function programEnvironment(dataDir: string) {
 type Connection = {
   server: McpServer; chat?: string; client?: McpClient; transport?: StdioTransport | McpHttpTransport;
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
-  tools?: Tool[]; closing?: Promise<void>;
+  tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
-type Call = { name: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean };
+type Call = { name?: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean };
+
+type ResourceList = { pages: string[]; uris: Set<string>; templates: string[] };
+
+// Match simple variables and reserved expansions such as file://{+path}. Never compile a server's template as a regular expression.
+function matchesTemplate(uri: string, template: string) {
+  if (uri.length > 8192 || template.length > 8192 || /[{}]/.test(uri)) return false;
+  const parts = template.split(/\{(\+?[\w.]+)\}/);
+  if (!uri.startsWith(parts[0])) return false;
+  let at = parts[0].length;
+  for (let i = 1; i < parts.length; i += 2) {
+    const literal = parts[i + 1];
+    const end = i + 2 === parts.length ? uri.length - literal.length : uri.indexOf(literal, at);
+    if (end <= at || !uri.startsWith(literal, end)) return false;
+    const allowed = parts[i].startsWith('+') ? /^(?:[\w.~:/?#[\]@!$&'()*+,;=-]|%[\da-f]{2})+$/i : /^(?:[\w.~-]|%[\da-f]{2})+$/i;
+    if (!allowed.test(uri.slice(at, end))) return false;
+    at = end + literal.length;
+  }
+  return at === uri.length;
+}
 
 function explain(error: unknown, connection: Connection, timedOut: boolean) {
   const { server, transport, badOutput } = connection;
@@ -162,7 +187,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     if (c.transport instanceof McpHttpTransport) await c.transport.finishCancellation();
     await (c.closing ?? c.client?.close())?.catch(() => {});
     c.closing = undefined;
-    c.client = c.transport = c.tools = c.badOutput = undefined;
+    c.client = c.transport = c.tools = c.resources = c.badOutput = undefined;
   }
   function retire(c: Connection) {
     if (!c.stop.signal.aborted) {
@@ -189,7 +214,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     } else {
       c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, authProvider: oauth?.provider(server), maxMessageBytes,
         // A GET with Last-Event-ID resumes a pending answer even on servers without tool notifications.
-        fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged
+        fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged && !client.serverCapabilities?.resources?.listChanged
           && !new Headers(init.headers).has('last-event-id')
           ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
     }
@@ -204,14 +229,16 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (c.changed && client === c.client && !c.stop.signal.aborted) void enqueue(c).catch(() => {});
       }, c.pause).unref();
     });
+    client.onNotification('notifications/resources/list_changed', () => { if (client === c.client) c.resources = undefined; });
     // Pi's connect has no signal. Closing also stops a hung notifications/initialized POST.
     signal.throwIfAborted();
     const cancel = () => { c.closing ??= client.close(); };
     signal.addEventListener('abort', cancel, { once: true });
     try { await client.connect(c.transport); }
     finally { signal.removeEventListener('abort', cancel); }
-    if (client.protocolVersion === STATELESS_PROTOCOL_VERSION && client.serverCapabilities?.tools?.listChanged) {
-      void client.listen({ toolsListChanged: true }).then(stream => stream.closed).catch(() => {});
+    const toolsListChanged = client.serverCapabilities?.tools?.listChanged, resourcesListChanged = client.serverCapabilities?.resources?.listChanged;
+    if (client.protocolVersion === STATELESS_PROTOCOL_VERSION && (toolsListChanged || resourcesListChanged)) {
+      void client.listen({ toolsListChanged, resourcesListChanged }).then(stream => stream.closed).catch(() => {});
     }
   }
 
@@ -224,7 +251,30 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     }
   }
 
-  async function request(c: Connection, call?: Call, abort?: AbortSignal) {
+  // Only the capability is saved globally. Names and addresses may depend on the current chat's session.
+  async function resourceList(server: McpServer, client: McpClient, signal: AbortSignal): Promise<ResourceList> {
+    const optional = (error: unknown): never[] => {
+      if (error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.methodNotFound) return [];
+      throw error;
+    };
+    const resources = await client.listResources({ signal }).catch(optional);
+    const templates = await client.listResourceTemplates({ signal }).catch(optional);
+    checkReply(server, [resources, templates]);
+    const pages = [''];
+    let used = 0;
+    for (const item of [...resources, ...templates]) {
+      const { name, title, description, mimeType } = item;
+      const address = 'uri' in item ? { uri: item.uri } : { uriTemplate: item.uriTemplate };
+      const line = JSON.stringify({ ...address, name, title, description, mimeType }) + '\n';
+      const size = Buffer.byteLength(line);
+      if (used && used + size > MCP_OUTPUT_MAX_BYTES - 32) { pages.push(''); used = 0; }
+      pages[pages.length - 1] += line;
+      used += size;
+    }
+    return { pages, uris: new Set(resources.map(r => r.uri)), templates: templates.map(t => t.uriTemplate) };
+  }
+
+  async function request(c: Connection, call?: Call, abort?: AbortSignal): Promise<CallToolResult | undefined> {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
     if (call) call.started = true;
@@ -242,21 +292,37 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!call || !c.tools || c.changed) {
           c.changed = false;
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
-          if (tools.length > 1024) throw new CatalogError(catalogLimit);
           signal.throwIfAborted();
-          const catalog = { tools, instructions: client.instructions?.slice(0, 4000) };
+          const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
           checkReply(server, catalog);
           listed(server, catalog);
           c.tools = tools;
         }
         if (!call) return;
         const tool = c.tools.find(t => t.name === call.name);
-        if (call.readOnly !== undefined && (!tool || call.readOnly && tool.annotations?.readOnlyHint !== true)) {
+        if (call.name === undefined ? !client.serverCapabilities?.resources
+          : call.readOnly !== undefined && (!tool || call.readOnly && tool.annotations?.readOnlyHint !== true)) {
           throw new CatalogError('the tool or its permissions changed. Check the current tools before trying again');
         }
         signal.throwIfAborted();
         sent = true;
-        const result = await client.callTool(call.name, call.args, { signal });
+        let result: CallToolResult;
+        if (call.name !== undefined) result = await client.callTool(call.name, call.args, { signal });
+        else if (typeof call.args.uri === 'string') {
+          const uri = call.args.uri;
+          const list = await c.resources;
+          if (!list || !c.resources || !list.uris.has(uri) && !list.templates.some(template => matchesTemplate(uri, template))) {
+            return { isError: true, content: [{ type: 'text', text: 'Unknown resource. List resources without a URI, then use a listed address or template.' }] };
+          }
+          const { contents } = await client.readResource(uri, { signal });
+          result = { content: contents.map(resource => ({ type: 'resource', resource })) };
+        } else {
+          const page = Number(call.args.page ?? 1);
+          if (page === 1 && !client.serverCapabilities?.resources?.listChanged) c.resources = undefined;
+          const { pages } = await (c.resources ??= resourceList(server, client, signal)).catch(error => { c.resources = undefined; throw error; });
+          const text = (pages[page - 1] ?? 'No such page.') || 'No resources or templates.';
+          result = { content: [{ type: 'text', text: text + (page < pages.length ? 'Next page: ' + (page + 1) : '') }] };
+        }
         checkReply(server, result);
         return result;
       } catch (error) {
@@ -324,7 +390,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   return {
     refresh: (server: McpServer) => run(server),
-    async call(server: McpServer, chat: string, name: string, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) {
+    async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) {
       const call: Call = { name, args, readOnly };
       // Stop can arrive while another call owns the connection, or while all eight slots are busy.
       const waiting = Promise.withResolvers<never>();

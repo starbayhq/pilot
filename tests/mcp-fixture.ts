@@ -40,17 +40,19 @@ interface Request {
   params?: Partial<ToolCall> & {
     _meta?: Record<string, unknown>;
     cursor?: string;
+    uri?: string;
     requestId?: number | string;
   };
 }
 
-export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, callError, annotations = { readOnlyHint: true }, schema = { type: 'string' } }: {
+export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, resources, callError, annotations = { readOnlyHint: true }, schema = { type: 'string' } }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
   responseDelay?: (method: string) => number;
   description?: string;
   content?: object[];
+  resources?: object[];
   callError?: number | 'input_required';
   annotations?: object;
   schema?: object;
@@ -110,7 +112,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
       const topic = call?.arguments?.topic;
       const param = topic && /[^ -~]/.test(topic) ? `=?base64?${Buffer.from(topic).toString('base64')}?=` : topic;
       if (req.headers['mcp-protocol-version'] !== revision || req.headers['mcp-method'] !== body.method
-          || req.headers['mcp-name'] !== call?.name || req.headers['mcp-param-topic'] !== param || session !== undefined
+          || req.headers['mcp-name'] !== (call?.name ?? body.params?.uri) || req.headers['mcp-param-topic'] !== param || session !== undefined
           || meta?.['io.modelcontextprotocol/protocolVersion'] !== revision
           || (meta['io.modelcontextprotocol/clientInfo'] as { name?: string } | undefined)?.name !== 'starbay-pilot') {
         return reply({ error: { code: -32600, message: 'Incorrect stateless request headers or metadata' } }, { status: 400 });
@@ -128,13 +130,15 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
         } }, { sessionId: `fixture-${nextSession++}` });
       case 'server/discover':
         if (req.url === '/legacy') return reply({ result: { supportedVersions: ['2025-11-25'], capabilities: { tools: {} } } });
-        return stateless ? reply({ result: { supportedVersions: [revision], capabilities: { tools: {} }, instructions } })
+        return stateless ? reply({ result: { supportedVersions: [revision], capabilities: resources ? { resources: {} } : { tools: {} }, instructions } })
           : reply({ error: { code: -32601, message: 'Method not found' } });
       case 'notifications/initialized':
         return res.writeHead(202).end();
       case 'notifications/cancelled':
         cancelledRequestIds.push(body.params?.requestId);
         return res.writeHead(202).end();
+      case 'resources/list': return reply({ result: { resources } });
+      case 'resources/read': return reply({ result: { contents: content } });
       case 'tools/list': {
         const cursor = body.params?.cursor;
         if (cursor === undefined) return reply({ result: { tools: [], nextCursor: 'second-page' } });

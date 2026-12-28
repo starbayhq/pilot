@@ -7,7 +7,7 @@ import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import { hook, section, ToolTask } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
-  createMcpToolName, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult
+  createMcpToolName, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
 import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
@@ -68,7 +68,13 @@ function instructionSections(server: McpServer, instructions = '') {
     () => `The MCP server ${mcpExtensionPrefix}${server.name} describes its tools like this:\n${text}`, { tag: !/[A-Z]/.test(server.name) })];
 }
 
-function extension(server: McpServer, id: string, { tools: catalog, instructions }: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
+const resources: Tool = {
+  name: 'resources', description: 'List resources and templates, or read a listed URI.', annotations: { readOnlyHint: true },
+  inputSchema: { type: 'object', properties: { uri: { type: 'string', minLength: 1 }, page: { type: 'integer', minimum: 1 } }, additionalProperties: false }
+};
+const offered = (catalog: Catalog) => catalog.resources ? [...catalog.tools, resources] : catalog.tools;
+
+function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
@@ -76,9 +82,11 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
   const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
-  let tools = catalog.map(({ name: remoteName, description, inputSchema, annotations }): GuardedTool => {
+  let tools = offered(catalog).map((tool): GuardedTool => {
+    const { name: remoteName, description, inputSchema, annotations } = tool;
+    const resource = tool === resources;
     const input = normalizeMcpInputSchema(inputSchema);
-    if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
+    if (!remoteName || !resource && remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
       throw new CatalogError('invalid or duplicate tool definition');
     }
     remoteNames.add(remoteName);
@@ -86,18 +94,19 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Hash lossy names and ambiguous separators regardless of present peers. A restart may
     // change the catalog, so assigning the plain name to the first tool seen is unsafe.
-    const toolName = createMcpToolName(server.name, remoteName, candidate =>
+    const namespace = !resource && remoteName === resources.name ? server.name + '#' : server.name;
+    const toolName = createMcpToolName(namespace, remoteName, candidate =>
       candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
     );
     if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
-      approval: { scope, onlyOnChange: readOnly || server.approval === 'never' },
+      approval: { scope: resource ? scope + ':resources' : scope, onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
-        const result = await call(server, String(api.conversationId), remoteName, args as Record<string, unknown>, readOnly, ctx.abortSignal);
+        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, readOnly, ctx.abortSignal);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await toMcpModelContent(server.name, rest);
@@ -114,7 +123,7 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
       }
     };
   });
-  const sections = tools.length && instructionSections(server, instructions) || [];
+  const sections = tools.length && instructionSections(server, catalog.instructions) || [];
   if (allowSearch && server.exposure !== 'direct') {
     const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
     if (tools.length > 64 || Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
@@ -156,7 +165,7 @@ function view({ server, entry, state, message, catalog }: Managed): McpServerVie
     name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
     target: redact(server, target), state, message, approval: server.approval, offline: server.offline,
     ...(secrets.length && { secrets }),
-    tools: (catalog?.tools ?? []).map(({ name, title, description, annotations }) => ({
+    tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
       name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
       asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
     }))

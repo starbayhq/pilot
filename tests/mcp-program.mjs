@@ -10,12 +10,13 @@ if (mode === 'exit') {
   process.exit(1);
 }
 let count = 0, extra = mode === 'large' ? 300 : 0;
+const resources = mode === 'resources';
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, id, params } = JSON.parse(line);
   if (id === undefined || mode === 'slow') continue;
   const reply = result => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
   if (method === 'initialize') reply({
-    protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: true } },
+    protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: true }, ...resources && { resources: { listChanged: true } } },
     serverInfo: { name: 'test', version: '1' }, instructions: 'Test program.'
   });
   if (method === 'tools/list') reply({ tools: Array.from({ length: 2 + extra }, (_, index) => ({
@@ -23,11 +24,25 @@ for await (const line of createInterface({ input: process.stdin })) {
     annotations: { readOnlyHint: index !== 1 },
     inputSchema: { type: 'object', properties: { action: { type: 'string' } } }
   })) });
+  if (method === 'resources/list') {
+    record('list');
+    reply(params?.cursor ? { resources: [{ name: 'Index', uri: 'docs://index/' + count }] }
+      : { resources: [], nextCursor: 'more' });
+  }
+  if (method === 'resources/templates/list') reply({ resourceTemplates: [
+    { name: 'Page', uriTemplate: 'docs://page/{id}' }, { name: 'File', uriTemplate: 'file://{+path}' },
+    { name: 'Entry', uriTemplate: 'docs://site.test/{section}/item/{id}.json' }
+  ] });
+  if (method === 'resources/read') {
+    record(params.uri);
+    reply({ contents: [{ uri: params.uri, text: 'Page body' }, { uri: params.uri, mimeType: 'image/png', blob: 'YWJj' }] });
+  }
   if (method !== 'tools/call') continue;
   const action = params.arguments.action;
   record(action);
   if (action === 'die') { console.error('Lost connection.'); process.exit(2); }
   if (action === 'hold') continue;
+  if (action === 'change') console.log(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' }));
   if (action === 'add') {
     extra++;
     console.log(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }));
