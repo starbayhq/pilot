@@ -1,7 +1,9 @@
 import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 
 /** One entry of the usual `mcpServers` form. */
-export type McpEntry = { command: string; args: string[]; env?: Record<string, string> } | { url: string; headers?: Record<string, string> };
+export type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
+  { command: string; args: string[]; env?: Record<string, string>; cwd?: string } | { url: string; headers?: Record<string, string> }
+);
 /** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
 export interface McpField {
   list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string;
@@ -88,7 +90,14 @@ function suggest(entry: McpEntry) {
   return slug(path.at(-1)?.replace(/\.\w+$/, '')) || slug(path.at(-2));
 }
 
-function draft(entry: McpEntry, name = ''): McpDraft {
+function draft(entry: McpEntry, name = '', settings?: unknown): McpDraft {
+  // The owner sets approval and access in offline chats separately, never through pasted JSON.
+  if (record(settings)) {
+    if (settings.enabled === false) entry.enabled = false;
+    if (typeof settings.timeout === 'number') entry.timeout = settings.timeout;
+    if (settings.protocol === '2026-07-28') entry.protocol = settings.protocol;
+    if ('command' in entry && typeof settings.cwd === 'string') entry.cwd = settings.cwd;
+  }
   const fields: McpField[] = [];
   const add = (list: McpField['list'], key: string | number, label: string, text: string, always = true) => {
     const hits = [...text.matchAll(placeholder)];
@@ -132,11 +141,11 @@ export function readMcpInput(input: string): McpDraft[] | string {
   catch { return 'This JSON is not complete. Copy it again with all its brackets and quotes.'; }
   if (!record(json)) return 'Paste a web address, a command or JSON.';
   const one = entryOf(json);
-  if (one) return [draft(one)];
+  if (one) return [draft(one, '', json)];
   const servers = [json.mcpServers, json.servers, record(json.mcp) && json.mcp.servers, json].find(record)!;
   const drafts = Object.entries(servers).flatMap(([name, value]) => {
     const entry = entryOf(value);
-    return entry ? [draft(entry, name)] : [];
+    return entry ? [draft(entry, name, value)] : [];
   });
   return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
 }

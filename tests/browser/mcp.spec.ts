@@ -117,6 +117,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   const paste = settings.getByLabel('Web address, command or JSON');
   await expect(paste).toBeFocused();
   await expect(add).toBeDisabled();
+  await paste.fill(JSON.stringify({ command: 'node', args: ['index.js'], cwd: '/srv/notes', enabled: false }));
+  await expect(settings.getByText('This server will stay turned off.')).toBeVisible();
+  await expect(settings.getByRole('group', { name: 'Program' })).toContainText('read and change files in "/srv/notes"');
   await paste.fill('{"mcpServers":');
   await expect(settings.getByText('This JSON is not complete.')).toBeVisible();
   await paste.fill('https://mcp.example.com/mcp?key=${OPENAI_API_KEY}');

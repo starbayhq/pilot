@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
   import { commandLine, finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
@@ -65,6 +66,8 @@
         {const program = $derived('command' in draft.entry)}
         <fieldset class="understood">
           <legend>{program ? 'Program' : 'Web server'}</legend>
+          {#if draft.entry.enabled === false}<p>This server will stay turned off.</p>{/if}
+          {#if 'command' in draft.entry && draft.entry.cwd}<p>This program can read and change files in <code>{visibleArguments(JSON.stringify(draft.entry.cwd)).arguments}</code>.</p>{/if}
           {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           <code class="exact">{commandLine(draft)}</code>
           {const own = $derived(JSON.stringify([draft.entry, draft.fields]).match(/\$\{[A-Za-z_]\w*\}/g))}

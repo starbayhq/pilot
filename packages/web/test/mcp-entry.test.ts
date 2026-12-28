@@ -36,6 +36,10 @@ it('reads JSON in the forms that READMEs use', () => {
   expect(brief(JSON.stringify({ servers: { github: { type: 'stdio', ...entry } }, inputs: [] }))).toEqual(expected);
   expect(brief(JSON.stringify({ mcp: { servers: { github: entry } } }))).toEqual(expected);
   expect(brief(JSON.stringify(entry))).toEqual(expected);
+  const off = { url: 'https://docs.example/mcp', enabled: false, protocol: '2026-07-28' };
+  const local = { command: 'node', args: ['index.js'], cwd: '/srv/notes', enabled: false, timeout: 90 };
+  expect(read(JSON.stringify({ mcpServers: { off, local } })).map(finishMcpEntry)).toEqual([off, local]);
+  expect(finishMcpEntry(read(JSON.stringify({ ...local, approval: 'never', offline: true }))[0])).toEqual(local);
   expect(brief('"github": ' + JSON.stringify(entry) + ',\n')).toEqual(expected);
   expect(brief(JSON.stringify({ 'My notes!': { command: 'npx -y notes-mcp' }, docs: { serverUrl: 'https://docs.example/mcp' }, broken: { args: [] } }))).toEqual([
     { name: 'My-notes-', command: 'npx', args: ['-y', 'notes-mcp'] }, { name: 'docs', url: 'https://docs.example/mcp' }
