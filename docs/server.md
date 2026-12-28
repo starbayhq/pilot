@@ -303,6 +303,8 @@ Pilot restores saved tools at startup and refreshes them in the background and o
 
 Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives pictures, up to 20 KiB of text (all of it for Logbook), and one PDF under the [attachment limits](#http-interface). Pilot includes structured fields missing from the text and leaves out audio and other binary files.
 
+A server can’t ask you something during a call (elicitation) or use your model (sampling). Its tool may then refuse, or skip a confirmation of its own. Pilot’s approval still comes first.
+
 ### Connect Logbook
 
 [Starbay Logbook](https://logbook.starbayhq.com/) keeps your notes as Markdown files ([source code](https://github.com/starbayhq/logbook)). Make a key under **Settings → Agents** in Logbook and set `LOGBOOK_KEY` in Pilot’s environment. In `config.toml`, set `config = "mcp.json"` under `[mcp]` and add `"mcp.logbook"` to `extensions.add`. Put this entry in `mcp.json` beside `config.toml`, then restart Pilot.

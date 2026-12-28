@@ -85,6 +85,7 @@ again at the next start. There is nothing to set up. On a Mac, set
 | “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Shows you the schedule and prompt to approve, then runs it on the server while your browser is closed. |
 | “Check Caddy every five minutes and tell me when it goes down or comes back.” | Watches the service and calls the model only when something changes. |
 | “Where is this function called?” | Searches your project. By default it asks before it runs a command, edits a file or opens a hidden one. |
+| “What’s new on my forum this week?” | Reads your Discourse forum once you [connect it](docs/server.md#connect-a-discourse-forum) in **Settings → MCP servers**. By default it can only read. |
 | “Make me a tip calculator.” | Builds a small web page. Open it in a sandboxed preview, or download the HTML. |
 
 Pilot has one agent for all of this, so a single chat can go from a web
@@ -147,7 +148,8 @@ light mode.
 The core stays small, and extensions do the rest:
 
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
-- **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions) or [an MCP server](docs/server.md#mcp-tools).
+- **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or the setup line from its README in **Settings**. Pilot asks before each call unless the server says the tool only reads.
+- **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
 - **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
 - **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.
 - **Replace the whole interface** with [one you wrote](docs/customization.md#choose-what-to-extend). Pilot’s HTTP and streaming APIs work with any framework.
