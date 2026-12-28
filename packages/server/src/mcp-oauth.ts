@@ -143,27 +143,31 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const resourceMetadataUrl = challenge?.resourceMetadataUrl;
     if (resourceMetadataUrl) signInUrl(resourceMetadataUrl, signInUrl(serverUrl).origin);
     const fetch = requests(serverUrl, settings);
-    // Pi also supports old servers without metadata. For automatic sign-in require both documents
-    // and check their destinations before registration, even when the endpoint is only used later.
-    const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).then(async resourceMetadata => {
-      signInUrl(resourceMetadata.resource, signInUrl(serverUrl).origin);
+    // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
+    // their destinations before registration, even when one is only used later. A server that says nothing
+    // about its authorization server can only be its own.
+    const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
+      if (resourceMetadataUrl || !error.message.startsWith('HTTP 404 ')) throw error;
+    }).then(async resourceMetadata => {
+      if (resourceMetadata) signInUrl(resourceMetadata.resource, signInUrl(serverUrl).origin);
       selectResource(serverUrl, resourceMetadata);
-      if (!resourceMetadata.authorization_servers?.length) throw new Error();
-      const authorizationServerUrl = resourceMetadata.authorization_servers.find(url => new URL(url).origin === issuer);
+      const servers = resourceMetadata ? resourceMetadata.authorization_servers ?? [] : [signInUrl(serverUrl).origin];
+      if (!servers.length) throw new Error();
+      const authorizationServerUrl = servers.find(url => new URL(url).origin === issuer);
       if (!authorizationServerUrl) {
         // Offer only an unambiguous origin. Wait for the owner to confirm it before contacting it.
-        const authorizationServer = signInUrl(resourceMetadata.authorization_servers[0]).origin;
-        if (resourceMetadata.authorization_servers.length !== 1 || input.clientId || redact(server, authorizationServer) !== authorizationServer) {
+        const authorizationServer = signInUrl(servers[0]).origin;
+        if (servers.length !== 1 || input.clientId || redact(server, authorizationServer) !== authorizationServer) {
           throw new RuntimeError(400, 'Enter the address of the authorization server this service uses.');
         }
-        return { authorizationServer, error: `This server asks you to sign in at ${authorizationServer}. Confirm only if you trust this address.` };
+        return { authorizationServer, error: `This server wants you to sign in at ${authorizationServer} and gets the access you approve there. Confirm only if you trust this address.` };
       }
       signInUrl(authorizationServerUrl, issuer);
       const metadata = await discoverAuthorizationServerMetadata(authorizationServerUrl, { fetch });
       if (!metadata) throw new Error();
-      signInUrl(metadata.authorization_endpoint, issuer);
-      signInUrl(metadata.token_endpoint, issuer);
-      if (metadata.registration_endpoint) signInUrl(metadata.registration_endpoint, issuer);
+      for (const endpoint of [metadata.authorization_endpoint, metadata.token_endpoint, metadata.registration_endpoint]) {
+        if (endpoint && signInUrl(endpoint).origin !== issuer) throw new RuntimeError(400, 'This service spreads its sign-in over several hosts, which Pilot does not accept. If it offers access tokens, add one as an Authorization header.');
+      }
       return { authorizationServerUrl, resourceMetadata, authorizationServerMetadata: metadata };
     }).catch(error => {
       if (error instanceof RuntimeError) throw error;

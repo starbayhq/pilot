@@ -54,6 +54,7 @@ function issuer(register = true) {
     requests.push(url);
     const headers = new Headers(init?.headers);
     if (url === remote + '/resource') return Response.json({ resource: remote + '/mcp', authorization_servers: [metadata.issuer] });
+    if (url.startsWith(remote + '/.well-known/oauth-protected-resource')) return new Response(null, { status: 404 });
     const issuer = new URL(metadata.issuer);
     if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
@@ -161,6 +162,11 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   server.tokenType = 'DPoP';
   server.valid = '';
   await expect(host.mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow(/sign in/);
+  await host.mcp.change('docs');
+  // An older server without a resource document is its own authorization server.
+  server.challenge = '';
+  await add(host);
+  expect((await start(client)).status).toBe(200);
   await host.mcp.change('docs');
   server.challenge = 'http://127.0.0.1:4444/metadata';
   await add(host);
