@@ -2602,6 +2602,7 @@ test('sidebar search filters chats in the current view and survives opening the 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(switcher).toBeFocused();
+  await search.dispatchEvent('keydown', { key: 'Escape', keyCode: 229 });
   await expect(search).toHaveValue('rELeAse');
   await search.press('Escape');
   await expect(search).toHaveValue('');

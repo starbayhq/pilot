@@ -240,7 +240,7 @@
     <input id="chat-search" type="search" aria-label="Search chats" title="Search titles and messages"
       placeholder="Search chats" maxlength={searchQueryLimit} bind:value={workspace.search}
       onkeydown={event => {
-        if (event.key === 'Escape' && workspace.search && !event.isComposing) {
+        if (event.key === 'Escape' && workspace.search && !event.isComposing && event.keyCode !== 229) {
           event.preventDefault(); event.stopPropagation(); workspace.search = '';
         }
       }}/>

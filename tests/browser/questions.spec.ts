@@ -39,6 +39,10 @@ test('asks above the composer, revisits choices and sends once without losing a 
     await expect(button('Remove notes.txt')).toBeVisible();
     await panel.getByRole('radio', { name: 'Write my own' }).click();
     await answer.fill('Custom format');
+    await answer.dispatchEvent('compositionstart');
+    await answer.dispatchEvent('keydown', { key: 'Enter', keyCode: 13 });
+    await expect(answer).toHaveValue('Custom format');
+    await answer.dispatchEvent('compositionend');
     const first = panel.getByRole('radio', { name: 'A short brief' });
     if (isMobile) await first.tap();
     else {

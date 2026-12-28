@@ -16,6 +16,7 @@
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let index = $derived(form.index);
   let reviewing = $state(false);
+  let composing: EventTarget | null = null;
   let folded = $state(false);
   let title = $state<HTMLLegendElement>(), reopen = $state<HTMLButtonElement>(), field = $state<HTMLTextAreaElement>();
   let guard = $state<ReturnType<typeof PromptGuard>>();
@@ -58,7 +59,7 @@
   }
 
   function keys(event: KeyboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }) {
-    if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    if (event.currentTarget === composing || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
     if (event.key === 'Escape') { event.preventDefault(); void skip(); return; }
     if (event.currentTarget instanceof HTMLInputElement && !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey
         && /^[1-4]$/.test(event.key) && Number(event.key) <= current.options.length) {
@@ -109,6 +110,7 @@
           {#if !current.options.length || draft.pick === current.options.length}
             <textarea rows="1" dir="auto" aria-label="Your answer" placeholder="Write an answer…" aria-invalid={tooLong}
               aria-describedby={tooLong ? group + '-limit' : undefined} bind:this={field} bind:value={draft.text} onkeydown={keys}
+              oncompositionstart={event => composing = event.currentTarget} oncompositionend={() => composing = null}
               onpaste={event => guard?.reject(event)} ondrop={event => guard?.reject(event)}></textarea>
             <PromptGuard bind:this={guard}/>
           {/if}
