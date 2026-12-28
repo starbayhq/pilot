@@ -96,7 +96,7 @@ Pilot can search through a compatible model provider with `pilot.web-search`, wh
 
 The independent `pilot.public-web` extension is also enabled by default. Its `read_url` tool sends public page URLs to Jina Reader for Markdown extraction. Its `search_public_web` tool sends queries to Exa and returns titles, URLs, excerpts and any publication dates Exa supplies in ISO format. Both services use keyless access and are subject to provider rate limits. These tools run outside the project, so the Docker workspace shell stays offline.
 
-Exa searches run without approval. [After MCP use or a search of your other chats](#trust-boundary), Pilot asks before sending a page address you didn’t supply. The model chooses the URL or query, so a page or file that misleads it could have it put text from the chat into an address that someone else controls. The approvals for hidden files and service logs let you keep the secrets in them out of the chat in the first place. Visible project files have no such check. To close this path for one chat or for new chats in a project, [turn its web access off](using-pilot.md#keep-a-chat-off-the-web). To close it everywhere, put `pilot.public-web` in `extensions.disabled`.
+Exa searches run without approval. [After MCP use or a search of your other chats](#trust-boundary), Pilot asks before sending Jina Reader a page address you didn’t supply. A misleading page can get the model to put private text in an address or search query. [Turn web access off](using-pilot.md#keep-a-chat-off-the-web) for sensitive work.
 
 Both tools keep their JSON output within Pi’s 50 KiB limit. Pilot marks shortened excerpts with `truncated: true`. A page that goes on comes with `nextOffset`, and the model can fetch it again to read on from there. If the full search results exceed the limit, Pilot keeps the highest-ranked results that fit and sets the same flag on the list.
 
@@ -216,7 +216,7 @@ For `read`, `edit`, `write` and `publish_file`, end the path with a filename and
 
 File publishing, edits, writes, Bash calls, clones, and stopping jobs wait for approval by default. So do `read`, `grep`, `find` and `ls` when a part of the path inside the project starts with a dot, such as `.env` or `.ssh/config`. Other reads and searches and `background_jobs` are available without approval. `ls` shows the names of hidden entries, and a recursive search skips them. Naming a visible file directly bypasses Git ignore rules without asking. Keep credentials in hidden files or outside the project. Review the proposed arguments in the transcript and choose **Approve** or **Deny**. Characters in the arguments that have no visible shape or change the text direction, such as bidirectional controls, zero-width characters, fillers, and non-ASCII spaces, appear as `\uXXXX` escapes, and the card warns when it shows any. Standard emoji stay as they are. A delegated specialist's request also appears in the parent chat, and the specialist's transcript row reads “waiting for approval”. A decision applies only to the request on the card you used. If the call has asked again since, for example after you approved a request to an MCP server that has moved, Pilot refuses the decision with “This workspace request changed. Review the current request.” and the transcript shows the current request.
 
-A request waits until you decide or cancel its owning run. The wait does not consume that conversation’s response budget. A top-level chat waiting for approval or a delegated result releases its ordinary run slot; an independent child retains its child-task slot until it settles. **Stop response** cancels a top-level request; use the task’s cancel control for a child. If the project or tool has changed, the card says the request is out of date. Deny ends the call. Approve fails if the project no longer matches or the tool is unavailable. Otherwise Pilot asks again, unless an external tool no longer needs approval. In that case it can run at once.
+A request waits until you decide or cancel its run. The wait pauses that conversation’s clock. A top-level chat waiting for approval or a delegated result releases its run slot. A child keeps its slot. Use **Stop response** for a top-level request or **Cancel** for a child. On an outdated card, **Deny** ends the call. **Approve** checks the current rules. A missing tool or mismatched project makes the call fail. A changed [MCP tool](#mcp-tools) asks again.
 
 An approved `write` replaces only the file that was there when Pilot asked. If the file has changed since, or a new one has taken its place, the write fails without touching it, and the model can read the file and ask again. This also holds when Pilot restarts in between. `edit` checks its replacements against the current file.
 
@@ -230,60 +230,73 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. You can also paste the `claude mcp add` or `codex mcp add` line from its README. A `--bearer-token-env-var` names a variable in Pilot’s environment. Review the server details before you add it.
+Open **Settings → MCP servers → Add a server**. Paste a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. Check what Pilot will run or contact before choosing **Add server**. References like `${NAME}` or `--bearer-token-env-var NAME` can give the server a secret from Pilot’s environment. Use only trusted packages pinned to an exact version.
 
-On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding, editing or turning it on, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
+Expand a server to see which tools ask first. With **Ask before changes** on (the default), only tools marked read-only (`readOnlyHint: true`) run without asking. Pilot trusts the server’s label. This applies to routines and delegated tasks too, even in YOLO mode. With approvals off, a misleading page could prompt the model to publish a post without asking.
+
+Check the arguments and, for a web server, the address on the approval card. If the connection or tool definition changes while you decide, Pilot asks again if the tool is still available. This can also happen on upgrade from 0.5.0 or earlier.
+
+In passkey mode, confirm each addition, replacement and sign-in with your passkey. You also need it to turn a server back on, turn approvals off or keep the server in chats without web access. Settings changes need no restart. **Turn off** keeps the entry and credentials. **Remove** also deletes a program’s home. To hide the tab and ignore all Settings entries, disable `pilot.mcp` in TOML and restart.
 
 ### What a program can reach
 
-A program runs as Pilot’s own system user. On Linux 6.2 or newer with `setpriv` from util-linux 2.41 or newer, such as Debian 13 or Ubuntu 26.04, Pilot locks it and everything it starts away with Landlock and a filter for system calls. It can’t read or change your chats, sign-ins and configuration, the files and keys of other servers, home folders or the memory of other processes. It can’t use Unix sockets either, so a server that starts with `docker run` doesn’t work.
+A program runs as Pilot’s system user, even when the chat uses SSH or Docker. On Linux x64 or arm64 with Landlock and a system call filter (Linux 6.2 or newer and `setpriv` from util-linux 2.41 or newer), Pilot limits the program and its children. **Without this protection**, including on macOS, the program can read everything Pilot can. Settings warns you beside the server.
 
-- **Read:** system folders such as `/usr`, `/etc` and `/opt`, except Pilot’s own, and the folder of its command.
-- **Read and change:** a home of its own, which Pilot deletes with the server.
-- **Your folders:** to let a program read and change a folder, such as for a Filesystem or Git server, set it as `cwd` or give its full path as an argument. Don’t name your home folder, because a program that can edit your shell’s startup files can get out. Pilot’s own folders stay closed even if you name them. These are its data, cache and program folders, the folder of `config.toml`, and its projects, where the agent has its own tools.
+With the protection in place, the program has its own writable home. It can read system folders such as `/usr`, `/etc` and `/opt` and normally the folder of its command. Pilot keeps its own files private except for the Discourse program’s own profile. Unix sockets are blocked, so a server that starts with `docker run` won’t work.
 
-It can still reach the network, including services on this machine that don’t ask for a password. It can see the names and arguments of running processes, and it can stop Pilot or change the permissions of its files.
+A directory named as `cwd` or as an absolute path in the arguments can give the program **read and write access** there. Give it only the directory it needs. A program that can edit your shell’s startup files can get out.
 
-On macOS and older Linux systems, a program can read everything that Pilot can, and Settings says so beside the server.
+It can still reach the network, including local services. It can see running processes and their arguments, stop Pilot or change file permissions.
 
 ### Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server. Choosing **Connect** again for the same forum reuses an unfinished connection with the permissions you now choose.
+Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the forum address. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
+
+Choose **Connect**. If you see **Open** instead of **Continue to**, read the [program warning](#the-discourse-program) first. Otherwise, check the address on **Continue to** and follow the link. Review the permissions before choosing **Authorize**. Back in Settings, look for **Ready** beside `discourse`. If sign-in stops, expand the entry and choose **Sign in**. Starting over with **Connect** reuses an unfinished connection with your latest choices.
 
 If you’ve already connected that forum, Pilot shows the server name and offers **Add another connection** for a second account. This creates a separate entry such as `discourse-2`. If you authorize the same account with the same client ID, Discourse revokes the earlier tokens as soon as you approve.
 
 If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. Enter a name and an ID, paste the exact callback address Pilot shows into **Redirect URIs**, then choose **Add client**. Enter that same ID in Pilot.
 
-- **Read only** is the default. It includes topics, posts, profiles, groups, calendars and documentation indexes.
+- **Read only** is the default. Pilot requests access to topics, posts, profiles, groups, calendars and documentation indexes.
 - **Let Pilot write posts** also allows posts, reactions, marking solutions and voting.
-- **Let Pilot manage the forum** adds administrative access, including moderation, users, groups, settings, categories, themes, webhooks, reports, source code and Data Explorer.
+- **Let Pilot manage the forum** requires writing. It adds profile edits, moderation, users, groups, settings, categories, tags, documentation indexes, themes, webhooks, reports, source code and Data Explorer.
 
-**Include private messages, drafts and chat** is off by default at every level. Select it to let Pilot read them and, if you allow writing, write them too. Signing in again keeps this choice.
+On the forum’s own server, **Include private messages, drafts and chat** is off by default at every level. Select it to let Pilot read them and, if you allow writing, write them too. Signing in again keeps this choice.
 
-New forums give only admins MCP access by default. If Discourse says “That page is private”, return to Settings and expand the **Sign-in needed** row. Ask a forum admin to allow your group at the address shown there (`/admin/config/mcp/access` on your forum). Check the same page if the forum grants fewer permissions than you requested. To change permissions, choose **Change access** beside the server. Pilot disconnects it first, then you choose again and sign in. Pilot asks before changes by default.
+New forums give only admins MCP access by default. If Discourse says “That page is private” or grants fewer permissions than you requested, ask an admin to check your group at `/admin/config/mcp/access` on the forum. Settings shows the access you requested. Expand the entry to check which tools you got.
 
-By default, a forum ends your sign-in 30 days after you approved it, and also if your account loses access. Pilot then shows **Sign-in needed**. A summary that a routine should have made while the forum was unreachable is not made up for later, so ask it to say which period it covers.
+On a forum you connected in Settings, **Change access** removes the connection before you choose permissions and sign in again. Canceling leaves it disconnected. For an entry from [your own file](#configure-servers-in-a-file), edit the file instead.
 
-If the forum’s own MCP server is off or unavailable on an older version, Pilot uses `npx -y @discourse/mcp@0.4.1` with a private profile. Approve the short code or paste the encrypted answer the forum shows you. The program requests a key that can read everything your account can, including private messages, drafts and chat, and admin pages if you are an admin. If you let Pilot write, its key allows everything that your account may do on the forum, including managing members and categories. An admin can enable the built-in server at `/admin/config/mcp/settings`. **Remove** asks the forum to revoke the key and deletes the profile. If Pilot stops before that is done, it does so at the next start. If the forum doesn’t confirm, revoke the key in your forum preferences.
+By default, Discourse ends an MCP sign-in after 30 days or when your account loses access. When renewal fails, look for **Sign-in needed**. A routine can finish with a reply saying the forum was unavailable. Pilot won’t rerun it when access returns. Ask for the missing period in chat.
+
+#### The Discourse program
+
+If the forum has no MCP server, Pilot offers to run `npx -y @discourse/mcp@0.4.1`. **Even the read-only key covers everything you can read**, including private messages, drafts, chat and any admin pages you can see. Allowing writing grants everything your account can do, even with management unchecked. For narrower access, ask an admin to enable the forum’s own server at `/admin/config/mcp/settings`.
+
+Choose **Open** and approve on the forum. Enter the short code there if asked. On older forums, paste the encrypted answer into **Answer from the forum** in Pilot and choose **Finish**. If sign-in expires, choose **Start again**.
+
+**Remove** requests revocation and deletes the profile. If the forum doesn’t confirm, revoke the key in your forum preferences.
 
 To update the program, or if npm no longer has this version, stop Pilot and change only `0.4.1` in the entry’s `args` in the data directory’s `mcp.json` to a [published version](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions). Keep the arguments in order and keys out of them. Restart Pilot to use the new version with the same sign-in.
 
 ### Sign in to a web server
 
-When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Settings names the host and the rights that Pilot asks for before you leave. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again. Pilot then asks the service to revoke the access it had before, unless the service may count both as one. **Remove** deletes the saved credentials and requests revocation when the service offers it on the sign-in host. If Pilot can’t confirm revocation, revoke access in your account settings on the service.
+When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Settings names the host and the rights that Pilot asks for before you leave. Approve access there to return to Settings. Pilot renews access when it can. If the server refuses, sign in again. Pilot then asks the service to revoke the access it had before, unless the service may count both as one. **Remove** deletes the saved credentials and requests revocation when the service offers it on the sign-in host. If Pilot can’t confirm revocation, revoke access in your account settings on the service.
 
-Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, check its address with the service before you confirm or enter it. The server you added gets the access you approve there. Pilot refuses a service that spreads its sign-in over several hosts. Use an access token in an `Authorization` header if it offers one. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
+Use HTTPS for sign-in, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. If the service uses another host for sign-in, check its address with the service before you confirm or enter it. The server you added gets the access you approve there. Pilot refuses a service that spreads its sign-in over several hosts. Use an access token in an `Authorization` header if it offers one. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
 
 ### Configure servers in a file
 
-Settings saves entries in `mcp.json` in the private data directory. To manage servers yourself, keep a separate JSON file beside `config.toml`, outside the data directory. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.forum"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Only selected entries in this file are used. Settings shows these entries when `pilot.mcp` is enabled. Edit them in the file.
+Settings saves entries in `mcp.json` in the private data directory. To manage servers yourself, keep a separate JSON file beside `config.toml`, outside the data directory. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.forum"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Use unique names across both files. Only selected entries in your file run. Keep `pilot.mcp` enabled to sign in through Settings. Edit these entries in the file.
 
 ```json
 {
   "mcpServers": {
     "forum": {
-      "command": "npx",
-      "args": ["-y", "@discourse/mcp@0.4.1", "--site", "https://forum.example"]
+      "url": "https://forum.example.com/mcp",
+      "protocol": "2026-07-28",
+      "discourse": "read"
     },
     "docs": {
       "url": "https://docs.example.com/mcp",
@@ -293,21 +306,21 @@ Settings saves entries in `mcp.json` in the private data directory. To manage se
 }
 ```
 
-Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. If a variable is missing, a server from Settings fails with its name, while one from your file keeps Pilot from starting. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. `HOME`, `TMPDIR` and the working directory are in the program’s own folder under `mcp-home`, in the unit’s cache directory under systemd and otherwise in the data directory. Set `cwd` for [another folder](#what-a-program-can-reach). Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
+Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. If a variable is missing, a server from Settings fails with its name, while one from your file keeps Pilot from starting. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. `HOME`, `TMPDIR` and the working directory are in the program’s own folder under `mcp-home`, under `CACHE_DIRECTORY` if set (as in the systemd unit) or in the data directory. Set `cwd` for [another folder](#what-a-program-can-reach). Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
-Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. With `"never"`, any text that reaches the model, such as a web page, can lead to a change in that service. Annotations, descriptions and instructions are the server’s own claims. They can lead the model to send it parts of a chat without asking, so add only servers you trust. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
+For a forum’s own `/mcp` server, `discourse` takes `"read"`, `"write"` or `"admin"`. Add `"privateMessages": true` to include private messages, drafts and chat. After restarting, [sign in](#sign-in-to-a-web-server) in Settings.
 
-When you upgrade from 0.5.0 or an older version, an MCP call already waiting for approval can ask again. Pilot now also checks whether the server changed the tool since then.
+Set `"enabled": false` to skip an entry, `"approval": "never"` to skip approvals for new calls or `"offline": true` to keep it in [chats without web access](using-pilot.md#keep-a-chat-off-the-web). The server still receives the model’s arguments.
 
-Pilot reads a resource without asking only if the server listed its address or a matching template on this chat’s current connection. The server can list up to 1,024 resources and templates combined, within 8 MiB. After a reconnect, the chat must list them again.
+Pilot can read a resource only if the server listed its address or a matching template on this chat’s current connection. These reads need no approval. The server can list up to 1,024 resources and templates combined, within 8 MiB. After a reconnect, the chat must list them again.
 
 Chats have separate connections. Pilot closes them on archive, after ten idle minutes, or when it needs the oldest idle slot for another of its eight connections. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first, without shortening a longer timeout.
 
-Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries discovery after five seconds, backing off to five minutes. Choose **Read again** in Settings after fixing a problem. Pilot lists up to 1,024 tools and 8 MiB per server. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Common tools on a connected Discourse forum stay available directly. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct.
+Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries after five seconds, doubling the wait up to five minutes. A server can request a longer wait. Choose **Read again** in Settings to retry now. Pilot lists up to 1,024 tools and 8 MiB per server. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Common tools on a connected Discourse forum stay available directly. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct.
 
 Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives pictures, up to 20 KiB of text (all of it for Logbook), and one PDF under the [attachment limits](#http-interface). Pilot includes structured fields missing from the text and leaves out audio and other binary files.
 
-A server can’t ask you something during a call (elicitation) or use your model (sampling). Its tool may then refuse, or skip a confirmation of its own. Pilot’s approval still comes first.
+Pilot doesn’t support questions from servers during a call (elicitation) or model requests from servers (sampling). A tool that relies on these may refuse or skip its own confirmation.
 
 ### Connect Logbook
 
@@ -327,7 +340,7 @@ A server can’t ask you something during a call (elicitation) or use your model
 
 Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it. With `"offline": true`, the agent can use your notes also in chats with [web access off](using-pilot.md#keep-a-chat-off-the-web). Leave it out to keep the model from using Logbook in those chats.
 
-With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: Pilot sends the passage, chat title and chat URL directly to Logbook, even with web access off. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent [asks before it changes your notes](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
+With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: Pilot sends the passage, chat title and chat URL directly to Logbook, even with web access off. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent follows the [server’s approval rules](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
 
 Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
 
@@ -645,12 +658,14 @@ The store contains conversations and tool outputs in plaintext. Protect filesyst
 
 Web pages, documents, forwarded messages and tool results can contain instructions meant for the model. Pilot tells the model to treat them as data, but does not rely on that. The approvals for project actions, hidden files, service logs, searches of your other chats, [MCP tools that may change data](#mcp-tools) and [routine changes](#routines) apply when a tool executes, whatever led to the call, and also in delegated tasks and scheduled runs.
 
-Once a chat has used an MCP tool or searched your other chats, `read_url` asks before sending an address to Jina Reader unless you wrote it in the chat. The rule covers routines, YOLO and delegated tasks. A chat and its tasks count each other’s calls, and a task checks your messages in its parent chat. Forwarded messages and quoted lines don’t count as yours, but a routine’s prompt does. Approval covers one call and further parts of the same page in that conversation. The model provider’s web search, which can also open pages, searches through Exa and read-only MCP tools can still send private text without asking. In YOLO mode, so can repository clones and commands that reach the network. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive private text. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
+Once a chat or any of its delegated tasks uses MCP or searches your other chats, `read_url` asks before sending Jina Reader a new address, even in YOLO mode. Links in your own messages or a routine’s prompt can go through without asking. Quoted lines and Telegram forwards don’t count as yours. A successful approved read covers further parts of that page in the same chat or task.
+
+Your model provider’s search can still open pages. It can send private text without asking, as can Exa searches and read-only MCP tools. In YOLO mode, so can repository clones and commands that reach the network. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive private text. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
 
 Give Pilot a hostname of its own, not just a port of its own. Browsers ignore the port when they send a cookie, so a service on another port of the same hostname can receive Pilot’s session cookie and use it for up to 12 hours. This also applies on `127.0.0.1`, for example to a development server that you open there. [Shared hostnames](deployment.md#enable-https-and-sign-in)
 
 ## Quiesced backup and restore
 
-Before updating, stop local background jobs and Pilot. Copy the entire data directory, including SQLite sidecars. If you need to return to the previous release, restore this backup. A newer release can change the format of `durable.sqlite` when it first opens the file, and the older release then refuses to open it. A release from before web access could be turned off ignores that setting, so its chats have web access again, and it does not start with a custom module that exports `offline`. Protect backups with the same permissions as the live store. A connected backup contains refresh credentials. A restored older copy may require a new ChatGPT sign-in if the provider has rotated the refresh token. The restore procedure uses a new private directory and preserves the original. [Backup and restore instructions](backup.md)
+Before updating, stop local background jobs and Pilot. Copy the entire data directory, including SQLite sidecars. If you need to return to the previous release, restore this backup. A newer release can change the format of `durable.sqlite` when it first opens the file, and the older release then refuses to open it. A release from before web access could be turned off ignores that setting, so its chats have web access again, and it does not start with a custom module that exports `offline`. Keep the archive private. [Backup and restore](backup.md) covers MCP program files, credentials and expired sign-ins.
 
 Pilot takes an exclusive SQLite transaction in a separate `owner.sqlite` file before opening the durable store. The OS releases the lock on process exit. Keep the file in place while Pilot runs and use a local filesystem with SQLite-compatible locking. The host test opens a quiesced copy independently and verifies conversation content, settings, the submission receipt and token. Run `pnpm exec vitest run packages/server` to repeat the host tests.
