@@ -25,7 +25,7 @@ export const pdfTrip = {
     { from: 'tab', to: 'host', label: 'POST /messages', title: 'The message refers to the upload', body: 'The message carries the prompt, its request ID, the expected model and an ordered `attachments` list.' },
     { from: 'host', to: 'core', label: 'First check', title: 'Core checks the chat and model', body: 'Core looks for a prior receipt first. For a new message it checks the chat, model, capacity and any workspace revision, then leaves the queue with the selected model and its image capability.' },
     { from: 'core', to: 'host', label: 'Prepare uploads', title: 'The upload service checks the original', body: 'Outside the admission queue, the service reads the upload metadata and checks the batch size.' },
-    { from: 'host', to: 'pdf', label: 'Fork PDF worker', title: 'A separate process opens the original', body: 'The worker extracts selectable text and renders pages if the model accepts images.' },
+    { from: 'host', to: 'pdf', label: 'Fork PDF worker', title: 'A separate process opens the original', body: 'The worker extracts selectable text. For a text-only model it adds filled fields and typed annotations. For a model that accepts images it renders each page.' },
     { from: 'pdf', to: 'host', kind: 'reply', label: 'Page parts', title: 'The worker returns prepared content', body: 'The upload service adds the filename label and counts it with the page text and image data against the batch limit.' },
     { from: 'host', to: 'core', kind: 'reply', label: 'Prepared upload', title: 'Core checks the chat again', body: 'Core checks the returned IDs and their order, then takes another turn in the admission queue. In this example the same model is still selected.' },
     { from: 'core', to: 'pi', label: 'Admit input', title: 'Core hands Pi the prepared parts', body: 'Core supplies the prepared model input and display fields that record the original’s ID and the PDF mode.' },
@@ -41,7 +41,7 @@ export const pdfModes = {
     { id: 'image', label: 'Image-capable model' }
   ],
   rows: [
-    { label: 'Page with selectable text', cells: { text: 'Numbered page text', image: 'Numbered page text and a rendered page image' } },
+    { label: 'Page with selectable text', cells: { text: 'Numbered page text, filled form fields and typed annotations', image: 'Numbered page text and a rendered page image' } },
     { label: 'Scan with no selectable text anywhere', cells: { text: 'Preparation rejects the PDF', image: 'Page images with `[No selectable text on this page.]` for each page' } },
     { label: 'Standalone screenshot', cells: { text: 'The composer disables Send. The server also rejects the image during preparation.', image: 'Prepared image content' } }
   ]
@@ -82,7 +82,7 @@ You drop a PDF into a chat, ask for a calculator based on a table inside it, and
   <Walkthrough id="pdf-trip" title="Sending a PDF from an existing chat" {...pdfTrip} />
 </Figure>
 
-Drop a file anywhere in the chat and the browser decides how to send it. `attachments.ts` recognizes PDFs and PNG, JPEG, GIF, and WebP images by the reported file type, falling back to the extension when the type is missing or generic. Those files wait in the draft for Send. Other files have to decode as UTF-8 text and pass a check for binary control characters before they can join the draft. <Source file="packages/web/src/lib/attachments.ts" />
+Drop a file anywhere in the chat and the browser decides how to send it. `attachments.ts` recognizes PDFs and PNG, JPEG, GIF, and WebP images by the reported file type, falling back to the extension when the type is missing or generic. Those files wait in the draft for Send. Convert HEIC or HEIF photos to JPEG or PNG first. Other files have to decode as UTF-8 text and pass a check for binary control characters before they can join the draft. <Source file="packages/web/src/lib/attachments.ts" />
 
 <Aside>
 
@@ -120,7 +120,7 @@ The filename stays in `metadata.json`, alongside the ID, detected type, and byte
   <Compare id="pdf-modes" title="What reaches the model" {...pdfModes} />
 </Figure>
 
-Ask a text-only model to explain a PDF with selectable text and Pilot sends the text in page order. If the model accepts images, Pilot also renders each page, so the model gets the layout of the table as well as the words in it. A scan may contain no selectable text at all. In that case the text-only request fails during preparation, while an image-capable model can receive the rendered pages. <Source file="packages/server/src/pdf-worker.ts" />
+Check what you typed into a PDF before you send it. Even with **Page text only**, Pilot can send filled form fields and typed annotations to the model provider. The PDF still needs selectable text on at least one page. A model that accepts images gets the selectable text and a picture of every page, so it can read a scan too. <Source file="packages/server/src/pdf-worker.ts" />
 
 <Callout type="gotcha" title="A screenshot needs an image-capable model">
 
@@ -163,7 +163,11 @@ for (;;) {
 
 Each PDF gets a forked Node.js process with an empty environment and Node permissions that restrict JavaScript filesystem reads. The parent sets a 256 MiB V8 old-space limit and kills the child if it takes longer than 20 seconds. A thread in the child samples resident memory every 25 milliseconds and kills the child above 1 GiB. That second check covers memory outside the JavaScript heap, including native canvas allocations. <Source file="packages/server/src/pdf.ts" /> <Source file="packages/server/src/pdf-worker.ts" />
 
-A document can have up to 12 pages and a budget of 32,768 UTF-16 code units for selectable text. Each page must fit in the remaining budget before trimming. The worker then deducts the trimmed text. Rendered pages scale to 1,536 pixels on the longer edge. The worker tries PNG for pages with enough matching neighboring pixels and keeps it if it fits within 512 KiB. Otherwise it uses JPEG. The base64 image data has a 3 MiB ceiling per page and a 6 MiB ceiling per PDF. <Source file="packages/server/src/pdf-worker.ts" />
+A PDF must have 1 to 12 pages. The worker allows 32,768 UTF-16 code units of extracted text per document. Each page’s selectable text must fit before trimming. The worker counts the trimmed text and, for a text-only model, the added fields and annotations with their labels. These can push a form over the limit. <Source file="packages/server/src/pdf-worker.ts" />
+
+`typedText()` uses the labels you see in a list of choices when it can. It skips password fields, unchecked buttons and annotations marked `Hidden` or `NoView`. <Source file="packages/server/src/pdf-worker.ts" />
+
+Rendered pages scale to 1,536 pixels on the longer edge. The worker tries PNG for pages with enough matching neighboring pixels and keeps it if it fits within 512 KiB. Otherwise it uses JPEG. The base64 image data has a 3 MiB ceiling per page and a 6 MiB ceiling per PDF. <Source file="packages/server/src/pdf-worker.ts" />
 
 </DeepDive>
 

@@ -191,7 +191,7 @@ On a stateless call, `listCatalog()` reads all pages again within the call deadl
 
 Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the background GET stream and sets stream reconnection attempts to zero. The transport’s message limit is 8 MiB. After setting PDFs aside, Pilot calls `toMcpModelContent()`. Except for Logbook, it then calls `limitMcpContent()`, which cuts the middle of long text to fit Pi’s 20 KB limit. Pilot passes no file saver to either helper, so the adapter supplies no path to a full copy of the cut text. <Source file="packages/server/src/mcp.ts" /> <Source repo="pi" file="packages/mcp/README.md" />
 
-`readPdf()` writes the first PDF of an answer to a temporary directory and gives it to `processPdf()`, the reader for attached PDFs. The model gets the text of each page and, if it accepts images, a rendering of each page. PDFs from all chats take turns. A further PDF in the same answer needs a call of its own. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/pdf.ts" />
+`readPdf()` writes the first PDF of an answer to a temporary directory and gives it to `processPdf()`, the reader for attached PDFs. A text-only model can also get filled fields and typed annotations. A model that accepts images gets the page text and a rendering of each page. PDFs from all chats take turns. A further PDF in the same answer needs a call of its own. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/pdf.ts" /> <Source file="packages/server/src/pdf-worker.ts" />
 
 </DeepDive>
 
