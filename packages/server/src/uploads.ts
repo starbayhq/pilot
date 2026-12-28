@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { modelFilename, RuntimeError, type PreparedAttachment } from '@starbayhq/pilot-core';
 import { attachmentBatchLimit, uploadLimit, type AttachmentInfo } from '@starbayhq/pilot-core/contracts';
@@ -59,11 +59,13 @@ export function createUploads(dataDir: string) {
   async function metadata(id: string): Promise<Upload> {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new RuntimeError(404, 'Attachment not found.');
     try {
-      return JSON.parse(await readFile(join(root, id, 'metadata.json'), 'utf8'));
+      const info: Upload = JSON.parse(await readFile(join(root, id, 'metadata.json'), 'utf8'));
+      const file = await stat(originalPath(id));
+      if (info?.id === id && file.isFile() && file.size === info.size) return info;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new RuntimeError(404, 'Attachment not found.');
-      throw error;
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
+    throw new RuntimeError(404, 'Attachment missing or incomplete. Restore it from a backup or attach it again.');
   }
 
   const originalPath = (id: string) => join(root, id, 'original');

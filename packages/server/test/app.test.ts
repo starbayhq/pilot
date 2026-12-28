@@ -632,6 +632,15 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect((await submit([missing, missing])).status).toBe(400);
   expect((await submit(Array.from({ length: 5 }, () => crypto.randomUUID()))).status).toBe(400);
 
+  const original = join(dir, 'uploads', info.id, 'original');
+  await writeFile(original, png.subarray(0, 16));
+  for (const method of ['GET', 'HEAD']) expect((await request(method, path)).status).toBe(404);
+  await rm(original);
+  for (const response of [await request('GET', path), await submit([info.id])]) {
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toMatch(/backup.*attach/i);
+  }
+
   const uploads = createUploads(dir);
   const file = await uploads.save(encodeURIComponent('Résumé\u2028Page 2.pdf'), 'application/pdf', Buffer.from('%PDF-'));
   using _render = vi.spyOn(pdf, 'processPdf')
