@@ -354,6 +354,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           error = new McpError(-32021, error.message);
         }
         const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
+        if (sent && server.discourse && denied instanceof McpHttpError && denied.status === 403) {
+          throw new Error('This tool needs a permission the forum did not grant. To change permissions, connect the forum again in Settings → MCP servers.');
+        }
         const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
           denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);
         const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted, programs.unconfined);

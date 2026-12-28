@@ -180,12 +180,20 @@ export function createApp(options: {
       if (patch.entry || patch.approval || patch.offline) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
-    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool() }));
+    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()) }));
     const answer = compileRequest(obj({ payload: boundedText(1, 4096) }));
+    function signIn(c: Context, result: Awaited<ReturnType<McpServers['signIn']>>, name?: string) {
+      if ('error' in result) return c.json(result, 400);
+      if ('clientRequired' in result) return c.json({ name, ...result });
+      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie, maxAge: 600 });
+      return c.json({ url: result.url, ...name && { name, redirect: true } });
+    }
     api.post('/mcp/discourse', async c => {
-      const { site, write } = await body(c, forum);
+      const { site, write, admin } = await body(c, forum);
       confirm?.(c, 'mcp');
-      return c.json(await mcp.discourse.start(site, write));
+      const result = await mcp.discourse.start(site, write, admin);
+      if (!result.discovery) return c.json(result);
+      return signIn(c, await mcp.signIn(result.name, callbackUrl, {}, result.discovery), result.name);
     });
     api.post('/mcp/discourse/:name', async c => {
       const { payload } = await body(c, answer);
@@ -199,11 +207,7 @@ export function createApp(options: {
     servers.post('/:name/sign-in', async c => {
       const input = c.req.header('Content-Type') ? await body(c, client) : {};
       confirm?.(c, 'mcp');
-      const result = await mcp.signIn(c.req.param('name'), callbackUrl, input);
-      if ('error' in result) return c.json(result, 400);
-      if (!result.url) return c.json(result);
-      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie, maxAge: 600 });
-      return c.json({ url: result.url });
+      return signIn(c, await mcp.signIn(c.req.param('name'), callbackUrl, input));
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
     servers.delete('/:name', async c => {

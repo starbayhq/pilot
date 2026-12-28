@@ -4,6 +4,7 @@ import { validateMcpServerConfig, type McpHttpServerConfig, type McpStdioServerC
 export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   name: string;
   exposure?: 'direct';
+  discourse?: 'read' | 'write' | 'admin';
   approval?: 'never';
   offline?: true;
   redactions?: string[];
@@ -12,7 +13,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
 const common = ['type', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline'];
-const http = new Set([...common, 'url', 'headers']);
+const http = new Set([...common, 'url', 'headers', 'discourse']);
 const stdio = new Set([...common, 'command', 'args', 'env', 'cwd']);
 const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
@@ -91,6 +92,13 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
     for (const value of endpoint.searchParams.values()) secrets.add(value);
     for (const part of endpoint.pathname.split('/')) if (opaque.test(part)) secrets.add(part);
     server = { ...options, url, headers: values.length ? Object.fromEntries(values) : undefined };
+    if (entry.discourse !== undefined) {
+      if (!url.endsWith('/mcp') || endpoint.search || resolved.has('authorization') ||
+        entry.discourse !== 'read' && entry.discourse !== 'write' && entry.discourse !== 'admin') {
+        throw invalid('Use a Discourse /mcp address and choose read, write or admin.');
+      }
+      server.discourse = entry.discourse;
+    }
   } else {
     const { command, cwd } = validated.config;
     if (!command.trim() || command.includes('\0') || cwd?.includes('\0')) throw invalid('Supply a program name and a valid working directory.');

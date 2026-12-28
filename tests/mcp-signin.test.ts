@@ -243,6 +243,7 @@ function forum() {
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
+    if (url === site + '/.well-known/oauth-protected-resource/mcp') return Response.json({ error_type: 'not_found' }, { status: 404 });
     if (init?.redirect !== 'manual' || !url.startsWith(site + '/user-api-key/')) throw new Error();
     if (url.endsWith('/new')) return new Response(null, { headers: state.legacy ? {} : { 'auth-api-device-code': 'true' } });
     if (url.endsWith('/device.json')) {
@@ -280,7 +281,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   const begin = (write: boolean, address = site) => host.post('/mcp/discourse', { site: address, write }).then(r => r.json());
   server.busy = 1;
   const start = await begin(false, 'forum.example/community/t/a-topic/12?u=sam');
-  expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri });
+  expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri, hint: expect.stringContaining(site + '/admin/config/mcp/settings') });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
   expect(host.mcp.list()[0].state).toBe('signin');
   expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
@@ -387,3 +388,166 @@ it('shows an expired forum sign-in until dismissed and stops waiting on removal'
   expect((await host.remove('discourse')).status).toBe(200);
   expect(host.mcp.list()).toEqual([]);
 }, 10_000);
+
+// The forum is mounted below /community. Both well-known documents live there, too.
+const reads = ['mcp:profile:read', 'mcp:content:read', 'mcp:drafts:read', 'mcp:private-messages:read', 'mcp:groups:read',
+  'chat:read', 'discourse-calendar:read', 'discourse-doc-categories:read_index'];
+const writes = ['mcp:content:write', 'mcp:drafts:write', 'mcp:private-messages:write', 'chat:write',
+  'discourse-reactions:write', 'discourse-solved:write', 'discourse-topic-voting:write'];
+const admin = ['mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp:repository:read', 'discourse-doc-categories:write_index',
+  ...['categories', 'data-explorer', 'moderation', 'site-settings', 'tag-groups', 'themes', 'users', 'webhooks']
+    .flatMap(key => ['mcp:' + key + ':read', 'mcp:' + key + ':write'])];
+
+function nativeForum() {
+  const resource = site + '/mcp', oauth = site + '/oauth2/mcp/';
+  const metadata = site + '/.well-known/oauth-protected-resource/mcp';
+  const scopes = [...reads, ...writes, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
+  const server = {
+    scopes, resource, issuer: site, register: true, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
+    revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[]
+  };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    server.requests.push(url);
+    if (url === metadata) return Response.json({ resource: server.resource, authorization_servers: [server.issuer],
+      scopes_supported: server.scopes, bearer_methods_supported: ['header'] });
+    if (url === site + '/.well-known/oauth-authorization-server') return Response.json({
+      issuer: server.issuer, authorization_endpoint: oauth + 'authorize', token_endpoint: oauth + 'token', revocation_endpoint: oauth + 'revoke',
+      ...server.register && { registration_endpoint: oauth + 'register' }, response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
+      authorization_response_iss_parameter_supported: true, client_id_metadata_document_supported: true,
+      token_endpoint_auth_methods_supported: ['none'], scopes_supported: server.scopes
+    });
+    const bad = (error: string) => Response.json({ error }, { status: 400 });
+    if (url === oauth + 'register') {
+      if (!server.register || init?.method !== 'POST' || headers.get('content-type') !== 'application/json') return bad('invalid_client_metadata');
+      const body = JSON.parse(String(init.body));
+      server.registrations.push(body);
+      if (body.client_secret || body.token_endpoint_auth_method !== 'none' || !body.grant_types.includes('authorization_code')) return bad('invalid_client_metadata');
+      return Response.json({ client_id: 'mcp-dcr-client', token_endpoint_auth_method: 'none', redirect_uris: body.redirect_uris }, { status: 201 });
+    }
+    if (url.startsWith(oauth)) {
+      if (init?.method !== 'POST' || headers.get('content-type') !== 'application/x-www-form-urlencoded') return bad('invalid_request');
+      const params = new URLSearchParams(String(init.body));
+      if (url === oauth + 'revoke') {
+        server.revoked.push(params.get('token')!);
+        return new Response(null);
+      }
+      if (url !== oauth + 'token' || params.get('resource') !== resource || !params.get('client_id')) return bad('invalid_grant');
+      if (params.get('grant_type') === 'refresh_token' && params.get('refresh_token') !== 'private-refresh-' + server.grants.length) return bad('invalid_grant');
+      server.grants.push(params);
+      server.valid = 'private-access-' + server.grants.length;
+      return Response.json({ access_token: server.valid, refresh_token: 'private-refresh-' + server.grants.length,
+        token_type: 'Bearer', expires_in: 3600, scope: server.granted });
+    }
+    if (url !== resource) throw new Error('Unexpected request');
+    if (init?.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+    const { id, method, params } = JSON.parse(String(init.body));
+    server.methods.push(method);
+    const failure = (status: number, code: number, message: string, headers?: HeadersInit) =>
+      Response.json({ jsonrpc: '2.0', id, error: { code, message } }, { status, headers });
+    if (headers.get('content-type') !== 'application/json' || !['application/json', 'text/event-stream'].every(t => headers.get('accept')?.includes(t))) {
+      return failure(406, -32600, 'Accept must include application/json and text/event-stream');
+    }
+    const challenge = 'Bearer resource_metadata="' + metadata + '"';
+    if (!server.valid || headers.get('authorization') !== 'Bearer ' + server.valid) {
+      return failure(401, -32001, 'Authorization required', { 'www-authenticate': challenge });
+    }
+    if (method === 'tools/call' && server.challenge) return failure(403, -32001, 'Insufficient scope', {
+      'www-authenticate': challenge + ', scope="' + server.challenge + '", error="insufficient_scope"'
+    });
+    const version = '2026-07-28';
+    if (headers.get('mcp-protocol-version') !== version || headers.get('mcp-method') !== method ||
+      params?._meta?.['io.modelcontextprotocol/protocolVersion'] !== version || !params._meta['io.modelcontextprotocol/clientCapabilities'] ||
+      method === 'tools/call' && headers.get('mcp-name') !== params.name) return failure(400, -32020, 'HTTP headers do not match request body');
+    const result = method === 'server/discover' ? { supportedVersions: [version, '2025-11-25'],
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } } }
+      : method === 'tools/list' ? { tools: [{ name: 'discourse_read_topic', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }] }
+      : { content: [{ type: 'text', text: 'Topic' }] };
+    return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete', ttlMs: 300000, cacheScope: 'private',
+      _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'discourse', version: '2026' } } } });
+  });
+  cleanup.push(async () => { fetch.mockRestore(); });
+  return server;
+}
+
+it('limits native forum permissions across registration, refusal, restart, renewal and a request for more access', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const server = nativeForum();
+  const host = await pilot(dir.path);
+  const start = async (write: boolean, manage = false) => {
+    const response = await host.post('/mcp/discourse', { site: 'forum.example/community/t/title/42', write, admin: manage });
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data).toEqual({ name: expect.any(String), redirect: true, url: expect.stringContaining(site + '/oauth2/mcp/authorize?') });
+    const params = new URL(data.url).searchParams;
+    const allowed = [...reads, ...write ? writes : [], ...manage ? admin : []].filter(s => server.scopes.includes(s));
+    expect(params.get('scope')!.split(' ').sort()).toEqual(allowed.sort());
+    expect(server.registrations.at(-1)!.scope).toBe(params.get('scope'));
+    expect(Object.fromEntries(params)).toMatchObject({ redirect_uri: host.root + '/mcp/callback', resource: site + '/mcp',
+      code_challenge_method: 'S256', client_id: 'mcp-dcr-client', response_type: 'code' });
+    return { name: data.name, params, response };
+  };
+  const read = await start(false);
+  expect(host.mcp.list()[0]).toMatchObject({ name: 'discourse', state: 'signin', kind: 'web', target: site + '/mcp' });
+  const write = await start(true);
+  expect(write.name).toBe('discourse-2');
+  const auth = '&iss=' + encodeURIComponent(site);
+  await host.callback(write.params.get('state')!, cookie(write.response), 'error=access_denied' + auth);
+  expect(host.mcp.list()[1]).toMatchObject({ state: 'signin', message: expect.stringContaining('declined') });
+  server.scopes = server.scopes.filter(s => s !== 'chat:write');
+  const full = await start(true, true);
+  expect(full.name).toBe('discourse-3');
+  await host.callback(full.params.get('state')!, cookie(full.response), 'code=abc&iss=https://other.example');
+  expect(host.mcp.list()[2]).toMatchObject({ state: 'signin', message: expect.stringContaining('failed') });
+  expect(server.grants).toHaveLength(0);
+  await host.mcp.close();
+  const next = await pilot(dir.path);
+  const signIn = (name: string) => next.post('/mcp/servers/' + name + '/sign-in');
+  expect(new URL((await (await signIn(write.name)).json()).url).searchParams.get('scope')).not.toContain('chat:write');
+  server.granted = 'mcp:profile:read mcp:content:read';
+  const result = await next.callback(read.params.get('state')!, cookie(read.response), 'code=abc' + auth);
+  expect(result.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
+  expect(hash('sha256', server.grants[0].get('code_verifier')!, 'base64url')).toBe(read.params.get('code_challenge'));
+  await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
+  const call = (conversationId: number) => next.mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
+  server.valid = '';
+  await Promise.all([call(1), call(2)]);
+  expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
+  expect(server.grants[1].get('scope')).toBeNull();
+  server.challenge = 'mcp:moderation:write';
+  await expect(call(1)).rejects.toThrow(/permission.*connect/i);
+  expect(new URL((await (await signIn(read.name)).json()).url).searchParams.get('scope')).toBe(read.params.get('scope'));
+  expect(server.registrations).toHaveLength(4);
+  expect((await next.remove(read.name)).status).toBe(200);
+  expect(server.revoked.sort()).toEqual(['private-access-2', 'private-refresh-2']);
+  expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
+});
+
+it('keeps native discovery on the exact forum and offers manual client registration there', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const server = nativeForum();
+  const host = await pilot(dir.path);
+  const begin = () => host.post('/mcp/discourse', { site, write: false });
+  server.resource = site;
+  expect((await begin()).status).toBe(400);
+  server.resource = site + '/mcp';
+  server.issuer = 'https://other.example';
+  expect((await begin()).status).toBe(400);
+  server.issuer = site;
+  server.scopes = ['mcp:content:read'];
+  expect((await begin()).status).toBe(400);
+  expect(host.mcp.list()).toEqual([]);
+  server.register = false;
+  server.scopes = ['mcp:profile:read'];
+  const result = await (await begin()).json();
+  expect(result).toMatchObject({ name: 'discourse', clientRequired: true, redirectUrl: host.root + '/mcp/callback',
+    hint: expect.stringContaining(site + '/admin/config/mcp/clients/new') });
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: result.hint });
+  const start = await host.post('/mcp/servers/discourse/sign-in', { clientId: 'mine' });
+  const params = new URL((await start.json()).url).searchParams;
+  expect(params.get('client_id')).toBe('mine');
+  expect(params.get('scope')).toBe('mcp:profile:read');
+  expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
+});

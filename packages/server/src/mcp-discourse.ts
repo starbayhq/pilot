@@ -3,6 +3,8 @@ import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { STATELESS_PROTOCOL_VERSION } from '@earendil-works/pi-mcp';
+import { discoverOAuthServerInfo, type OAuthServerInfo } from '@earendil-works/pi-mcp/oauth';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
 import type { McpServer } from './mcp-config.ts';
@@ -11,6 +13,44 @@ import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 const invalid = () => new RuntimeError(400, 'The forum did not give Pilot a valid answer. Check the forum address and start again.');
 const expired = () => new RuntimeError(400, 'The forum sign-in has expired. Start again in Settings → MCP servers.');
+
+// Staff-only reads can expose email addresses, moderation records and server configuration.
+const read = ['mcp:profile:read', 'mcp:content:read', 'mcp:drafts:read', 'mcp:private-messages:read', 'mcp:groups:read',
+  'chat:read', 'discourse-calendar:read', 'discourse-doc-categories:read_index'];
+const write = [...read, 'mcp:content:write', 'mcp:drafts:write', 'mcp:private-messages:write', 'chat:write',
+  'discourse-reactions:write', 'discourse-solved:write', 'discourse-topic-voting:write'];
+const admin = [...write, 'mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp:repository:read', 'discourse-doc-categories:write_index',
+  ...['categories', 'data-explorer', 'moderation', 'site-settings', 'tag-groups', 'themes', 'users', 'webhooks']
+    .flatMap(key => ['mcp:' + key + ':read', 'mcp:' + key + ':write'])];
+
+export function discourseScope(level: NonNullable<McpServer['discourse']>, info: OAuthServerInfo) {
+  const offered = info.resourceMetadata?.scopes_supported;
+  const issuer = info.authorizationServerMetadata?.scopes_supported;
+  const scopes = { read, write, admin }[level].filter(scope => offered?.includes(scope) && (!issuer || issuer.includes(scope)));
+  if (!scopes.includes('mcp:profile:read')) throw invalid();
+  return scopes.join(' ');
+}
+
+// Discourse puts both documents below the forum's base path, even when it is not the origin.
+export async function discourseDiscovery(site: string) {
+  const resourceMetadataUrl = signInUrl(site + '/.well-known/oauth-protected-resource/mcp');
+  const response = await signInFetch(resourceMetadataUrl, { headers: { Accept: 'application/json' } }).catch(() => {
+    throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
+  });
+  if (response.status === 404) return;
+  if (!response.ok) throw new RuntimeError(502, `Could not check the forum’s MCP server (HTTP ${response.status}). Try again later.`);
+  const info = await discoverOAuthServerInfo(site + '/mcp', {
+    resourceMetadataUrl, authorizationServerMetadataUrl: signInUrl(site + '/.well-known/oauth-authorization-server'),
+    fetch: async (input, init) => String(input) === resourceMetadataUrl.href ? response : signInFetch(signInUrl(input, resourceMetadataUrl.origin), init)
+  }).catch(() => { throw invalid(); });
+  const { resourceMetadata: resource, authorizationServerMetadata: auth } = info;
+  if (resource?.resource !== site + '/mcp' || !resource.authorization_servers?.includes(site) || auth?.issuer !== site ||
+    auth.authorization_endpoint !== site + '/oauth2/mcp/authorize' || auth.token_endpoint !== site + '/oauth2/mcp/token' ||
+    auth.registration_endpoint && auth.registration_endpoint !== site + '/oauth2/mcp/register') throw invalid();
+  discourseScope('read', info);
+  return info;
+}
+
 type Pair = { site: string; user_api_key: string; user_api_client_id: string };
 type Pending = {
   site: string; write: boolean; clientId: string; nonce: string; key?: KeyObject; device?: string;
@@ -82,8 +122,14 @@ export async function removeDiscourse(data: string, server: McpServer, next?: Mc
   }
 }
 
-export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) {
+export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>) {
   const pending = new Map<string, Pending>();
+
+  function nextName() {
+    let name = 'discourse';
+    for (let i = 2; taken(name) || pending.has(name); i++) name = 'discourse-' + i;
+    return name;
+  }
 
   function cancel(name: string) {
     const p = pending.get(name);
@@ -136,11 +182,18 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
     throw expired();
   }
 
-  async function start(address: string, write: boolean) {
+  async function start(address: string, write: boolean, admin = false) {
+    if (admin && !write) throw new RuntimeError(400, 'Allow writing before you allow Pilot to manage the forum.');
     const text = address.trim();
     const base = signInUrl(/^\w+:\/\//.test(text) ? text : 'https://' + text);
     // The address of a topic or list leads to its forum, which can live in a subfolder.
     const site = base.origin + base.pathname.replace(/\/(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|login)(?:\/.*)?$/, '').replace(/\/+$/, '');
+    const discovery = await discourseDiscovery(site);
+    if (discovery) {
+      const name = nextName();
+      await add(name, { url: site + '/mcp', protocol: STATELESS_PROTOCOL_VERSION, discourse: admin ? 'admin' : write ? 'write' : 'read' });
+      return { name, discovery };
+    }
     const head = await forum(site, 'new', { method: 'HEAD' });
     const advertised = head.headers.get('auth-api-device-code')?.toLowerCase();
     if (advertised && !['true', 'false'].includes(advertised)) throw invalid();
@@ -166,8 +219,7 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
       lifetime = Math.min(lifetime, reply.expires_in * 1000);
       interval = reply.interval * 1000;
     }
-    let name = 'discourse';
-    for (let i = 2; taken(name) || pending.has(name); i++) name = 'discourse-' + i;
+    const name = nextName();
     const fail = (error: unknown) => {
       if (p.stop.signal.aborted) return;
       clearTimeout(p.timer);
@@ -180,7 +232,8 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
       stop: new AbortController(), timer: setTimeout(() => fail(expired()), lifetime).unref() };
     pending.set(name, p);
     if (device) void poll(name, p, interval).catch(fail);
-    return { name, url, code, ...(!code && { paste: true }) };
+    const hint = `An admin can turn on the forum’s own MCP server at ${site}/admin/config/mcp/settings.`;
+    return { name, url, code, ...(!code && { paste: true }), hint };
   }
 
   return {

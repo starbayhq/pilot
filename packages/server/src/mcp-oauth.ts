@@ -5,10 +5,11 @@ import {
   completeMcpSignIn, createMcpAuthProvider, discoverAuthorizationServerMetadata, discoverProtectedResourceMetadata,
   McpOAuthAuthorizationRequiredError, MemoryOAuthStateStore, OAuthRegistrationError, selectResource,
   startMcpSignIn, stepUpScope, type McpAuthProvider, type McpOAuthState,
-  type McpSignInRedirect, type OAuthChallenge
+  type McpSignInRedirect, type OAuthChallenge, type OAuthServerInfo
 } from '@earendil-works/pi-mcp/oauth';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import { redact, type McpServer } from './mcp-config.ts';
+import { discourseDiscovery, discourseScope } from './mcp-discourse.ts';
 import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
@@ -21,6 +22,12 @@ type Account = {
 const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
 const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP servers.');
+
+function withinScope(state: McpOAuthState, requested?: string) {
+  const granted = state.tokens?.scope?.split(/\s+/);
+  const allowed = requested?.split(' ');
+  return granted?.includes('mcp:profile:read') && granted.every(scope => allowed?.includes(scope));
+}
 
 async function revoke({ state, settings }: Grant) {
   const metadata = state.discovery?.authorizationServerMetadata;
@@ -67,7 +74,7 @@ function requests(serverUrl: string, settings: Settings): McpFetch {
 // Pilot holds the data directory lock. All chats share Pi's one refresh per server.
 const withRefreshLock = <T>(fn: () => Promise<T>) => fn();
 
-export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string }>) {
+export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string; message?: string }>) {
   const path = join(data, 'mcp-oauth.json');
   const saved = await readPrivateFile(path, limit).catch(error => { if (error.code !== 'ENOENT') throw error; });
   let accounts: Map<string, Account>;
@@ -121,7 +128,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         withRefreshLock, load: () => active?.state,
         async save(state) {
           if (active && active === account.active) {
-            if (state.tokens && state.tokens.token_type.toLowerCase() !== 'bearer') {
+            if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || server.discourse && !withinScope(state, active.settings.scope))) {
               delete state.tokens;
               delete state.tokensExpireAt;
             }
@@ -130,7 +137,10 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
           }
         }
       },
-      onChallenge: challenge => { account.challenge = challenge; }
+      onChallenge: challenge => {
+        if (server.discourse && challenge.error === 'insufficient_scope') throw new McpHttpError(403, 'Insufficient scope');
+        account.challenge = challenge;
+      }
     });
     return {
       async token() {
@@ -160,14 +170,16 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     };
   }
 
-  async function start(name: string, redirectUrl: string, input: Settings) {
+  async function start(name: string, redirectUrl: string, input: Settings, forum?: OAuthServerInfo) {
     const server = managed.get(name)?.server;
     if (!server || !('url' in server) || new Headers(server.headers).has('authorization')) {
       throw new RuntimeError(400, 'Choose a web server without an Authorization header.');
     }
     if (input.clientSecret && !input.clientId) throw new RuntimeError(400, 'Enter the client ID too.');
     const account = accountFor(server);
-    const { active, challenge } = account;
+    const { active } = account;
+    // Pi merges a challenge's scope into the request, even if an explicit scope was supplied.
+    const challenge = server.discourse ? undefined : account.challenge;
     const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
     const serverUrl = server.url;
     const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
@@ -177,7 +189,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
     // their destinations before registration, even when one is only used later. A server that says nothing
     // about its authorization server can only be its own.
-    const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
+    const discovery = server.discourse ? forum ?? await discourseDiscovery(serverUrl.slice(0, -4))
+      : await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
       if (resourceMetadataUrl || !error.message.startsWith('HTTP 404 ')) throw error;
     }).then(async resourceMetadata => {
       if (resourceMetadata) signInUrl(resourceMetadata.resource, signInUrl(serverUrl).origin);
@@ -204,22 +217,34 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (error instanceof RuntimeError) throw error;
       throw new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
     });
-    if (discovery.error !== undefined) return discovery;
+    if (!discovery) throw new RuntimeError(400, 'This forum’s MCP server is off. Connect the forum again to use the program.');
+    if (discovery.authorizationServerUrl === undefined) return discovery;
+    if (server.discourse && (discovery.resourceMetadata?.resource !== serverUrl || settings.authorizationServer || settings.clientSecret)) {
+      throw new RuntimeError(400, 'Discourse signs you in on the forum itself and needs only a client ID.');
+    }
     const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
     // Each sign-in gets its own verifier. Keep an existing registration only at its original issuer.
     const clientInformation = active && settings === active.settings && active.state.discovery?.authorizationServerUrl === discovery.authorizationServerUrl
       ? active.state.clientInformation : undefined;
     store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
-    if (!settings.clientId && !clientInformation && !discovery.authorizationServerMetadata.registration_endpoint) return { clientRequired: true, redirectUrl };
-    const scope = challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
+    const clientRequired = () => {
+      const hint = server.discourse ? `Ask a forum admin to create a client ID at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new, then choose Sign in and enter it.` : undefined;
+      const current = managed.get(name);
+      if (hint && current?.server === server) current.message = hint;
+      return { clientRequired: true, redirectUrl, hint };
+    };
+    if (!settings.clientId && (!clientInformation || server.discourse) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
+    const scope = server.discourse ? discourseScope(server.discourse, discovery)
+      : challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
       : active?.settings.scope; // Without a challenge, Pi would ask for every scope the server knows.
     const authorization = await startMcpSignIn({
       serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge, fetch
     }).catch(error => {
+      if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait and choose Sign in again.');
       if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
       throw new RuntimeError(400, 'Could not register Pilot for sign-in. Check the server’s client and PKCE requirements.');
     });
-    if (!authorization) return { clientRequired: true, redirectUrl };
+    if (!authorization) return clientRequired();
     if (authorization.kind !== 'redirect' || accountFor(server) !== account) throw expired();
     const url = signInUrl(authorization.authorizationUrl, issuer);
     const state = store.load()!;
@@ -260,6 +285,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (accountFor(server) !== account) throw expired();
       const grant = store.load()!;
       if (grant.tokens?.token_type.toLowerCase() !== 'bearer') return { name, message: 'Sign-in failed. The server did not issue a bearer token.' };
+      if (server.discourse && !withinScope(grant, authorization.scope)) {
+        return { name, message: 'Sign-in failed. The forum returned different permissions than requested.' };
+      }
       delete grant.codeVerifier;
       delete grant.oauthState;
       accounts.set(name, { id: account.id, active: { state: grant, settings: { ...settings, scope: authorization.scope } } });

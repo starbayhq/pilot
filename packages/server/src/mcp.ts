@@ -283,6 +283,11 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function refresh(m: Managed) {
     if (closed || m.state === 'off') return;
     clearTimeout(m.retry);
+    if (m.server.discourse && !oauth.connected(m.server.name)) {
+      m.state = 'signin';
+      m.message = 'Sign in to the forum to connect. If the link expired, choose Sign in again.';
+      return;
+    }
     return pool.refresh(m.server).catch(() => {}); // failed() keeps the last good catalog.
   }
   function prepare(server: McpServer, entry?: Entry): Managed {
@@ -291,6 +296,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (installed.some(ext => ext.name === name)) throw new Error(`Extension ${name} is already installed.`);
     const identity = 'url' in server ? [server.url, Object.entries(server.headers ?? {}).sort()]
       : [server.command, server.args, server.cwd, Object.entries(server.env ?? {}).sort()];
+    if (server.discourse) identity.push(server.discourse);
     const id = createHash('sha256').update(JSON.stringify([...identity, server.protocol ?? 'auto'])).digest('base64url');
     const state = entry?.enabled === false ? 'off' : 'starting';
     return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };
