@@ -34,7 +34,7 @@ function joinType(previous: TextItem | undefined, item: TextItem, wasRaised: boo
 
   // PDF.js may omit gaps across form objects and cells painted out of order.
   // Join only adjacent runs on the same baseline, allowing kerning and superscripts.
-  if (previous.dir !== 'ltr' || item.dir !== 'ltr') return ' ';
+  if (previous.dir !== item.dir || item.dir === 'ttb') return ' ';
   const [a, b, , , x, y] = previous.transform;
   const dx = item.transform[4] - x, dy = item.transform[5] - y;
   const scale = Math.hypot(a, b);
@@ -42,7 +42,9 @@ function joinType(previous: TextItem | undefined, item: TextItem, wasRaised: boo
   if (!scale || !height) return ' ';
   const rise = (a * dy - b * dx) / scale;
   if (Math.abs(rise) > height * 0.75) return '\n';
-  const gap = (a * dx + b * dy) / scale - previous.width;
+  // PDF.js positions both runs at their left edge, even when the next one is to the left.
+  const advance = (a * dx + b * dy) / scale;
+  const gap = item.dir === 'rtl' ? -advance - item.width : advance - previous.width;
   if (Math.abs(gap) > height * 0.15) return ' ';
 
   // Preserve the typography of short raised numbers (10⁶, $25.00¹) without guessing their meaning.

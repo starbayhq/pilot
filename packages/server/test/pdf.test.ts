@@ -47,6 +47,14 @@ it('keeps identifiers and URLs intact across font changes and preserves word and
   ]);
 });
 
+it('joins right-to-left letters painted separately while keeping the gap between words', async () => {
+  const page = pdfWithCatalog('', {
+    font: '<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding << /Differences [65 /alefhebrew /bethebrew] >> >>',
+    stream: 'BT /F1 10 Tf 80 50 Td (A) Tj -6 0 Td (B) Tj -12 0 Td (B) Tj -6 0 Td (A) Tj ET'
+  });
+  expect(await convertPdf(page, false)).toEqual([{ type: 'text', text: 'Page 1\nאב בא' }]);
+});
+
 it('preserves raised numbers without merging them into amounts or changing decimal digits', async () => {
   const page = 'BT /F1 10 Tf 5 85 Td (10) Tj /F1 7 Tf 4 Ts (-) Tj /F1 6 Tf (3) Tj ' +
     '0 Ts /F1 10 Tf ( m) Tj /F1 7 Tf 4 Ts (2) Tj ' +
