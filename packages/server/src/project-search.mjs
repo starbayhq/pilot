@@ -98,7 +98,7 @@ function ignoreRules(directory, entries, failed) {
     const found = readText(name, maxFile);
     if (found?.failed) failed();
     const text = found?.text ?? '';
-    for (let line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    for (let line of text.split(/\r?\n/)) {
       // A longer pattern cannot name a path, and could be too large to compile.
       if (line.startsWith('#') || line.length > 4096) continue;
       line = line.replace(/(?<!\\) +$/, '');
@@ -164,7 +164,7 @@ function readText(name, limit) {
     if (info.size > limit) return { large: true };
     const bytes = Buffer.allocUnsafe(info.size);
     const data = bytes.subarray(0, readSync(file, bytes, 0, info.size, 0));
-    return { data, get text() { return data.toString('utf8'); } };
+    return { data, get text() { return data.toString('utf8').replace(/^\uFEFF/, ''); } };
   } catch { return { failed: true }; }
   finally { closeSync(file); }
 }

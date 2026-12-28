@@ -113,7 +113,7 @@ it.skipIf(process.platform === 'win32')('keeps reads and searches inside the pro
 
 it('searches by glob and regex while honoring ignores and excluding storage', async () => {
   const long = 'test value 45 ' + 'x'.repeat(180_000);
-  await writeFile(join(project, 'visible.txt'), 'test value 42\n' + long + '\ntest value 46\n');
+  await writeFile(join(project, 'visible.txt'), '\uFEFFtest value 42\r\n' + long + '\ntest value 46\n');
   await writeFile(join(project, '.ignore'), 'ignored.txt\n/build/\n*.log.txt\n');
   await mkdir(join(project, 'build'));
   for (const name of ['ignored.txt', 'build/out.txt', 'old.log.txt', '.env.txt']) await writeFile(join(project, name), 'test value 43\n');
@@ -126,7 +126,7 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   await link(join(data, 'sentinel.txt'), join(project, 'linked.txt'));
   const { results } = await run([
     fauxToolCall('find', { pattern: '*.txt' }),
-    fauxToolCall('grep', { pattern: 'value [0-9]+', glob: '*.txt' }),
+    fauxToolCall('grep', { pattern: '^test value [0-9]+', glob: '*.txt' }),
     fauxToolCall('find', { path: 'docs', pattern: '{**/*.md,{nested,other}/**/*.txt}' }),
     fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' }),
     fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true })
