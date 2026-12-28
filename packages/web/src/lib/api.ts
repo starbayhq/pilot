@@ -7,10 +7,13 @@ export const [getUnauthorizedHandler, setUnauthorizedHandler] = createContext<(e
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: ApiErrorCode;
-  constructor(status: number, message: string, code?: ApiErrorCode) {
+  /** An MCP server signs its users in at this other address. The owner confirms it before Pilot goes there. */
+  readonly authorizationServer?: string;
+  constructor(status: number, message: string, code?: ApiErrorCode, authorizationServer?: string) {
     super(message);
     this.status = status;
     this.code = code;
+    this.authorizationServer = authorizationServer;
   }
 }
 
@@ -37,7 +40,7 @@ export async function request<T>(path: string, init: RequestInit, fallback = 'Re
     // Pilot explains its own errors. A proxy in front of it answers while Pilot restarts.
     if (response.status >= 502 && typeof body?.error !== 'string') throw new Unreachable();
     if (response.status === 413 && path === 'uploads') fallback += ' The file exceeds the server’s upload limit.';
-    throw new ApiError(response.status, body?.error ?? fallback, body?.code);
+    throw new ApiError(response.status, body?.error ?? fallback, body?.code, body?.authorizationServer);
   }
   // The connection can also drop between the headers and the end of the body.
   return response.json().catch(lost);

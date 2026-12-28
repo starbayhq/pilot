@@ -27,14 +27,18 @@
   let site = $state(address);
   let forum = $derived(forumAddress(site));
   let write = $state(false);
-  /** An older forum has no code. It shows an answer for the owner to paste. */
-  let signIn = $state.raw<{ name: string; url: string; code?: string; paste?: true }>();
+  let admin = $state(false);
+  /**
+   * `redirect`: the forum has an MCP server of its own, and its sign-in comes back to Settings. Others give a code,
+   * and an older forum shows an answer for the owner to paste.
+   */
+  let signIn = $state.raw<{ name: string; url: string; redirect?: true; code?: string; paste?: true; hint?: string }>();
   let payload = $state('');
   let busy = $state(false);
   let error = $state('');
   let pending = $derived(signIn && servers.find(server => server.name === signIn!.name));
   $effect(() => { dirty = signIn ? !!payload.trim() : site.trim() !== address; });
-  $effect(() => { if (pending && !forumSignIn(pending)) done(pending.name); });
+  $effect(() => { if (pending && !forumSignIn(pending) && !signIn!.redirect) done(pending.name); });
   onMount(() => {
     const timer = setInterval(() => { if (signIn) void reload(); }, 2000);
     return () => clearInterval(timer);
@@ -57,16 +61,21 @@
   const drop = () => signIn && api('mcp/servers/' + signIn.name, 'DELETE').catch(() => {});
   async function connect() {
     await drop();
-    signIn = await send('mcp/discourse', { site: forum, write }) ?? signIn;
+    signIn = await send('mcp/discourse', { site: forum, write, ...write && admin && { admin } }) ?? signIn;
     payload = '';
   }
 </script>
 
-{#if signIn && pending?.state === 'signin' && !error}
+{#if signIn?.redirect}
+  <p>Sign in on your forum within ten minutes, in this browser. Afterwards you come back to this page.</p>
+  <a class="continue" href={signIn.url} referrerpolicy="no-referrer"
+    onclick={() => { try { sessionStorage.setItem('pilot.mcp-sign-in', signIn!.name); } catch { /* Storage is optional. */ } }}>Continue to {new URL(signIn.url).host}</a>
+{:else if signIn && pending?.state === 'signin' && !error}
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <form onsubmit={event => { event.preventDefault(); void send('mcp/discourse/' + signIn!.name, { payload: payload.trim() }); }}>
     <fieldset disabled={busy}>
+      {#if signIn.hint}<p>{signIn.hint}</p>{/if}
       {#if signIn.code}
         <p>If the forum asks for a code, give it this one:</p>
         <div class="code"><code>{signIn.code}</code><MessageActions text={signIn.code}/></div>
@@ -98,6 +107,8 @@
       <p id="mcp-forum-address">{#if forum}Pilot connects to <strong>{forum}</strong>{:else}The address that you open your forum with, or a link to one of its topics.{/if}</p>
       <label class="option"><input type="checkbox" bind:checked={write} aria-describedby="mcp-write-hint">Let Pilot write posts</label>
       <p id="mcp-write-hint" class="metadata">Pilot asks you each time before it posts or changes something.</p>
+      <label class="option"><input type="checkbox" bind:checked={admin} disabled={!write} aria-describedby="mcp-admin-hint">Let Pilot manage the forum</label>
+      <p id="mcp-admin-hint" class="metadata">Site settings, categories, members and themes. It needs the choice above, and Pilot asks before every change.</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
         <button type="button" onclick={cancel}>Cancel</button>

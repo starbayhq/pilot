@@ -122,6 +122,7 @@
             {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode}/>{/if}
             <h4>{forum ? 'Forum' : server.kind === 'program' ? 'Program on Pilot’s machine' : 'Web address'}</h4>
             <code>{server.target}</code>
+            <!-- feat/mcp-confine: one sentence here for a program that Pilot could not keep away from its own files. -->
             {#if server.secrets?.length}<p>Pilot keeps {server.secrets.join(', ')} for it and never shows {server.secrets.length === 1 ? 'it' : 'them'} again.</p>{/if}
             {#if own}
               <label class="option">

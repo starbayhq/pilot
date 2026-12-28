@@ -11,16 +11,20 @@ export const discourseTools = [...['search', 'read_topic', 'read_post', 'list_ca
 
 /**
  * The server's side, with the shapes of its routes. `settle` is what a starting server becomes after the page has asked twice.
- * A forum whose address has "old" in it has no code and does not confirm that it revoked a key.
+ * A forum whose address has "old" in it has no code and does not confirm that it revoked a key. One with "new" has an MCP server of its own.
  */
 export async function standIn(page: Page, servers: McpServerView[] = [], settle: Partial<McpServerView> = { state: 'ready', tools: discourseTools },
-  signIn: (body: Record<string, string> | null) => { status?: number; json: object } = () => ({ json: { url: 'https://auth.example/authorize' } })) {
+  signIn: (body: Record<string, string> | null, name: string) => { status?: number; json: object } = () => ({ json: { url: 'https://auth.example/authorize' } })) {
   const sent: { method: string; path: string; body?: unknown }[] = [];
   let asked = 0;
   const approve = (name: string) => {
     const forum = servers.find(item => item.name === name)!;
     Object.assign(forum, { target: 'npx -y @discourse/mcp@0.4.1 --site ' + forum.target + ' --profile ••••', state: 'starting', message: undefined });
   };
+  await page.route('**/api/v1/extensions', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: [...await response.json(), 'pilot.mcp'] });
+  });
   await page.route('**/api/v1/mcp/**', async route => {
     const request = route.request();
     const method = request.method(), path = new URL(request.url()).pathname.split('/api/v1/mcp/')[1];
@@ -37,8 +41,12 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
       const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
+      if (body.site.includes('new')) {
+        servers.push({ name, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
+        return route.fulfill({ json: { name, url: body.site + '/oauth/authorize?state=1', redirect: true } });
+      }
       servers.push({ name, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
-      return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true }
+      return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint: 'An admin can turn on the forum’s own MCP server.' }
         : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X' } });
     } else if (path.startsWith('discourse/')) {
       if (body.payload !== 'wrong') approve(server!.name);
@@ -46,7 +54,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
         servers.splice(servers.indexOf(server!), 1);
         return route.fulfill({ status: 400, json: { error: 'The forum did not give Pilot a valid answer. Check the forum address and start again.' } });
       }
-    } else if (path.endsWith('/sign-in')) return route.fulfill(signIn(body));
+    } else if (path.endsWith('/sign-in')) return route.fulfill(signIn(body, server!.name));
     else if (!server) return route.fulfill({ status: 404, json: { error: 'MCP server not found.' } });
     else if (method === 'DELETE') {
       servers.splice(servers.indexOf(server!), 1);
@@ -184,6 +192,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   const answer = settings.getByLabel('Answer from the forum');
+  await expect(settings.getByText('An admin can turn on the forum’s own MCP server.')).toBeVisible();
   const finish = settings.getByRole('button', { name: 'Finish' });
   await expect(finish).toBeDisabled();
   await answer.fill('wrong');
@@ -200,4 +209,61 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await forum.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s key in your forum preferences.');
   await expect(forum).toHaveCount(0);
+
+  // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
+  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await address.fill('new.example.com');
+  await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();
+  await settings.getByLabel('Let Pilot write posts').check();
+  await settings.getByLabel('Let Pilot manage the forum').check();
+  await settings.getByRole('button', { name: 'Connect' }).click();
+  const leave = settings.getByRole('link', { name: 'Continue to new.example.com' });
+  await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth/authorize?state=1');
+  await expect(leave).not.toHaveAttribute('target');
+  expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, admin: true });
+});
+
+test('signs in to web servers that use another sign-in address or need a client, and shows the result on the way back', async ({ page, harness }) => {
+  const web = (name: string): McpServerView => ({ name, source: 'settings', kind: 'web', target: 'https://' + name + '.example/mcp', state: 'signin', tools: [] });
+  const redirectUrl = harness.url + '/api/v1/mcp/callback';
+  const { servers, sent } = await standIn(page, [web('docs'), web('linear')], undefined, (body, name) =>
+    body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1' } }
+      : body ? { json: { clientRequired: true, redirectUrl } }
+        : name === 'linear' ? { status: 400, json: { error: 'Enter the address of the authorization server this service uses.' } }
+          : { status: 400, json: { authorizationServer: 'https://login.example', error: 'This server asks you to sign in at https://login.example. Confirm only if you trust this address.' } });
+  await openWorkspace(page, harness);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const row = (name: string) => settings.locator('details').filter({ has: page.locator('summary', { hasText: name }) });
+  const signIn = (name: string) => row(name).getByRole('button', { name: 'Sign in', exact: true });
+  const link = settings.getByRole('link', { name: 'Continue to login.example' });
+  await open(page);
+
+  // When the server names one other address, the owner confirms it with one press. Without a name the owner enters it.
+  await row('linear').locator('summary').click();
+  await signIn('linear').click();
+  await expect(row('linear').getByRole('alert')).toHaveText('Enter the address of the authorization server this service uses.');
+  await row('linear').getByLabel('Sign-in address of the service').fill('https://login.example');
+  await signIn('linear').click();
+  await expect(link).toBeVisible();
+  await row('linear').locator('summary').click();
+  await row('docs').locator('summary').click();
+  await signIn('docs').click();
+  await expect(row('docs')).toContainText('docs signs you in at login.example, not at its own address.');
+  await row('docs').getByRole('button', { name: 'Sign in at login.example' }).click();
+
+  // A service that registers no apps gets the redirect address, and takes a client together with the confirmed address.
+  await expect(row('docs').getByText(redirectUrl)).toBeVisible();
+  await row('docs').getByLabel('Client ID').fill('pilot-1');
+  await row('docs').getByLabel('Client secret').fill('s3cret');
+  await signIn('docs').click();
+  await expect(link).toHaveAttribute('href', 'https://login.example/authorize?state=1');
+  expect(sent.slice(-5).map(item => item.body)).toEqual([null, { authorizationServer: 'https://login.example' }, null,
+    { authorizationServer: 'https://login.example' }, { clientId: 'pilot-1', clientSecret: 's3cret', authorizationServer: 'https://login.example' }]);
+
+  // The service sends the owner back. Settings opens on the server they left for, and the mark leaves the address.
+  await page.route('https://login.example/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
+  Object.assign(servers[0], { state: 'ready', tools: discourseTools });
+  await link.click();
+  await expect(settings.locator('details[open] summary')).toHaveText(/docs\s*Ready · 11 tools/);
+  expect(new URL(page.url()).search).toBe('');
 });

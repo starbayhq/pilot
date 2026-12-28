@@ -34,8 +34,10 @@
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   // Without the server's list, keep the tab. It can hold unsaved text.
-  let sections = $derived(tabs.filter(tab => tab !== 'Skills' || (extensions.host?.includes('pilot.skills') ?? true)));
+  const optional: Partial<Record<Section, string>> = { Skills: 'pilot.skills', MCP: 'pilot.mcp' };
+  let sections = $derived(tabs.filter(tab => !optional[tab] || (extensions.host?.includes(optional[tab]) ?? true)));
   let active: Section = $derived(initialSection);
+  $effect(() => { if (!sections.includes(active)) active = 'Account'; });
   let visited = $state<Partial<Record<Section, true>>>({});
   let workspaceDirty = $state(false);
   let mcpDirty = $state(false);

@@ -67,6 +67,7 @@
           {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           <code>{'command' in draft.entry ? [draft.entry.command, ...draft.entry.args].join(' ') : draft.entry.url}</code>
           {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.</p>{/if}
+          <!-- feat/mcp-confine: one sentence here when Pilot cannot keep programs away from its own files on this machine. -->
           <label>Name
             <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
               autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">

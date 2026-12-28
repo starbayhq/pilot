@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
   import MessageActions from './MessageActions.svelte';
 
   let { name, passkeyMode }: { name: string; passkeyMode: boolean } = $props();
 
   const handleUnauthorized = getUnauthorizedHandler();
-  /** `authorizationServers`: the service signs its users in at another host and names it. */
-  let answer = $state.raw<{ url?: string; clientRequired?: true; redirectUrl?: string; authorizationServers?: string[] }>({});
+  let answer = $state.raw<{ url?: string; clientRequired?: true; redirectUrl?: string }>({});
+  /** The other address that the server names for its sign-in, until the owner has confirmed it. */
+  let named = $state('');
   let authorizationServer = $state('');
   let askHost = $state(false);
   let clientId = $state('');
@@ -23,10 +24,13 @@
       const data = { ...clientId.trim() && { clientId: clientId.trim() }, ...clientSecret && { clientSecret }, ...host && { authorizationServer: host } };
       answer = await api('mcp/servers/' + encodeURIComponent(name) + '/sign-in', 'POST', Object.keys(data).length ? data : undefined);
       authorizationServer = host;
+      named = '';
     } catch (e) {
       if (handleUnauthorized(e)) return;
-      error = passkeyError(e);
-      // A server that cannot name the other host asks for it in words.
+      named = e instanceof ApiError && URL.canParse(e.authorizationServer ?? '') ? e.authorizationServer! : '';
+      // The server's own words for a named address repeat what the page says below.
+      error = named ? '' : passkeyError(e);
+      // A server that names several addresses, or none, asks for the right one in words.
       askHost ||= /authorization server/i.test(error);
     } finally { busy = false; }
   }
@@ -45,12 +49,10 @@
 {#if answer.url}
   <p>Sign in there within ten minutes, in this browser. Afterwards you come back to this page.</p>
   <a class="continue" href={answer.url} referrerpolicy="no-referrer" onclick={leave}>Continue to {new URL(answer.url).host}</a>
-{:else if answer.authorizationServers}
-  <p><strong>{name} signs you in at another address.</strong> Go on only if you know that this address belongs to the service.</p>
+{:else if named}
+  <p><strong>{name} signs you in at {new URL(named).host}</strong>, not at its own address. Go on only if you know that this address belongs to the service.</p>
   <div class="actions">
-    {#each answer.authorizationServers as host (host)}
-      <button type="button" disabled={busy} onclick={() => start(host)}>Sign in at {new URL(host).host}</button>
-    {/each}
+    <button type="button" class="primary" disabled={busy} onclick={() => start(named)}>Sign in at {new URL(named).host}</button>
   </div>
 {:else}
   <form onsubmit={event => { event.preventDefault(); void start(); }}>
