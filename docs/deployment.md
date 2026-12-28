@@ -60,6 +60,8 @@ curl -fsS https://home.example.com/ai/healthz
 
 Both health checks return `{"ok":true}`. Caddy obtains and renews the public certificate when DNS and the inbound ports are ready. Use `sudo journalctl -u caddy -u pilot -n 50` to check startup. [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)
 
+If a Caddy restart stalls, close any open Pilot tabs. By default Caddy waits for active requests to finish, and a chat keeps its event stream open even when idle.
+
 Open `https://home.example.com/ai/` and enroll your passkey with the code from `sudo cat /var/lib/pilot/passkeys/setup-code`. The setup code expires after ten minutes. Restart Pilot to issue a fresh code before enrollment. Add a backup passkey in Settings. For an initial browser check, send a message with **Local echo** and reload the chat URL after the reply arrives.
 
 If you configure `auth = "token"` instead, read `/var/lib/pilot/access-token` on the host. To run passkey recovery under systemd, temporarily add `PILOT_PASSKEY_RECOVERY=1` to `/etc/pilot/environment` and restart `pilot`. Follow the recovery flow with `/var/lib/pilot/passkeys/recovery-code`, then remove the setting and restart. [Sign-in and recovery](server.md#sign-in-with-a-passkey)
