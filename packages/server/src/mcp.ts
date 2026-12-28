@@ -95,7 +95,13 @@ const resources: Tool = {
   name: 'resources', description: 'List resources and templates, or read a listed URI.', annotations: { readOnlyHint: true },
   inputSchema: { type: 'object', properties: { uri: { type: 'string', minLength: 1 }, page: { type: 'integer', minimum: 1 } }, additionalProperties: false }
 };
-const offered = (catalog: Catalog) => catalog.resources ? [...catalog.tools, resources] : catalog.tools;
+function offered(catalog: Catalog) {
+  if (!catalog.resources) return catalog.tools;
+  // Keep the names of existing remote tools when adding Pilot's resource reader.
+  let name = resources.name;
+  for (let suffix = 2; catalog.tools.some(tool => tool.name === name); suffix++) name = 'resources_' + suffix;
+  return [...catalog.tools, { ...resources, name }];
+}
 
 function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
   const name = mcpExtensionPrefix + server.name;
@@ -106,11 +112,11 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
-  let tools = offered(catalog).map((tool): GuardedTool => {
+  let tools = offered(catalog).map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
-    const resource = tool === resources;
+    const resource = index === catalog.tools.length;
     const input = normalizeMcpInputSchema(inputSchema);
-    if (!remoteName || !resource && remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
+    if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !objectSchema.check(input.properties)) {
       throw new CatalogError('invalid or duplicate tool definition');
     }
     remoteNames.add(remoteName);
@@ -118,8 +124,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Hash lossy names and ambiguous separators regardless of present peers. A restart may
     // change the catalog, so assigning the plain name to the first tool seen is unsafe.
-    const namespace = !resource && remoteName === resources.name ? server.name + '#' : server.name;
-    const toolName = createMcpToolName(namespace, remoteName, candidate =>
+    const toolName = createMcpToolName(server.name, remoteName, candidate =>
       candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
     );
     if (!readOnly) writes.add(toolName);

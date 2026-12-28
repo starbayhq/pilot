@@ -626,7 +626,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
   const server = nativeForum();
   const basics = ['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic'];
-  server.tools = [...Array.from({ length: 61 }, (_, i) => 'other_' + i), ...basics];
+  server.tools = [...Array.from({ length: 60 }, (_, i) => 'other_' + i), 'resources', ...basics];
   const host = await pilot(dir.path);
   const start = await host.post('/mcp/discourse', { site, write: true });
   const params = new URL((await start.json()).url).searchParams;
@@ -636,9 +636,11 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   expect(server.methods).toEqual(['server/discover', 'tools/list', 'tools/list']);
   const tools = host.mcp.extensions()[0].tools!;
   expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
-  const resources = tools.find(t => t.name === 'mcp__discourse__resources')!;
+  const resources = tools.at(-1)!;
+  expect(tools.slice(0, -1).map(t => t.name)).toContain('mcp__discourse__resources');
   expect(resources).toMatchObject({ approval: { onlyOnChange: true } });
-  expect(host.mcp.list()[0].tools.at(-1)).toMatchObject({ name: 'resources', asks: false });
+  const names = host.mcp.list()[0].tools.map(tool => tool.name);
+  expect(new Set(names).size).toBe(names.length);
   const read = (uri?: string) => resources.execute(uri ? { uri } : {}, { conversationId: 1 } as never, {} as never);
   const list = JSON.stringify((await read()).output);
   for (const kind of ['topic', 'post']) {
