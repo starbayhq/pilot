@@ -7,6 +7,7 @@ import type { AuthInteraction, LoginOptions, OAuthCredential } from '@earendil-w
 import { createRuntime, NoEligibleModels, type PilotRuntime } from '../src/index.ts';
 import { ChatGPTStore } from '../src/credentials.ts';
 import { modelRegistry } from '../src/models.ts';
+import { settled } from './runtime-fixture.ts';
 
 vi.mock('../src/chatgpt-session.ts', async (original) => ({
   ...await original<typeof import('../src/chatgpt-session.ts')>(),
@@ -514,16 +515,18 @@ it('streams granted hosted search before any answer text and restores its activi
   // The next conversation request must honor hosted search being disabled on the host.
   await runtime.close();
   runtime = await createRuntime({ dataDir: dir, hostedSearchEnabled: false, agent });
-  transport.mockImplementationOnce(async (_url, init) => {
-    const { input, tools } = JSON.parse(String(init.body));
-    expect(tools ?? []).not.toContainEqual({ type: 'web_search' });
-    expect(JSON.stringify(input)).toContain(citation.url);
-    return new Response('data: ' + JSON.stringify({
-      type: 'response.completed', response: { id: 'resp_2', status: 'completed', output: [] }
-    }) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
-  });
+  const next = { ...reply, id: 'msg_2', content: [{ type: 'output_text', text: 'Continued.', annotations: [] }] };
+  transport.mockClear().mockResolvedValueOnce(new Response([
+    { type: 'response.output_item.added', output_index: 0, item: { ...next, content: [] } },
+    { type: 'response.output_item.done', output_index: 0, item: next },
+    { type: 'response.completed', response: { id: 'resp_2', status: 'completed', output: [next] } }
+  ].map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } }));
   await runtime.submit(id, 'Continue', 'after-revocation');
-  for await (const view of runtime.watch(id, AbortSignal.timeout(4000))) {
-    if (view.status !== 'running') { expect(view.status).toBe('idle'); break; }
-  }
+  const result = await settled(runtime, id);
+  expect(result.status).toBe('idle');
+  expect(result.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Continued.' });
+  expect(transport).toHaveBeenCalledOnce();
+  const { input, tools } = JSON.parse(String(transport.mock.calls[0][1].body));
+  expect(tools ?? []).not.toContainEqual({ type: 'web_search' });
+  expect(JSON.stringify(input)).toContain(citation.url);
 });
