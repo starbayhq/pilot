@@ -44,7 +44,8 @@ max_concurrent_runs = 2
 # ]
 
 [extensions]
-# Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search, coding, Bash and Eclipse Notes.
+# Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search,
+# MCP servers in Settings (pilot.mcp), coding, Bash and Eclipse Notes.
 # Add "eclipse" to disabled to turn off the notebook for all signed-in clients.
 # Settings → Extensions controls the Eclipse interface in each browser.
 # Use add to keep current and future defaults. Codemode combines and filters diagnostics.
@@ -60,7 +61,6 @@ max_concurrent_runs = 2
 # "pilot.web-search" enables search through a compatible model provider.
 # "pilot.public-web" enables public URL reading with Jina Reader and search
 # with Exa when hosted search is unavailable. Both tools work without API keys.
-# For servers in the optional file below, include names such as "mcp.docs" in add.
 # Relative paths are resolved from this configuration file.
 # Add "pilot.project-read", disable "pilot.coding", and set coding_root for a host-only reader.
 # coding_root = "./my-project"
@@ -92,7 +92,8 @@ max_concurrent_runs = 2
 # "example.clock" = "./examples/tools/clock.mjs"
 
 # Add programs and web servers in Settings → MCP servers without restarting.
-# For a separate, operator-managed file, select entries in add (or strict enabled).
+# Disable pilot.mcp to hide the tab and ignore servers added there.
+# For a separate file, select entries such as "mcp.docs" in add (or strict enabled).
 # Keep the operator file outside data_dir. See docs/server.md#mcp-tools.
 # [mcp]
 # config = "mcp.json"

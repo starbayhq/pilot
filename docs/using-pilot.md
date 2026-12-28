@@ -2,7 +2,7 @@
 
 The first start is in the [README](../README.md#try-it). This guide covers the workspace itself. Your browser needs to be at least Safari 17.4, Firefox 125 or Chrome 117.
 
-[Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [Project access](#project-access) · [Skills](#skills) · [Instructions and tools](#instructions-and-tools)
+[Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [MCP servers](#mcp-servers) · [Project access](#project-access) · [Skills](#skills) · [Instructions and tools](#instructions-and-tools)
 
 ## Models
 
@@ -97,7 +97,7 @@ Try asking “Every morning at 7 AM in Kolkata, post a digest of the top 15 Hack
 
 To monitor a service on the Pilot host, ask “Check Caddy every five minutes and tell me when it goes down or comes back.” Or create a recurring routine and set **Run prompt** to **On service state change**. The first successful check establishes a baseline. Later checks call the model only when the service switches between active and inactive. [Service check setup](server.md#service-change-routines)
 
-Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. Edits, commands and reads of hidden files require approval unless YOLO still applies to that workspace. Switching workspaces clears that grant. Runs also wait for [service log and MCP approvals](#project-access). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why and appears under **Needs attention**.
+Pilot runs prompts on the server while your browser is closed. Each run uses the chat’s current model and the workspace selected when you scheduled it. Edits, commands and reads of hidden files require approval unless YOLO still applies to that workspace. Switching workspaces clears that grant. Runs also wait for [service log and MCP approvals](#project-access) and [page reads that need your permission](#web-search). Runs that reach their time limit show as failed. If a routine cannot start, for example because its SSH machine is offline, its chat says why and appears under **Needs attention**.
 
 Pilot asks before it closes a routine or Settings with unsaved changes. If the routine changes during an edit, Pilot keeps your unsaved input and offers **Reload routine**. Archiving a chat pauses its routines. After restoring the chat, resume the ones you want. [Timing and API details](server.md#routines)
 
@@ -117,9 +117,7 @@ Hosted search (`pilot.web-search`) is enabled by default, including when you con
 
 Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
-Once a chat has used an MCP tool or searched your other chats, Pilot asks before sending a page address to Jina Reader unless you wrote it in the chat. This includes routines and delegated tasks, even in YOLO mode. You only need to approve the first part of a long page. Your model provider’s web search, which can also open pages, searches through Exa and read-only MCP tools can still send private text without asking.
-
-To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. On the forum’s own MCP server, Pilot only asks for private messages, drafts and chat if you select **Include private messages, drafts and chat**. If Pilot offers a program instead, its key can read everything that your account can, including these. The server list shows the access you requested beside the status. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
+Once a chat or one of its delegated tasks uses an MCP tool or searches your other chats, Pilot asks before sending Jina Reader a link you didn’t supply. Check the whole address for private text. The [same rule](server.md#trust-boundary) applies to routines and delegated tasks, even in YOLO mode. Provider search, Exa and read-only MCP tools can still send private text without asking.
 
 ### Keep a chat off the web
 
@@ -129,9 +127,18 @@ To protect a project, choose **Turn off for new chats in** that project below th
 
 Some things stay as they are. The provider of your model still receives the chat, and a model that searches the web by itself keeps doing so. If you connect Telegram, its alerts still carry the chat’s title, and a routine channel still gets the results. Shell commands on **This machine** or an **SSH machine** can still use the network after you approve them, or at once in YOLO mode. In Docker they have no network. A [web artifact](server.md#web-artifacts) that you preview can still send data to another host over WebRTC.
 
+## MCP servers
+
+Open **Settings → MCP servers**. A connection is shared across chats with web access, including their routines and delegated tasks. The service gets the arguments the model sends. The model provider gets the results. The cost in **Session stats** excludes any fees the service charges.
+
+- Choose **Discourse forum**, paste a topic link and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
+- **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
+
+Once the server says **Ready**, expand it to see which tools ask first. Try one in your next message. **Turn off** keeps the setup for later. To change a connected forum’s permissions, choose **Change access**. Pilot removes the connection first, even if you cancel the new sign-in.
+
 ## Project access
 
-To work locally, open **Settings → Workspace**, check **This machine**, and save. New chats can use folders directly under `<storage.data_dir>/projects/`. Pilot lists names of up to 64 ASCII letters, digits, internal spaces, hyphens or underscores, starting with a letter or digit. Rename folders such as `my.site` to `my-site` before adding them. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
+To work locally, open **Settings → Workspace**, check **This machine** and choose **Save changes**. In passkey mode, confirm with your passkey. New chats can use folders directly under `<storage.data_dir>/projects/`. Pilot lists names of up to 64 ASCII letters, digits, internal spaces, hyphens or underscores, starting with a letter or digit. Rename folders such as `my.site` to `my-site` before adding them. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
@@ -143,7 +150,7 @@ Location settings persist across restarts. Every location stays off until you en
 
 File edits, shell commands and reads of hidden files such as `.env` ask for approval by default. Enable **Start new chats in YOLO mode** in **Settings → Workspace** to approve these actions automatically in new chats with workspace access. Use **Runtime → Workspace approvals** to choose the mode for a specific chat.
 
-YOLO covers the selected project workspace. Some actions still ask in every chat, with or without a workspace: an [MCP tool](server.md#mcp-tools) that requires approval, creating or resuming a [routine](server.md#routines), changing its schedule, prompt or service check, renaming it when a Telegram channel is configured, a search of your other chats, and a read of service logs, which can contain secrets. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
+YOLO covers only the selected project. [MCP tools](#mcp-servers), [routines](#routines) and [page reads](#web-search) keep their own approval rules. Pilot always asks before searching other chats or reading service logs. Pilot can search the project and read its visible files without asking, including those that Git ignores, so keep credentials in hidden files or outside the project.
 
 Ask Pilot for a Git patch or another project file. Its **Download file** link saves the published version, even if the workspace changes later.
 
@@ -175,7 +182,5 @@ To copy a skill into Pilot, put its folder under `skills` in the data directory,
 Every conversation uses **Pilot**, one agent for research, writing, planning, coding, review, and host diagnostics. It calls the enabled tools directly, so a request that combines research and another action stays in the same conversation. In a new chat, open **Starters** in the composer toolbar for editable prompts, or type `/starter` to insert one.
 
 Pilot’s instructions live in the plain Markdown file `agents/chat.md`, configured by `[agent] instructions`. It receives the host’s enabled tools, including custom modules and MCP servers. Editing the file takes effect after restart; existing chats adopt the instructions and tools on their next message. Host configuration controls capabilities, workspace access requires setup, and command approvals still apply. Actions in another app require that app’s configured tool extension or MCP connection.
-
-To connect another service, open **Settings → MCP servers → Add a server**. Paste its URL, command or JSON. You can also paste a `claude mcp add` or `codex mcp add` line. Check the server name and address or program, fill in any missing values and choose **Add server**. If it asks you to sign in, follow the link in the same browser. Once the server says **Ready**, expand it to see which tools ask first. Try one in your next message. Only add services you trust with what the model sends them. [MCP setup and permissions](server.md#mcp-tools)
 
 Read-only host diagnostics are enabled by default. Ask “What’s taking the most RAM?” or check a service, local TCP listener, or recent service logs. Pilot asks for approval before it reads logs. Use `extensions.add` for extra tools and `extensions.disabled` for opt-outs without replacing the defaults. [Host diagnostics](server.md#configuration)

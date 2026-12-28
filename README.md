@@ -85,13 +85,13 @@ again at the next start. There is nothing to set up. On a Mac, set
 | “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Shows you the schedule and prompt to approve, then runs it on the server while your browser is closed. |
 | “Check Caddy every five minutes and tell me when it goes down or comes back.” | Watches the service and calls the model only when something changes. |
 | “Where is this function called?” | Searches your project. By default it asks before it runs a command, edits a file or opens a hidden one. |
-| “What’s new on my forum this week?” | Reads your Discourse forum once you [connect it](docs/server.md#connect-a-discourse-forum) in **Settings → MCP servers**. By default it can only read. |
+| “What’s new on my forum this week?” | Reads your [Discourse forum](docs/server.md#connect-a-discourse-forum). The forum’s own server leaves out private messages by default. The fallback program can read everything you can. |
 | “Make me a tip calculator.” | Builds a small web page. Open it in a sandboxed preview, or download the HTML. |
 
 Pilot has one agent for all of this, so a single chat can go from a web
 search to a code change. To work on your projects, create the folder
 `data/projects` and put them in it. Turn on **This machine** in
-**Settings → Workspace**, save, then [choose your project](docs/using-pilot.md#project-access) in a new chat.
+**Settings → Workspace**, choose **Save changes**, then [choose your project](docs/using-pilot.md#project-access) in a new chat.
 [Everything Pilot can do →](docs/using-pilot.md)
 
 ## Always on board
@@ -137,8 +137,8 @@ terminal and a Markdown notebook beside the chat.
 
 The notebook is there for quick notes. For notes you want to keep, we recommend
 [Logbook](https://logbook.starbayhq.com/). It stores them as Markdown files,
-works offline, and lets Pilot search and read them. Pilot asks before it changes
-one. Once you [connect it](docs/server.md#connect-logbook), it takes the
+works offline, and lets Pilot search and read them. By default, Pilot asks
+before changing a note. Once you [connect it](docs/server.md#connect-logbook), it takes the
 notebook’s place.
 
 Prefer it plain? Turn Eclipse off in **Settings → Extensions**. Pilot then
@@ -148,7 +148,7 @@ light mode.
 The core stays small, and extensions do the rest:
 
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
-- **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or the setup line from its README in **Settings**. Pilot asks before each call unless the server says the tool only reads.
+- **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP servers → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
 - **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
 - **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.
