@@ -83,8 +83,11 @@ export async function imageInfo(bytes: Buffer, mimeType: string, name: string): 
 export async function processImage(bytes: Buffer, { name, mimeType, image }: AttachmentInfo & { image?: ImageInfo }) {
   const { pixels, still, oriented } = image ?? await imageInfo(bytes, mimeType, name);
   const maxBytes = 2 * 1024 * 1024;
-  // A generic type forces Pi to encode one frame, even when it can pass the animation through.
-  const result = await images.prepare(bytes, still ? 'application/octet-stream' : mimeType, {
+  const fits = 4 * Math.ceil(bytes.length / 3) <= maxBytes;
+  // Pi can pass a small upright photo through with everything in it, such as the place it was taken or a video.
+  const details = fits && !oriented && /exif|xmpmeta|photoshop 3\.0/i.test(bytes.toString('latin1'));
+  // A generic type forces Pi to encode one plain frame, even when it can pass the file through.
+  const result = await images.prepare(bytes, still || details ? 'application/octet-stream' : mimeType, {
     maxWidth: 2000, maxHeight: 2000, maxBytes
   }).catch((error: unknown) => { throw error instanceof RuntimeError ? new RuntimeError(400, name + ': ' + error.message) : error; });
   if (!result) throw new RuntimeError(400, name + ' could not be decoded as an image.');
@@ -92,12 +95,13 @@ export async function processImage(bytes: Buffer, { name, mimeType, image }: Att
   const notes = [];
   if (still) notes.push('Still image');
   if (oriented) notes.push('Orientation applied');
+  if (details) notes.push('Photo details removed');
   if (result.mimeType !== mimeType) notes.push(result.mimeType === 'image/jpeg' ? 'JPEG' : 'PNG');
   if (result.resized) {
     const { from, to } = result.resized;
     notes.push(`Resized from ${from.width}×${from.height} to ${to.width}×${to.height} px`);
   } else {
-    if (!notes.length && 4 * Math.ceil(bytes.length / 3) > maxBytes) notes.push('Re-encoded');
+    if (!notes.length && !fits) notes.push('Re-encoded');
     if (notes.length) notes.push(pixels + ' px');
   }
   const mode = notes.join(' · ') || undefined;

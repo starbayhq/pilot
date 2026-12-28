@@ -66,7 +66,9 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. Both get the selectable text by page. A text-only model also gets filled form fields and typed annotations. An image-capable model gets a picture of each page. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
-Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
+The model gets a photo without the details that phones and cameras save in it, such as the place, the time, the camera and any embedded video. The original in Pilot keeps them, and so does a photo that Pilot publishes from a project.
+
+Each message allows four images or PDFs, up to 10 MiB per file and 20 MiB combined. Images can have up to 32 megapixels. Each PDF can have up to 12 pages and 32,768 characters of extracted text. For longer documents, export the relevant pages. UTF-8 text files such as diffs, Markdown, or logs appear as collapsed filenames in chat. Select a filename to read it. The model receives the full text, which shares the message’s 32,768-character limit.
 
 ## Appearance and notes
 

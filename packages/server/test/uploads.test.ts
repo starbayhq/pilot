@@ -147,6 +147,16 @@ it.each([
   expect([decoded.width, decoded.height]).toEqual(prepared);
 });
 
+it('keeps the place and the video of a small photo out of model input', async () => {
+  const jpeg = createCanvas(2, 3).toBuffer('image/jpeg');
+  const exif = Buffer.concat([Buffer.from('ffe10016', 'hex'), Buffer.from('Exif\0\0GPS 48.85 2.35')]);
+  const bytes = Buffer.concat([jpeg.subarray(0, 2), exif, jpeg.subarray(2), Buffer.from('ftypmp42')]);
+  const info = await uploads.save('place.jpg', 'image/jpeg', bytes);
+  const image = await prepareImage(info.id, undefined, 'Photo details removed · PNG · 2×3 px');
+  expect(Buffer.from(image.data, 'base64').toString('latin1')).not.toMatch(/exif|GPS|ftyp/i);
+  expect(Buffer.from(await (await uploads.original(info)).arrayBuffer())).toEqual(bytes);
+});
+
 it('uses the upright dimensions when Pi converts an EXIF-rotated WebP', async () => {
   // A 2×3 WebP with EXIF orientation 6.
   const bytes = Buffer.from('UklGRnIAAABXRUJQVlA4WAoAAAAIAAAAAQAAAgAAVlA4IDIAAADwAQCdASoCAAMAAIAOJaACdLoB+AAEgwAA/vwwu//oxP9Cy/oxP/0Yn/9CTsHB/tAAAEVYSUYaAAAASUkqAAgAAAABABIBAwABAAAABgAAAAAAAAA=', 'base64');
