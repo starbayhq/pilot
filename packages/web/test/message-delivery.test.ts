@@ -248,9 +248,12 @@ it('recovers an accepted receipt with the original model, workspace and web acce
   expect(restored.has('chat')).toBe(false);
 });
 
-it('asks for a converted phone photo instead of reporting the text limit', async () => {
-  const photo = new File([new Uint8Array(100_000)], 'IMG_1034.HEIC');
-  await expect(readAttachment(photo)).rejects.toThrow('Convert IMG_1034.HEIC to JPEG or PNG');
+it('explains unsupported phone photos and videos instead of reporting the text limit', async () => {
+  const bytes = new Uint8Array(100_000);
+  for (const name of ['IMG_1034.HEIC', 'photo.avif']) {
+    await expect(readAttachment(new File([bytes], name))).rejects.toThrow(`Convert ${name} to JPEG or PNG`);
+  }
+  await expect(readAttachment(new File([bytes], 'IMG_1034.MOV'))).rejects.toThrow('IMG_1034.MOV is a video');
 });
 
 it('explains the upload limit when a proxy rejects the file before Pilot sees it', async () => {

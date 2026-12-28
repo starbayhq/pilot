@@ -33,8 +33,11 @@ export async function readAttachment(file: File): Promise<DraftAttachment> {
     if (file.size > uploadLimit) throw new Error(`${file.name} exceeds the 10 MiB file limit.`);
     return { kind: 'upload', name: file.name, file, mimeType: type, size: file.size };
   }
-  if (type === 'image/heic' || type === 'image/heif' || extension === 'heic' || extension === 'heif') {
+  if (type === 'image/heic' || type === 'image/heif' || type === 'image/avif' || ['heic', 'heif', 'avif'].includes(extension)) {
     throw new Error(`Convert ${file.name} to JPEG or PNG before attaching it.`);
+  }
+  if (type === 'video/quicktime' || extension === 'mov') {
+    throw new Error(`${file.name} is a video. Attach a still image instead.`);
   }
   // A UTF-8 file that fits in the message has at most three bytes per UTF-16 code unit.
   if (file.size > messageLimit * 3) throw new Error(`${file.name} exceeds the 32,768-character text limit. ${fileHint}`);
