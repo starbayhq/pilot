@@ -5,7 +5,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
  }
  export async function processResponsesStream(openaiStream, output, stream, model, options) {
      let sawTerminalResponseEvent = false;
-+    const messageSlots = model.provider === "openai" ? [] : undefined;
++    const messageSlots = model.provider === "openai" || model.provider === "opencode-go" ? [] : undefined;
 +    let completedOutput;
      const outputSlots = new Map();
      // Tool calls whose output_item.done has not arrived yet.

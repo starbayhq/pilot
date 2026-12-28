@@ -143,6 +143,21 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   expect(requests.at(-1)!.headers.get('x-opencode-session')).toBe(sessions[0]);
 });
 
+it('keeps a Go Responses answer supplied only in the final snapshot without asking again', async () => {
+  const model = 'opencode-go/gpt-6-luna';
+  const item = { type: 'message', role: 'assistant', id: 'msg_1', status: 'completed',
+    content: [{ type: 'output_text', text: 'The total is 327.' }] };
+  const event = { type: 'response.completed', response: { id: 'resp_1', status: 'completed', output: [item] } };
+  using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    new Response('data: ' + JSON.stringify(event) + '\n\n', { headers: { 'content-type': 'text/event-stream' } }));
+  const runtime = await open({ apiModels: [model] });
+  const { id } = await runtime.create({ model });
+  await runtime.submit(id, 'Check the total', 'one', { expectedModel: model });
+  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  expect(post).toHaveBeenCalledOnce();
+  expect((await runtime.get(id)).messages.at(-1)?.text).toBe('The total is 327.');
+});
+
 it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
   const apiModels = [go];
   let runtime = await open({ apiModels });
