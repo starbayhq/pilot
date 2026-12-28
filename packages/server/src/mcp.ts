@@ -96,13 +96,13 @@ function offered(catalog: Catalog) {
   return [...catalog.tools, { ...resources, name }];
 }
 
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
+
 function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call'], discourse: boolean): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName && 'url' in server;
   const remoteNames = new Set<string>();
   const writes = new Set<string>();
-  // A request that waited while the operator moved the server to another address asks again.
-  const scope = 'mcp:' + id;
   const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
   // Not for an address that is partly masked.
   const site = discourse && 'url' in server && serverUrl === server.url && serverUrl.endsWith('/mcp') ? serverUrl.slice(0, -4) : undefined;
@@ -126,7 +126,8 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
-      approval: { scope: resource ? scope + ':resources' : scope, serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
+      // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
+      approval: { scope: 'mcp:' + digest([id, resource, description, inputSchema, annotations]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
@@ -325,7 +326,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const identity = 'url' in server ? [server.url, Object.entries(server.headers ?? {}).sort()]
       : [server.command, server.args, server.cwd, Object.entries(server.env ?? {}).sort()];
     if (server.discourse) identity.push(server.discourse, String(!!server.privateMessages));
-    const id = createHash('sha256').update(JSON.stringify([...identity, server.protocol ?? 'auto'])).digest('base64url');
+    const id = digest([...identity, server.protocol ?? 'auto']);
     const state = entry?.enabled === false ? 'off' : 'starting';
     return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };
   }

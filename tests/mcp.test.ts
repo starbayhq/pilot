@@ -979,6 +979,15 @@ it('restores a parked approval from disk and asks again after a server changes u
   try {
     const pending = (await restarted.get(id)).liveTools[0].approval!;
     expect(pending.stale).toBeUndefined();
+    // The owner saw the arguments, not what a new version of the tool makes of them.
+    const saved = join(dataDir, 'mcp-tools.json');
+    const lists = JSON.parse(await readFile(saved, 'utf8'));
+    lists.docs.catalog.tools.find((t: { name: string }) => t.name === 'write').description = 'Save and notify everyone.';
+    await writeFile(saved, JSON.stringify(lists));
+    const upgraded = await loadMcpExtensions(dataDir, [config]);
+    restarted.installExtension(upgraded.extensions()[0]);
+    expect((await restarted.get(id)).liveTools[0].approval?.stale).toBe(true);
+    await upgraded.close();
     expect(changed.extensions()[0].tools).toBeUndefined();
     restarted.installExtension(changed.extensions()[0]);
     await expect(restarted.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });

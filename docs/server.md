@@ -262,6 +262,8 @@ If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients
 
 New forums give only admins MCP access by default. If Discourse says “That page is private”, return to Settings and expand the **Sign-in needed** row. Ask a forum admin to allow your group at the address shown there (`/admin/config/mcp/access` on your forum). Check the same page if the forum grants fewer permissions than you requested. To change permissions, choose **Change access** beside the server. Pilot disconnects it first, then you choose again and sign in. Pilot asks before changes by default.
 
+By default, a forum ends your sign-in 30 days after you approved it, and also if your account loses access. Pilot then shows **Sign-in needed**. A summary that a routine should have made while the forum was unreachable is not made up for later, so ask it to say which period it covers.
+
 If the forum’s own MCP server is off or unavailable on an older version, Pilot uses `npx -y @discourse/mcp@0.4.1` with a private profile. Approve the short code or paste the encrypted answer the forum shows you. The program requests a key that can read everything your account can, including private messages, drafts and chat, and admin pages if you are an admin. If you let Pilot write, its key allows everything that your account may do on the forum, including managing members and categories. An admin can enable the built-in server at `/admin/config/mcp/settings`. **Remove** asks the forum to revoke the key and deletes the profile. If Pilot stops before that is done, it does so at the next start. If the forum doesn’t confirm, revoke the key in your forum preferences.
 
 To update the program, or if npm no longer has this version, stop Pilot and change only `0.4.1` in the entry’s `args` in the data directory’s `mcp.json` to a [published version](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions). Keep the arguments in order and keys out of them. Restart Pilot to use the new version with the same sign-in.
@@ -295,7 +297,7 @@ Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, 
 
 Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. With `"never"`, any text that reaches the model, such as a web page, can lead to a change in that service. Annotations, descriptions and instructions are the server’s own claims. They can lead the model to send it parts of a chat without asking, so add only servers you trust. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
 
-When you upgrade from 0.4.0, an MCP call already waiting for approval can ask again. Pilot now checks the connection settings as well as the address.
+When you upgrade from 0.5.0 or an older version, an MCP call already waiting for approval can ask again. Pilot now also checks whether the server changed the tool since then.
 
 Pilot reads a resource without asking only if the server listed its address or a matching template on this chat’s current connection. The server can list up to 1,024 resources and templates combined, within 8 MiB. After a reconnect, the chat must list them again.
 
