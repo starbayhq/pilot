@@ -194,7 +194,7 @@ A fresh installation starts with all locations off. An existing `durable.sqlite`
 
 This machine puts projects under `projects/` in Pilot’s data directory. For SSH machine, use `projects_root` to discover validly named, real directories directly under a parent and put new projects there. You can also configure `projects`, a table that maps names to existing directories, with or without `projects_root`. With named entries alone, Pilot lists and opens chat-named projects under `.pilot-projects` inside the first configured directory. The first new name creates that parent if needed. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/development-workspace.ts" />
 
-Open **Workspace**, select **This machine** or **SSH machine**, and choose or name a project. The browser remembers one per location and suggests `pilot-scratch` otherwise. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+Open **Workspace**, select **This machine** or **SSH machine**, and choose or name a project. The browser remembers one project per location. If you haven’t chosen one, it suggests `pilot-scratch`. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 The first Send or a [confirmed switch](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat) opens or creates the folder. If Pilot says “Permission denied”, check that the account it names can enter that folder or choose another project. On the same machine, change projects through **No workspace** or start a new chat. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/test/workspace-locations.test.ts" />
 
@@ -240,7 +240,7 @@ While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first.
 
 With `pilot.coding` in either location, ask Pilot to attach a saved project file. `publish_file` reads it through the same helper after approval or with matching YOLO. For an SSH project the bytes come back over SSH. The copy lives with the chat on the Pilot host, where you can [download it](/handbook/files-and-artifacts/#pilot-publishes-a-copy-of-a-project-file). <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
-If SSH drops during a command or file change, Pilot tells the agent to check the project before retrying. A fresh login can keep the location available without settling the outcome. Even on **This machine**, an interrupted write may have replaced the file. <Source file="packages/server/src/development-workspace.ts" />
+If SSH drops during a command or file change, Pilot tells the agent to check the project before retrying. A fresh login can keep the location available, but it can’t tell you whether the command finished. Even on **This machine**, an interrupted write may have replaced the file. <Source file="packages/server/src/development-workspace.ts" />
 
 An **Unavailable** machine stays selected. Choose **Retry connection** in **Settings → Workspace**. Chats regain access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 

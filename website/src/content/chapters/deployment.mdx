@@ -204,7 +204,7 @@ The unit’s default home protection hides the socket under `/run/user`. The gui
 
 </DeepDive>
 
-A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart Pilot after TOML changes or a change to the mounted Docker socket. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart Pilot after TOML changes. With the local socket drop-in, restart Pilot if Docker started later or replaced its socket. <Source file="docs/deployment.md" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="Which external services the host needs to reach">
 
@@ -226,7 +226,7 @@ Choose a release. Stop local jobs, then run `sudo systemctl stop pilot`. Stop ev
 
 <DeepDive title="Back up the systemd installation and go back to the previous release">
 
-From `/opt/pilot`, run the following as the administrator. The archives contain credentials. Keep the backup private and check that every command succeeded before changing the checkout. <Source file="docs/deployment.md" />
+In the administrator’s account, run these commands from `/opt/pilot`. The archives contain credentials. Keep the backup private and check that every command succeeded before changing the checkout. <Source file="docs/deployment.md" />
 
 ```sh title="docs/deployment.md" source
 umask 077
@@ -237,9 +237,9 @@ sudo tar -czf - -C /etc/pilot . >"$backup_dir/config.tar.gz" &&
 umask 022
 ```
 
-If installation or either build fails, leave Pilot stopped. You may have a new server and an old web client. If you’ve already started the new server, stop it and the other writers before going back. <Source file="docs/deployment.md" />
+If the install or either build fails, leave Pilot stopped. You may have a new server and an old web client. If you’ve already started the new server, stop it and the other writers before going back. <Source file="docs/deployment.md" />
 
-To go back, run `git checkout "$(cat "$backup_dir/revision")"` in the same shell and repeat the install and build below. If the new server ran, restore both archives too. Opening the store can change its format. Move the current directories aside and extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. Keep the old directories until you’ve checked your chats and reconnected local projects. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
+To go back, run `git checkout "$(cat "$backup_dir/revision")"` in the same shell. Repeat the install and build below at that revision. If the new server ran, restore both archives too. Opening the store can change its format. Move the current directories aside and extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. Keep the old directories until you’ve checked your chats and reconnected local projects. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
 
 </DeepDive>
 
