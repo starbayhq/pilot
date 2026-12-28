@@ -22,6 +22,35 @@ const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
 const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP servers.');
 
+async function revoke({ state, settings }: Grant) {
+  const metadata = state.discovery?.authorizationServerMetadata;
+  const endpoint = metadata?.revocation_endpoint;
+  if (!endpoint || !state.tokens) return;
+  const failed = () => new RuntimeError(502, 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.');
+  const issuer = signInUrl(settings.authorizationServer ?? state.serverUrl).origin;
+  if (typeof endpoint !== 'string') throw failed();
+  const client = state.clientInformation;
+  const id = settings.clientId ?? client?.client_id;
+  const secret = settings.clientSecret ?? client?.client_secret;
+  const methods = metadata.revocation_endpoint_auth_methods_supported ?? metadata.token_endpoint_auth_methods_supported;
+  // Discourse revokes a refresh token family and an access token separately. Try both even if one fails.
+  const results = await Promise.allSettled((['refresh_token', 'access_token'] as const).map(async hint => {
+    const token = state.tokens![hint];
+    if (!token) return;
+    const body = new URLSearchParams({ token, token_type_hint: hint });
+    const headers = new Headers({ 'Content-Type': 'application/x-www-form-urlencoded' });
+    if (id && secret && (!Array.isArray(methods) || methods.includes('client_secret_basic'))) {
+      headers.set('Authorization', 'Basic ' + Buffer.from(id + ':' + secret).toString('base64'));
+    } else if (id) {
+      body.set('client_id', id);
+      if (secret && Array.isArray(methods) && methods.includes('client_secret_post')) body.set('client_secret', secret);
+    }
+    const res = await signInFetch(signInUrl(endpoint, issuer), { method: 'POST', headers, body });
+    if (!res.ok) throw failed();
+  }));
+  if (results.some(r => r.status === 'rejected')) throw failed();
+}
+
 // The owner can name a separate authorization server. Discovery alone cannot authorize a new destination.
 function requests(serverUrl: string, settings: Settings): McpFetch {
   const resource = signInUrl(serverUrl).origin;
@@ -91,13 +120,13 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       store: {
         withRefreshLock, load: () => active?.state,
         async save(state) {
-          if (active && active === account.active && accounts.get(server.name) === account) {
+          if (active && active === account.active) {
             if (state.tokens && state.tokens.token_type.toLowerCase() !== 'bearer') {
               delete state.tokens;
               delete state.tokensExpireAt;
             }
             active.state = state;
-            await save();
+            if (accounts.get(server.name) === account) await save();
           }
         }
       },
@@ -105,6 +134,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     });
     return {
       async token() {
+        if (accounts.get(server.name) !== account) throw expired();
         const token = await pi.token();
         if (active) {
           if (!token) throw new McpOAuthAuthorizationRequiredError();
@@ -114,6 +144,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         return token;
       },
       async onUnauthorized(context) {
+        if (accounts.get(server.name) !== account) throw expired();
         const header = context.response.headers.get('www-authenticate');
         if (!active && !/^\s*Bearer\b/i.test(header ?? '')) {
           // A bare 401 can advertise OAuth at the well-known path, or just need a static key.
@@ -243,6 +274,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     async remove(name: string) {
       const account = accounts.get(name);
       if (accounts.delete(name) && (account?.active || account?.pending)) await save();
+      // An in-flight refresh may have rotated both tokens after removal started.
+      await account?.provider?.settled();
+      if (account?.active) await revoke(account.active);
     },
     async close() {
       await Promise.all(Array.from(accounts.values(), a => a.provider?.settled()));

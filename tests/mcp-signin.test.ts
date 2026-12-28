@@ -40,15 +40,16 @@ async function pilot(dir: string, origin = publicOrigin) {
       app.request(root + '/mcp/callback?state=' + state + '&' + query, { headers: { Cookie: cookie } }) };
 }
 
-function issuer(register = true) {
+function issuer(register = true, revocation_endpoint?: string) {
   const metadata = {
-    issuer: remote, authorization_endpoint: remote + '/authorize', token_endpoint: remote + '/token',
+    issuer: remote, authorization_endpoint: remote + '/authorize', token_endpoint: remote + '/token', revocation_endpoint,
     response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
     ...(register && { registration_endpoint: remote + '/register' })
   };
   const grants: URLSearchParams[] = [];
+  const revocations: { headers: Headers; body: URLSearchParams }[] = [];
   const requests: string[] = [];
-  const server = { metadata, grants, requests, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
+  const server = { metadata, grants, requests, revocations, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
@@ -59,6 +60,10 @@ function issuer(register = true) {
     const issuer = new URL(metadata.issuer);
     if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
+    if (url === remote + '/revoke') {
+      revocations.push({ headers, body: new URLSearchParams(String(init?.body)) });
+      return server.down ? Response.redirect('https://other.example/revoke', 307) : new Response(null);
+    }
     if (url === remote + '/token') {
       if (server.down) return new Response(null, { status: 503 });
       const params = new URLSearchParams(String(init?.body));
@@ -140,6 +145,33 @@ it('binds the callback to its browser across restart, rotates once across chats 
   expect(JSON.stringify([mcp.list(), warn.mock.calls])).not.toContain('private-');
   await mcp.change('docs');
   expect(await readFile(file, 'utf8')).toBe('{}');
+});
+
+it('revokes both credentials only at the sign-in host and reports unconfirmed removal', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const server = issuer(true, remote + '/revoke');
+  const host = await pilot(dir.path);
+  for (const mode of ['accepted', 'redirect', 'foreign']) {
+    if (mode === 'foreign') server.metadata.revocation_endpoint = 'https://other.example/revoke';
+    await add(host);
+    const start = await host.post(path + '/sign-in');
+    const state = new URL((await start.json()).url).searchParams.get('state')!;
+    await host.callback(state, cookie(start));
+    await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
+    server.down = mode === 'redirect';
+    const result = await host.remove('docs');
+    expect(result.status).toBe(mode === 'accepted' ? 200 : 502);
+    if (mode !== 'accepted') expect(await result.text()).toContain('did not confirm revocation');
+    expect(host.mcp.list()).toEqual([]);
+    expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).toBe('{}');
+    const revoked = server.revocations.splice(0);
+    expect(revoked.map(r => r.body.get('token')).sort()).toEqual(mode === 'foreign' ? [] :
+      [server.valid, 'private-refresh-' + server.grants.length]);
+    for (const { headers } of revoked) expect(headers.get('Authorization')).toBe('Basic ' + Buffer.from('registered:private-client').toString('base64'));
+    expect(server.requests.every(url => url.startsWith(remote + '/'))).toBe(true);
+    server.valid = '';
+    server.down = false;
+  }
 });
 
 it('supports pre-registered clients on localhost and never follows a challenge to another host', async () => {

@@ -355,8 +355,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
       const replaced = old && old.id !== next?.id;
-      if (replaced) await oauth.remove(name);
+      const removal = replaced && oauth.remove(name);
       if (next) void refresh(next);
+      await removal;
       if (replaced) await removeDiscourse(data, old.server, next?.server);
       if (next) return view(next, programs.unconfined);
     });
