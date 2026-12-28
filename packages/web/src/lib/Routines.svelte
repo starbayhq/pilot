@@ -142,11 +142,11 @@
       return false;
     } finally {
       busy = false;
-      // A control that the change disabled or removed leaves focus on the page.
+      // WebKit can still report the disabled button as focused until the next layout.
       await tick();
-      if (dialog?.open && !dialog.contains(document.activeElement)) {
-        if (trigger instanceof HTMLElement && dialog.contains(trigger)) trigger.focus();
-        if (!dialog.contains(document.activeElement)) focusRoutine(routine);
+      if (dialog?.open) {
+        if (!dialog.contains(document.activeElement) && trigger instanceof HTMLElement && dialog.contains(trigger)) trigger.focus();
+        if (!dialog.contains(document.activeElement) || document.activeElement?.matches(':disabled')) focusRoutine(routine);
       }
     }
   }
