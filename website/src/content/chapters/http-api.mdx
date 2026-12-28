@@ -167,11 +167,11 @@ After `resync` with `{version:1}`, reopen the stream for a full snapshot. Every 
 
 | Route and contract |
 | --- |
-| `POST /uploads` <br /> **Session** Required <br /> **Input** Original PNG, JPEG, GIF, WebP or PDF bytes, matching `Content-Type`, and percent-encoded `X-Filename` (1–255 UTF-16 code units after decoding and trimming, with no slashes, backslashes or ASCII control characters) <br /> **Returns** 201 `{id,name,mimeType,size}`, size in bytes <br /> **Errors** 400 invalid name, unreadable image header, missing dimensions or more than 32 million pixels, 413 over 10 MiB, 415 unsupported type or signature mismatch |
-| `GET /uploads/:id` <br /> **Session** Required <br /> **Returns** Original bytes with recorded media type, length and inline filename under a sandbox policy <br /> **Errors** 404 malformed upload ID or missing upload metadata |
-| `HEAD /uploads/:id` <br /> **Session** Required <br /> **Returns** Original headers with no body <br /> **Errors** 404 malformed upload ID or missing upload metadata |
+| `POST /uploads` <br /> **Session** Required <br /> **Input** Original PNG, JPEG, GIF, WebP or PDF bytes, matching `Content-Type`, and percent-encoded `X-Filename` (1–255 UTF-16 code units after decoding and trimming, with no slashes, backslashes or ASCII control characters) <br /> **Returns** 201 `{id,name,mimeType,size}`, size in bytes <br /> **Errors** 400 invalid name, unreadable image header, missing dimensions or more than 32 million pixels, 413 over 10 MiB, 415 empty upload, unsupported type or signature mismatch |
+| `GET /uploads/:id` <br /> **Session** Required <br /> **Returns** Original bytes with recorded media type, length and inline filename under a sandbox policy <br /> **Errors** 404 invalid upload ID, missing metadata or missing or incomplete original |
+| `HEAD /uploads/:id` <br /> **Session** Required <br /> **Returns** Original headers with no body <br /> **Errors** 404 invalid upload ID, missing metadata or missing or incomplete original |
 
-The upload and the send are separate requests. Use the returned ID in `attachments` to attach an existing upload to a message. An image that takes longer than 20 seconds to prepare fails that message with 400 and the file’s name. [Files in, artifacts out](/handbook/files-and-artifacts/) explains preparation. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/images.ts" />
+The upload and the send are separate requests. Use the returned ID in `attachments` to attach an existing upload to a message. When opening the upload, Pilot checks that the ID matches the metadata and that the original file has the recorded size. An image that takes longer than 20 seconds to prepare fails that message with 400 and the file’s name. [Files in, artifacts out](/handbook/files-and-artifacts/) explains preparation. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/images.ts" />
 
 ## Artifacts
 

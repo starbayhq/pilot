@@ -82,7 +82,7 @@ You drop a PDF into a chat, ask for a calculator based on a table inside it, and
   <Walkthrough id="pdf-trip" title="Sending a PDF from an existing chat" {...pdfTrip} />
 </Figure>
 
-Drop a file anywhere in the chat and the browser decides how to send it. `attachments.ts` recognizes PDFs and PNG, JPEG, GIF, and WebP images by the reported file type, falling back to the extension when the type is missing or generic. Those files wait in the draft for Send. Convert HEIC or HEIF photos to JPEG or PNG first. Other files have to decode as UTF-8 text and pass a check for binary control characters before they can join the draft. <Source file="packages/web/src/lib/attachments.ts" />
+Drop a file anywhere in the chat and the browser decides how to send it. `attachments.ts` recognizes PDFs and PNG, JPEG, GIF, and WebP images by the reported file type, falling back to the extension when the type is missing or generic. Those files wait in the draft for Send. Convert HEIC, HEIF or AVIF photos to JPEG or PNG first. For a Live Photo, attach the still image and leave out the `.mov` video. Other files have to decode as UTF-8 text and pass a check for binary control characters before they can join the draft. <Source file="packages/web/src/lib/attachments.ts" />
 
 <Aside>
 
@@ -92,13 +92,13 @@ UTF-8 is a way of encoding text as bytes. A filename ending in `.txt` still has 
 
 Before you send, open an image thumbnail to check the attachment. For a PDF, the composer tells you whether the model can also see the pages as images. Press **Send** and the browser creates the chat if needed, then uploads each PDF or image. You can follow the count or choose **Cancel upload**. <Source file="packages/web/src/lib/ComposerInput.svelte" />
 
-If a file doesn’t match its type or Pilot can’t read an image header, the error names the file. Check that it opens. If the format is wrong, export it in a supported format. Changing the filename alone won’t change the contents. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/images.ts" />
+Pilot names the file if an upload is empty or doesn’t match its type, or if an image has an unreadable header or exceeds 32 megapixels. Check that it opens. If the format is wrong, export it in a supported format. Changing the filename alone won’t change the contents. <Source file="packages/web/src/lib/attachments.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/images.ts" />
 
 Each successful `POST /api/v1/uploads` returns an ID. The message combines those IDs and inline text files (`{name, text}`) in one `attachments` list, in the order you picked them. Pilot puts a quoted filename above each text file and wraps the contents in matching tags. <Source file="packages/core/src/attachments.ts" />
 
 <Aside>
 
-Each uploaded image or PDF can be up to 10 MiB. A message can reference up to four of those originals totaling 20 MiB. Your prompt and formatted text files share a budget of 32,768 UTF-16 code units, including file headings and separators. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot accepts up to 10 MiB per image or PDF. If a smaller file gets an upload limit error, check the [reverse proxy](/handbook/deployment/#one-public-origin-and-one-path-prefix). A message can reference up to four of those originals totaling 20 MiB. Your prompt and formatted text files share a budget of 32,768 UTF-16 code units, including file headings and separators. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/api.ts" /> <Source file="docs/server.md" />
 
 </Aside>
 
@@ -132,7 +132,9 @@ A PDF can take time to open and render. Core checks whether the chat can take a 
 
 <Callout type="key" title="The original and the model input have different jobs">
 
-The original is what you can open again from the transcript. The prepared parts are saved with the accepted message in `durable.sqlite`, so later model calls and recovery can use them from the conversation store. The transcript tells you when Pilot resized an image, turned it upright or took a still frame. If only some pages of a PDF had text, you see a count such as **Text from 2 of 3 pages**. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
+Open an attachment in the transcript to see the original. **Photo details removed** means Pilot made a still image for the model provider. That copy leaves out details such as the location recorded by the camera and any embedded video. The provider still gets the filename. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/src/uploads.ts" />
+
+Pilot saves the prepared parts with the message in `durable.sqlite` for later model calls and recovery. The transcript also tells you when Pilot resized an image, turned it upright or took a still frame. If only some pages of a PDF had text, you see a count such as **Text from 2 of 3 pages**. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" />
 
 </Callout>
 
@@ -140,7 +142,9 @@ The original is what you can open again from the transcript. The prepared parts 
 
 Even if the client omits `expectedModel`, Core saves the model from the first check for the second. Switching between two image-capable models also interrupts a fresh send. So does turning web access on if the first check found it off. A retry that arrives during the preparation waits for the same outcome. The upload service allows two batches at once and returns HTTP 429 if both slots are in use. It prepares each batch’s files in order. The 12 MiB limit counts the UTF-8 bytes of every text part, including each `File: ` label and filename, plus the length of each base64 image. Crossing the limit returns HTTP 413. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" />
 
-For a standalone image, `uploads.ts` asks the shared `pi-images` processor for at most 2,000 pixels per side and 2 MiB of base64. Orientation information counts for PNG and JPEG images. Animated GIF, WebP and PNG uploads reach the model as still images. The transcript link opens the original animation. Images are decoded one at a time in a worker thread, because a small crafted file can keep a decoder busy for hours. After 20 seconds Pilot ends the thread and refuses the message with HTTP 400 and the name of the file. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
+For a standalone image, `processImage()` asks the shared `pi-images` processor for at most 2,000 pixels per side and 2 MiB of base64. It applies the recorded orientation and takes a still frame from GIF, animated WebP and animated PNG files. For an upright image that fits the byte limit, it looks for `Exif`, `xmpmeta` or `Photoshop 3.0`, ignoring case. A match forces a fresh encoding and adds **Photo details removed**. An image that needs no conversion can pass through unchanged. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
+
+Images are decoded one at a time in a worker thread, because a small crafted file can keep a decoder busy for hours. After 20 seconds Pilot ends the thread and refuses the message with HTTP 400 and the name of the file. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/test/uploads.test.ts" />
 
 ```ts title="packages/core/src/index.ts" source
 for (;;) {
