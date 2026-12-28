@@ -177,6 +177,7 @@ async function convert(path: string, vision: boolean) {
   });
   try {
     const document = await loading.promise;
+    if (document.numPages === 0) throw new PdfInputError('This PDF has no pages. Check the original and export it again.');
     if (document.numPages > maxPages) throw new PdfInputError('PDFs can have up to 12 pages. Try fewer pages.');
     const labels = await document.getPageLabels();
     let characters = 0, imageBytes = 0, textPages = 0;

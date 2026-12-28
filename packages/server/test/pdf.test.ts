@@ -118,9 +118,10 @@ it('uses JPEG directly for a scan with few matching neighbours even when its PNG
   expect(image).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
 });
 
-it('rejects scans on text-only models, unreadable inputs, and excessive page counts', async () => {
+it('rejects scans on text-only models, unreadable inputs and PDFs outside the page limits', async () => {
   await expect(convertPdf(pdf(graphic), false)).rejects.toThrow(/no selectable text/);
   await expect(convertPdf(Buffer.from('%PDF-1.4\nnot a PDF'), true)).rejects.toThrow(/could not be read/);
+  await expect(convertPdf(pdf(), true)).rejects.toThrow(/no pages/);
   await expect(convertPdf(pdf(...Array(13).fill(textPage)), false)).rejects.toThrow(/12 pages/);
 });
 
