@@ -242,6 +242,15 @@ it('recovers an accepted receipt with the original model, workspace and web acce
   expect(restored.has('chat')).toBe(false);
 });
 
+it('explains the upload limit when a proxy rejects the file before Pilot sees it', async () => {
+  drafts.set('chat', { text: 'Read this', attachments: [await readAttachment(new File(['pdf'], 'report.pdf'))] });
+  const { request } = mockDelivery();
+  request.mockResolvedValueOnce(new Response('<h1>413 Request Entity Too Large</h1>', { status: 413 }));
+  await expect(send(drafts)).rejects.toMatchObject({
+    status: 413, message: 'Could not upload report.pdf. The file exceeds the server’s upload limit.'
+  });
+});
+
 it('reuses acknowledged uploads and the original admission after their replies stall', async () => {
   const ids = ['one', 'two', 'three', 'four'];
   const files = ids.map(id => new File(['pdf'], id + '.pdf'));
