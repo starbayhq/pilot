@@ -25,8 +25,8 @@ up the work it had not finished.
 
 Your chats and files are stored on your own machine. What you ask, and
 what Pilot reads to answer it, goes to the model you choose, through your
-ChatGPT plan or with an API key for OpenAI, DeepSeek, Claude, Gemini or
-OpenRouter. With some models, web searches go to Exa. Pilot can also open
+ChatGPT plan or with an API key for OpenAI, DeepSeek, Claude, Gemini,
+OpenRouter or OpenCode Go. With some models, web searches go to Exa. Pilot can also open
 a public page through Jina Reader.
 [You can turn both off](docs/server.md#configuration).
 
@@ -84,7 +84,7 @@ again at the next start. There is nothing to set up. On a Mac, set
 | “What’s taking the most RAM?” | Looks at the machine it runs on. These checks only read. |
 | “Every morning at 7, post the top 15 Hacker News stories in this chat.” | Shows you the schedule and prompt to approve, then runs it on the server while your browser is closed. |
 | “Check Caddy every five minutes and tell me when it goes down or comes back.” | Watches the service and calls the model only when something changes. |
-| “Where is this function called?” | Searches your project. It asks before it runs a command, edits a file or opens a hidden one. |
+| “Where is this function called?” | Searches your project. By default it asks before it runs a command, edits a file or opens a hidden one. |
 | “Make me a tip calculator.” | Builds a small web page. Open it in a sandboxed preview, or download the HTML. |
 
 Pilot has one agent for all of this, so a single chat can go from a web
@@ -97,8 +97,8 @@ search to a code change. To work on your projects, create the folder
 
 | You | Pilot |
 | --- | --- |
-| Close the tab in the middle of a reply | Carries on. If you connected Telegram, your bot can alert you after a minute with the result unread. |
-| Restart the server | Resumes unfinished work unless it timed out or you need to retry an interrupted OpenCode Go request. |
+| Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again. If you connected Telegram, your bot tells you when it is done. |
+| Restart the server | Resumes unfinished work from its database. Sign in again to see it. |
 | Think of something while it is working | Lets you **Steer** the current reply or **Send after this reply**. |
 | Stop a reply, or let it time out | Offers **Resume response** or **Try again**. |
 | Go to bed | Runs your routines and leaves the results in the chat. |
