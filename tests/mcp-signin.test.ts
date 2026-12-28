@@ -36,8 +36,8 @@ async function pilot(dir: string, origin = publicOrigin) {
   return { mcp, root, login,
     remove: (name: string) => app.request(root + '/mcp/servers/' + name, { method: 'DELETE', headers: { Origin: origin, Cookie: session } }),
     post: (path: string, data?: unknown, id = session) => post(path, data, id),
-    callback: (state: string, cookie: string, query = 'code=the-code') =>
-      app.request(root + '/mcp/callback?state=' + state + '&' + query, { headers: { Cookie: cookie } }) };
+    callback: (state: string, cookie: string, query = 'code=the-code', navigate = false) =>
+      app.request(root + '/mcp/callback?state=' + state + '&' + query, { headers: { Cookie: cookie, ...navigate && { 'Sec-Fetch-Mode': 'navigate' } } }) };
 }
 
 function issuer(register = true, revocation_endpoint?: string) {
@@ -532,7 +532,8 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await host.mcp.close();
   const next = await pilot(dir.path);
   const signIn = (name: string) => next.post('/mcp/servers/' + name + '/sign-in');
-  expect(new URL((await (await signIn(write.name)).json()).url).searchParams.get('scope')).not.toContain('chat:write');
+  const restarted = new URL((await (await signIn(write.name)).json()).url).searchParams;
+  expect(restarted.get('scope')).not.toContain('chat:write');
   server.granted = 'mcp:profile:read mcp:content:read';
   const result = await next.callback(read.params.get('state')!, cookie(read.response), 'code=abc' + auth);
   expect(result.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
@@ -544,6 +545,10 @@ it('limits native forum permissions across registration, refusal, restart, renew
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
   expect(server.grants[1].get('scope')).toBeNull();
   using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+  // An owner who stayed on the forum too long comes back without the ten-minute cookie.
+  const expired = await next.callback(restarted.get('state')!, '', 'code=late' + auth, true);
+  expect(expired.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
+  expect(next.mcp.list()[1]).toMatchObject({ state: 'signin', message: expect.stringContaining('expired') });
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1', 'private-refresh-2']);
   server.denied = true;

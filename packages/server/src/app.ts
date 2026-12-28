@@ -134,9 +134,12 @@ export function createApp(options: {
     const state = c.req.query('state');
     if (c.req.method !== 'GET' || !state || !/^[a-f0-9]{64}$/.test(state)) return c.json({ error: 'Invalid sign-in.' }, 400);
     const key = 'pilot_mcp_' + state;
-    await mcp.callback(callbackUrl, new URL(c.req.url).searchParams, getCookie(c, key));
+    const browser = getCookie(c, key), settings = origin + basePath + '/?settings=mcp';
+    // The browser drops the cookie after ten minutes. Return to the retry button without exchanging the code.
+    if (!browser && c.req.header('Sec-Fetch-Mode') === 'navigate') return c.redirect(settings, 303);
+    await mcp.callback(callbackUrl, new URL(c.req.url).searchParams, browser);
     deleteCookie(c, key, signInCookie);
-    return c.redirect(origin + basePath + '/?settings=mcp', 303);
+    return c.redirect(settings, 303);
   });
   routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
