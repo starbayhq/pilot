@@ -220,7 +220,11 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   const path = join(data, 'mcp.json');
   const cache = join(data, 'mcp-tools.json');
   // An existing operator file here must never turn unselected entries into active Settings servers.
-  const reserved = ownerFile && (ownerFile === path || await realpath(ownerFile).catch(() => undefined) === path);
+  const ownerPaths = ownerFile ? [ownerFile, await realpath(ownerFile).catch(() => undefined)] : [];
+  if (ownerPaths.includes(cache) || ownerPaths.includes(join(data, 'mcp-oauth.json'))) {
+    throw new Error(`Move ${ownerFile} outside the data directory and update mcp.config. Pilot uses this path for its own MCP files.`);
+  }
+  const reserved = ownerPaths.includes(path);
   const settings = reserved || !editable ? undefined : await read(path, settingsLimit);
   if (settings !== undefined && !record(settings?.mcpServers)) throw new Error('Expected mcpServers in the private mcp.json file.');
   const saved = await read(cache, cacheLimit).catch(() => { console.warn('MCP: could not read saved tools. Refreshing them.'); });

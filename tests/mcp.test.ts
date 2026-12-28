@@ -60,6 +60,15 @@ it('accepts a selected stdio server and expands only explicit references', async
   }]);
 });
 
+it.each(['mcp-tools.json', 'mcp-oauth.json'])('keeps an existing operator file named %s out of private storage', async file => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  const path = join(dir.path, file);
+  const config = JSON.stringify({ mcpServers: { docs: { url: 'https://docs.example/mcp' } } });
+  await writeFile(path, config, { mode: 0o600 });
+  await expect(loadMcpExtensions(dir.path, [], [], path)).rejects.toThrow(/mcp.config/);
+  expect(await readFile(path, 'utf8')).toBe(config);
+});
+
 it.each(['2025-11-25', null])('rejects unsupported protocol %s', async protocol => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const path = await writeMcpConfig(root.path, { docs: { url: 'https://docs.example.com/mcp', protocol } });
