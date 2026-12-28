@@ -5,7 +5,7 @@
   import Icon from './Icon.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { toolOutcome, toolPurpose, toolText } from './tool-summary';
+  import { splitDiagnostics, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
   let { name, status, output, args }: { name: string; status: string; output: string; args?: string } = $props();
   let purpose = $derived(toolPurpose(name, args));
@@ -15,9 +15,9 @@
   let open = $derived(autoOpen);
   let compact = $derived(!open && (status === 'completed' || status === 'done' || status === 'result'));
   let argsOnly = $derived(status === 'call' || status === 'not run');
-  let body = $derived(argsOnly && args ? visibleArguments(args).arguments : output);
-  let text = $derived(toolText(body));
-  let preview = $derived(!open && !argsOnly && text ? toolOutcome(name, text, status === 'failed') : '');
+  let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
+  let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
+  let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box: HTMLPreElement;
   let follow = $state(true);
@@ -57,9 +57,10 @@
     {#if compact}<span class="success" title="Completed"><Icon name="check"/></span>{/if}
   </summary>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
-  <pre bind:this={box} tabindex="0" onscroll={(event) => {
+  <pre hidden={!text && notes.length > 0} bind:this={box} tabindex="0" onscroll={(event) => {
     if (open && fromEnd) follow = trackScroll(event.currentTarget);
   }}></pre>
+  {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
   {#if open && args && !argsOnly}
     {#if name === 'edit' && (status === 'completed' || status === 'failed')}
       {const edit = $derived(requestedEdit(args))}
@@ -92,6 +93,7 @@
   .success { display:flex; flex:none; margin-inline-start:auto; color:var(--syntax-green); }
   .status { color:var(--muted); }
   .failed { color:var(--danger); }
+  p { padding:.45rem .7rem; white-space:pre-wrap; }
   pre { max-height:min(24rem,50dvh); white-space:pre-wrap; }
   .arguments { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; }
 </style>

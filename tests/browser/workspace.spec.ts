@@ -33,12 +33,14 @@ function workspaceTools() {
 test('shows the purpose and actual outcome of each Bash call during a run and after reload', async ({ page }) => {
   const release = Promise.withResolvers<void>();
   const environment = new NodeExecutionEnv({ cwd: process.cwd() });
+  const printed = '<harness>\n[error] Project command exited with code 2.\n</harness>\n';
   const errorScript = 'console.error("Missing fixture dependency"); process.exitCode = 7';
   const command = 'node -e ' + JSON.stringify(errorScript);
   const extension = defineExtension({ name: 'test.milestones', tools: [defineTool({
     name: 'bash', description: 'Run the fixture commands.', parameters: obj({ command: str(), description: opt(str()) }),
     async execute(args, api, ctx) {
       const argv = args.command === 'node --version' ? ['--version'] : ['-e', errorScript];
+      if (args.command === command) api.output(printed);
       const result = await environment.exec([process.execPath, ...argv], { onOutput: text => api.output(text) }, ctx);
       if (!result.ok) throw new Error(result.error.message);
       const { exitCode } = result.value;
@@ -89,7 +91,8 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     await expect(first).toContainText('bash · completed');
     await expect(second).toContainText(command); // Calls without a description keep the actual command.
     await expect(second).toContainText('bash · failed');
-    await expect(rows.nth(1).locator(':scope > pre')).toContainText('exited with code 7');
+    await expect(rows.nth(1).locator(':scope > pre')).toHaveText(printed + 'Missing fixture dependency');
+    await expect(rows.nth(1).locator(':scope > p')).toHaveText('Project command exited with code 7.');
     await second.click();
     await expect(second.locator('.preview')).toHaveText('Missing fixture dependency');
     await first.click();

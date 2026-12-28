@@ -69,21 +69,20 @@ export function toolText(body: string) {
   return text.includes('\r') ? text.replace(/[^\n]+/g, progressLine) : text;
 }
 
-/** Show actual output when an exit code is the only diagnostic. Pi appends other
- * diagnostics (e.g. timeouts and file errors) in a final harness block. */
+/** Pi appends its diagnostics, such as an exit code or a timeout, in a final harness block.
+ * A command can print the same tags itself, but only before that block. */
+export function splitDiagnostics(text: string): [output: string, notes: string[]] {
+  const block = text.endsWith('\n</harness>') ? ('\n' + text).lastIndexOf('\n<harness>\n') : -1;
+  return block < 0 ? [text, []] : [text.slice(0, block).trimEnd(), text.slice(block).split('\n').slice(1, -1)];
+}
+
+/** Show actual output when an exit code is the only diagnostic. */
 export function toolOutcome(name: string, text: string, failed: boolean) {
   if (!failed && name === publicWebSearchTool) return text === '{"results":[]}' ? 'No results' : '';
   if (!failed && (name === 'read_url' || name === 'publish_web_artifact')) return '';
-  text = text.trimEnd();
-  let diagnostic: string | undefined;
-  if (text.endsWith('\n</harness>')) {
-    const block = text.lastIndexOf('\n<harness>\n') + 1;
-    if (block || text.startsWith('<harness>\n')) {
-      const lines = text.slice(block).split('\n').slice(1, -1);
-      diagnostic = (lines.find(line => line.startsWith('[error] ')) ?? lines[0])?.replace(/^\[\w+\] /, '');
-      text = text.slice(0, block);
-    }
-  }
+  let notes: string[];
+  [text, notes] = splitDiagnostics(text.trimEnd());
+  const diagnostic = (notes.find(line => line.startsWith('[error] ')) ?? notes[0])?.replace(/^\[\w+\] /, '');
   if (failed && diagnostic && !/^Project command exited with code \d+\.$/.test(diagnostic)) return excerpt(diagnostic);
 
   // Find a position on the preview line. A newline after "error:" doesn't count as a space.
