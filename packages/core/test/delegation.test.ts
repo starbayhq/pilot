@@ -273,11 +273,12 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
   let child = '';
   const offered: string[][] = [];
   const childPrompts: string[] = [];
+  const followUp = 'second child turn'.padEnd(158, '.') + '👩🏽‍💻';
   const mockResponse: NonNullable<RuntimeOptions['mockResponse']> = ctx => {
     const input = text(ctx), last = lastMessage(ctx);
     if (input === 'start' || input === 'follow') {
       if (last?.role !== 'toolResult') return input === 'start' ? tool('delegate', { task: 'first child turn' })
-        : tool('continue_delegate', { id: child, task: 'second child turn' });
+        : tool('continue_delegate', { id: child, task: followUp });
       if (last.toolName === 'delegate' || last.toolName === 'continue_delegate') {
         child = contentText(last.content).match(/Task (\d+)/)![1];
         return tool('wait_delegate', { id: child });
@@ -299,7 +300,8 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
   await runtime.submit(parent.id, 'follow', 'follow', { timezone: 'Europe/London' });
   const result = await finished(runtime, parent.id);
   expect(child).toBe(original);
-  expect(result.messages.findLast(m => m.name === 'wait_delegate')?.text).toContain('second child turn');
+  expect(result.messages.findLast(m => m.name === 'wait_delegate')?.text).toContain(followUp);
+  expect(result.delegations?.[0].title).toBe(followUp.slice(0, 158));
   expect(offered).toEqual([['old_tool'], ['new_tool', 'update_routine']]);
   expect(childPrompts[0]).toContain('First instructions.');
   expect(childPrompts[1]).toContain('New instructions.');
@@ -309,7 +311,7 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
   expect(childPrompts[1]).not.toContain('browser timezone is Asia/Kolkata');
   const state = await runtime.get(child);
   expect(state.thinkingLevel).toBe('off');
-  expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['first child turn', 'second child turn']);
+  expect(state.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual(['first child turn', followUp]);
 });
 
 const cutOff = fauxAssistantMessage([{ type: 'text', text: 'New finding' }, fauxToolCall('skipped', { secret: 'private value' })], { stopReason: 'length' });

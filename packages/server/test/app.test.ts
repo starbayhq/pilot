@@ -265,7 +265,8 @@ it('checks trimmed names, strict patches and unique RFC UUIDs', async () => {
 
 it('requires authentication and the configured origin, filters fields and bounds request bytes', async () => {
   expect((await app.request(origin + '/healthz')).status).toBe(200);
-  expect((await app.request('http://other.example/healthz')).status).toBe(403);
+  const wrongHost = await app.request('http://other.example/healthz');
+  expect([wrongHost.status, await wrongHost.json()]).toEqual([403, { error: 'Unrecognized host. Open the URL in Pilot’s startup log.' }]);
   expect((await app.request(prefix + '/models')).status).toBe(401);
   expect((await request('POST', '/conversations', {}, { Origin: 'https://other.example' })).status).toBe(403);
   expect((await app.request(prefix + '/conversations', { method: 'POST', headers: { Cookie: cookie } })).status).toBe(403);
@@ -814,7 +815,7 @@ it.each(['', '/ai'])('preserves routine request validation and guard ordering at
     const anonymous = await raw('{', 'text/plain', false);
     expect([anonymous.status, await anonymous.json()]).toEqual([401, { error: 'Sign in to Pilot.' }]);
     const crossOrigin = await raw('{', 'text/plain', false, 'https://other.example');
-    expect([crossOrigin.status, await crossOrigin.json()]).toEqual([403, { error: 'A matching Origin is required.' }]);
+    expect([crossOrigin.status, await crossOrigin.json()]).toEqual([403, { error: 'The Origin header is missing or doesn’t match server.origin. Check the URL in Pilot’s startup log.' }]);
   }
   // Failed requests must not create, replace or pause a routine.
   expect(await runtime.routines.list(id)).toEqual([routine]);

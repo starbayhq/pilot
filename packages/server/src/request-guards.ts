@@ -10,7 +10,7 @@ export function hostGuard(origin: string, localOrigin = origin) {
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Frame-Options', 'DENY');
     c.header('Referrer-Policy', 'no-referrer');
-    if (!allowedHosts.has(new URL(c.req.url).host)) return c.json({ error: 'Unrecognized host.' }, 403);
+    if (!allowedHosts.has(new URL(c.req.url).host)) return c.json({ error: 'Unrecognized host. Open the URL in Pilot’s startup log.' }, 403);
     await next();
   });
 }
@@ -25,7 +25,7 @@ export function apiGuard({ origin, basePath, passkeyAuth, session }: {
     c.header('Cache-Control', 'no-store');
     const read = c.req.method === 'GET' || c.req.method === 'HEAD';
     if (!read && c.req.header('Origin') !== origin) {
-      return c.json({ error: 'A matching Origin is required.' }, 403);
+      return c.json({ error: 'The Origin header is missing or doesn’t match server.origin. Check the URL in Pilot’s startup log.' }, 403);
     }
     const path = c.req.path.slice(basePath.length);
     const publicAccess = read && path === '/api/v1/access';
