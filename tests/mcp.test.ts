@@ -346,17 +346,20 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
   } finally { await server.close(); }
 }, 20_000);
 
-it('suggests auto instead of retrying a server that cannot speak the selected protocol', async () => {
+it('suggests a compatible protocol or URL instead of retrying a refused connection', async () => {
   const server = await serveMcp();
   try {
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mcp = await open([
       { name: 'legacy', url: server.url + '/legacy', protocol: '2026-07-28' },
-      { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' }
+      { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' },
+      { name: 'old', url: server.url + '/sse' }
     ]);
     await mcp.start();
-    expect(mcp.issues().map(server => server.reason)).toEqual(['failed', 'failed']);
-    expect(warn.mock.calls.flat()).toEqual([expect.stringContaining('auto'), expect.stringContaining('auto')]);
+    expect(mcp.issues().map(server => server.reason)).toEqual(['failed', 'failed', 'failed']);
+    expect(warn.mock.calls.flat().sort()).toEqual([
+      expect.stringContaining('auto'), expect.stringContaining('Streamable HTTP'), expect.stringContaining('auto')
+    ]);
   } finally { await server.close(); }
 });
 

@@ -103,6 +103,10 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
   }
   if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
     : 'the program printed something other than MCP messages on stdout. Send logs to stderr';
+  if (!connection.tools && 'url' in server && error instanceof McpHttpError && [404, 405, 410].includes(error.status)
+    && /\/sse\/?$/i.test(new URL(server.url).pathname)) {
+    return `request refused (HTTP ${error.status}). Use the server’s Streamable HTTP URL, often ending in /mcp instead of /sse`;
+  }
   if (!connection.tools && server.protocol === STATELESS_PROTOCOL_VERSION && (error instanceof McpError
     ? error.code === JSON_RPC_ERROR_CODES.methodNotFound || error.code === -32022
     : error instanceof Error && error.message.startsWith("MCP server supports none of this client's protocol versions:"))) {
