@@ -391,6 +391,25 @@ it('opens a fresh session just once after an expired session refuses a read', as
   } finally { await server.close(); }
 });
 
+const picture = { type: 'image', mimeType: 'image/png', data: 'YWJj' };
+it.each([
+  ['a JSON mirror', '{ "title": "Hello", "id": 1 }', { id: 1, title: 'Hello' }, undefined],
+  ['an extra field', '{"id":1}', { id: 1, next: 2 }, '{"next":2}'],
+  ['a summary', 'One result', { items: ['A'] }, '{"items":["A"]}'],
+  ['a wrapped array', '[ "A" ]', { entities: ['A'], skipped: ['B'] }, '{"skipped":["B"]}'],
+  ['a plain file', 'File body', { content: 'File body' }, undefined],
+  ['a picture', picture, { content: [picture] }, undefined],
+  ['a scalar', 'Count', 0, '0']
+])('keeps only new structured data alongside %s', async (_label, value, structuredContent, extra) => {
+  const block = typeof value === 'string' ? { type: 'text', text: value } : value;
+  const server = await serveMcp({ content: [block], structuredContent });
+  try {
+    const [ext] = await discover([{ name: 'docs', url: server.url }]);
+    const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
+    expect(output).toEqual(extra ? [block, { type: 'text', text: extra }] : [block]);
+  } finally { await server.close(); }
+});
+
 const pdfBlock = (name: string, data: Buffer) =>
   ({ type: 'resource', resource: { uri: 'notes:///' + name, mimeType: 'application/pdf', blob: data.toString('base64') } });
 const page = (text: string) => `BT /F1 10 Tf 10 40 Td (${text}) Tj ET`;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import { hook, section, ToolTask } from '@earendil-works/pi-durable';
@@ -24,6 +25,22 @@ import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 const deferredCatalogBytes = 24 * 1024;
 const objectSchema = compile(obj({}, { open: true }));
 type Connections = ReturnType<typeof mcpConnections>;
+
+// Most servers mirror their JSON in the first text block. Memory and Filesystem also wrap a list, file or image in one field.
+function includeFields({ content, structuredContent: data }: CallToolResult) {
+  if (data === undefined || !content.length) return;
+  const text = content.find(block => block.type === 'text')?.text;
+  let parsed: unknown;
+  if (text) try { parsed = JSON.parse(text); } catch { /* plain text */ }
+  const repeated = (value: unknown) => value === text || isDeepStrictEqual(value, parsed) || isDeepStrictEqual(value, content);
+  if (repeated(data)) return;
+  if (record(data)) {
+    const extra = Object.entries(data).filter(([key, value]) => !repeated(value) && !(record(parsed) && isDeepStrictEqual(value, parsed[key])));
+    if (!extra.length) return;
+    data = Object.fromEntries(extra);
+  }
+  content.push({ type: 'text', text: JSON.stringify(data) });
+}
 
 type Pdf = { uri: string; blob: string };
 const pdfIn = (block: CallToolResult['content'][number]): Pdf | undefined =>
@@ -108,6 +125,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       async execute(args, api, ctx) {
         const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, readOnly,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
+        includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await toMcpModelContent(server.name, rest);

@@ -277,7 +277,7 @@ Chats have separate connections. Pilot closes them on archive, after ten idle mi
 
 Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries discovery after five seconds, backing off to five minutes. Use **Refresh** in Settings after fixing a problem. Pilot lists up to 1,024 tools and 8 MiB per server. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct.
 
-Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives pictures, up to 20 KiB of text (all of it for Logbook), and one PDF under the [attachment limits](#http-interface). Pilot includes structured results when there are no content blocks and leaves out audio and other binary files.
+Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives pictures, up to 20 KiB of text (all of it for Logbook), and one PDF under the [attachment limits](#http-interface). Pilot includes structured fields missing from the text and leaves out audio and other binary files.
 
 ### Connect Logbook
 
