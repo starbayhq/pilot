@@ -69,7 +69,12 @@
   const batchSize = 100;
   let limit = $state(0);
   $effect(() => {
-    if (mobile.current && !drawer) return;
+    if (mobile.current && !drawer) {
+      // A menu hidden with the sidebar still keeps replies unread.
+      const menu = sidebar.querySelector<HTMLElement>(':popover-open');
+      if (menu) { menu.hidePopover(); close(); }
+      return;
+    }
     // A viewport of 34px minimum-height links leaves the header and footer as a scroll buffer.
     const screen = Math.max(20, Math.ceil((innerHeight.current ?? 0) / 34));
     // Preserve the selected link within the first batch, even on a direct visit.
