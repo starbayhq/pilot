@@ -6,7 +6,7 @@ const record = event => appendFileSync('events', process.pid + ' ' + event + '\n
 record('start');
 if (mode === 'bad') console.log('debug output');
 if (mode === 'exit') {
-  console.error('Failed to start with ' + process.env.KEY + ' and ' + process.argv[4]);
+  console.error('Failed to start with ' + process.env.KEY + ' and ' + process.argv[4] + ' and ' + process.argv[5]?.split('=')[1]);
   process.exit(1);
 }
 let count = 0, extra = mode === 'large' ? 300 : 0;

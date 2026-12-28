@@ -95,7 +95,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
       if (arg.includes('\0')) throw invalid('Invalid program argument.');
       if (opaque.test(arg) || /:\/\/[^/]*@/.test(arg) || /[?&]\w+=/.test(arg)
         || /^(?:-e|-c|--eval)$/.test(args[i - 1] ?? '') || (sensitive.test(args[i - 1] ?? '') && !args[i - 1].includes('='))) secrets.add(arg);
-      else if (sensitive.test(arg) && arg.includes('=')) secrets.add(arg.slice(arg.indexOf('=') + 1));
+      if (sensitive.test(arg) && arg.includes('=')) secrets.add(arg.slice(arg.indexOf('=') + 1));
     }
     server = { ...options, command, args, cwd, env: Object.fromEntries(values) };
   }

@@ -560,7 +560,7 @@ it('shares the stateless timeout across connection setup and tool execution', as
 }, 10_000);
 
 const program = (cwd: string, mode = 'normal') => ({
-  command: process.execPath, cwd, args: [fileURLToPath(new URL('./mcp-program.mjs', import.meta.url)), mode, '--key', 'fixture-argument'],
+  command: process.execPath, cwd, args: [fileURLToPath(new URL('./mcp-program.mjs', import.meta.url)), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential'],
   env: { KEY: 'fixture-key' }
 });
 const alive = (pid: number) => {
