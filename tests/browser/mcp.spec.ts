@@ -198,8 +198,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(notes).toContainText('Pilot keeps API_KEY for it and never shows it again.');
   await expect(notes).toContainText('it can read everything that Pilot can');
   await expect(notes.getByRole('listitem')).toHaveCount(8);
+  await expect(notes.getByRole('listitem').first()).toContainText('asks first');
   await notes.getByRole('button', { name: 'Show all 11 tools' }).click();
-  await expect(notes.getByRole('listitem').last()).toContainText('discourse_create_post' + 'asks first');
+  await expect(notes.getByRole('listitem')).toHaveCount(11);
   // A change that failed shows what still applies. A row that the owner opened stays open, with the reason in view.
   const ask = notes.getByLabel('Ask before changes');
   await expect(settings).toContainText('Chats without web access keep only the servers you choose.');
@@ -213,7 +214,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(row('logbook')).toHaveAttribute('open');
   page.once('dialog', dialog => dialog.accept());
   await ask.uncheck();
-  await expect(notes.locator('summary')).toContainText('11 tools · none ask first');
+  await expect(notes.locator('summary')).toContainText('11 tools · never asks');
   await expect(ask).toHaveAccessibleDescription(/every tool on this server without asking/);
   await notes.getByLabel('Keep in chats without web access').check();
   await notes.getByRole('button', { name: 'Turn off' }).click();

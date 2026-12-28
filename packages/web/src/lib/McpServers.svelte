@@ -106,8 +106,9 @@
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
-        {const { name, state, tools, message } = $derived(server)}
-        {const asking = $derived(server.approval === 'never' ? 0 : tools.filter(tool => tool.asks).length)}
+        {const { name, state, message } = $derived(server)}
+        {const tools = $derived(server.tools.toSorted((a, b) => +b.asks - +a.asks))}
+        {const asking = $derived(tools.filter(tool => tool.asks).length)}
         {const forum = $derived(forumSignIn(server))}
         {const own = $derived(server.source === 'settings' && !forum)}
         <details bind:open={opened[name]} class={state}>
@@ -117,7 +118,7 @@
               <span>{[forum && state === 'failed' ? 'Sign-in failed' : states[state].label,
                 ...server.discourse ? [access[server.discourse] + (server.privateMessages || server.kind === 'program' ? ', with private messages' : '')] : [],
                 ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
-                (asking || 'none') + (asking === 1 ? ' asks first' : ' ask first')] : [], ...server.source === 'file' ? ['from Pilot’s configuration'] : []].join(' · ')}</span>
+                server.approval === 'never' ? 'never asks' : (asking || 'none') + (asking === 1 ? ' asks first' : ' ask first')] : [], ...server.source === 'file' ? ['from Pilot’s configuration'] : []].join(' · ')}</span>
             </span>
             <span class="caret"><Icon name="chevron"/></span>
           </summary>
@@ -157,7 +158,7 @@
               <h4>Tools</h4>
               <ul>
                 {#each allTools[name] ? tools : tools.slice(0, few) as tool (tool.name)}
-                  <li><strong>{tool.title || tool.name}</strong>{#if tool.asks && asking}<small>asks first</small>{/if}
+                  <li><strong>{tool.title || tool.name}</strong>{#if tool.asks}<small>asks first</small>{/if}
                     {#if tool.description}<span>{tool.description}</span>{/if}</li>
                 {/each}
               </ul>
