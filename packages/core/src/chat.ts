@@ -49,7 +49,7 @@ export function revealControls(agent: AgentState, tools: readonly ToolRegistrati
   }
 }
 
-export type Steer = { id: SubmissionId; text: string; followUp?: true; lost?: true };
+export type Steer = { id: SubmissionId; text: string; followUp?: true; lost?: true; interrupted?: true };
 
 export type InteractiveRun = {
   /** Up to four placed user inputs, excluding Resume messages that carry no text from the user. */

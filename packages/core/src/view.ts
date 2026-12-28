@@ -208,7 +208,7 @@ export function isUnanswered({ runFailure }: LiveState, entries: readonly EntryR
 /** Steering that was accepted but never placed, because its run failed first. Stop discards it, as the composer says. */
 export function undelivered(meta: Metadata, { run, runFailure }: LiveState): Steer[] {
   const failed = !run && runFailure && (runFailure.reason !== 'aborted' || meta.timeLimit) ? runFailure : undefined;
-  return meta.steers?.filter(steer => steer.lost || (failed && !failed.inputs.includes(steer.id))) ?? [];
+  return meta.steers?.filter(steer => steer.lost || steer.interrupted || (failed && !failed.inputs.includes(steer.id))) ?? [];
 }
 
 function retrySchedule(retry: { from: number; at: number; error: string }): RetrySchedule {

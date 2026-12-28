@@ -155,8 +155,9 @@ it('saves a partial Go answer for explicit resume instead of replaying it on res
       signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
     } }), { headers: { 'content-type': 'text/event-stream' } });
   });
-  await runtime.submit(id, 'Write a note', 'one', { expectedModel: go });
-  await vi.waitFor(async () => expect((await runtime.get(id)).partial).toBe('First draft'));
+  const { id: steerId } = await runtime.submit(id, 'Write a note', 'one', { expectedModel: go });
+  await vi.waitFor(async () => expect((await runtime.get(id)).partial).toBe('First draft'), { timeout: 4000 });
+  const next = await runtime.submit(id, 'Translate it', 'two', { expectedModel: go, steerId, followUp: true });
   await runtime.close();
   runtime = await open({ dataDir: roots[0], apiModels });
   const stopped = await vi.waitFor(async () => {
@@ -166,8 +167,11 @@ it('saves a partial Go answer for explicit resume instead of replaying it on res
   });
   expect(stopped.messages.at(-1)?.text).toBe('First draft');
   expect(stopped.resumableRunId).toBeTruthy();
+  expect(stopped.undelivered).toEqual([{ id: next.id, text: 'Translate it' }]);
   await expect(runtime.resume(id, stopped.resumableRunId!)).rejects.toMatchObject({ status: 409 });
   expect(post).toHaveBeenCalledOnce();
+  await runtime.resume(id, stopped.resumableRunId!, { expectedModel: go });
+  expect((await runtime.get(id)).messages.at(-1)?.text).toContain('Translate it');
 });
 
 it('keeps Go out of the agent default and automatic Telegram replies', async () => {

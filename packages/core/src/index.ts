@@ -1129,7 +1129,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         if (live.run && items.some(item => item.mode !== 'write')) return { task: live.run.taskId, queued };
         return;
       }
-      if (interrupted) return { task: live.run?.taskId, queued };
+      if (interrupted) {
+        // Recovery stops Go without replaying a billed request. Keep queued text for the owner's Resume.
+        for (const steer of meta.steers ?? []) if (queued.includes(steer.id)) steer.interrupted = true;
+        return { task: live.run?.taskId, queued };
+      }
       // The decision arms the deadline again.
       if (await waitingForUser(tx, conversationId, live.tools)) return;
       // A committed partial can survive a crash. Only a live reply earns the single finishing window.
