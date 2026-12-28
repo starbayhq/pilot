@@ -415,6 +415,17 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
   } finally { await server.close(); }
 }, 20_000);
 
+it('explains a failed certificate check without showing the network error', async () => {
+  const cause = Object.assign(new Error('private details'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+  using _fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed', { cause }));
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const mcp = await open([{ name: 'docs', url: 'https://docs.example/mcp' }]);
+  await mcp.start();
+  expect(mcp.list()[0]).toMatchObject({ state: 'down', message: expect.stringContaining('TLS certificate') });
+  expect(warn.mock.calls.flat().join(' ')).not.toContain('private details');
+  await expect(mcp.discourse.start('forum.example', false)).rejects.toThrow('TLS certificate');
+});
+
 it('suggests a compatible protocol or URL instead of retrying a refused connection', async () => {
   const server = await serveMcp();
   cleanup.push(server.close);

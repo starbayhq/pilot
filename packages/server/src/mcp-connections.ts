@@ -8,6 +8,7 @@ import {
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
 import { mcpPrograms } from './mcp-confine.ts';
 import { discourseProgram } from './mcp-discourse.ts';
+import { certificateProblem } from './mcp-signin.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import { graphemeSlice, type McpIssue } from '@starbayhq/pilot-core/contracts';
 import { record, redact, type McpServer } from './mcp-config.ts';
@@ -102,7 +103,7 @@ function failure(error: unknown): string {
     ? 'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings'
     : 'the server reported an error. Check its logs for details';
   if (error instanceof CatalogError) return error.message;
-  return 'could not get a reply from the server. Check that it is running';
+  return certificateProblem(error) ?? 'could not get a reply from the server. Check that it is running';
 }
 
 /** Whether the server could not answer, such as during its own restart. A refusal or a bad catalog stays until someone changes it. */

@@ -312,6 +312,8 @@ Settings saves entries in the private data directory’s `mcp.json`. If your `mc
 
 Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. If a variable is missing, a server from Settings fails with its name, while one from your file keeps Pilot from starting. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. `HOME`, `TMPDIR` and the working directory are in the program’s own folder under `mcp-home`, under `CACHE_DIRECTORY` if set (as in the systemd unit) or in the data directory. Set `cwd` for [another folder](#what-a-program-can-reach). Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
+If a web server uses a private certificate authority, set `NODE_EXTRA_CA_CERTS` to the path of its trusted PEM file. For a proxy, set `NODE_USE_ENV_PROXY=1` along with `HTTPS_PROXY`, `HTTP_PROXY` and any `NO_PROXY` exceptions. Set these in Pilot’s environment and restart. They affect other requests from Pilot too. Programs need their own `env` settings.
+
 For a forum’s own `/mcp` server, `discourse` takes `"read"`, `"write"` or `"admin"`. Add `"privateMessages": true` to include private messages, drafts and chat. After restarting, [sign in](#sign-in-to-a-web-server) in Settings.
 
 Set `"enabled": false` to skip an entry, `"approval": "never"` to skip approvals for new calls or `"offline": true` to keep it in [chats without web access](using-pilot.md#keep-a-chat-off-the-web). The server still receives the model’s arguments.
