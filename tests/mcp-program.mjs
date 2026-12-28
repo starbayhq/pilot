@@ -39,7 +39,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   ] });
   if (method === 'resources/read') {
     record(params.uri);
-    reply({ contents: [{ uri: params.uri, text: 'Page body' }, { uri: params.uri, mimeType: 'image/png', blob: 'YWJj' }] });
+    reply({ contents: [{ uri: params.uri, text: 'Page body' }, { uri: params.uri, mimeType: 'image/gif', blob: 'R0lGODlhAgACAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgACAAACAoRRACH5BAAKAAAALAAAAAACAAIAgAAA/wAAAAIChFEAOw==' }] });
   }
   if (method !== 'tools/call') continue;
   const action = params.arguments.action;

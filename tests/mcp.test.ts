@@ -17,6 +17,7 @@ import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
+import { animations, redBmp } from '../packages/server/test/image-fixtures.ts';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { finishMcpEntry, readMcpInput } from '../packages/web/src/lib/mcp-entry.ts';
 import { folders, instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
@@ -529,7 +530,7 @@ it('opens a fresh session just once after an expired session refuses a read', as
   expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(2);
 });
 
-const picture = { type: 'image', mimeType: 'image/png', data: 'YWJj' };
+const picture = { type: 'image', mimeType: animations[0][1], data: animations[0][2] };
 it.each([
   ['a JSON mirror', '{ "title": "Hello", "id": 1 }', { id: 1, title: 'Hello' }, undefined],
   ['an extra field', '{"id":1}', { id: 1, next: 2 }, '{"next":2}'],
@@ -546,6 +547,20 @@ it.each([
   const [ext] = await discover([{ name: 'docs', url: server.url }]);
   const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
   expect(output).toEqual(extra ? [block, { type: 'text', text: extra }] : [block]);
+});
+
+it('passes on only pictures that every provider accepts', async () => {
+  const others = [['image/svg+xml', Buffer.from('<svg/>')], ['image/bmp', redBmp]] as const;
+  const server = await serveMcp({ content: [
+    ...others.map(([mimeType, bytes]) => ({ type: 'image', mimeType, data: bytes.toString('base64') })), ...Array<object>(12).fill(picture)
+  ] });
+  cleanup.push(server.close);
+  const [ext] = await discover([{ name: 'docs', url: server.url }]);
+  const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
+  const notes = ['An image (image/svg+xml) cannot be prepared for the model and was left out.', 'Converted from image/bmp to image/png.', '2 more images were left out.'];
+  expect(output).toEqual([
+    { type: 'image', mimeType: 'image/png', data: expect.any(String) }, ...Array<object>(10).fill(picture), ...notes.map(text => ({ type: 'text', text }))
+  ]);
 });
 
 const pdfBlock = (name: string, data: Buffer) =>
@@ -796,7 +811,7 @@ it('lists paged resources and templates per chat, refreshes them on change and r
       await expect(get(uri)).resolves.toMatchObject({ isError: false });
     }
     expect((await get('docs://page/1')).output)
-      .toEqual([{ type: 'text', text: 'Page body' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }]);
+      .toEqual([{ type: 'text', text: 'Page body' }, picture]);
   } finally { await mcp.close(); }
   expect(await readFile(join(data, 'mcp-tools.json'), 'utf8')).not.toContain('docs://');
   const restored = await loadMcpExtensions(data, [server]);

@@ -6,6 +6,8 @@ import type { AttachmentInfo } from '@starbayhq/pilot-core/contracts';
 
 const loadImages = () => import('@earendil-works/pi-durable/images/pi-images/node');
 const workerFile = new URL('../src/image-worker.ts', import.meta.url);
+/** For uploads and pictures from MCP tools. Many of them have to fit into one request. */
+export const imageLimits = { maxWidth: 2000, maxHeight: 2000, maxBytes: 2 * 1024 * 1024 };
 type Prepare = ImageProcessor['prepare'];
 type Limits = Parameters<Prepare>[2];
 type Prepared = Awaited<ReturnType<Prepare>>;
@@ -82,14 +84,12 @@ export async function imageInfo(bytes: Buffer, mimeType: string, name: string): 
 
 export async function processImage(bytes: Buffer, { name, mimeType, image }: AttachmentInfo & { image?: ImageInfo }) {
   const { pixels, still, oriented } = image ?? await imageInfo(bytes, mimeType, name);
-  const maxBytes = 2 * 1024 * 1024;
-  const fits = 4 * Math.ceil(bytes.length / 3) <= maxBytes;
+  const fits = 4 * Math.ceil(bytes.length / 3) <= imageLimits.maxBytes;
   // Pi can pass a small upright photo through with everything in it, such as the place it was taken or a video.
   const details = fits && !oriented && /exif|xmpmeta|photoshop 3\.0/i.test(bytes.toString('latin1'));
   // A generic type forces Pi to encode one plain frame, even when it can pass the file through.
-  const result = await images.prepare(bytes, still || details ? 'application/octet-stream' : mimeType, {
-    maxWidth: 2000, maxHeight: 2000, maxBytes
-  }).catch((error: unknown) => { throw error instanceof RuntimeError ? new RuntimeError(400, name + ': ' + error.message) : error; });
+  const result = await images.prepare(bytes, still || details ? 'application/octet-stream' : mimeType, imageLimits)
+    .catch((error: unknown) => { throw error instanceof RuntimeError ? new RuntimeError(400, name + ': ' + error.message) : error; });
   if (!result) throw new RuntimeError(400, name + ' could not be decoded as an image.');
 
   const notes = [];

@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import { GenerationTask, hook, section, ToolTask, type HookRegistration } from '@earendil-works/pi-durable';
+import { fitImages } from '@earendil-works/pi-durable/images/fit';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
   createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
@@ -15,6 +16,7 @@ import {
 import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
+import { imageLimits, images } from './images.ts';
 import { parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, definition, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
@@ -71,6 +73,18 @@ function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Prom
   });
   pdfTurn = read.catch(() => {});
   return read;
+}
+
+// A provider refuses every later request of a chat over one picture that it can't read or that is too large, and over too many.
+async function fitPictures(content: Awaited<ReturnType<typeof toMcpModelContent>>, signal?: AbortSignal) {
+  let left = 12;
+  const kept = content.filter(block => block.type !== 'image' || left-- > 0);
+  const fitted = await fitImages(kept, imageLimits, {
+    prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, signal)
+  });
+  const notes = fitted.kind === 'fitted' ? [...fitted.notes] : [];
+  if (left < 0) notes.push(`${-left} more images were left out.`);
+  return [...(fitted.kind === 'fitted' ? fitted.content : kept), ...notes.map(text => ({ type: 'text' as const, text }))];
 }
 
 // The server wrote the schema. Nested choices or a bad pattern can take hours to check, and Pi checks on the main thread,
@@ -155,7 +169,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
-        const content = await toMcpModelContent(server.name, rest);
+        const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
         // Logbook limits its answers itself. Without their middle, an agent would replace a note that it has not read whole.
         const output = logbook ? content : (await limitMcpContent(content)).content;
         if (pdf) {
