@@ -31,7 +31,7 @@ Pilot asks before posting by default, unless the forum says the tool only reads.
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
-Discourse turns on [its own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) by default only on new forums. An admin can enable it at `/admin/config/mcp/settings`.
+Discourse turns on [its own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) by default only on new forums. An admin can enable it at `/admin/config/mcp/settings`. By default, only admins may use it. If your forum turns you away, ask an admin to add your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
 Without it, Pilot runs `@discourse/mcp` on Pilot’s machine. With writing on, **the program’s key allows everything your account may do**, even if you left the management box clear. For read-only access, leave writing off. Open the forum from Pilot and approve access. Enter the short code if asked, or paste the forum’s encrypted answer back into Pilot and choose **Finish**. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/web/src/lib/McpDiscourse.svelte" />
 
