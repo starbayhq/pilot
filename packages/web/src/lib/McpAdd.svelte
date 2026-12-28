@@ -75,7 +75,7 @@
               autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">
           </label>
           {#each draft.fields as field, at (at)}
-            <label><span>{field.label}{#if field.prefix.trim()}<small> after “{field.prefix.trim()}”</small>{/if}{#if field.suffix.trim()}<small> before “{field.suffix.trim()}”</small>{/if}</span>
+            <label><span>{field.label}{#if field.prefix.trim()}{' '}<small>after “{field.prefix.trim()}”</small>{/if}{#if field.suffix.trim()}{' '}<small>before “{field.suffix.trim()}”</small>{/if}</span>
               <input type={field.hint ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={!!field.hint} placeholder={field.hint}
                 autocapitalize="off" autocomplete="off" spellcheck="false">
             </label>
