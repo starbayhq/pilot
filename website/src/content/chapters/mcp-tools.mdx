@@ -28,13 +28,13 @@ Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the
 
 Choose **Connect**. If Pilot offers a program, read the warning below first. Otherwise, check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. If sign-in stops, choose **Connect** again. Pilot reuses the unfinished connection with your latest choices. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Back in Settings, look for **Ready** under `discourse`. Beside it you’ll see the access you requested. The forum can grant less. Expand the entry to see which tools you have, then try the question above with a [model that can use tools](/handbook/agent-and-models/). To change permissions, choose **Remove** and reconnect. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
+Back in Settings, look for **Ready** under `discourse`, beside the access you requested. The forum can grant less. Expand the entry to see its tools, then try the question above with a [model that can use tools](/handbook/agent-and-models/). To change permissions, choose **Change access** and sign in again. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
 Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. To continue, open the forum and approve access. Enter the short code if asked, or paste the encrypted answer into Pilot and choose **Finish**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
-To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If you can’t sign in or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
+To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If Discourse says “That page is private” or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
 </Callout>
 
