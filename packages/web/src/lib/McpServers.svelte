@@ -200,7 +200,7 @@
   button,.continue { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
   .delete { margin-inline-start:auto; color:var(--danger); }
   .continue { width:fit-content; margin-top:.7rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
-  .body > .primary { margin-top:.7rem; }
+  .body > .primary,section > button { margin-top:.7rem; }
   @media (prefers-reduced-motion:reduce) { .caret { transition:none; } }
   @media (pointer:coarse) { summary,.option,.continue { min-height:44px; } }
 </style>

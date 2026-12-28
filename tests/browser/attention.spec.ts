@@ -74,7 +74,7 @@ test('shows missing MCP tools until the server recovers, keeping a refusal in vi
     await openWorkspace(page, host);
     const notices = page.locator('footer [aria-live=polite]');
     const retry = notices.getByText('Logbook is unavailable. Pilot keeps trying.');
-    const denied = notices.getByText('Docs refused access. Check its key, then restart Pilot.');
+    const denied = notices.getByText('Docs refused access. Check its key.');
     await expect(retry).toBeVisible();
     await expect(denied).toBeVisible();
     mcpIssues.shift();
