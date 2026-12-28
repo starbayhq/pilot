@@ -187,7 +187,8 @@ function explain(error: unknown, connection: Connection, timedOut: boolean, unco
     if (code === 'EACCES') return 'permission denied. Check that Pilot can run this program';
     if (error instanceof McpConnectionClosedError || code === 'EPIPE') {
       const { stderr } = transport as StdioTransport;
-      const tail = redact(server, stderr.trim()).split(/\r?\n/).slice(-4).join('\n').slice(-600);
+      // npm's update notice alone can fill the last four lines and hide why the program stopped.
+      const tail = redact(server, stderr.trim()).split(/\r?\n/).filter(line => !/^npm notice\b/.test(line)).slice(-4).join('\n').slice(-600);
       const kept = !unconfined && /EACCES|EPERM|permission denied|not permitted/i.test(stderr)
         ? '. It can only use folders that you name in its cwd or arguments, never Pilot’s own, and no Unix sockets such as Docker’s' : '';
       return 'the program exited before replying' + kept + (tail ? ':\n' + tail : '. Check its command and arguments');

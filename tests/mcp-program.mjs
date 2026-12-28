@@ -10,6 +10,7 @@ record('start');
 if (mode === 'bad') console.log('debug output');
 if (mode === 'exit') {
   console.error('Failed to start with ' + process.env.KEY + ' and ' + process.argv[4] + ' and ' + process.argv[5]?.split('=')[1]);
+  console.error('npm notice New major version of npm available!\nnpm notice Changelog: ...\nnpm notice To update run: ...\nnpm notice');
   process.exit(1);
 }
 let count = 0, extra = mode === 'large' ? 300 : 0;
