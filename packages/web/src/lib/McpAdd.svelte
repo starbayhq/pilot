@@ -101,4 +101,5 @@
   .understood code { white-space:pre-wrap; }
   .understood:has(input[type=checkbox]:not(:checked)) > :not(.option,legend) { opacity:.55; }
   legend { padding:0 .35rem; margin-inline-start:-.35rem; font-size:.74rem; font-weight:650; }
+  .understood legend + p { margin-top:0; }
 </style>
