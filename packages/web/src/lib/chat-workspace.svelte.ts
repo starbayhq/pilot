@@ -13,7 +13,7 @@ import { workspaceSettingsKey } from './workspace-choice';
 type MessageTarget = { messageId: string; top?: number; end?: boolean };
 type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
-export type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
+type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';
 const attentionOrder: ChatMark[] = ['approval', 'question', 'failed', 'new'];
 /** The end of this message was on screen. `responseId`: a reply that was still running then, so that its end has yet to be seen. */
 type ReadMark = { id: string; messageId: string; responseId?: string };

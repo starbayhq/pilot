@@ -8,7 +8,7 @@ interface Palette {
   extension?: string;
 }
 
-export function palettesFor(scheme: Scheme): Palette[] {
+function palettesFor(scheme: Scheme): Palette[] {
   const tags = [...document.querySelectorAll<HTMLMetaElement>(`meta[name="pilot-theme"][data-scheme="${scheme}"]`)];
   const options: Palette[] = tags.map(tag => ({
     id: tag.content, name: tag.dataset.label ?? tag.content, extension: tag.dataset.extension
@@ -21,7 +21,7 @@ export function palettesFor(scheme: Scheme): Palette[] {
 
 export const palettes = { light: palettesFor('light'), dark: palettesFor('dark') };
 
-export interface Appearance {
+interface Appearance {
   mode: 'system' | 'light' | 'dark';
   lightTheme: string;
   darkTheme: string;
