@@ -321,7 +321,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   }
   for (const server of servers) restore(prepare(server));
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
-  await oauth.prune();
+  await oauth.prune(editable && !reserved);
 
   function find(name: string) {
     const m = managed.get(name);

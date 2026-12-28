@@ -122,6 +122,9 @@ it('binds the callback to its browser across restart, rotates once across chats 
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(await readFile(file, 'utf8')).not.toContain('codeVerifier');
   await next.mcp.close();
+  const disabled = await loadMcpExtensions(dir.path, [], [], undefined, false);
+  await disabled.close();
+  expect(await readFile(file, 'utf8')).toContain(server.valid);
   const last = await pilot(dir.path);
   const { mcp } = last;
   // Nobody asked for more access since, so a new sign-in does not ask the owner for it either.

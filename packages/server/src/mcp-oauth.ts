@@ -92,10 +92,12 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     saving = write.catch(() => {});
     return write;
   }
-  async function prune() {
+  async function prune(settingsLoaded: boolean) {
     let changed = false;
     for (const [name, account] of accounts) {
-      if (managed.get(name)?.id !== account.id) changed = accounts.delete(name);
+      const current = managed.get(name);
+      // Turning off pilot.mcp hides the Settings entries without removing them.
+      if (current ? current.id !== account.id : settingsLoaded) changed = accounts.delete(name);
       else if (account.pending?.some(p => p.expires <= Date.now())) {
         account.pending = account.pending.filter(p => p.expires > Date.now());
         changed = true;
