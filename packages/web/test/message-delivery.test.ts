@@ -242,6 +242,11 @@ it('recovers an accepted receipt with the original model, workspace and web acce
   expect(restored.has('chat')).toBe(false);
 });
 
+it('asks for a converted phone photo instead of reporting the text limit', async () => {
+  const photo = new File([new Uint8Array(100_000)], 'IMG_1034.HEIC');
+  await expect(readAttachment(photo)).rejects.toThrow('Convert IMG_1034.HEIC to JPEG or PNG');
+});
+
 it('explains the upload limit when a proxy rejects the file before Pilot sees it', async () => {
   drafts.set('chat', { text: 'Read this', attachments: [await readAttachment(new File(['pdf'], 'report.pdf'))] });
   const { request } = mockDelivery();
