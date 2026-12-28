@@ -297,7 +297,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   const answer = settings.getByLabel('Answer from the forum');
-  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toContainText('Its key always includes private messages, drafts and chat. On this system it can read everything that Pilot can');
+  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toContainText('Its key can read everything that your account can, including private messages, drafts and chat. On this system it can read everything that Pilot can');
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://old.example.com/admin/config/mcp/settings');
   const finish = settings.getByRole('button', { name: 'Finish' });
   await expect(finish).toBeDisabled();

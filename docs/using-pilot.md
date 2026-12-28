@@ -119,7 +119,7 @@ Public URL reading and fallback search (`pilot.public-web`) are also enabled by 
 
 Once a chat has used an MCP tool, Pilot asks before sending a page address to Jina Reader unless you wrote it in the chat. This includes routines and delegated tasks, even in YOLO mode. You only need to approve the first part of a long page. Searches through your model provider or Exa and read-only MCP tools can still send private text without asking.
 
-To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. On the forum’s own MCP server, Pilot only asks for private messages, drafts and chat if you select **Include private messages, drafts and chat**. If Pilot offers a program instead, its key always includes them. The server list shows the access you requested beside the status. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
+To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. On the forum’s own MCP server, Pilot only asks for private messages, drafts and chat if you select **Include private messages, drafts and chat**. If Pilot offers a program instead, its key can read everything that your account can, including these. The server list shows the access you requested beside the status. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
 
 ### Keep a chat off the web
 

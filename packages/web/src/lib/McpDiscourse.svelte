@@ -74,7 +74,7 @@
   <McpSignIn name={signIn.name} {passkeyMode} initial={signIn}/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
 {:else if signIn?.url && pending?.state === 'signin' && !error}
-  <p>Pilot will run <code>@discourse/mcp</code> on its machine. Its key always includes private messages, drafts and chat.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
+  <p>Pilot will run <code>@discourse/mcp</code> on its machine. Its key can read everything that your account can, including private messages, drafts and chat.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <form onsubmit={event => { event.preventDefault(); void send('mcp/discourse/' + signIn!.name, { payload: payload.trim() }); }}>
