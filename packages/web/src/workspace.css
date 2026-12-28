@@ -179,6 +179,7 @@ h1,h2,p { margin:0; }
 .transcript .workspace-change time { color:var(--muted); white-space:nowrap; }
 .history-gap { overflow-anchor:none; }
 .transcript article { font-size:1rem; line-height:1.65; overflow-wrap:anywhere; }
+.transcript article :is(.actions,.code-bar) { -webkit-user-select:none; user-select:none; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }
 .assistant-name,.speaker { color:var(--accent-text); }
 .speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; font-size:.78rem; font-weight:650; }

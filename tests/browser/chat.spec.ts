@@ -2224,6 +2224,12 @@ test('keeps wide tables inside the reply and copies commented commands verbatim'
   await expect(reply.locator('pre').first()).toHaveCSS('white-space', 'pre-wrap');
   await reply.getByRole('button', {name:'Copy code'}).first().click();
   await expect.poll(copied).toBe(command);
+  const selection = await reply.evaluate(root => {
+    getSelection()!.selectAllChildren(root);
+    return getSelection()!.toString();
+  });
+  expect(selection).toContain('echo');
+  expect(selection).not.toMatch(/shell|yaml|Copy|Copied/);
 });
 
 test('highlights fenced diffs and copies the original patch', async ({page,harness,isMobile}) => {
