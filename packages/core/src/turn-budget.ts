@@ -10,7 +10,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { Chat, keepSteers, type InteractiveRun, type Metadata } from './chat.ts';
 import { modelFilename } from './attachments.ts';
-import { AttachmentMessage, ResumeMessage, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
+import { AttachmentMessage, ResumeMessage, RoutineMessage, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
@@ -142,7 +142,9 @@ export function rememberInputs(active: InteractiveRun, placed: SubmissionId[], s
 
 // Restore only complete, recent user instructions from the active run. Pi may
 // summarize them away while keeping the corresponding assistant/tool round.
-async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, active: InteractiveRun, { steers, closeoutRun }: Metadata) {
+async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, { steers, closeoutRun, interactive }: Metadata) {
+  // A routine, a Telegram message and a delegated task take no guidance. The run itself has their one request.
+  const active: InteractiveRun = interactive || { inputs: [] };
   const reference = (entry: EntryId) => '\n\n[A message too long to repeat. '
     + (closeoutRun === run.taskId ? 'Rely on the summary.]' : `Read it with chat_history, entry ${entry}, before you go on.]`);
   if (active.asked && active.questionRun !== run.inputs[0]) delete active.asked;
@@ -172,7 +174,7 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, act
     const reply = QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1];
     const text = reply && reply.type === 'text' ? reply.text
       : AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n')
-      : UserEntry.is(entry) ? message.content : undefined;
+      : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
     if (typeof text !== 'string') break;
     const line = '\n\n' + new Date(message.timestamp).toISOString() + '\n' + text;
     remaining -= Buffer.byteLength(line);
@@ -304,8 +306,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const available = maxTurns && run?.taskId === api.taskId ? stuck ? 0 : Math.max(1, maxTurns - 1) - run.turns : undefined;
           if (run && available !== undefined && available <= 0) chat.closeoutRun = run.taskId;
           // A continuation keeps the same inputs. Check the compaction head instead of the turns.
-          const earlier = chat.interactive && run?.taskId === api.taskId
-            ? await earlierInstructions(tx, id, run, chat.interactive, chat) : undefined;
+          const earlier = run?.taskId === api.taskId ? await earlierInstructions(tx, id, run, chat) : undefined;
           keepSteers(chat, steer => !run?.inputs.includes(steer.id));
           const limit = earlier && model ? api.models.getModel(model.provider, model.modelId)?.contextWindow : undefined;
           const questions = questionsEnabled && run?.taskId === api.taskId && canAsk(chat, run);

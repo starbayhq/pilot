@@ -489,7 +489,7 @@ it('keeps summarized corrections in order through Resume but clears them for a n
   expect(requests[6].map(inputText).join('\n')).not.toContain('Earlier user messages');
 });
 
-it.each(['a hook', 'a hook after files', 'a late steer', 'a follow-up'])('keeps the active request through compaction before %s goes on', async cause => {
+it.each(['a hook', 'a hook after files', 'a hook in a routine', 'a late steer', 'a follow-up'])('keeps the active request through compaction before %s goes on', async cause => {
   const files = cause.endsWith('files');
   let runtime = await open();
   const { id } = await runtime.create();
@@ -514,7 +514,8 @@ it.each(['a hook', 'a hook after files', 'a late steer', 'a follow-up'])('keeps 
   } });
   const instruction = 'Do not edit any files. Report as JSON.';
   const attachments = files ? [{ name: 'export.csv', text: 'private file contents' }] : [];
-  const first = runtime.submit(id, instruction, 'first', { attachments });
+  const first = cause.endsWith('routine') ? runtime.routines.create(id, { name: 'Report', prompt: instruction, schedule: { kind: 'cron', expression: '0 8 * * *', timezone: 'UTC' } })
+    .then(routine => runtime.routines.run(id, routine.id)) : runtime.submit(id, instruction, 'first', { attachments });
   await first;
   await settled(runtime, id);
   // What the user sends during the summary is part of the next request.

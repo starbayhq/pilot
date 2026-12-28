@@ -184,7 +184,7 @@ it('offers the tool at the next message of a chat that was summarized before the
   expect(chat.results[0].matches).toHaveLength(1);
 });
 
-it('gives a delegated worker only its own chat', async () => {
+it('keeps the worker’s assignment through compaction without giving it the parent’s chat', async () => {
   const seen: string[] = [];
   const answers: Result[] = [];
   const chat = await openChat({ mockResponse: ({ messages }) => {
@@ -196,7 +196,10 @@ it('gives a delegated worker only its own chat', async () => {
       return fauxAssistantMessage('Done.');
     }
     if (last.role !== 'toolResult') return call('delegation_status_missing');
-    if (last.toolName !== 'chat_history') { seen.push('step'); return search({ query: 'zebra' }); }
+    if (last.toolName !== 'chat_history') {
+      seen.push(...messages.filter(m => m.role === 'user').map(m => contentText(m.content)));
+      return search({ query: 'zebra' });
+    }
     answers.push(JSON.parse(contentText(last.content)));
     return fauxAssistantMessage('Finished.');
   } });
@@ -204,5 +207,7 @@ it('gives a delegated worker only its own chat', async () => {
   await chat.change({ compaction });
   await chat.ask('Delegate it.');
   await eventually(() => expect(answers).toHaveLength(1));
+  expect(seen).toEqual([expect.stringContaining('Look for the zebra plan.')]);
+  expect(seen[0]).not.toContain('4821');
   expect(answers[0].matches!.map(match => match.text)).toEqual(['Look for the zebra plan.']);
 });
