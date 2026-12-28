@@ -45,7 +45,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
       if (body.site.includes('new') || body.site.includes('manual')) {
         servers.push({ name, discourse, privateMessages: body.privateMessages, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
         if (body.site.includes('manual')) return route.fulfill({ json: { name, clientRequired: true,
-          redirectUrl: new URL(request.url()).origin + '/api/v1/mcp/callback',
+          redirectUrl: new URL('callback', request.url()).href,
           hint: 'Ask a forum admin to create a client at ' + body.site + '/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.' } });
         return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1&scope=mcp:users:write', redirect: true } });
       }
