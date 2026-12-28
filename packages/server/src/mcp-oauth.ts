@@ -351,6 +351,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
 
   return {
     start, complete, provider, prune, forumAccess, connected: (name: string) => !!accounts.get(name)?.active,
+    /** End the wait that the service asked for, because the owner wants to try now. */
+    retry(name: string) {
+      const account = accounts.get(name);
+      if (account) account.retryAt = undefined;
+    },
     forumNotice(server: McpServer) {
       const grant = accounts.get(server.name)?.active;
       if (!grant?.settings.scope || !grant.state.tokens?.scope || !forumAccess(server)) return;

@@ -694,7 +694,9 @@ it('limits native forum permissions across registration, refusal, restart, renew
   _now.mockReturnValue(Date.now() + 37_000);
   await expect(call(2)).rejects.toThrow(/3 seconds/);
   expect(server.requests.slice(before).filter(url => url.endsWith('/token'))).toHaveLength(1);
-  _now.mockReturnValue(Date.now() + 3000);
+  // The service can ask for days. The owner's own Read again tries at once.
+  next.mcp.refresh(read.name);
+  await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1', 'private-refresh-2']);
   server.denied = true;

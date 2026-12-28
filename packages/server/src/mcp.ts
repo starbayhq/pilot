@@ -464,6 +464,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (m.state === 'off') throw new RuntimeError(409, 'Enable this server first.');
       m.state = 'starting';
       m.message = undefined;
+      oauth.retry(name);
       void refresh(m);
       return describe(m);
     },
