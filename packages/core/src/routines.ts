@@ -108,7 +108,8 @@ function pause(item: StoredRoutine) {
   revise(item);
 }
 function validate(input: RoutineInput): RoutineInput {
-  if (!input.name.trim() || input.name.length > 160) throw new RuntimeError(400, 'Use a routine name of 1 to 160 characters.');
+  const name = input.name.trim();
+  if (!name || name.length > 160) throw new RuntimeError(400, 'Use a routine name of 1 to 160 characters.');
   if (!input.prompt.trim() || input.prompt.length > messageLimit) throw new RuntimeError(400, `Supply a prompt of 1 to ${messageLimit} characters.`);
   const condition = input.condition;
   if (condition !== undefined) {
@@ -118,7 +119,7 @@ function validate(input: RoutineInput): RoutineInput {
       throw new RuntimeError(400, 'Choose one local service name and a system or user scope.');
     }
   }
-  return { name: input.name.trim(), prompt: input.prompt, schedule: input.schedule,
+  return { name, prompt: input.prompt, schedule: input.schedule,
     ...(condition && { condition: { kind: condition.kind, name: condition.name, scope: condition.scope ?? 'system' } }) };
 }
 type CompletedRuns = Map<SubmissionId, RoutineRun>;

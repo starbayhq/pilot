@@ -790,7 +790,7 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   const { id } = await runtime.create();
   const other = await runtime.create();
   const routes = '/conversations/' + id + '/routines';
-  const definition = { name: 'Weekday report', prompt: 'Report the current status.',
+  const definition = { name: '🌱'.repeat(80), prompt: 'Report the current status.',
     schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'Asia/Kolkata' } };
   expect((await request('GET', '/routines', undefined, { Cookie: '' })).status).toBe(401);
   expect(await (await request('GET', '/routines')).json()).toEqual([]);
@@ -801,7 +801,7 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   expect((await preview.json()).nextRunAt).toBeGreaterThan(Date.now());
   expect((await request('POST', routes, { ...definition, schedule: { ...definition.schedule, timezone: 'unknown' } })).status).toBe(400);
   expect((await request('POST', routes, { ...definition, prompt: '   ' })).status).toBe(400);
-  const input = { ...definition, id: crypto.randomUUID(), name: '  Weekday report  ',
+  const input = { ...definition, id: crypto.randomUUID(), name: `  ${definition.name}  `,
     schedule: { ...definition.schedule, expression: '  0 9 * * 1-5  ', timezone: '  Asia/Kolkata  ' } };
   const [first, duplicate] = await Promise.all([request('POST', routes, input), request('POST', routes, input)]);
   expect(first.status).toBe(201);
@@ -870,6 +870,7 @@ it('rejects malformed, unknown and conflicting routine requests with their docum
     ['POST', routes, { ...report, expectedModel: 'another/model' }, 409],
     ['POST', routes, { ...report, id: created.id, expectedModel: 'another/model' }, 201],
     ['POST', routes, { ...report, color: 'blue' }, 400],
+    ['POST', routes, { ...report, name: '🌱'.repeat(80) + 'x' }, 400],
     ['POST', routes, { ...report, prompt: 'a'.repeat(32_769) }, 400],
     ['POST', routes, { ...report, schedule: { expression: '0 9 * * *', timezone: 'UTC' } }, 400],
     ['POST', routes, { ...report, schedule: { ...schedule, kind: 'weekly' } }, 400],
