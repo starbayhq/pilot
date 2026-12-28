@@ -188,7 +188,9 @@ A chat reuses its own program or HTTP session. Calls on it take turns. Pilot kee
 
 The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 when starting a program. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first. A longer explicit timeout still stands. <Source file="packages/server/src/mcp-connections.ts" />
 
-An answer can be up to 8 MiB. Pilot passes pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
+Model providers can refuse every message in a chat because of one tool. If a tool offers alternatives at the top of its input, `declaration()` lists their fields for the model instead. Pilot still checks each call against the original. Claude doesn’t get a tool with a field name such as `$filter`. <Source file="packages/server/src/mcp.ts" />
+
+An answer can be up to 8 MiB. Pilot passes up to 12 pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It scales large pictures down and leaves out what it can’t decode, such as SVG. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
 
 With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A waiting call can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) if its tool definition changes or the saved approval didn’t include that definition. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
 
