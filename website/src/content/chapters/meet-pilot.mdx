@@ -74,9 +74,11 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Wait for `ready` in the terminal, then open `http://127.0.0.1:1969`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="README.md" /> <Source file="packages/web/index.html" />
+Leave the terminal running. When you see `ready`, open the full `url` on that line. With the defaults it’s `http://127.0.0.1:1969/`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="packages/server/src/host.ts" /> <Source file="packages/web/index.html" />
 
-Unlock Pilot with the token from `data/access-token` in your checkout. A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="README.md" />
+In the `pilot` folder you just cloned, open `data/access-token` with a text editor. Paste the contents into **Access token** and choose **Open workspace**. Keep the token private. <Source file="README.md" /> <Source file="packages/web/src/lib/Access.svelte" />
+
+A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="packages/core/src/models.ts" />
 
 </Callout>
 
@@ -104,7 +106,7 @@ The root script runs the web build first, then starts the server and web watch s
 
 The config loader defaults to token mode and port 1969. The host loads or creates the token before Core resumes saved work. It gives the token to the app before listening. The token loader uses an exclusive create so later starts can reuse the existing file. Local echo comes from Pi AI’s faux provider, with a response function supplied by Pilot. That function adds `Local echo:` before the text of the latest user message. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/core/src/models.ts" />
 
-The login route issues a browser cookie after it verifies the token. Other protected API routes look up the session named by that cookie. You can therefore reload the page without pasting the token for every request. Starting a new server process clears its sign-in sessions. Sign in again with the same token file. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/auth.ts" />
+The login route issues a browser cookie after it verifies the token. Other protected API routes look up the session named by that cookie. If Pilot says it couldn’t keep you signed in, allow cookies for this site and try again. Restarting the server clears its sessions. Sign in again with the same token. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/web/src/App.svelte" />
 
 </DeepDive>
 

@@ -141,7 +141,7 @@ After an unconfirmed text-only first Send, any change triggers a warning, becaus
 
 <Callout type="gotcha" title="Sign-in is a different failure path">
 
-After a restart, a protected request can return 401 because the <Term id="browser-session">browser session</Term> lived in server memory. The workspace locks. Sign in again in the same tab to find your drafts. A wrong token at sign-in leaves the form open for another try. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" />
+A restart ends your <Term id="browser-session">browser session</Term>. On a 401, Pilot locks the workspace. Sign in again in the same tab to recover unsent messages. If Pilot can’t keep you signed in or reports a missing passkey cookie, allow cookies for the site and try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
 
 </Callout>
 
@@ -205,9 +205,9 @@ After interruption, `followUpInput()` can include the last 16,384 UTF-16 code un
 
 ## Read the host log when the tab has gone quiet
 
-Look in the terminal or service log for `ready`. It gives the `version`, `origin` and workspace `url`. In token mode, `accessTokenFile` gives the token’s path. If Pilot issues a code, `passkeyCodeFile` gives its path. If startup fails, the launcher prints the error and exits with code 1. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/host.ts" />
+If Pilot rejects the address or can’t find the page, open the full `url` from the `ready` line, including any path such as `/ai/`. The line also gives the `version`, `origin` and, when applicable, `accessTokenFile` or `passkeyCodeFile`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
 
-For a missing config file, check the path in `PILOT_CONFIG`. If Pilot can’t create its data directory, check the parent folder’s permissions or change `storage.data_dir`. If the port is busy, stop the other service or change `server.port`. <Source file="packages/server/src/config-file.ts" /> <Source file="packages/server/src/host.ts" />
+If startup fails, Pilot prints the error and exits with code 1. For a missing configuration file, check `PILOT_CONFIG`. For missing instructions, start in the checkout’s root or check `agent.instructions`. If Pilot can’t create `storage.data_dir`, check the parent folder’s permissions. For a busy port, change `server.port` or stop the other service. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/host.ts" />
 
 If startup rejects `runtime.api_models`, check the provider name, the model ID and the server’s API key. [Configuration, annotated](/handbook/configuration/) lists the variables. <Source file="packages/core/src/api-models.ts" />
 
