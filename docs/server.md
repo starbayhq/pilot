@@ -501,7 +501,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
-| POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
+| POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. A 400 response may include a separate sign-in origin in `authorizationServer`. Send it back only after the owner confirms it. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
 | GET | `/mcp/callback` | Finish OAuth with the one-time state and the initiating browser’s callback cookie, then return to Settings. |
 | POST | `/mcp/discourse` | Start with `{site,write}`. Returns `{name,url,code}` or `{name,url,paste:true}`. Poll `/mcp/servers` for the result. |
 | POST | `/mcp/discourse/:name` | Send an older forum’s encrypted answer as `{payload}`. |

@@ -8,7 +8,7 @@ import {
   type McpSignInRedirect, type OAuthChallenge
 } from '@earendil-works/pi-mcp/oauth';
 import { RuntimeError } from '@starbayhq/pilot-core';
-import type { McpServer } from './mcp-config.ts';
+import { redact, type McpServer } from './mcp-config.ts';
 import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
@@ -142,7 +142,14 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       selectResource(serverUrl, resourceMetadata);
       if (!resourceMetadata.authorization_servers?.length) throw new Error();
       const authorizationServerUrl = resourceMetadata.authorization_servers.find(url => new URL(url).origin === issuer);
-      if (!authorizationServerUrl) throw new RuntimeError(400, 'Enter the address of the authorization server this service uses.');
+      if (!authorizationServerUrl) {
+        // Offer only an unambiguous origin. Wait for the owner to confirm it before contacting it.
+        const authorizationServer = signInUrl(resourceMetadata.authorization_servers[0]).origin;
+        if (resourceMetadata.authorization_servers.length !== 1 || input.clientId || redact(server, authorizationServer) !== authorizationServer) {
+          throw new RuntimeError(400, 'Enter the address of the authorization server this service uses.');
+        }
+        return { authorizationServer, error: `This server asks you to sign in at ${authorizationServer}. Confirm only if you trust this address.` };
+      }
       signInUrl(authorizationServerUrl, issuer);
       const metadata = await discoverAuthorizationServerMetadata(authorizationServerUrl, { fetch });
       if (!metadata) throw new Error();
@@ -154,6 +161,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (error instanceof RuntimeError) throw error;
       throw new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
     });
+    if (discovery.error !== undefined) return discovery;
     const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
     // Each sign-in gets its own verifier. Keep an existing registration only at its original issuer.
     const clientInformation = active && settings === active.settings && active.state.discovery?.authorizationServerUrl === discovery.authorizationServerUrl

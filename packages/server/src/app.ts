@@ -197,6 +197,7 @@ export function createApp(options: {
       const input = c.req.header('Content-Type') ? await body(c, client) : {};
       confirm?.(c, 'mcp');
       const result = await mcp.signIn(c.req.param('name'), callbackUrl, input);
+      if ('error' in result) return c.json(result, 400);
       if (!result.url) return c.json(result);
       setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie, maxAge: 600 });
       return c.json({ url: result.url });

@@ -52,8 +52,9 @@ function issuer(register = true) {
     const url = String(input);
     requests.push(url);
     const headers = new Headers(init?.headers);
-    if (url === remote + '/resource') return Response.json({ resource: remote + '/mcp', authorization_servers: [remote] });
-    if (url === remote + '/.well-known/oauth-authorization-server') return Response.json(metadata);
+    if (url === remote + '/resource') return Response.json({ resource: remote + '/mcp', authorization_servers: [metadata.issuer] });
+    const issuer = new URL(metadata.issuer);
+    if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
     if (url === remote + '/token') {
       const params = new URLSearchParams(String(init?.body));
@@ -154,7 +155,18 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   server.metadata.token_endpoint = 'https://other.example/token';
   await add(host);
   expect((await start(client)).status).toBe(400);
+  const authorizationServer = 'https://login.example';
+  server.metadata.issuer = 'http://login.example';
+  expect(await (await start()).json()).not.toHaveProperty('authorizationServer');
+  server.metadata.issuer = authorizationServer + '/tenant';
+  server.metadata.authorization_endpoint = authorizationServer + '/authorize';
+  server.metadata.token_endpoint = authorizationServer + '/token';
+  expect(await (await start(client)).json()).not.toHaveProperty('authorizationServer');
+  const prompt = await start();
+  expect(prompt.status).toBe(400);
+  expect(await prompt.json()).toEqual({ authorizationServer, error: expect.stringContaining(authorizationServer) });
   expect(server.requests.every(url => url.startsWith(remote + '/'))).toBe(true);
+  expect(await (await start({ authorizationServer })).json()).toEqual({ clientRequired: true, redirectUrl: host.root + '/mcp/callback' });
 });
 
 const key = '0123456789abcdef'.repeat(2);
