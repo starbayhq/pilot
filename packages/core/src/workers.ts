@@ -121,7 +121,7 @@ export function createWorkers(options: {
     return w;
   }
   async function describe(tx: Tx, w: Worker) {
-    let detail = w.error ?? '';
+    let detail = w.error === 'turn_limit' ? 'The task reached its turn limit. Check completed actions before retrying.' : w.error ?? '';
     let status: Delegation['status'] = w.stopping ? 'stopping' : w.status;
     if (status === 'running') {
       const live = await tx.doc(LiveDoc, w.child);
@@ -145,7 +145,8 @@ export function createWorkers(options: {
       }
     }
     if (w.artifacts?.length) detail = 'Published artifacts: ' + w.artifacts.map(ref => `${ref.id} (${ref.title})`).join(', ') + '\n' + detail;
-    return { output: [{ type: 'text' as const, text: `Task ${w.child} ${status}.${detail ? '\n' + detail : ''}` }],
+    const state = status === 'waiting' ? 'waiting for approval' : status;
+    return { output: [{ type: 'text' as const, text: `Task ${w.child} ${state}.${detail ? '\n' + detail : ''}` }],
       details: { conversationId: w.child, title: w.title, status, ...(w.artifacts?.length && { artifacts: w.artifacts.map(ref => ({ ...ref })) }) } };
   }
   async function assign(api: ToolExecutionApi, ctx: Context, prompt: string, id?: string) {

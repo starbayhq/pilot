@@ -316,11 +316,12 @@ const cutOff = fauxAssistantMessage([{ type: 'text', text: 'New finding' }, faux
 it.each([
   ['cut-off', cutOff, 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.\nNew finding'],
   ['silent', fauxAssistantMessage(''), 'The response finished without an answer.'],
+  ['turn-limited', tool('delegate', { task: 'nested' }), 'The task reached its turn limit. Check completed actions before retrying.'],
   ['refused', fauxAssistantMessage('', { stopReason: 'error', errorMessage: '402: private-provider-diagnostic' }), 'The provider’s usage limit was reached.']
-])('reports a %s follow-up to both worker tools without returning the previous answer', async (_kind, reply, detail) => {
+])('reports a %s follow-up to both worker tools without returning the previous answer', async (kind, reply, detail) => {
   let child = '';
   const reports: string[] = [];
-  const runtime = await open({ mockResponse: ctx => {
+  const runtime = await open({ workerMaxTurns: 2, mockResponse: ctx => {
     const input = text(ctx), last = lastMessage(ctx);
     if (input === 'first') return done('Earlier answer');
     if (input === 'second' || input.includes('Automatic notice')) return reply;
@@ -342,5 +343,5 @@ it.each([
     ...Array(2).fill(`Task ${child} failed.\n${detail}`)]);
   expect(parent.delegations?.[0].status).toBe('failed');
   expect(parent.messages.findLast(m => m.name === 'wait_delegate')?.delegation?.status).toBe('failed');
-  expect((await runtime.get(child)).messages.some(m => m.role === 'tool')).toBe(false);
+  expect((await runtime.get(child)).messages.some(m => m.role === 'tool')).toBe(kind === 'turn-limited');
 });
