@@ -124,6 +124,16 @@ export function readMcpInput(input: string): McpDraft[] | string {
   return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
 }
 
+/** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
+export function forumAddress(input: string) {
+  const text = input.trim();
+  const address = /^https?:\/\//i.test(text) ? text : 'https://' + text;
+  if (!text || !URL.canParse(address)) return;
+  const { origin, hostname, pathname } = new URL(address);
+  if (!hostname.includes('.') && hostname !== 'localhost') return;
+  return origin + pathname.replace(/\/(?:(?:t|c|u|g|tag|tags|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)?$/, '');
+}
+
 /** The entry to send, with the fields filled in. */
 export function finishMcpEntry({ entry, fields }: McpDraft): McpEntry {
   const result: McpEntry = structuredClone(entry);

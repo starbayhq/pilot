@@ -1,0 +1,29 @@
+/* Shared by the parts of Settings → MCP servers. */
+.mcp {
+  h3 { margin:0; font-size:.95rem; font-weight:600; }
+  h4 { margin:.9rem 0 .25rem; font-size:.74rem; font-weight:650; }
+  p { margin:.4rem 0 0; color:var(--muted); font-size:.78rem; line-height:1.45; overflow-wrap:anywhere; }
+  p strong { color:var(--pilot-foreground); font-weight:600; }
+  .error { color:var(--danger); }
+  code { font-size:.78rem; line-height:1.5; overflow-wrap:anywhere; }
+  fieldset { display:grid; gap:.7rem; margin:.7rem 0 0; padding:0; border:0; min-width:0; }
+  fieldset p { margin:-.4rem 0 0; }
+  label { display:grid; gap:.35rem; font-size:.8rem; font-weight:600; }
+  label small { color:var(--muted); font-weight:400; }
+  input:not([type=checkbox]),textarea { width:100%; min-width:0; padding:.5rem .65rem; border-color:var(--control-border);
+    background:var(--pilot-background); font:400 .875rem/1.45 var(--pilot-font); }
+  textarea { resize:vertical; min-height:4.6rem; font-family:var(--pilot-font-mono); font-size:.8rem; }
+  .option { display:flex; align-items:center; gap:.55rem; cursor:pointer; font-size:.84rem; font-weight:550; }
+  .option input { flex:none; width:1rem; height:1rem; margin:0; accent-color:var(--pilot-accent); }
+  .metadata { margin:.1rem 0 0 1.55rem; }
+  fieldset .metadata { margin-top:-.6rem; }
+  .actions { display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.9rem; }
+  fieldset .actions { margin-top:.2rem; }
+  .actions > button,.continue { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
+  .continue { width:fit-content; margin-top:.7rem; padding:.6rem .85rem; background:var(--pilot-accent); color:var(--palette-on); text-decoration:none; font-weight:600; }
+  .code { display:flex; align-items:center; gap:.5rem; margin-top:.3rem; }
+  @media (pointer:coarse) {
+    input:not([type=checkbox]),textarea { font-size:1rem; }
+    .option,.continue { min-height:44px; }
+  }
+}

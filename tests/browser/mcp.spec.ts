@@ -9,51 +9,73 @@ const tool = (name: string, asks = false) => ({ name, description: 'Does ' + nam
 export const discourseTools = [...['search', 'read_topic', 'read_post', 'list_categories', 'list_tags', 'get_user', 'filter_topics', 'list_chat_channels',
   'read_upload'].map(name => tool('discourse_' + name)), tool('discourse_select_site', true), tool('discourse_create_post', true)];
 
-/** The server's side of the contract. `settle` is what a server becomes after the page has asked twice. */
-export async function standIn(page: Page, servers: McpServerView[] = [], settle: Partial<McpServerView> = { state: 'ready', tools: discourseTools }) {
+/**
+ * The server's side, with the shapes of its routes. `settle` is what a starting server becomes after the page has asked twice.
+ * A forum whose address has "old" in it has no code and does not confirm that it revoked a key.
+ */
+export async function standIn(page: Page, servers: McpServerView[] = [], settle: Partial<McpServerView> = { state: 'ready', tools: discourseTools },
+  signIn: (body: Record<string, string> | null) => { status?: number; json: object } = () => ({ json: { url: 'https://auth.example/authorize' } })) {
   const sent: { method: string; path: string; body?: unknown }[] = [];
   let asked = 0;
+  const approve = (name: string) => {
+    const forum = servers.find(item => item.name === name)!;
+    Object.assign(forum, { target: 'npx -y @discourse/mcp@0.4.1 --site ' + forum.target + ' --profile ••••', state: 'starting', message: undefined });
+  };
   await page.route('**/api/v1/mcp/**', async route => {
     const request = route.request();
     const method = request.method(), path = new URL(request.url()).pathname.split('/api/v1/mcp/')[1];
     const body = request.postDataJSON();
-    const server = servers.find(item => path.startsWith('servers/' + item.name));
+    const server = servers.find(item => path.split('/')[1] === item.name);
     if (method !== 'GET') sent.push({ method, path, body });
     if (method === 'GET') {
       if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') Object.assign(item, settle);
     } else if (path === 'servers') {
-      if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'A server with this name exists.' } });
+      if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'This MCP server name is already taken.' } });
       const web = 'url' in body.entry;
       servers.push({ name: body.name, source: 'settings', kind: web ? 'web' : 'program', state: 'starting', tools: [],
         target: web ? body.entry.url : [body.entry.command, ...body.entry.args].join(' '), secrets: Object.keys(body.entry.env ?? body.entry.headers ?? {}) });
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
-      servers.push({ name: 'discourse', source: 'settings', kind: 'program', state: 'signin', tools: [], target: 'npx -y @discourse/mcp@latest --site ' + body.site });
-      return route.fulfill({ json: { url: body.site + '/user-api-key/device?code=K7QP-2M9X', code: 'K7QP-2M9X', name: 'discourse' } });
-    } else if (path.endsWith('/sign-in')) return route.fulfill({ json: { url: 'https://auth.example/authorize' } });
-    else if (method === 'DELETE') servers.splice(servers.indexOf(server!), 1);
-    else if (method === 'PATCH') {
+      const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
+      servers.push({ name, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
+      return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true }
+        : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X' } });
+    } else if (path.startsWith('discourse/')) {
+      if (body.payload !== 'wrong') approve(server!.name);
+      else {
+        servers.splice(servers.indexOf(server!), 1);
+        return route.fulfill({ status: 400, json: { error: 'The forum did not give Pilot a valid answer. Check the forum address and start again.' } });
+      }
+    } else if (path.endsWith('/sign-in')) return route.fulfill(signIn(body));
+    else if (!server) return route.fulfill({ status: 404, json: { error: 'MCP server not found.' } });
+    else if (method === 'DELETE') {
+      servers.splice(servers.indexOf(server!), 1);
+      if (/npx.*old/.test(server!.target)) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.' } });
+    } else if (method === 'PATCH') {
       const { enabled, approval, ...rest } = body;
       Object.assign(server!, rest, enabled !== undefined && { state: enabled ? 'starting' : 'off' },
         approval !== undefined && { approval: approval ?? undefined });
     }
     return route.fulfill({ json: { servers } });
   });
-  return { servers, sent };
+  return { servers, sent, approve };
 }
 
+const open = async (page: Page) => {
+  await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
+  await page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
+};
+
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
-  const { servers, sent } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
+  const { sent, approve } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
     message: 'Logbook did not answer. Pilot keeps trying.', tools: [tool('search_notes')], offline: true }]);
-  const mcpIssues = [{ name: 'logbook', reason: 'down' }];
-  await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues } }));
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const add = settings.getByRole('button', { name: 'Add server' });
   const row = (name: string) => settings.locator('details').filter({ has: page.locator('summary', { hasText: name }) });
 
   // The notice about a missing server leads to the list. A server from the owner's file says where to change it.
-  await page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
+  await open(page);
   await expect(settings.getByRole('tab', { name: 'MCP servers' })).toHaveAttribute('aria-selected', 'true');
   await expect(row('logbook').locator('summary')).toContainText('Not reachable · 1 tool · none ask first · from Pilot’s configuration');
   await row('logbook').locator('summary').click();
@@ -108,15 +130,74 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByRole('status')).toHaveText('Removed notes.');
   await expect(notes).toHaveCount(0);
 
-  // The ready entry asks for the forum alone, then waits while the owner signs in there.
+  // The ready entry asks for the forum alone, finds its address in a topic link, and waits while the owner signs in there.
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
-  await settings.getByLabel('Forum address').fill('forum.example.com');
+  const connect = settings.getByRole('button', { name: 'Connect' });
+  await expect(connect).toBeDisabled();
+  await settings.getByLabel('Forum address').fill('forum.example.com/t/welcome/12?u=sam');
+  await expect(settings.getByLabel('Forum address')).toHaveAccessibleDescription('Pilot connects to https://forum.example.com');
   await settings.getByLabel('Let Pilot write posts').check();
-  await settings.getByRole('button', { name: 'Connect' }).click();
+  await connect.click();
   await expect(settings.getByRole('link', { name: 'Open forum.example.com' })).toHaveAttribute('href', /^https:\/\/forum\.example\.com\//);
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true });
-  servers.at(-1)!.state = 'starting';
+  approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse.');
+});
+
+test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
+  const { servers, sent } = await standIn(page);
+  await openWorkspace(page, harness);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const address = settings.getByLabel('Forum address');
+  const link = settings.getByRole('link', { name: /^Open / });
+  const again = settings.getByRole('button', { name: 'Start again' });
+  const calls = (count: number) => sent.slice(-count).map(({ method, path }) => method + ' ' + path);
+  await open(page);
+  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await address.fill('forum.example.com');
+  await settings.getByRole('button', { name: 'Connect' }).click();
+  await expect(link).toBeVisible();
+
+  // A sign-in that ran out of time takes its link away, says why, and starts again under the same name.
+  Object.assign(servers[0], { state: 'failed', message: 'The forum sign-in has expired. Start again in Settings → MCP servers.' });
+  await expect(settings.getByRole('alert')).toContainText('The forum sign-in has expired.');
+  await expect(link).toHaveCount(0);
+  await again.click();
+  await expect(link).toBeVisible();
+  expect(calls(2)).toEqual(['DELETE servers/discourse', 'POST discourse']);
+
+  // The link and the code are gone after a reload. The list offers a new start with the same address.
+  await page.reload();
+  await open(page);
+  const forum = settings.locator('details');
+  await expect(forum.locator('summary')).toContainText('Sign-in needed');
+  await forum.locator('summary').click();
+  await expect(forum).toContainText('Waiting for approval on the forum.');
+  await expect(forum.getByRole('button', { name: 'Read again' })).toHaveCount(0);
+  await again.click();
+  await expect(address).toHaveValue('https://forum.example.com');
+  expect(calls(1)).toEqual(['DELETE servers/discourse']);
+
+  // An older forum shows an answer to paste. A wrong one ends the attempt, and the next one connects.
+  await address.fill('old.example.com');
+  await settings.getByRole('button', { name: 'Connect' }).click();
+  const answer = settings.getByLabel('Answer from the forum');
+  const finish = settings.getByRole('button', { name: 'Finish' });
+  await expect(finish).toBeDisabled();
+  await answer.fill('wrong');
+  await finish.click();
+  await expect(settings.getByRole('alert')).toContainText('did not give Pilot a valid answer');
+  await again.click();
+  await answer.fill(' encrypted ');
+  await finish.click();
+  await expect(forum.locator('summary')).toContainText('Ready · 11 tools');
+  expect(sent.at(-1)).toEqual({ method: 'POST', path: 'discourse/discourse', body: { payload: 'encrypted' } });
+
+  // The forum did not confirm that it revoked the key. Pilot has removed the server and says where to finish.
+  page.once('dialog', dialog => dialog.accept());
+  await forum.getByRole('button', { name: 'Remove' }).click();
+  await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s key in your forum preferences.');
+  await expect(forum).toHaveCount(0);
 });

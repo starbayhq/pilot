@@ -1,0 +1,76 @@
+<script lang="ts">
+  import { api, getUnauthorizedHandler } from './api';
+  import { confirmPasskey, passkeyError } from './passkey';
+  import MessageActions from './MessageActions.svelte';
+
+  let { name, passkeyMode }: { name: string; passkeyMode: boolean } = $props();
+
+  const handleUnauthorized = getUnauthorizedHandler();
+  /** `authorizationServers`: the service signs its users in at another host and names it. */
+  let answer = $state.raw<{ url?: string; clientRequired?: true; redirectUrl?: string; authorizationServers?: string[] }>({});
+  let authorizationServer = $state('');
+  let askHost = $state(false);
+  let clientId = $state('');
+  let clientSecret = $state('');
+  let busy = $state(false);
+  let error = $state('');
+
+  async function start(host = authorizationServer.trim()) {
+    busy = true;
+    error = '';
+    try {
+      if (passkeyMode) await confirmPasskey({ mcp: true }, () => true);
+      const data = { ...clientId.trim() && { clientId: clientId.trim() }, ...clientSecret && { clientSecret }, ...host && { authorizationServer: host } };
+      answer = await api('mcp/servers/' + encodeURIComponent(name) + '/sign-in', 'POST', Object.keys(data).length ? data : undefined);
+      authorizationServer = host;
+    } catch (e) {
+      if (handleUnauthorized(e)) return;
+      error = passkeyError(e);
+      // A server that cannot name the other host asks for it in words.
+      askHost ||= /authorization server/i.test(error);
+    } finally { busy = false; }
+  }
+
+  // The server takes the way back for ten minutes.
+  $effect(() => {
+    if (!answer.url) return;
+    const timer = setTimeout(() => { answer = {}; error = 'The sign-in link has expired. Start again.'; }, 600_000);
+    return () => clearTimeout(timer);
+  });
+  function leave() {
+    try { sessionStorage.setItem('pilot.mcp-sign-in', name); } catch { /* Storage is optional. */ }
+  }
+</script>
+
+{#if answer.url}
+  <p>Sign in there within ten minutes, in this browser. Afterwards you come back to this page.</p>
+  <a class="continue" href={answer.url} referrerpolicy="no-referrer" onclick={leave}>Continue to {new URL(answer.url).host}</a>
+{:else if answer.authorizationServers}
+  <p><strong>{name} signs you in at another address.</strong> Go on only if you know that this address belongs to the service.</p>
+  <div class="actions">
+    {#each answer.authorizationServers as host (host)}
+      <button type="button" disabled={busy} onclick={() => start(host)}>Sign in at {new URL(host).host}</button>
+    {/each}
+  </div>
+{:else}
+  <form onsubmit={event => { event.preventDefault(); void start(); }}>
+    <fieldset disabled={busy}>
+      {#if askHost}
+        <label>Sign-in address of the service
+          <input bind:value={authorizationServer} required inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://auth.example.com">
+        </label>
+        <p>The service signs you in at another address than its own. Take it from the service’s documentation, never from a chat or a message.</p>
+      {/if}
+      {#if answer.clientRequired}
+        <p>This service does not register apps by itself. Create an OAuth app in the service’s developer settings, give it this redirect address, and enter the client ID that you get there.</p>
+        <div class="code"><code>{answer.redirectUrl}</code><MessageActions text={answer.redirectUrl!}/></div>
+        <label>Client ID<input bind:value={clientId} required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+        <label><span>Client secret <small>if the service gave you one</small></span>
+          <input type="password" bind:value={clientSecret} autocomplete="off">
+        </label>
+      {/if}
+      <div class="actions"><button class="primary">{busy ? 'Asking the server…' : 'Sign in'}</button></div>
+    </fieldset>
+  </form>
+{/if}
+{#if error}<p class="error" role="alert">{error}</p>{/if}

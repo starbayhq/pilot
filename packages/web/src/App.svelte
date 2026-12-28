@@ -186,6 +186,13 @@
       passkeyMode = access.mode === 'passkey';
       drafts.restore();
       stage = 'ready';
+      // A sign-in at an MCP server comes back with this mark. Settings shows what became of it.
+      const address = new URL(location.href);
+      if (address.searchParams.get('settings') === 'mcp') {
+        panel = 'mcp';
+        address.searchParams.delete('settings');
+        history.replaceState(history.state, '', address);
+      }
       workspace.restore(true);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) lock(options);

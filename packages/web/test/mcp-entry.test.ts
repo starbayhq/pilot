@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { finishMcpEntry, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -59,4 +59,13 @@ it('asks for each secret and puts the answers back where they belong', () => {
   app.fields[0].value = 's3';
   app.fields[1].value = 'k1';
   expect(finishMcpEntry(app)).toEqual({ command: 'npx', args: ['notes-mcp', '--key', 'k1', '--site', 'https://forum.example'], env: { TOKEN: 's3' } });
+});
+
+it('finds a forum\'s own address in what the owner copied', () => {
+  expect(forumAddress(' meta.discourse.org ')).toBe('https://meta.discourse.org');
+  expect(forumAddress('https://forum.example.com/t/welcome-to-the-forum/12/3?u=sam#reply')).toBe('https://forum.example.com');
+  expect(forumAddress('https://example.com/community/c/support/5')).toBe('https://example.com/community');
+  expect(forumAddress('http://localhost:4200/latest')).toBe('http://localhost:4200');
+  expect(forumAddress('forum')).toBeUndefined();
+  expect(forumAddress('')).toBeUndefined();
 });
