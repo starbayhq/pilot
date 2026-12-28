@@ -1,4 +1,8 @@
+import { once } from 'node:events';
 import { mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { json } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -720,4 +724,38 @@ it('evicts the longest idle session, then releases the others after ten idle min
     vi.useRealTimers();
     await vi.waitFor(() => expect(server.deletedSessions).toHaveLength(9), 5000);
   } finally { vi.useRealTimers(); await mcp.close(); await server.close(); }
+}, 15_000);
+
+it.each(['pages', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {
+  let lists = 0, unread = 0;
+  const server = createServer(async (req, res: ServerResponse) => {
+    const event = (message: object) => events?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', ...message })}\n\n`);
+    if (req.method === 'GET') {
+      events = res.writeHead(200, { 'content-type': 'text/event-stream' });
+      events.flushHeaders();
+      if (mode === 'pings') for (let id = 0; id < 200; id++) event({ id: 'ping-' + id, method: 'ping' });
+      return;
+    }
+    if (req.method !== 'POST') return res.writeHead(204).end();
+    const { id, method } = await json(req) as { id?: number; method?: string };
+    if (!method) return void unread++; // Never acknowledge an answer.
+    if (id === undefined) return res.writeHead(202).end();
+    const reply = (result: object) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+    if (method === 'initialize') return reply({ protocolVersion: '2025-11-25', capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'test', version: '1' } });
+    lists++;
+    reply({ tools: [{ name: 'read', description: mode === 'pages' ? 'x'.repeat(3 * 1024 * 1024) : '', inputSchema: {} }],
+      ...mode === 'pages' && { nextCursor: 'page-' + lists } });
+    if (mode === 'changes') setImmediate(() => event({ method: 'notifications/tools/list_changed' }));
+  });
+  let events: ServerResponse | undefined;
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  using _warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const mcp = await open([{ name: 'docs', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, timeout: 5 }]);
+  try {
+    await mcp.start();
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(unread).toBeLessThanOrEqual(8);
+    expect(lists).toBeLessThanOrEqual(8);
+    expect(mcp.list()[0]).toMatchObject(mode === 'pages' ? { state: 'failed', message: expect.stringContaining('exceeds') } : { state: 'ready' });
+  } finally { await mcp.close(); server.closeAllConnections(); server.close(); }
 }, 15_000);

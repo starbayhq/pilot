@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  isJsonRpcNotification, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
+  isJsonRpcNotification, isJsonRpcResponse, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
   McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, STATELESS_PROTOCOL_VERSION,
-  StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions, type Tool
+  StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
 import { discourseEnvironment } from './mcp-discourse.ts';
@@ -20,12 +20,35 @@ const idleMs = 10 * 60_000;
 const connectionLimit = 8;
 export type Catalog = { tools: Tool[]; instructions?: string };
 export class CatalogError extends Error {}
+const catalogLimit = 'tool catalog exceeds 1,024 tools or 8 MiB';
 export const uncertainOutcome = ' The action may already have happened. Check before you try again.';
+
+/** Pi reads up to 1,000 pages before anyone sees one. Together they get the room of one message. */
+class CatalogClient extends McpClient {
+  private room = 0;
+
+  override async request<T>(method: string, params?: Record<string, unknown>, options?: McpRequestOptions): Promise<T> {
+    const result = await super.request<T>(method, params, options);
+    if (method === 'tools/list') {
+      if (!params) this.room = maxMessageBytes;
+      this.room -= Buffer.byteLength(JSON.stringify(result));
+      if (this.room < 0) throw new CatalogError(catalogLimit);
+    }
+    return result;
+  }
+}
 
 class McpHttpTransport extends StreamableHttpTransport {
   private cancellation?: Promise<void>;
+  private answers = 0;
 
   override send(message: JsonRpcMessage, options?: McpTransportSendOptions): Promise<void> {
+    // Each answer is a request of its own. A server that asks on and on without taking them gets no more.
+    if (isJsonRpcResponse(message)) {
+      if (this.answers >= 8) return Promise.resolve();
+      this.answers++;
+      return super.send(message, options).finally(() => { this.answers--; });
+    }
     const sent = super.send(message, options);
     if (isJsonRpcNotification(message) && message.method === 'notifications/cancelled') {
       this.cancellation = sent.catch(() => {});
@@ -92,7 +115,7 @@ async function programEnvironment(dataDir: string) {
 
 type Connection = {
   server: McpServer; chat?: string; client?: McpClient; transport?: StdioTransport | McpHttpTransport;
-  tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; badOutput?: Error;
+  tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; closing?: Promise<void>;
 };
 type Call = { name: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean };
@@ -152,7 +175,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   async function open(c: Connection, signal: AbortSignal, timeout: number) {
     const { server } = c;
-    const client = c.client = new McpClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
+    const client = c.client = new CatalogClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
       const env = await (environment ??= programEnvironment(dataDir));
       const forum = await discourseEnvironment(dataDir, server);
@@ -173,7 +196,13 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     client.onNotification('notifications/tools/list_changed', () => {
       if (c.changed || c.stop.signal.aborted || client !== c.client) return;
       c.changed = true;
-      void enqueue(c).catch(() => {});
+      // The first changes are read at once. A server that reports one after every list has to wait longer each time.
+      const now = Date.now();
+      c.pause = now - (c.changedAt ?? 0) > 60_000 ? 0 : Math.min((c.pause || 50) * 2, 30_000);
+      c.changedAt = now;
+      setTimeout(() => {
+        if (c.changed && client === c.client && !c.stop.signal.aborted) void enqueue(c).catch(() => {});
+      }, c.pause).unref();
     });
     // Pi's connect has no signal. Closing also stops a hung notifications/initialized POST.
     signal.throwIfAborted();
@@ -213,7 +242,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!call || !c.tools || c.changed) {
           c.changed = false;
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
-          if (tools.length > 1024 || Buffer.byteLength(JSON.stringify(tools)) > maxMessageBytes) throw new CatalogError('tool catalog exceeds 1,024 tools or 8 MiB');
+          if (tools.length > 1024) throw new CatalogError(catalogLimit);
           signal.throwIfAborted();
           const catalog = { tools, instructions: client.instructions?.slice(0, 4000) };
           checkReply(server, catalog);
