@@ -26,7 +26,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
   await mkdir(data, { mode: 0o700 });
   await writeFile(join(data, 'access-token'), token, { mode: 0o600 });
   await writeFile(config, '[server]\nauth = "passkey"\nport = ' + port + '\norigin = "' + origin
-    + '"\n[agent]\ninstructions = ' + JSON.stringify(resolve('agents/chat.md')) + '\n[extensions]\nenabled = []');
+    + '"\n[agent]\ninstructions = ' + JSON.stringify(resolve('agents/chat.md')) + '\n[extensions]\nenabled = ["pilot.bash"]');
   const start = (recovery = false) => launchServer(url, {
     PILOT_CONFIG: config, PILOT_PASSKEY_RECOVERY: recovery ? '1' : ''
   });
@@ -64,6 +64,19 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
     await expect(stat(join(data, 'passkeys/setup-code'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect((await settings()).getByRole('button', { name: 'Remove Original key' })).toBeDisabled();
+    if (['linux', 'darwin'].includes(process.platform) && process.getuid?.()) {
+      await page.getByRole('tab', { name: 'Workspace' }).click();
+      const local = page.getByLabel('This machine', { exact: true });
+      const save = page.getByRole('button', { name: 'Save changes' });
+      await local.check();
+      await loseVerification(page, '/passkeys/change/verify');
+      await save.click();
+      await expect(page.getByRole('alert')).toContainText('Could not reach Pilot.');
+      await expect(local).toBeChecked();
+      await save.click();
+      await expect(page.getByText('Workspace settings saved.')).toBeVisible();
+      await page.getByRole('tab', { name: 'Account' }).click();
+    }
     await page.getByRole('button', { name: 'Set up Telegram' }).click();
     const telegram = page.getByRole('dialog', { name: 'Telegram', exact: true });
     await telegram.getByLabel('Bot token').fill('not a token');

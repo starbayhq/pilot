@@ -264,7 +264,16 @@ export function createApp(options: {
     if (!settings) throw new RuntimeError(404, 'Project workspace settings are unavailable.');
     return c.json(settings);
   });
-  api.put('/settings/workspace', async c => c.json(await runtime.setWorkspaceSettings(await body(c, workspacePreferences))));
+  api.put('/settings/workspace', async c => {
+    const next = await body(c, workspacePreferences);
+    if (confirm && next.enabled.includes('local')) {
+      const saved = runtime.workspaceSettings;
+      // Authorize only this revision. The queued save checks it again after any pending disable.
+      if (saved && next.revision !== saved.revision) throw new RuntimeError(409, 'Workspace settings changed. Reload the settings and try again.');
+      if (saved && !saved.enabled.includes('local')) confirm(c, 'workspace');
+    }
+    return c.json(await runtime.setWorkspaceSettings(next));
+  });
   api.put('/settings/assistant-name', async c => {
     await runtime.setAssistantName((await body(c, assistantName)).assistantName);
     return c.json(runtime.agent);

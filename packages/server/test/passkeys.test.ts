@@ -9,6 +9,7 @@ import { loadMcpExtensions, type McpServers } from '../src/mcp.ts';
 import { loadConfig } from '../src/config.ts';
 import { openPasskeyStore, type PasskeyStore } from '../src/passkey-store.ts';
 import { createTelegram, type Telegram } from '../src/telegram-connection.ts';
+import { workspaceTools } from './fixtures/workspace.ts';
 
 vi.mock('@simplewebauthn/server', async importOriginal => ({
   ...await importOriginal<typeof import('@simplewebauthn/server')>(),
@@ -33,8 +34,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function setup(telegram?: Telegram, mcp?: McpServers) {
-  runtime = await createRuntime({ dataDir: dir });
+type Services = { telegram?: Telegram; mcp?: McpServers; workspace?: PilotRuntime };
+async function setup({ telegram, mcp, workspace }: Services = {}) {
+  runtime = workspace ?? await createRuntime({ dataDir: dir });
   store = await openPasskeyStore(dir, origin);
   const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
@@ -155,42 +157,64 @@ it('binds sign-in to a signed, expiring cookie and consumes successful challenge
   expect((await verify(second.cookie)).status).toBe(403);
 });
 
-it('requires a fresh passkey confirmation for each Telegram connection', async () => {
-  const telegram = createTelegram(undefined, () => origin, new AbortController().signal);
-  const start = vi.spyOn(telegram, 'start').mockResolvedValue({ connected: false });
-  const { post } = await setup(telegram);
+async function signedIn(services: Services) {
+  const { post } = await setup(services);
   const assertion = mockAssertion();
   const cookie = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[0];
   const login = await post('/session/passkey/options', {});
   const session = cookie(await post('/session/passkey/verify', assertion, cookie(login)));
+  const confirm = async (purpose: string) => {
+    const options = await post('/passkeys/change/options', { [purpose]: true }, session);
+    const verified = await post('/passkeys/change/verify', assertion, session + '; ' + cookie(options));
+    return session + '; ' + cookie(verified);
+  };
+  return { post, session, confirm };
+}
+
+it('requires a fresh passkey confirmation for each Telegram connection', async () => {
+  const telegram = createTelegram(undefined, () => origin, new AbortController().signal);
+  const start = vi.spyOn(telegram, 'start').mockResolvedValue({ connected: false });
+  const { post, session, confirm } = await signedIn({ telegram });
   const connect = (cookies: string) => post('/telegram/connection', { token: 'bot' }, cookies);
   expect((await connect(session)).status).toBe(403);
-  const options = await post('/passkeys/change/options', { telegram: true }, session);
-  const verified = await post('/passkeys/change/verify', assertion, session + '; ' + cookie(options));
-  const confirmed = session + '; ' + cookie(verified);
+  const confirmed = await confirm('telegram');
   expect((await connect(confirmed)).status).toBe(202);
   expect((await connect(confirmed)).status).toBe(403);
   expect(start).toHaveBeenCalledOnce();
 });
 
+it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.())('requires a fresh passkey only when enabling This machine', async () => {
+  const workspace = await workspaceTools().open(dir);
+  const { post, session, confirm } = await signedIn({ workspace });
+  const save = async (local: boolean, cookies = session, revision = workspace.workspaceSettings!.revision) =>
+    (await post('/settings/workspace', { revision, enabled: local ? ['local'] : [], defaultLocation: local ? 'local' : null }, cookies, origin, 'PUT')).status;
+  expect(await save(true)).toBe(403);
+  expect(await save(true, await confirm('mcp'))).toBe(403);
+  expect(workspace.workspaceSettings!.enabled).toEqual([]);
+  const confirmed = await confirm('workspace');
+  expect(await save(true, confirmed)).toBe(200);
+  expect(await save(true)).toBe(200);
+  // A save queued behind a disable must not be able to turn local access back on by guessing the next revision.
+  const next = workspace.workspaceSettings!.revision + 1;
+  const [off, on] = await Promise.all([save(false), save(true, session, next)]);
+  expect(off).toBe(200);
+  expect([403, 409]).toContain(on);
+  expect(workspace.workspaceSettings!.enabled).toEqual([]);
+  expect(await save(true, confirmed)).toBe(403);
+});
+
 it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {
   const mcp = await loadMcpExtensions(dir, []);
   try {
-    const { post } = await setup(undefined, mcp);
-    const assertion = mockAssertion();
-    const cookie = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[0];
-    const login = await post('/session/passkey/options', {});
-    const session = cookie(await post('/session/passkey/verify', assertion, cookie(login)));
+    const { post, session, confirm } = await signedIn({ mcp });
     expect((await post('/mcp/servers/docs/sign-in', {}, session)).status).toBe(403);
     expect((await post('/mcp/discourse', { site: 'https://forum.example', write: false }, session)).status).toBe(403);
     expect((await post('/mcp/discourse', { site: 'https://forum.example', write: false, privateMessages: true }, session)).status).toBe(403);
     expect((await post('/mcp/discourse/discourse', { payload: 'answer' }, session)).status).toBe(403);
     const add = (cookies: string) => post('/mcp/servers', { name: 'docs', entry: { command: 'unused', enabled: false } }, cookies);
     expect((await add(session)).status).toBe(403);
-    for (const purpose of ['telegram', 'mcp']) {
-      const options = await post('/passkeys/change/options', { [purpose]: true }, session);
-      const verified = await post('/passkeys/change/verify', assertion, session + '; ' + cookie(options));
-      const confirmed = session + '; ' + cookie(verified);
+    for (const purpose of ['telegram', 'workspace', 'mcp']) {
+      const confirmed = await confirm(purpose);
       expect((await add(confirmed)).status).toBe(purpose === 'mcp' ? 201 : 403);
       expect((await add(confirmed)).status).toBe(403);
     }

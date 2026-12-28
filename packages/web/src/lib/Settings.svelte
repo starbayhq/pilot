@@ -172,7 +172,7 @@
             {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
           </section>
         {:else if section === 'Workspace' && visited.Workspace}
-          <DeveloperWorkspace changed={workspaceChanged} bind:dirty={workspaceDirty}/>
+          <DeveloperWorkspace {passkeyMode} changed={workspaceChanged} bind:dirty={workspaceDirty}/>
         {:else if section === 'Skills' && visited.Skills}
           {#await import('./Skills.svelte') then { default: Skills }}
             <Skills/>

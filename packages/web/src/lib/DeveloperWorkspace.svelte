@@ -2,9 +2,10 @@
   import { onMount, tick } from 'svelte';
   import { sameWorkspaceSelection, workspaceLocationLabels, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
+  import { confirmPasskey, passkeyError } from './passkey';
   import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
 
-  let { changed, dirty = $bindable(false) }: { changed: () => Promise<void>; dirty?: boolean } = $props();
+  let { changed, passkeyMode, dirty = $bindable(false) }: { changed: () => Promise<void>; passkeyMode: boolean; dirty?: boolean } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
 
   let saved = $state.raw<WorkspaceSettings>();
@@ -43,6 +44,12 @@
       ? { revision: saved.revision, enabled, defaultLocation, ...(changedYolo && { defaultYolo }) }
       : undefined;
     try {
+      if (passkeyMode && changes?.enabled.includes('local') && !saved?.enabled.includes('local')) {
+        const confirmed = await confirmPasskey({ workspace: true }, () => !!heading?.isConnected).catch(error => {
+          if (!handleUnauthorized(error)) feedback = { role: 'alert', text: passkeyError(error) };
+        });
+        if (!confirmed || !heading?.isConnected) return;
+      }
       saved = await api<WorkspaceSettings>('settings/workspace', method, changes);
       if (changes) {
         await changed();
@@ -63,7 +70,7 @@
       busy = false;
       await tick();
       // Saving disables the button that held focus.
-      if (changes && [document.body, trigger].includes(document.activeElement)) {
+      if (changes && heading?.isConnected && [document.body, trigger].includes(document.activeElement)) {
         (trigger?.matches(':enabled') ? trigger as HTMLElement : heading).focus();
       }
     }
