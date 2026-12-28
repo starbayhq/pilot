@@ -230,7 +230,7 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm additions and edits with your passkey. Changes take effect without a restart.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart.
 
 For example, to read a public Discourse forum, replace the site in `npx -y @discourse/mcp@0.4.1 --site https://forum.example`. The first install can take a minute. To upgrade, change the package version in the command. Keep keys out of command arguments, which other users on the host may see. Use the server’s `--profile` option with a private profile file for a forum key.
 

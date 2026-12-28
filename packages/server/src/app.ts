@@ -161,7 +161,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      confirm?.(c, 'mcp');
+      if (patch.entry || patch.approval || patch.offline) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));

@@ -38,8 +38,8 @@ async function setup(telegram?: Telegram, mcp?: McpServers) {
   store = await openPasskeyStore(dir, origin);
   const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
-  const post = (path: string, data: unknown, cookie = '', from = origin) => app.request(origin + '/api/v1' + path, {
-    method: 'POST', body: JSON.stringify(data),
+  const post = (path: string, data: unknown, cookie = '', from = origin, method = 'POST') => app.request(origin + '/api/v1' + path, {
+    method, body: JSON.stringify(data),
     headers: { Cookie: cookie, Origin: from, 'Content-Type': 'application/json' }
   });
   return { code, post };
@@ -190,5 +190,8 @@ it('accepts one MCP change per passkey confirmation, separate from Telegram', as
       expect((await add(confirmed)).status).toBe(purpose === 'mcp' ? 201 : 403);
       expect((await add(confirmed)).status).toBe(403);
     }
+    const patch = async (change: object) => (await post('/mcp/servers/docs', change, session, origin, 'PATCH')).status;
+    for (const more of [{ entry: { command: 'other' } }, { approval: 'never' }, { offline: true }]) expect(await patch(more)).toBe(403);
+    expect(await patch({ enabled: false, approval: null, offline: false })).toBe(200);
   } finally { await mcp.close(); }
 });
