@@ -73,7 +73,7 @@ export function toolText(body: string) {
  * diagnostics (e.g. timeouts and file errors) in a final harness block. */
 export function toolOutcome(name: string, text: string, failed: boolean) {
   if (!failed && name === publicWebSearchTool) return text === '{"results":[]}' ? 'No results' : '';
-  if (!failed && name === 'read_url') return '';
+  if (!failed && (name === 'read_url' || name === 'publish_web_artifact')) return '';
   text = text.trimEnd();
   let diagnostic: string | undefined;
   if (text.endsWith('\n</harness>')) {
