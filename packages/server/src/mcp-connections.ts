@@ -126,7 +126,18 @@ type Connection = {
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
-type Call = { name?: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean; progress?: (text: string) => void };
+type Call = { name?: string; args: Record<string, unknown>; known?: Tool; readOnly: boolean; started?: boolean; progress?: (text: string) => void };
+
+/** What an approval covers. The card shows only the arguments, not what a new version of the tool makes of them. */
+export const definition = ({ description, inputSchema, annotations }: Tool) => JSON.stringify([description, inputSchema, annotations]);
+
+/** Whether this connection has another tool than the chat, or than the one that the owner approved. */
+function toolChanged({ server, client, tools }: Connection, { name, known, readOnly }: Call) {
+  if (name === undefined) return !client?.serverCapabilities?.resources;
+  if (!known) return false;
+  const tool = tools?.find(t => t.name === name);
+  return !tool || (readOnly ? tool.annotations?.readOnlyHint !== true : server.approval !== 'never' && definition(tool) !== definition(known));
+}
 
 type ResourceList = { pages: string[]; uris: Set<string>; templates: string[] };
 
@@ -334,7 +345,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!c.client) await open(c, signal, timeout);
         const client = c.client!;
         signal.throwIfAborted();
-        if (!call || !c.tools || c.changed || Date.now() >= client.toolsExpireAt) {
+        if (!call || !c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call)) {
           c.changed = false;
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
           signal.throwIfAborted();
@@ -344,9 +355,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           c.tools = tools;
         }
         if (!call) return;
-        const tool = c.tools.find(t => t.name === call.name);
-        if (call.name === undefined ? !client.serverCapabilities?.resources
-          : call.readOnly !== undefined && (!tool || call.readOnly && tool.annotations?.readOnlyHint !== true)) {
+        if (toolChanged(c, call)) {
           throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
         }
         signal.throwIfAborted();
@@ -468,8 +477,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       for (const c of connections) if (c.server === server && c.client) c.client.toolsExpireAt = 0;
       return run(server);
     },
-    async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal, progress?: Call['progress']) {
-      const call: Call = { name, args, readOnly, progress };
+    async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, known?: Tool, abort?: AbortSignal, progress?: Call['progress']) {
+      const call: Call = { name, args, known, readOnly: known?.annotations?.readOnlyHint === true, progress };
       // Stop can arrive while another call owns the connection, or while all eight slots are busy.
       const waiting = Promise.withResolvers<never>();
       using _cancel = abort && addAbortListener(abort, () => { if (!call.started) waiting.reject(new McpAbortError()); });

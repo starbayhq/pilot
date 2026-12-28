@@ -17,7 +17,7 @@ import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/co
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
-import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
+import { CatalogError, definition, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { discourseSignIn, removeDiscourse, removeUnusedProfiles } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
 import { logbookNotes } from './logbook.ts';
@@ -127,11 +127,11 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
-      approval: { scope: 'mcp:' + digest([id, resource, description, inputSchema, annotations]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
+      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
-        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, readOnly,
+        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, tool,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
