@@ -359,8 +359,8 @@ it.each([
       expect(requests.splice(0)).toEqual([[]]);
       down = false;
       mcp.refresh('docs');
-      await vi.waitFor(() => expect(mcp.issues()).toEqual([]));
       await vi.waitFor(() => expect(mcp.list()[0].state).toBe('ready'), 5000);
+      expect(mcp.issues()).toEqual([]);
       const view = await ask('Look it up again.');
       expect(view?.messages.filter(msg => msg.role === 'tool').at(-1)).toMatchObject({ name: modelTool, text: 'Documentation: guide' });
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
@@ -409,19 +409,18 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
 
 it('suggests a compatible protocol or URL instead of retrying a refused connection', async () => {
   const server = await serveMcp();
-  try {
-    using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const mcp = await open([
-      { name: 'legacy', url: server.url + '/legacy', protocol: '2026-07-28' },
-      { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' },
-      { name: 'old', url: server.url + '/sse' }
-    ]);
-    await mcp.start();
-    expect(mcp.issues().map(server => server.reason)).toEqual(['failed', 'failed', 'failed']);
-    expect(warn.mock.calls.flat().sort()).toEqual([
-      expect.stringContaining('auto'), expect.stringContaining('Streamable HTTP'), expect.stringContaining('auto')
-    ]);
-  } finally { await server.close(); }
+  cleanup.push(server.close);
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const mcp = await open([
+    { name: 'legacy', url: server.url + '/legacy', protocol: '2026-07-28' },
+    { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' },
+    { name: 'old', url: server.url + '/sse' }
+  ]);
+  await mcp.start();
+  expect(mcp.issues().map(server => server.reason)).toEqual(['failed', 'failed', 'failed']);
+  expect(warn.mock.calls.flat().sort()).toEqual([
+    expect.stringContaining('auto'), expect.stringContaining('Streamable HTTP'), expect.stringContaining('auto')
+  ]);
 });
 
 it('resumes a closed response stream without sending the write again', async () => {
@@ -450,17 +449,16 @@ it('refreshes the tools of an already connected chat when Settings reads them ag
 
 it('opens a fresh session just once after an expired session refuses a read', async () => {
   const server = await serveMcp();
-  try {
-    const mcp = await open([
-      { name: 'list', url: server.url + '/expire/tools/list' },
-      { name: 'call', url: server.url + '/expire/tools/call' }
-    ]);
-    await mcp.start();
-    const [, calls] = mcp.extensions();
-    expect(mcp.issues()).toMatchObject([{ name: 'list', reason: 'down' }]);
-    await expect(calls.tools![0].execute({ topic: 'guide' }, {} as never, {} as never)).rejects.toThrow('the session expired (HTTP 404)');
-    expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(2);
-  } finally { await server.close(); }
+  cleanup.push(server.close);
+  const mcp = await open([
+    { name: 'list', url: server.url + '/expire/tools/list' },
+    { name: 'call', url: server.url + '/expire/tools/call' }
+  ]);
+  await mcp.start();
+  const [, calls] = mcp.extensions();
+  expect(mcp.issues()).toMatchObject([{ name: 'list', reason: 'down' }]);
+  await expect(calls.tools![0].execute({ topic: 'guide' }, {} as never, {} as never)).rejects.toThrow('the session expired (HTTP 404)');
+  expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(2);
 });
 
 const picture = { type: 'image', mimeType: 'image/png', data: 'YWJj' };
@@ -476,11 +474,10 @@ it.each([
 ])('keeps only new structured data alongside %s', async (_label, value, structuredContent, extra) => {
   const block = typeof value === 'string' ? { type: 'text', text: value } : value;
   const server = await serveMcp({ content: [block], structuredContent });
-  try {
-    const [ext] = await discover([{ name: 'docs', url: server.url }]);
-    const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
-    expect(output).toEqual(extra ? [block, { type: 'text', text: extra }] : [block]);
-  } finally { await server.close(); }
+  cleanup.push(server.close);
+  const [ext] = await discover([{ name: 'docs', url: server.url }]);
+  const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
+  expect(output).toEqual(extra ? [block, { type: 'text', text: extra }] : [block]);
 });
 
 const pdfBlock = (name: string, data: Buffer) =>
@@ -492,17 +489,16 @@ it('pages a resource-only HTTP server without templates and reads its PDF like a
   const server = await serveMcp({ stateless: 'fallback', content: [file], resources: [
     { uri: 'notes:///first', description: 'a'.repeat(11_000) }, { uri: file.uri, description: 'b'.repeat(11_000) }
   ] });
-  try {
-    const [ext] = await discover([{ name: 'docs', url: server.url, approval: 'never' }]);
-    expect(ext.tools).toHaveLength(1);
-    const call = async (args: object) => (await ext.tools![0].execute(args as never, { agent: async () => ({}) } as never, {} as never)).output;
-    expect(await call({})).toEqual([{ type: 'text', text: expect.stringContaining('Next page: 2') }]);
-    expect(await call({ page: 2 })).toEqual([{ type: 'text', text: expect.stringContaining(file.uri) }]);
-    expect(server.requests.filter(r => r.method === 'resources/list')).toHaveLength(1);
-    expect(await call({ uri: 'notes:///unknown' })).toEqual([{ type: 'text', text: expect.stringMatching(/list resources/i) }]);
-    expect(server.requests.some(r => r.method === 'resources/read')).toBe(false);
-    expect(await call({ uri: file.uri })).toContainEqual({ type: 'text', text: 'Page 1\nResource text' });
-  } finally { await server.close(); }
+  cleanup.push(server.close);
+  const [ext] = await discover([{ name: 'docs', url: server.url, approval: 'never' }]);
+  expect(ext.tools).toHaveLength(1);
+  const call = async (args: object) => (await ext.tools![0].execute(args as never, { agent: async () => ({}) } as never, {} as never)).output;
+  expect(await call({})).toEqual([{ type: 'text', text: expect.stringContaining('Next page: 2') }]);
+  expect(await call({ page: 2 })).toEqual([{ type: 'text', text: expect.stringContaining(file.uri) }]);
+  expect(server.requests.filter(r => r.method === 'resources/list')).toHaveLength(1);
+  expect(await call({ uri: 'notes:///unknown' })).toEqual([{ type: 'text', text: expect.stringMatching(/list resources/i) }]);
+  expect(server.requests.some(r => r.method === 'resources/read')).toBe(false);
+  expect(await call({ uri: file.uri })).toContainEqual({ type: 'text', text: 'Page 1\nResource text' });
 });
 
 it.each([
@@ -529,20 +525,15 @@ it.each([
     { type: 'text', text: 'Page 1\nLarge' }
   ]]
 ])('gives the model %s from a PDF in an MCP result', async (_label, vision, files, expected) => {
-  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp({ content: [{ type: 'text', text: '2 files' }, ...files] });
-  try {
-    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
-    const [extension] = await discover(config.mcpServers);
-    const api = {
-      agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
-      models: { getModel: () => ({ input: vision ? ['text', 'image'] : ['text'] }) }
-    };
-    const { output } = await extension.tools![0].execute({ topic: 'files' }, api as never, {} as never);
-    expect(output).toEqual(expected);
-  } finally {
-    await server.close();
-  }
+  cleanup.push(server.close);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+  const api = {
+    agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
+    models: { getModel: () => ({ input: vision ? ['text', 'image'] : ['text'] }) }
+  };
+  const { output } = await extension.tools![0].execute({ topic: 'files' }, api as never, {} as never);
+  expect(output).toEqual(expected);
 }, 15_000);
 
 it.each([
@@ -563,17 +554,12 @@ it.each([
   ['reports an internal failure', { callError: -32603 }, {},
     'the server reported an error. Check its logs for details.']
 ])('says what to do when an MCP answer %s', async (_label, fixture, settings, message) => {
-  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp(fixture);
-  try {
-    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', ...settings } }));
-    const mcp = await open(config.mcpServers);
-    await mcp.start();
-    await expect(mcp.extensions()[0].tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
-    if ('callError' in fixture) expect(mcp.issues()).toEqual([]);
-  } finally {
-    await server.close();
-  }
+  cleanup.push(server.close);
+  const mcp = await open([parseMcpServer('docs', { url: server.url + '/mcp', ...settings })]);
+  await mcp.start();
+  await expect(mcp.extensions()[0].tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
+  if ('callError' in fixture) expect(mcp.issues()).toEqual([]);
 });
 
 it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
@@ -655,15 +641,13 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
 
 it('ends even an HTTP call that keeps reporting progress', async () => {
   const server = await serveMcp({ holdFirstCall: true });
-  const mcp = await open([{ name: 'docs', url: server.url, timeout: 0.3 }]);
+  cleanup.push(server.close);
+  const [extension] = await discover([{ name: 'docs', url: server.url, timeout: 0.3 }]);
   const details = vi.fn(async () => {});
-  try {
-    await mcp.start();
-    const call = mcp.extensions()[0].tools![0].execute({ topic: 'progress' }, { details } as never, {} as never);
-    await expect(call).rejects.toThrow('request timed out');
-    expect(details.mock.calls.length).toBeGreaterThan(1);
-    expect(details.mock.calls.length).toBeLessThanOrEqual(6);
-  } finally { await mcp.close(); await server.close(); }
+  const call = extension.tools![0].execute({ topic: 'progress' }, { details } as never, {} as never);
+  await expect(call).rejects.toThrow('request timed out');
+  expect(details.mock.calls.length).toBeGreaterThan(1);
+  expect(details.mock.calls.length).toBeLessThanOrEqual(6);
 }, 8000);
 
 it('shares the stateless timeout across connection setup and tool execution', async () => {
@@ -995,10 +979,10 @@ it('restores a parked approval from disk and asks again after a server changes u
 
 it('evicts the longest idle session, then releases the others after ten idle minutes', async () => {
   const server = await serveMcp();
-  const mcp = await open([{ name: 'docs', url: server.url + '/mcp' }]);
+  cleanup.push(server.close);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
   try {
-    await mcp.start();
-    const tool = mcp.extensions()[0].tools![0];
+    const tool = extension.tools![0];
     const call = (conversationId: number) => tool.execute({ topic: 'loopback' }, { conversationId } as never, {} as never);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (let id = 1; id <= 8; ++id) await call(id);
@@ -1009,7 +993,7 @@ it('evicts the longest idle session, then releases the others after ten idle min
     await vi.advanceTimersByTimeAsync(600_000);
     vi.useRealTimers();
     await vi.waitFor(() => expect(server.deletedSessions).toHaveLength(9), 5000);
-  } finally { vi.useRealTimers(); await mcp.close(); await server.close(); }
+  } finally { vi.useRealTimers(); }
 }, 15_000);
 
 it('masks addresses in long text from a server without stalling', () => {
@@ -1030,13 +1014,12 @@ it('masks addresses in long text from a server without stalling', () => {
 
 it('gives up on arguments that a server’s schema makes too slow to check', async () => {
   const server = await serveMcp({ schema: { type: 'string', pattern: '^(a+)+$' } });
-  try {
-    const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
-    const prepare = (topic: string) => tools![0].prepareArguments!({ topic });
-    expect(prepare('aaa')).toEqual({ topic: 'aaa' });
-    expect(prepare('b')).toEqual({ topic: 'b' });
-    expect(() => prepare('a'.repeat(40) + '!')).toThrow('too long to check');
-  } finally { await server.close(); }
+  cleanup.push(server.close);
+  const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+  const prepare = (topic: string) => tools![0].prepareArguments!({ topic });
+  expect(prepare('aaa')).toEqual({ topic: 'aaa' });
+  expect(prepare('b')).toEqual({ topic: 'b' });
+  expect(() => prepare('a'.repeat(40) + '!')).toThrow('too long to check');
 });
 
 it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {

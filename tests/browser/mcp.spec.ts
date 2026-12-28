@@ -6,14 +6,11 @@ import { test } from './harness.ts';
 test.use({ inProcess: true });
 
 const tool = (name: string, asks = false) => ({ name, description: 'Does ' + name.replaceAll('_', ' ') + '.', asks });
-export const discourseTools = [...['search', 'read_topic', 'read_post', 'list_categories', 'list_tags', 'get_user', 'filter_topics', 'list_chat_channels',
+const discourseTools = [...['search', 'read_topic', 'read_post', 'list_categories', 'list_tags', 'get_user', 'filter_topics', 'list_chat_channels',
   'read_upload'].map(name => tool('discourse_' + name)), tool('discourse_select_site', true), tool('discourse_create_post', true)];
 
-/**
- * The server's side, with the shapes of its routes. `settle` is what a starting server becomes after the page has asked twice.
- * A forum whose address has "old" in it has no code and does not confirm that it revoked a key. One with "new" has an MCP server of its own.
- */
-export async function standIn(page: Page, servers: McpServerView[] = [], settle: Partial<McpServerView> = { state: 'ready', tools: discourseTools },
+// An "old" forum has no code and does not confirm revocation. A "new" one has its own MCP server.
+async function standIn(page: Page, servers: McpServerView[] = [],
   signIn: (body: Record<string, string> | null, name: string) => { status?: number; json: object } = () => ({ json: { url: 'https://auth.example/authorize' } })) {
   const sent: { method: string; path: string; body?: unknown }[] = [];
   let asked = 0;
@@ -35,7 +32,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
     const server = servers.find(item => path.split('/')[1] === item.name);
     if (method !== 'GET') sent.push({ method, path, body });
     if (method === 'GET') {
-      if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') Object.assign(item, settle);
+      if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') Object.assign(item, { state: 'ready', tools: discourseTools });
     } else if (path === 'servers') {
       if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'This MCP server name is already taken.' } });
       const web = 'url' in body.entry;
@@ -354,7 +351,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
 });
 
 test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness }) => {
-  const { sent } = await standIn(page, [], undefined, () => ({ json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }));
+  const { sent } = await standIn(page, [], () => ({ json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }));
   await page.clock.install();
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -384,7 +381,7 @@ test('signs in to web servers that use another sign-in address or need a client,
   const redirectUrl = harness.url + '/api/v1/mcp/callback';
   const farHost = 'accounts.example.' + 'longpartofaname.'.repeat(8) + 'other.example';
   const far = { ...web('far'), tools: [{ name: 'change', title: '\u202eegnahc', asks: true }] };
-  const { servers, sent } = await standIn(page, [web('docs'), web('linear'), far], undefined, (body, name) =>
+  const { servers, sent } = await standIn(page, [web('docs'), web('linear'), far], (body, name) =>
     name === 'far' ? body ? { json: { url: 'https://' + farHost + '/authorize' } } : { status: 400, json: { authorizationServer: 'https://' + farHost } }
     : body?.clientId || name === 'linear' && body ? { json: { url: 'https://login.example/authorize?state=1&scope=read+%E2%80%AEadmin' } }
       : body ? { json: { clientRequired: true, redirectUrl } }
