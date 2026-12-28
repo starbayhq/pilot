@@ -104,6 +104,7 @@
   <form onsubmit={event => { event.preventDefault(); void connect(); }}>
     <fieldset disabled={busy}>
       <p>You sign in on the forum. Pilot asks to read what your account can see, including posts, drafts, private messages, chat, profiles, groups, calendars and documentation indexes.</p>
+      <p>Web searches and read-only tools can send private text to other services without asking.</p>
       <label>Forum address
         <input bind:value={site} required inputmode="url" aria-describedby="mcp-forum-address" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://forum.example.com">
       </label>

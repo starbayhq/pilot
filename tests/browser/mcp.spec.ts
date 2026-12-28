@@ -160,6 +160,8 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(notes.getByRole('listitem').last()).toContainText('discourse_create_post' + 'asks first');
   // A change that failed shows what still applies. A row that the owner opened stays open, with the reason in view.
   const ask = notes.getByLabel('Ask before changes');
+  await expect(settings).toContainText('Chats without web access keep only the servers you choose.');
+  await expect(ask).toHaveAccessibleDescription(/even in YOLO mode/);
   await row('logbook').locator('summary').click();
   await page.route('**/mcp/servers/notes', route => route.abort(), { times: 1 });
   page.once('dialog', dialog => dialog.accept());
@@ -170,6 +172,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   page.once('dialog', dialog => dialog.accept());
   await ask.uncheck();
   await expect(notes.locator('summary')).toContainText('11 tools · none ask first');
+  await expect(ask).toHaveAccessibleDescription(/every tool on this server without asking/);
   await notes.getByLabel('Keep in chats without web access').check();
   await notes.getByRole('button', { name: 'Turn off' }).click();
   await expect(notes.locator('summary')).toContainText('Turned off');
@@ -263,6 +266,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).toContainText('drafts, private messages, chat');
+  await expect(settings).toContainText('Web searches and read-only tools can send private text to other services without asking.');
   await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/private messages and chat, react, vote and mark solutions/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toHaveAccessibleDescription(/moderate.*webhooks and site settings.*Data Explorer/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();

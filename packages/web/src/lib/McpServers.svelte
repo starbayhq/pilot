@@ -97,7 +97,7 @@
     <Form {address} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
-    <p>An MCP server gives Pilot more tools, such as your forum, your notes or your tickets. Every chat can use them.</p>
+    <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
     {#if servers}
       <div class="actions">
         <button type="button" class="primary" onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
@@ -138,7 +138,10 @@
                     } else box.checked = true;
                   }}>Ask before changes
               </label>
-              <p id={'mcp-ask-' + name} class="metadata">Pilot asks you before it uses a tool, unless the server says that the tool only reads.</p>
+              <p id={'mcp-ask-' + name} class="metadata">
+                {server.approval === 'never' ? 'Pilot can use every tool on this server without asking, including tools that change data.'
+                  : 'Pilot asks before each call, even in YOLO mode, unless the server says the tool only reads.'}
+              </p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}
                   onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)
