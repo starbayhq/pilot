@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { obj, str } from '@earendil-works/pi-schema';
-import type { PilotRuntime, RoutineNotifier, RuntimeOptions } from '../src/index.ts';
-import { onceIn, runtimeFixture } from './runtime-fixture.ts';
+import type { RoutineNotifier, RuntimeOptions } from '../src/index.ts';
+import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
 const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
@@ -34,11 +34,6 @@ function steps(name = 'test.steps') {
   };
   return { extension, started, finished, options: { extensions: [extension], mockResponse }, release: (key: string) => releases.get(key)!() };
 }
-const settled = (runtime: PilotRuntime, id: string) => eventually(async () => {
-  const state = await runtime.get(id);
-  expect(state.status).not.toBe('running');
-  return state;
-});
 
 it('finishes the running step, holds the next one and runs it once after the restart', async () => {
   const job = steps();

@@ -5,8 +5,7 @@ import type { Message, ToolCall } from '@earendil-works/pi-ai';
 import { obj } from '@earendil-works/pi-schema';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
-import type { PilotRuntime } from '../src/index.ts';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false, routinesEnabled: false, maxConcurrentRuns: 1 });
 const questions = [
@@ -16,11 +15,6 @@ const questions = [
 const ask = (items: ToolCall['arguments'][string] = questions) => fauxToolCall('ask_user', { questions: items });
 const calls = (...tools: ReturnType<typeof ask>[]) => fauxAssistantMessage(tools, { stopReason: 'toolUse' });
 const web = { allowQuestions: true };
-
-async function settled(runtime: PilotRuntime, id: string) {
-  for await (const state of runtime.watch(id, AbortSignal.timeout(4000))) if (state.status !== 'running') return state;
-  throw new Error('Still running.');
-}
 
 it('ends the turn after one request, releases the slot and preserves the question on restart', async () => {
   const requests: Message[][] = [];

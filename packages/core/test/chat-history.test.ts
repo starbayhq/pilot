@@ -6,10 +6,10 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj } from '@earendil-works/pi-schema';
-import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import type { RuntimeOptions } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
 import { webArtifactsExtension } from '../src/web-artifacts.ts';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled } from './runtime-fixture.ts';
 
 type Match = { entry: string; from: string; offset: number; text: string };
 type Result = Partial<Match> & { note?: string; matches?: Match[]; searchedTo?: string; nextOffset?: number; error?: string };
@@ -50,10 +50,6 @@ async function openChat(options: Partial<RuntimeOptions> = {}) {
     change: (value: AgentChange, chat = id) =>
       harness.commit(tx => configure(tx, Number(chat) as ConversationId, value), BACKGROUND_CONTEXT)
   };
-}
-async function settled(runtime: PilotRuntime, id: string) {
-  for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status !== 'running') return state;
-  throw new Error('Still running.');
 }
 
 it('finds a correction that reached the model with Resume, without the words that Pilot added', async () => {

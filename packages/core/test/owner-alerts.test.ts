@@ -6,7 +6,7 @@ import { obj, str } from '@earendil-works/pi-schema';
 import type { OwnerNotifier, PilotRuntime, RoutineNotifier, RuntimeOptions } from '../src/index.ts';
 import * as schedule from '../src/routine-schedule.ts';
 import { lastMessage } from '../../../tests/faux.ts';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ routinesEnabled: false });
 const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
@@ -52,7 +52,7 @@ function advance(ms: number) {
 /** Let time pass until the next check, which Pilot makes every 15 seconds. */
 async function look(ms = 15_000) {
   advance(ms);
-  await eventually(() => expect([...timers].some(timer => timer.delayMs === 15_000 && timer.at === now + 15_000)).toBe(true));
+  await vi.waitUntil(() => [...timers].some(timer => timer.delayMs === 15_000 && timer.at === now + 15_000), { interval: 5, timeout: 5000 });
 }
 
 const requested = (runtime: PilotRuntime, id: string) => eventually(async () => {
@@ -61,7 +61,6 @@ const requested = (runtime: PilotRuntime, id: string) => eventually(async () => 
   expect(request).toBeDefined();
   return request!;
 });
-const settled = (runtime: PilotRuntime, id: string) => eventually(async () => expect((await runtime.get(id)).status).not.toBe('running'));
 
 it('tells the owner once about an approval that still waits after a minute, without its arguments', async () => {
   const ownerNotifier = notifier();

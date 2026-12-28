@@ -28,7 +28,7 @@ import * as routineSchedule from '../src/routine-schedule.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { WebArtifactEntry, webArtifactsExtension } from '../src/web-artifacts.ts';
-import { onceIn, runtimeFixture } from './runtime-fixture.ts';
+import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const inputText = (message: { role: string } | undefined) => message?.role === 'user' ? contentText(withoutRequestTime(message as UserMessage)) : '';
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -55,8 +55,6 @@ async function until<T>(runtime: PilotRuntime, id: string, what: string, pick: (
   const stream = follow(runtime, id);
   try { return await stream.until(what, pick); } finally { await stream.close(); }
 }
-const settled = (runtime: PilotRuntime, id: string) =>
-  until(runtime, id, 'finished run', state => state.status === 'running' ? undefined : state);
 
 const approval = (runtime: PilotRuntime, id: string, accept = (_request: WorkspaceApprovalRequest) => true) =>
   until(runtime, id, 'workspace approval', state => state.liveTools.find(tool => tool.approval && accept(tool.approval))?.approval);

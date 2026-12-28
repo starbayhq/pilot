@@ -4,17 +4,13 @@ import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
 import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
 // The model also gets the time of each request.
 const prompt = ({ messages }: Context) => contentText(messages.findLast(message => message.role === 'user')?.content ?? '')
   .replace(/^<pilot_request_time>.*\n/, '');
 
-async function settled(runtime: PilotRuntime, id: string) {
-  for await (const state of runtime.watch(id, AbortSignal.timeout(4000))) if (state.status !== 'running') return state;
-  throw new Error('Still running.');
-}
 async function run(runtime: PilotRuntime, title: string, text = title) {
   const { id } = await runtime.create({ title });
   await runtime.submit(id, text, title);

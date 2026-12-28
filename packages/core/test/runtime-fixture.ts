@@ -22,6 +22,11 @@ export function runtimeFixture(defaults: Partial<RuntimeOptions>) {
   return { open, roots };
 }
 
+export async function settled(runtime: PilotRuntime, id: string) {
+  for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status !== 'running') return state;
+  throw new Error(`Chat ${id} did not finish.`);
+}
+
 export function onceIn(ms: number) {
   return { kind: 'once' as const, timezone: 'UTC', localTime: new Date(Date.now() + ms).toISOString().slice(0, -1) };
 }

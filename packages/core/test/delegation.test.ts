@@ -5,10 +5,10 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
-import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
+import type { RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { publishProjectFile, webArtifactsExtension } from '../src/web-artifacts.ts';
-import { onceIn, runtimeFixture } from './runtime-fixture.ts';
+import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ maxConcurrentRuns: 2 });
 const tool = (name: string, args: Record<string, string | number>) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
@@ -17,13 +17,6 @@ const text = (ctx: Parameters<NonNullable<RuntimeOptions['mockResponse']>>[0]) =
   const user = ctx.messages.findLast(m => m.role === 'user');
   return user ? contentText(withoutRequestTime(user)) : '';
 };
-function finished(runtime: PilotRuntime, id: string) {
-  return vi.waitFor(async () => {
-    const state = await runtime.get(id);
-    expect(state.status).not.toBe('running');
-    return state;
-  });
-}
 function blocker(cleanup?: Promise<void>) {
   const active = new Set<string>();
   const completed = new Set<string>();
@@ -65,7 +58,7 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   const pin = await runtime.configureSummary(parent.id, { pinned: true });
   await runtime.submit(parent.id, 'parallel', 'parallel');
   await vi.waitFor(() => expect([...hold.active].sort()).toEqual(['A', 'B']));
-  const state = await finished(runtime, parent.id);
+  const state = await settled(runtime, parent.id);
   expect(state.messages.at(-1)?.text).toContain('Parent continued');
   expect(state.delegations).toHaveLength(2);
   expect(state.delegations?.every(task => task.status === 'running')).toBe(true);
@@ -96,7 +89,7 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   // The list has it at once, although the chat is at work.
   expect(await runtime.activity()).toMatchObject({ running: [{ id: parent.id }], unread: [{ id: parent.id, replies: [expect.any(String)] }] });
   hold.release('C');
-  const { messages } = await finished(runtime, parent.id);
+  const { messages } = await settled(runtime, parent.id);
   const notice = messages.find(message => message.role === 'system');
   expect(notice).toMatchObject({ workspaceChange: true, text: 'Delegated task “B” finished.', delegation: { title: 'B', status: 'completed' } });
   expect((await runtime.activity()).unread).toMatchObject([{ id: parent.id, replies: [notice!.id, messages.at(-1)!.id] }]);
@@ -123,7 +116,7 @@ it('tells about a task that ends while its parent is being stopped', async () =>
     expect((await runtime.get(id)).status).toBe('running');
   } finally { cleanup.resolve(); }
   await stopped;
-  const { messages } = await finished(runtime, id);
+  const { messages } = await settled(runtime, id);
   expect((await runtime.activity()).unread).toMatchObject([{ id, replies: [messages.findLast(message => message.text === 'Delegated task “task” finished.')?.id] }]);
 });
 
@@ -152,9 +145,9 @@ it('bounds active children, releases parent run slots while waiting, and returns
   expect((await runtime.get(parent.id)).delegations).toHaveLength(1);
   const other = await runtime.create();
   await runtime.submit(other.id, 'hello', 'hello');
-  expect((await finished(runtime, other.id)).messages.at(-1)?.text).toBe('Other chat can run.');
+  expect((await settled(runtime, other.id)).messages.at(-1)?.text).toBe('Other chat can run.');
   hold.release('first');
-  expect((await finished(runtime, parent.id)).messages.at(-1)?.text).toContain('Child result');
+  expect((await settled(runtime, parent.id)).messages.at(-1)?.text).toContain('Child result');
 });
 
 it('collects child artifacts and keeps their access within the owning conversation tree', async () => {
@@ -170,7 +163,7 @@ it('collects child artifacts and keeps their access within the owning conversati
   } });
   const parent = await runtime.create();
   await runtime.submit(parent.id, 'parent', 'parent');
-  const result = await finished(runtime, parent.id);
+  const result = await settled(runtime, parent.id);
   const artifact = result.delegations?.[0].artifacts?.[0];
   expect(artifact).toMatchObject({ title: 'Child artifact', conversationId: id });
   expect(result.messages.find(m => m.name === 'wait_delegate')?.delegation?.artifacts).toEqual([artifact]);
@@ -216,12 +209,12 @@ it('keeps child artifacts in publication order across a restart, approval and ca
   await runtime.close();
   runtime = await open({ ...options, dataDir: roots[0] });
   await runtime.approveWorkspace(child, approval.taskId, true, approval.park);
-  const first = (await finished(runtime, parent.id)).delegations![0].artifacts!;
+  const first = (await settled(runtime, parent.id)).delegations![0].artifacts!;
   expect(first).toMatchObject([{ title: 'publish', conversationId: child }, { title: 'note.txt', kind: 'file', conversationId: child }]);
   original = first[0].id;
   await runtime.submit(parent.id, 'follow', 'follow');
   await runtime.cancelDelegation(parent.id, child, (await waiting()).assignmentId);
-  const result = await finished(runtime, parent.id);
+  const result = await settled(runtime, parent.id);
   const refs = result.delegations![0].artifacts;
   expect(refs).toMatchObject([...first, { title: 'revise', revises: original, conversationId: child }]);
   expect(result.messages.findLast(m => m.name === 'wait_delegate')?.delegation).toMatchObject({ status: 'stopped', artifacts: refs });
@@ -261,7 +254,7 @@ it('omits delegation when disabled and rejects a forced unavailable call', async
   } });
   const chat = await runtime.create();
   await runtime.submit(chat.id, 'Try to delegate.', 'one');
-  const result = await finished(runtime, chat.id);
+  const result = await settled(runtime, chat.id);
   expect(result.messages.find(m => m.name === 'delegate')?.failed).toBe(true);
   expect(result.delegations).toBeUndefined();
 });
@@ -292,13 +285,13 @@ it('refreshes child instructions and enabled tools on a follow-up after restart 
   let runtime = await open({ agent: { instructions: 'First instructions.' }, extensions: [capability('old_tool')], mockResponse });
   const parent = await runtime.create({ thinkingLevel: 'off' });
   await runtime.submit(parent.id, 'start', 'start', { timezone: 'Asia/Kolkata' });
-  await finished(runtime, parent.id);
+  await settled(runtime, parent.id);
   const original = child;
   await runtime.close();
   runtime = await open({ dataDir: roots[0], agent: { instructions: 'New instructions.' },
     routinesEnabled: false, extensions: [capability('new_tool'), capability('update_routine')], mockResponse });
   await runtime.submit(parent.id, 'follow', 'follow', { timezone: 'Europe/London' });
-  const result = await finished(runtime, parent.id);
+  const result = await settled(runtime, parent.id);
   expect(child).toBe(original);
   expect(result.messages.findLast(m => m.name === 'wait_delegate')?.text).toContain(followUp);
   expect(result.delegations?.[0].title).toBe(followUp.slice(0, 158));
@@ -338,9 +331,9 @@ it.each([
   } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'start', 'start');
-  await finished(runtime, id);
+  await settled(runtime, id);
   await runtime.submit(id, 'follow', 'follow');
-  const parent = await finished(runtime, id);
+  const parent = await settled(runtime, id);
   expect(reports).toEqual([`Task ${child} completed.\nEarlier answer`,
     ...Array(2).fill(`Task ${child} failed.\n${detail}`)]);
   expect(parent.delegations?.[0].status).toBe('failed');

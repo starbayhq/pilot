@@ -8,7 +8,7 @@ import type { PilotRuntime, RuntimeOptions } from '../src/index.ts';
 import { RoutineFailure, entriesWithoutFailures } from '../src/chat.ts';
 import * as routineSchedule from '../src/routine-schedule.ts';
 import { transcriptPageSize } from '../src/view.ts';
-import { onceIn, runtimeFixture } from './runtime-fixture.ts';
+import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open } = runtimeFixture({ delegationEnabled: false });
 const unavailable = 'The original routine workspace is unavailable.';
@@ -23,10 +23,6 @@ async function workspace(options: Partial<RuntimeOptions> = {}) {
     save: async () => { throw new Error('Unexpected settings write.'); }
   } } });
   return { runtime, machine };
-}
-async function settled(runtime: PilotRuntime, id: string) {
-  for await (const state of runtime.watch(id, AbortSignal.timeout(4000))) if (state.status !== 'running') return state;
-  throw new Error('Still running.');
 }
 /** Let a one-off routine come due, and wait for the run or the failure it leaves. */
 async function due(runtime: PilotRuntime, id: string, name: string) {
