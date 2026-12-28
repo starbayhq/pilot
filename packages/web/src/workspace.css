@@ -133,8 +133,12 @@ h1,h2,p { margin:0; }
 /* No title fills the space until the server has created the chat. */
 .untitled > header { justify-content:flex-end; }
 .untitled > header > .menu { margin-inline-end:auto; }
-.rename { display:flex; flex:1; min-width:0; gap:.5rem; align-items:center; }
+.rename { display:flex; flex:1; min-width:0; gap:.5rem; }
 .rename input { min-width:0; flex:1; padding:.4rem; }
+@container (max-width:22rem) {
+  .work > header > .rename ~ button { display:none; }
+  .rename button { padding-inline:.4rem; }
+}
 .thread-area { position:relative; container-type:inline-size; display:grid; grid-template-rows:minmax(0,1fr) auto; min-height:0; }
 .transcript { position:relative; min-width:0; overflow:auto; overscroll-behavior:contain; }
 .new-conversation .transcript { display:flex; flex-direction:column-reverse; mask-image:linear-gradient(transparent,#000 1rem); }
@@ -260,6 +264,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 @media (pointer:coarse), (max-width:760px) {
   .chat-search input { font-size:1rem; }
   .work { --composer-control:44px; --header-control:44px; }
+  .rename > * { min-height:44px; outline-offset:-2px; }
   .sidebar-new,.sidebar-routines,.drawer-close,.chat-search input,.sidebar-foot button,:where(#workspace-navigation) > nav a,
   .offer button,.dock-inner > :is(p,.resume-status) > button,.workspace-dialog :is(button,select,input:not([type=checkbox],[type=radio])) { min-height:44px; }
   .drawer-close,.sidebar-switcher,.sidebar-foot button,.workspace-dialog :is(.dialog-close,.dismiss) { min-width:44px; }

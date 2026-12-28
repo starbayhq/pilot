@@ -2445,14 +2445,17 @@ test('duplicate chats share one line with a compact time and expose their exact 
   await expect(matches).toContainText(expected.clocks);
 });
 
-test('double-clicking the open chat title renames the conversation', async ({page,harness}) => {
+test('double-clicking the open chat title renames the conversation', async ({page,harness,isMobile}) => {
+  if (isMobile) await page.setViewportSize({width:320, height:640});
   const [chat] = await seedChats(page.request, harness, ['Planning notes']);
   await page.goto(harness.url + '/chats/' + chat.id);
   const header = page.locator('main > header');
   const heading = header.getByRole('heading', {name:chat.title, exact:true});
   const editor = header.getByRole('textbox', {name:'Conversation title'});
+  if (isMobile) await page.evaluate(() => document.documentElement.style.fontSize = '20px');
   await heading.dblclick();
   await expect(editor).toBeFocused();
+  expect((await editor.boundingBox())!.width).toBeGreaterThan(44);
   await expect(editor).toHaveValue(chat.title);
   await editor.fill('Discard this title');
   await editor.press('Escape');
