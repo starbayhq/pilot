@@ -137,9 +137,10 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
   }
 
   async function start(address: string, write: boolean) {
-    const base = signInUrl(address);
-    if (/[?#]/.test(base.href)) throw new RuntimeError(400, 'Enter the forum address without a query or fragment.');
-    const site = base.href.replace(/\/+$/, '');
+    const text = address.trim();
+    const base = signInUrl(/^\w+:\/\//.test(text) ? text : 'https://' + text);
+    // The address of a topic or list leads to its forum, which can live in a subfolder.
+    const site = base.origin + base.pathname.replace(/\/(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|login)(?:\/.*)?$/, '').replace(/\/+$/, '');
     const head = await forum(site, 'new', { method: 'HEAD' });
     const advertised = head.headers.get('auth-api-device-code')?.toLowerCase();
     if (advertised && !['true', 'false'].includes(advertised)) throw invalid();

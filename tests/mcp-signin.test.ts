@@ -221,9 +221,9 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   `, { mode: 0o700 });
   const server = forum();
   const host = await pilot(dir.path);
-  const begin = (write: boolean) => host.post('/mcp/discourse', { site, write }).then(r => r.json());
+  const begin = (write: boolean, address = site) => host.post('/mcp/discourse', { site: address, write }).then(r => r.json());
   server.busy = 1;
-  const start = await begin(false);
+  const start = await begin(false, 'forum.example/community/t/a-topic/12?u=sam');
   expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
   expect(host.mcp.list()[0].state).toBe('signin');
@@ -304,7 +304,7 @@ it('refuses unsafe forum addresses, foreign approval links and a key with the wr
   const server = forum();
   const host = await pilot(dir.path);
   const begin = (site: string) => host.post('/mcp/discourse', { site, write: false });
-  for (const address of ['http://example.com', 'https://a:b@example.com', 'https://example.com/?secret']) {
+  for (const address of ['http://example.com', 'https://a:b@example.com', 'a:b@example.com']) {
     expect((await begin(address)).status).toBe(400);
   }
   expect(server.requests).toHaveLength(0);
