@@ -76,7 +76,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
   }
 
   function expired(): never {
-    throw new HTTPException(403, { message: 'This passkey request expired. Start again.' });
+    throw new HTTPException(403, { message: 'This passkey request expired or its cookie is missing. Allow cookies for this site and start again.' });
   }
 
   function check(c: Context, flow: Flow) {
