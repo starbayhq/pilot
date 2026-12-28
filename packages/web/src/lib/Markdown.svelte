@@ -22,7 +22,9 @@
     extensions: [{ name: 'math', level: 'inline', tokenizer(source) {
       checkTime();
       const raw = source[0] === '\\' && math.exec(source)?.[0];
-      if (raw) return { type: 'text', raw, text: raw };
+      if (raw) return { type: 'math', raw };
+    }, renderer({ raw }) {
+      return this.parser.renderer.text({ type: 'text', raw, text: raw }).replaceAll('\n', '<br>');
     } }]
   });
   function lex(source: string) {

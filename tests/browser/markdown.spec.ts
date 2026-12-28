@@ -435,11 +435,11 @@ test('shows the plain text of a reply that cannot be formatted', async ({ page }
 
 test('keeps LaTeX source as written, but not an escaped link or bracket', async ({ page }) => {
   const formula = '\\(a_1 * b_2 * \\frac{x}{y}\\)';
-  const block = '\\[\\begin{pmatrix} a \\\\ b \\end{pmatrix}\\]';
+  const block = ['\\[', '\\begin{pmatrix} a \\\\', 'b \\end{pmatrix}', '\\]'].join('\n');
   await page.evaluate(text => window.markdownFixture.update(text), [
     'With ' + formula + ' and *text*.', block, '\\[not a link\\](https://example.org) \\*plain\\*', '`\\(code\\)`', 'An open \\(bracket'
   ].join('\n\n'));
-  await expect(page.locator('.markdown > p')).toHaveText([
+  expect(await page.locator('.markdown > p').allInnerTexts()).toEqual([
     'With ' + formula + ' and text.', block, '[not a link](https://example.org) *plain*', '\\(code\\)', 'An open (bracket'
   ]);
   await expect(page.locator('.markdown em')).toHaveText(['text']);
