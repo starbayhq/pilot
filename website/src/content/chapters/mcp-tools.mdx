@@ -63,7 +63,7 @@ Use HTTPS, or HTTP on localhost. Follow the sign-in link in the same browser wit
   <ForumScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
 </Figure>
 
-If Pilot asks for a **Client ID**, register the redirect address it shows with the service. On Discourse, an admin can do this at `/admin/config/mcp/clients/new`. Enter the ID in Pilot and any client secret the service requires. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/server/src/app.ts" />
+If Pilot asks for a **Client ID**, register the redirect address it shows with the service. For Discourse, an admin can do this at `/admin/config/mcp/clients/new`. Discourse needs only the ID. Other services may also need a client secret. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/server/src/app.ts" />
 
 ## What asks and what runs at once
 
