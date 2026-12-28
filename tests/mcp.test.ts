@@ -281,7 +281,7 @@ it('discovers a large catalog once per chat, honors explicit direct exposure and
     const customSearch = { name: 'custom', tools: [{ ...extensions[0].tools![0], name: 'tool_search' }] };
     const [direct, helper] = await discover([config.mcpServers[0]], [customSearch]);
     expect(direct.tools?.[0].deferred).toBeUndefined();
-    expect(helper).toBeUndefined();
+    expect(helper?.tools).toBeUndefined();
     const pinned = extensions.find(ext => ext.name === 'mcp.pinned')!.tools![0].name;
     const wikiTool = extensions.find(ext => ext.name === 'mcp.wiki')!.tools![0].name;
     let offline = false;
@@ -344,7 +344,7 @@ it.each([
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mcp = await open(config.mcpServers);
     const extensions = mcp.extensions();
-    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }]);
+    expect(extensions[0]).toEqual({ online: true, name: 'mcp.docs' });
     const requests: string[][] = [];
     let prompt = '';
     const runtime = await createRuntime({ ...config, extensions, mockResponse: ctx => {
@@ -432,24 +432,34 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
   for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'test-key');
   const topic = { type: 'string', pattern: '^(?!-)' }, id = { type: 'integer' };
   // Discourse's status tool repeats a field in its choices. Others name some fields only there.
-  const plain = await serveMcp({ schema: topic, choices: { not: { required: ['all'] }, oneOf: [
+  const choices = { not: { required: ['all'] }, oneOf: [
     { properties: { topic: { const: 'all' }, kind: { const: 'post' }, id }, required: ['id'] },
     { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] } }, required: ['tags'] }
-  ] } });
+  ] };
+  const plain = await serveMcp({ schema: topic, choices });
   const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic } } });
   const extensions = await discover([{ name: 'docs', url: plain.url + '/mcp' }, { name: 'odd', url: odd.url + '/mcp' }]);
+  // Pilot 0.5.1 gave chats the original, and requests to newer models repeat it for as long as the chat goes on.
+  const [docs, ...others] = extensions, older = { type: 'object', properties: { topic }, required: ['topic'], ...choices };
+  const saved = [{ ...docs, tools: docs.tools!.map(tool => ({ ...tool, parameters: older })) }, ...others];
   const bodies: string[] = [];
   using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     bodies.push(await new Request(input, init).text());
     return Response.json({ error: { type: 'invalid_request_error', message: 'Stop here.' } }, { status: 400 });
   });
-  const models = ['anthropic/claude-sonnet-4-6', 'openrouter/openai/gpt-5.4'];
-  const runtime = await createRuntime({ dataDir: dir.path, agent: { model: models[0], instructions: '' }, apiModels: models, extensions });
+  // Requests to this one keep every tool that the chat ever had.
+  const models = ['anthropic/claude-opus-5-6', 'openrouter/openai/gpt-5.4'];
+  const runtime = await createRuntime({ dataDir: dir.path, agent: { model: models[0], instructions: '' }, apiModels: models, extensions: saved });
+  const ask = async (id: string, text: string) => {
+    await runtime.submit(id, text, text);
+    await expect.poll(async () => (await runtime.get(id)).status).toBe('failed');
+  };
   try {
+    const chats = [];
     for (const model of models) {
       const { id } = await runtime.create({ model });
-      await runtime.submit(id, 'Look up the guide.', model);
-      await expect.poll(async () => (await runtime.get(id)).status).toBe('failed');
+      chats.push(id);
+      await ask(id, 'Look up the guide.');
     }
     const [claude, gpt] = bodies.map(body => JSON.parse(body).tools.map((tool: { function?: object }) => tool.function ?? tool)
       .filter((tool: { name: string }) => tool.name.startsWith('mcp__')));
@@ -457,11 +467,16 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
     expect(gpt[0].parameters).toEqual({ type: 'object', required: ['topic'], properties: {
       topic: { type: 'string' }, kind: { anyOf: [{ const: 'post' }, { const: 'tag' }] }, id, tags: { type: ['array', 'null'], items: {} }
     } });
+    expect(docs.tools![0].parameters).toEqual(gpt[0].parameters);
     // Anthropic refuses a field name such as `$filter`.
     expect(claude).toEqual([expect.objectContaining({ name: modelTool, input_schema: gpt[0].parameters })]);
     const prepare = extensions[0].tools![0].prepareArguments!;
     expect(prepare({ topic: 'all', id: '7' })).toEqual({ topic: 'all', id: 7 });
     for (const args of [{ topic: 'guide' }, { topic: '-', tags: [] }]) expect(() => prepare(args)).toThrow('Validation failed');
+    runtime.installExtension({ name: 'mcp.odd', available: () => false });
+    await ask(chats[0], 'And without the odd one?');
+    expect(bodies[2]).toContain('And without the odd one?');
+    expect(bodies[2]).not.toContain('mcp__odd__');
   } finally {
     await runtime.close();
     await plain.close();
@@ -948,7 +963,7 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   expect(restored.extensions()[0].tools).toHaveLength(302);
   await restored.close();
   const locked = await loadMcpExtensions(data, [], [], undefined, false);
-  expect(locked.extensions()).toEqual([]);
+  expect(locked.extensions().flatMap(ext => ext.tools ?? [])).toEqual([]);
   await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
   expect(() => locked.discourse.start('https://forum.example', false)).toThrow('pilot.mcp is off');
   await locked.close();
@@ -1123,6 +1138,12 @@ it('gives up on arguments that a server’s schema makes too slow to check', asy
   const endless = 'a'.repeat(40) + '!';
   expect(() => prepare(endless)).toThrow('too long to check');
   expect(() => prepare('a', endless)).toThrow('too long to check');
+  // Reading a megabyte of choices must not block Pilot either.
+  const many = await serveMcp({ choices: { anyOf: Array(40_000).fill({ properties: { kind: {} } }) } });
+  cleanup.push(many.close);
+  const start = performance.now();
+  await discover([{ name: 'many', url: many.url + '/mcp' }]);
+  expect(performance.now() - start).toBeLessThan(4000);
 });
 
 it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {

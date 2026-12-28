@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
-import { GenerationTask, hook, section, ToolTask, type HookRegistration } from '@earendil-works/pi-durable';
+import { GenerationTask, hook, section, ToolTask } from '@earendil-works/pi-durable';
 import { fitImages } from '@earendil-works/pi-durable/images/fit';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
@@ -76,8 +76,10 @@ function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Prom
 }
 
 // A provider refuses every later request of a chat over one picture that it can't read or that is too large, and over too many.
-async function fitPictures(content: Awaited<ReturnType<typeof toMcpModelContent>>, signal?: AbortSignal) {
+async function fitPictures(content: Awaited<ReturnType<typeof toMcpModelContent>>, abort?: AbortSignal) {
   let left = 12;
+  // Uploads wait for the same decoder.
+  const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...abort ? [abort] : []]);
   const kept = content.filter(block => block.type !== 'image' || left-- > 0);
   const fitted = await fitImages(kept, imageLimits, {
     prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, signal)
@@ -106,7 +108,7 @@ function declaration(input: Record<string, unknown>) {
   const fields = new Map<string, unknown[]>();
   for (const branch of [input.anyOf, input.oneOf, input.allOf].flat()) {
     if (!record(branch) || !record(branch.properties)) continue;
-    for (const [name, field] of Object.entries(branch.properties)) fields.set(name, [...fields.get(name) ?? [], field]);
+    for (const [name, field] of Object.entries(branch.properties)) fields.getOrInsert(name, []).push(field);
   }
   const choices = Object.fromEntries(Array.from(fields, ([name, all]) => [name, all.length > 1 ? { anyOf: all } : all[0]]));
   const root = Object.entries({ ...input, properties: { ...choices, ...input.properties as object } })
@@ -205,7 +207,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
   }
   // Stop replaces execute's error with Pi's abort diagnostic. A call still waiting for approval never ran.
-  const hooks: HookRegistration[] = writes.size ? [hook(ToolTask, {
+  const hooks = writes.size ? [hook(ToolTask, {
     afterTool(call, result) {
       if (!writes.has(call.name) || record(result.details) && 'workspaceScope' in result.details) return;
       if (result.diagnostics?.some(d => d.code === 'aborted')) {
@@ -213,19 +215,23 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       }
     }
   })] : [];
-  // One field named like `$filter` makes Anthropic refuse every request of the chat, so its models don't get that tool.
-  const refused = new Set(tools.filter(tool => !isMcpInputSchemaDeclarable(tool.parameters)).map(tool => tool.name));
-  if (refused.size) hooks.push(hook(GenerationTask, {
-    async beforeRequest({ messages }, api, ctx) {
-      const { model } = await api.agent(ctx);
-      if (!model || api.models.getModel(model.provider, model.modelId)?.api !== 'anthropic-messages') return;
-      const kept = (tool: { name: string }) => !refused.has(tool.name);
-      return { messages: messages.map(msg => msg.role !== 'system' ? msg
-        : { ...msg, toolsAdded: msg.toolsAdded?.filter(kept), toolsRemoved: msg.toolsRemoved?.filter(kept) }) };
-    }
-  }));
   return { name, ...(!server.offline && { online: true }), sections, tools, hooks };
 }
+
+// Requests to newer models repeat every tool that the chat ever had, also from a server that is gone or from an older Pilot.
+// So go by each saved declaration, in every chat. One field named like `$filter` makes Anthropic refuse every request of the
+// chat, so its models don't get that tool.
+const declarations: HostExtension = { name: 'pilot.mcp-declarations', hooks: [hook(GenerationTask, {
+  async beforeRequest({ messages }, api, ctx) {
+    const { model } = await api.agent(ctx);
+    const anthropic = model && api.models.getModel(model.provider, model.modelId)?.api === 'anthropic-messages';
+    const refused = new Set<string>();
+    return { messages: messages.map(msg => msg.role !== 'system' ? msg : { ...msg,
+      toolsRemoved: msg.toolsRemoved?.filter(tool => !refused.delete(tool.name)),
+      toolsAdded: msg.toolsAdded?.map(tool => tool.name.startsWith(mcpToolPrefix) ? { ...tool, parameters: declaration(tool.parameters as Record<string, unknown>) } : tool)
+        .filter(tool => !anthropic || isMcpInputSchemaDeclarable(tool.parameters) || !refused.add(tool.name)) }) };
+  }
+})] };
 
 type Entry = Record<string, unknown>;
 type Managed = {
@@ -485,7 +491,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       const extensions = [...managed.values()].map(m => m.extension);
       const helper = search();
       if (helper) extensions.push(helper);
-      return extensions;
+      return [...extensions, declarations];
     },
     start(register?: typeof install) {
       install = register;
