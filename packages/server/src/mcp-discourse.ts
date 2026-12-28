@@ -46,7 +46,9 @@ export async function discourseDiscovery(site: string) {
   const { resourceMetadata: resource, authorizationServerMetadata: auth } = info;
   if (resource?.resource !== site + '/mcp' || !resource.authorization_servers?.includes(site) || auth?.issuer !== site ||
     auth.authorization_endpoint !== site + '/oauth2/mcp/authorize' || auth.token_endpoint !== site + '/oauth2/mcp/token' ||
-    auth.registration_endpoint && auth.registration_endpoint !== site + '/oauth2/mcp/register') throw invalid();
+    auth.registration_endpoint && auth.registration_endpoint !== site + '/oauth2/mcp/register') {
+    throw new RuntimeError(400, 'The forum’s sign-in details don’t match this address. Open a topic on the forum, copy the link from your browser’s address bar and try again.');
+  }
   discourseScope('read', info);
   return info;
 }

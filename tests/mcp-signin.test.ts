@@ -611,7 +611,9 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   expect((await begin()).status).toBe(400);
   server.resource = site + '/mcp';
   server.issuer = 'https://other.example';
-  expect((await begin()).status).toBe(400);
+  const mismatch = await begin();
+  expect(mismatch.status).toBe(400);
+  expect((await mismatch.json()).error).toContain('address bar');
   server.issuer = site;
   server.scopes = ['mcp:content:read'];
   expect((await begin()).status).toBe(400);
