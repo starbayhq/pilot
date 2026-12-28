@@ -246,7 +246,7 @@ Pilot runs `npx -y @discourse/mcp@0.4.1` with the forum address and a private pr
 
 When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again.
 
-Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, check its address with the service and enter it yourself. Pilot won’t trust a new host just because a server names it. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
+Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, Pilot names it and waits until you enter it yourself. Check it with the service first: the server you added gets the access you approve there. Pilot refuses a service that spreads its sign-in over several hosts. Use an access token in an `Authorization` header if it offers one. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
 
 ### Configure servers in a file
 
