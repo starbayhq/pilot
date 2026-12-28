@@ -27,10 +27,14 @@ it('loads an explicitly configured mcp.* extension module without an MCP config'
   });
 });
 
-it('rejects a selected stdio server in a Pi MCP config', async () => {
+it('accepts a selected stdio server and expands only explicit references', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
-  const path = await writeMcpConfig(root.path, { stdio: { command: 'unused-test-mcp-command' } }, ['mcp.stdio']);
-  await expect(loadConfig(path)).rejects.toThrow(/mcp\.stdio.*Streamable HTTP URL/);
+  vi.stubEnv('PILOT_TEST_MCP_TOKEN', 'fixture-token');
+  const entry = { command: 'npx', args: ['-y', 'example', '${PILOT_TEST_MCP_TOKEN}'], env: { KEY: '${PILOT_TEST_MCP_TOKEN}' }, cwd: root.path };
+  const path = await writeMcpConfig(root.path, { stdio: entry }, ['mcp.stdio']);
+  expect((await loadConfig(path)).mcpServers).toMatchObject([{
+    name: 'stdio', command: 'npx', args: ['-y', 'example', 'fixture-token'], env: { KEY: 'fixture-token' }, cwd: root.path
+  }]);
 });
 
 it.each(['2025-11-25', null])('rejects unsupported protocol %s', async protocol => {
