@@ -170,9 +170,9 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
       await discard(home(server));
     },
     /** The homes that no server uses, because Pilot stopped during a removal or someone edited mcp.json. */
-    async removeUnused(servers: readonly McpServer[]) {
+    async removeUnused(servers: readonly McpServer[], kept: readonly string[]) {
       const found = (await readdir(homes).catch(() => [])).filter(name => /-[a-f0-9]{12}$/.test(name));
-      const unused = found.filter(name => !servers.some(server => 'command' in server &&
+      const unused = found.filter(name => !kept.includes(name.slice(0, -13)) && !servers.some(server => 'command' in server &&
         (server.problem ? name.slice(0, -13) === server.name : join(homes, name) === home(server))));
       if (unused.length) await discard(...unused.map(name => join(homes, name)));
     }

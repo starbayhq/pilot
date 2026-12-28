@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtempDisposable, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { createServer as createSocket, type AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
@@ -884,6 +884,14 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   expect(incomplete.list()).toMatchObject([{ state: 'failed', message: expect.stringContaining('Set PILOT_TEST_MISSING') }]);
   expect(await incomplete.change('docs', { enabled: false })).toMatchObject({ state: 'off' });
   await incomplete.close();
+  // What a program saved stays while the owner's file has it switched off.
+  const file = join(dir.path, 'mine.json'), homes = join(cache, 'mcp-home');
+  await writeFile(file, JSON.stringify({ mcpServers: { memory: { ...entry, enabled: false } } }));
+  for (const name of ['memory', 'removed']) await mkdir(join(homes, name + '-0123456789ab'));
+  const own = await loadMcpExtensions(data, [], [], file);
+  await own.start();
+  await own.close();
+  expect((await readdir(homes)).filter(name => name.endsWith('-0123456789ab'))).toEqual(['memory-0123456789ab']);
 }, 35_000);
 
 const confinable = () => { try { return execFileSync('setpriv', ['--help'], { encoding: 'utf8' }).includes('--landlock-access'); } catch { return false; } };

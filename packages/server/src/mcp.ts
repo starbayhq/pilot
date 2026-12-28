@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
+import { mkdtempDisposable, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -361,7 +361,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   // Pilot can stop in the middle of a removal. What no server uses is then revoked and deleted at the next start.
   async function removeUnused() {
     const servers = Array.from(managed.values(), m => m.server);
-    const results = await Promise.allSettled([oauth.revokeUnused(), removeUnusedProfiles(data, servers), programs.removeUnused(servers)]);
+    // The owner's file can name programs that are switched off or not selected. They keep what they saved.
+    const kept = ownerFile ? await readFile(ownerFile, 'utf8').then(text => Object.keys(JSON.parse(text).mcpServers)).catch(() => undefined) : [];
+    const results = await Promise.allSettled([oauth.revokeUnused(), removeUnusedProfiles(data, servers),
+      kept && programs.removeUnused(servers, kept.filter(name => !managed.has(name)))]);
     if (results.some(r => r.status === 'rejected')) {
       console.warn('MCP: the service of a removed server did not confirm revocation. Revoke Pilot’s access in your account settings there.');
     }
