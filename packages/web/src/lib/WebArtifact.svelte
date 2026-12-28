@@ -14,8 +14,10 @@
     {#if artifact.kind === 'file'}
       <a href={path + '/download'} download>{artifact.revises ? 'Download updated file' : 'Download file'}</a>
     {:else}
-      <button type="button" aria-expanded={open} aria-describedby={noticeId} onclick={() => open = !open}>{open ? 'Close preview' : 'Open preview'}</button>
-      <a href={path + '/download'} aria-describedby={noticeId} download>Download HTML</a>
+      <span>
+        <button type="button" aria-expanded={open} aria-describedby={noticeId} onclick={() => open = !open}>{open ? 'Close preview' : 'Open preview'}</button>
+        <a href={path + '/download'} aria-describedby={noticeId} download>Download HTML</a>
+      </span>
     {/if}
   </div>
   {#if artifact.kind !== 'file'}
@@ -28,8 +30,9 @@
 
 <style>
   .artifact { min-width:0; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); }
-  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; padding:.65rem .75rem; }
-  strong { flex:1 1 12rem; min-width:0; overflow-wrap:anywhere; font-size:.9rem; }
+  .controls, .controls span { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .75rem; }
+  .controls { padding:.65rem .75rem; }
+  strong { flex:auto; min-width:0; overflow-wrap:anywhere; font-size:.9rem; }
   button, a { font-size:.8rem; min-height:var(--composer-control); }
   a { display:inline-flex; align-items:center; color:var(--accent-text); }
   p { margin:0; padding:0 .75rem .65rem; font-size:.8rem; line-height:1.5; color:var(--muted); }
