@@ -67,6 +67,8 @@
       --bottom:max(.5rem, env(safe-area-inset-bottom));
       inset:auto .5rem var(--bottom); width:auto; margin:0; max-height:calc(100dvh - .5rem - var(--bottom));
     }
-    .stats,.close { min-height:40px; }
+  }
+  @media (pointer:coarse), (max-width:760px) {
+    .stats,.close { min-width:40px; min-height:40px; }
   }
 </style>
