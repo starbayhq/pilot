@@ -2554,8 +2554,8 @@ it('retrieves remembered questions from transcripts saved before the first searc
       questions: ['Where are the rail passes?', 'Which hotel holds luggage?', 'Kyoto station']
     },
     {
-      title: 'Vocabulary', text: 'ᎣᏏᏲ, ᲗᲑᲘᲚᲘᲡᲘ, გორი',
-      questions: ['ᎣᏏᏲ', 'ᲗᲑᲘᲚᲘᲡᲘ', 'ᲒᲝᲠᲘ']
+      title: 'Vocabulary', text: 'ᎣᏏᏲ, ᲗᲑᲘᲚᲘᲡᲘ, გორი, Tiếng Việt',
+      questions: ['ᎣᏏᏲ', 'ᲗᲑᲘᲚᲘᲡᲘ', 'ᲒᲝᲠᲘ', 'tieng', '"Tiếng Việt"'.normalize('NFD')]
     }
   ];
   const first = await open({ mockResponse: () => fauxAssistantMessage('Saved for later.') });

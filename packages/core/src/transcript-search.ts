@@ -42,10 +42,10 @@ export function createTranscriptIndex(harness: Harness) {
 
 function createScope(harness: Harness, archived: boolean) {
   const db = new DatabaseSync(':memory:');
-  const schema = "CREATE VIRTUAL TABLE transcript USING fts5(body, message UNINDEXED, tokenize='porter unicode61')";
+  const schema = "CREATE VIRTUAL TABLE transcript USING fts5(body, message UNINDEXED, tokenize='porter unicode61 remove_diacritics 2')";
   db.exec(schema);
   // Use SQLite's Unicode tables to deduplicate query terms before Porter stemming.
-  db.exec('CREATE VIRTUAL TABLE words USING fts3tokenize(unicode61)');
+  db.exec("CREATE VIRTUAL TABLE words USING fts3tokenize(unicode61, 'remove_diacritics=2')");
   const terms = db.prepare('SELECT DISTINCT token FROM words WHERE input = ?');
   const insert = db.prepare('INSERT INTO transcript (body, message) VALUES (?, ?)');
   const remove = db.prepare('DELETE FROM transcript WHERE rowid IN (SELECT value FROM json_each(?))');
