@@ -166,7 +166,7 @@ On Android, open that HTTPS URL and choose **Install** in the browser menu, some
 
 The signed-in owner enables each project <Term id="workspace-location">location</Term> in **Settings → Workspace**. Without saved settings all locations start off, even on an existing installation. The SSH and Docker tables are mutually exclusive. Either location can be enabled alongside the local one. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-**This machine.** Enable it and choose **Save changes**. In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can read the chat database, the saved model login, and the API keys and tokens the service loads. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
+**This machine.** Enable it, choose **Save changes** and confirm with your passkey in passkey mode. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> In the packaged deployment, Pilot creates projects under `/var/lib/pilot/projects/`, inside the unit’s writable state directory. Approved Bash commands run as `pilot` under the same unit restrictions and can read the chat database, the saved model login, and the API keys and tokens the service loads. <Source file="docs/deployment.md" /> <Source file="packages/server/src/development-workspace.ts" />
 
 With a strict `extensions.enabled` list, include `pilot.coding` and `pilot.bash`. Use **Workspace** in the composer to select **This machine** and a project. Ask for `pwd` to check the folder. <Source file="docs/deployment.md" /> <Source file="packages/core/src/index.ts" />
 
@@ -214,7 +214,7 @@ Using [extensions.add](/handbook/configuration/#add-a-tool-and-keep-public-web-a
 
 After signing in, check `/ai/api/v1/extensions` for `pilot.public-web`. This list omits the project tools when no enabled location is open. <Source file="packages/core/src/index.ts" /> To verify extraction from a chat, choose a tool-capable model, ask it to use `read_url` on `https://nodejs.org/api/fs.html`, and check that the tool returns page content. Hosted search has its own model compatibility check. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/test/isolated-project.test.ts" /> <Source file="packages/core/src/hosted-search-capabilities.ts" />
 
-If a lookup fails, the tool result names the service that could not be reached or that reported a rate limit. A request has a 30-second deadline and a 1 MiB response limit. On a successful page read, `truncated: true` means the host shortened the content to fit the tool result. <Source file="packages/server/src/public-web.ts" />
+If a lookup fails, the tool result names the service that could not be reached or that reported a rate limit. A request has a 30-second deadline and a 1 MiB response limit. On a long page, `nextOffset` tells the model where to continue reading. <Source file="packages/server/src/public-web.ts" />
 
 </DeepDive>
 
@@ -222,7 +222,7 @@ If a lookup fails, the tool result names the service that could not be reached o
 
 For a UI-only change on a running server, rebuild just the client with the deployed base path, for example `pnpm --filter @starbayhq/pilot-web build --base=/ai/`, then reload the page. Stop Pilot before a full build. A running process can still need files that a rebuild replaces. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
 
-Choose a release. Stop local jobs, then run `sudo systemctl stop pilot`. Stop everything else writing to `/var/lib/pilot`, including Docker if it stores files there. Back up that directory, `/etc/pilot` and the current revision together. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers projects and other files to save. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
+Choose a release. Stop local jobs, then run `sudo systemctl stop pilot`. Stop everything else writing to `/var/lib/pilot`, including Docker if it stores files there. Back up that directory, `/etc/pilot` and the current revision together. Save any MCP program files you need under `/var/cache/pilot/mcp-home/` separately. <Source file="packages/server/src/mcp-confine.ts" /> [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers projects and other files to save. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
 
 <DeepDive title="Back up the systemd installation and go back to the previous release">
 

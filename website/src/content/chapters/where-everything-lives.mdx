@@ -174,11 +174,11 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
         { name: 'mcp.json', layer: 'store', note: 'Servers added in Settings',
           body: 'May contain keys in headers or environment variables. The owner’s separate file belongs outside this directory.' },
         { name: 'mcp-oauth.json', layer: 'store', note: 'OAuth clients, tokens and pending sign-ins' },
-        { name: 'mcp-tools.json', layer: 'store', note: 'Last tool lists for matching connections' },
-        { name: 'mcp-discourse*.json', layer: 'store', note: 'One profile per forum using the program',
+        { name: 'mcp-tools.json', layer: 'store', note: 'Tool definitions and server instructions' },
+        { name: 'mcp-discourse-*.json', layer: 'store', note: 'One profile per Discourse program connection',
           body: 'Each profile includes the forum address, client ID and user API key. A forum with its own MCP server uses OAuth instead.' },
         { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes unless a cache directory is set',
-          body: 'Each program gets a home for its files and downloads. With CACHE_DIRECTORY set, look under that directory instead.' },
+          body: 'Programs can save keys here. With `CACHE_DIRECTORY` set, back up `mcp-home/` there separately.' },
         { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations and new-chat defaults',
           body: 'It also lists the workspaces whose new chats start without web access. The server saves the settings by renaming a temporary file created with mode `0600`.' },
         { name: 'workspace-jobs/', kind: 'dir', layer: 'store', note: 'Local background jobs by project',
@@ -220,7 +220,7 @@ Send a message and Pi Durable writes it to `durable.sqlite` along with the work 
 
 Attach a PDF and you’ll find a second kind of file in `data/`. Pilot saves the original bytes in `uploads/<uuid>/original`. Its name, type, size, and ID are in `metadata.json`. Pi Durable saves the prepared parts with your message so it can include them on later calls. [Files in, artifacts out](/handbook/files-and-artifacts/) shows how Pilot prepares those parts. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/core/src/index.ts" />
 
-[MCP servers](/handbook/mcp-tools/) can leave keys and sign-ins here. Pilot writes the JSON files with mode `0600`. Protect them along with the chats. The program homes in `mcp-home/` live under the service’s cache directory when `CACHE_DIRECTORY` is set, as in Pilot’s systemd unit. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/private-file.ts" /> <Source file="packages/server/src/mcp-confine.ts" />
+[MCP servers](/handbook/mcp-tools/) can leave keys and sign-ins here. Pilot writes the JSON files with mode `0600`. Protect them along with the chats. The supplied systemd unit puts program homes in `/var/cache/pilot/mcp-home/`. <Source file="deploy/linux/pilot.service" /> <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/private-file.ts" /> <Source file="packages/server/src/mcp-confine.ts" />
 
 <Callout type="try" title="Find the server and its files">
 

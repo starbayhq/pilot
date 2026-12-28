@@ -41,10 +41,10 @@ export const backupTree = [{
     { name: 'chatgpt-auth.json', layer: 'store', note: 'Saved ChatGPT connections and any active credential' },
     { name: 'telegram.json', layer: 'store', note: 'Bot token and account connected in Settings' },
     { name: 'mcp.json', layer: 'store', note: 'Settings entries, which may contain keys' },
-    { name: 'mcp-oauth.json', layer: 'store', note: 'Sign-ins and tokens' },
-    { name: 'mcp-tools.json', layer: 'store', note: 'Saved tool lists' },
-    { name: 'mcp-discourse*.json', layer: 'store', note: 'Forum profiles and keys for the Discourse program' },
-    { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes when stored here' },
+    { name: 'mcp-oauth.json', layer: 'store', note: 'OAuth client secrets, tokens and pending sign-ins' },
+    { name: 'mcp-tools.json', layer: 'store', note: 'Tool definitions and server instructions' },
+    { name: 'mcp-discourse-*.json', layer: 'store', note: 'One user API key per Discourse program connection' },
+    { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program files and possible keys unless CACHE_DIRECTORY is set' },
     { name: 'workspace-settings.json', layer: 'store', note: 'Locations, chat defaults and the assistant’s name' },
     { name: 'skills/', kind: 'dir', layer: 'store', note: 'Your skills and their supporting files' },
     { name: 'projects/', kind: 'dir', layer: 'store', note: 'Project files on This machine, when used' },
@@ -123,7 +123,7 @@ Retry Send to settle delivery of your input. Use **Resume response** or **Try ag
 | 409 | The requested action conflicts with current state. Examples include changed content under a used request ID, a running or archived chat, and a routine edited since you opened it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/routines.ts" /> |
 | 413 | A body or attachment exceeds its size limit. The host caps ordinary requests at 128 KiB, raw uploads at 10 MiB and extension requests at 8 MiB. Message attachment batches have their own limits. <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/uploads.ts" /> |
 | 415 | Wrong content type for a JSON request, or unsupported upload bytes or type. <Source file="packages/server/src/request.ts" /> <Source file="packages/server/src/uploads.ts" /> |
-| 429 | The host has reached its concurrent run, attachment preparation, passkey flow or passkey verification limit. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/passkeys.ts" /> |
+| 429 | A run, attachment, passkey or MCP client registration limit. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/passkeys.ts" /> |
 | 499 | A request the client abandoned, when the handler catches the abort. <Source file="packages/server/src/app.ts" /> |
 | 500 | An unexpected exception or failure to confirm local removal of ChatGPT credentials. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/provider-login.ts" /> |
 | 502 | Forum unreachable or [revocation unconfirmed](/handbook/mcp-tools/#what-asks-and-what-runs-at-once). <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp-oauth.ts" /> |
@@ -264,15 +264,15 @@ Copy any unsent text you’ll need at a new address or on another machine. Draft
 
 Stop Pilot with Ctrl+C or SIGTERM and wait for it to exit, which can take up to 28 seconds. Keep Pilot and all other writers stopped until the copy finishes. Copy the whole <Term id="data-directory">data directory</Term> (`storage.data_dir`), including SQLite sidecars that can hold committed changes. For [systemd installations](/handbook/deployment/#update-the-build-alongside-the-server), back up the service account’s files as root. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
 
-Make this backup before an upgrade. Pi Durable can migrate saved SQLite data when it opens the store. Keep your pre-upgrade copy in case you need to go back. <Source repo="pi" file="packages/durable/CHANGELOG.md" />
+Back up before upgrading. Pi Durable can migrate SQLite data on opening the store. <Source repo="pi" file="packages/durable/CHANGELOG.md" />
 
-Keep the archive private. It holds credentials alongside chats and uploads. Save the configuration, instructions and Pilot revision (`git rev-parse HEAD`) separately. Supply provider credentials from your usual secret store. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
+Keep the archive private. Save the configuration, `mcp.config` file, instructions and Pilot revision (`git rev-parse HEAD`) separately. Include `$CACHE_DIRECTORY/mcp-home/` if set. Supply environment keys again on the new host. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 For **SSH machine**, save `projects_root`, separately mapped projects, the SSH identity and verified host key. Back up databases and Docker volumes separately. Detached services can keep writing, so stop them or use database dumps. If the SSH machine or project identity changes, start a new chat. <Source file="docs/backup.md" /> <Source file="packages/server/src/development-runner.mjs" />
 
 <Callout type="try" title="Make a private archive of a stopped default store">
 
-From the Pilot checkout, once the host has exited, run this in a shell that uses a private backup destination outside the data directory. Substitute the absolute path to your configured store for `./data` if you moved it. Treat the archive as usable only if the command succeeds.
+Run this from the checkout. Keep backups outside the store. Replace `./data` if you moved it. Check that the command succeeds.
 
 ```sh
 umask 077
@@ -285,18 +285,20 @@ mkdir -p "$HOME/pilot-backups" &&
 
 </Callout>
 
-Restore only a trusted archive. Set `backup_dir` to the directory containing the archive you want to restore, or keep its value from the backup step if you are in the same shell.
+Set `backup_dir` to the directory holding a trusted archive.
 
 ```sh
 restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
   tar -xzf "${backup_dir:?Set backup_dir to the backup directory}/data.tar.gz" -C "$restore_dir"
 ```
 
-After successful extraction, set `storage.data_dir` in a copy of your config to the absolute path in `restore_dir`. Keep the instruction and extension paths valid. Relative paths are resolved from the config file’s directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/config.ts" />
+In a copy of the config, set `storage.data_dir` to the absolute path in `restore_dir`. Check paths relative to the config file. <Source file="docs/backup.md" /> <Source file="packages/server/src/config.ts" />
 
 Keep the original host stopped. Check which extensions and MCP programs could run before sign-in. Overdue routines can start at once. Expired runs get no finishing window. To continue an interrupted OpenCode Go request, choose **Resume response** or **Try again**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
 
 From the matching Pilot checkout with both builds in place, run `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` with your config path. If Pilot can’t open `durable.sqlite` or read `workspace-settings.json`, check permissions and the backup. Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments before discarding the original directory. If Pilot reports a missing or incomplete attachment, restore it from a backup or attach it again. <Source file="packages/server/src/uploads.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Pilot finds Discourse profiles by filename in the restored directory. Test a topic read. A backup can’t undo a key revocation or token rotation. For **Sign-in needed**, choose **Sign in**. For a revoked program key, choose **Remove** and [connect again](/handbook/mcp-tools/#connect-a-discourse-forum). <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="tests/mcp-signin.test.ts" />
 
 Restored local folders have new identities. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again. Send a new message and recreate the project’s routines. <Source file="docs/backup.md" />
 
