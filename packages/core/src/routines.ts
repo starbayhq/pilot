@@ -482,7 +482,7 @@ export function createRoutines(options: {
         return;
       }
       const { name, prompt, schedule, condition, workspace } = item;
-      return { name, prompt, schedule, ...(condition && { condition }),
+      return { name, prompt, schedule, state: item.state, ...(condition && { condition }),
         ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }) };
     }, ctx);
   }

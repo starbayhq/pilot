@@ -94,7 +94,7 @@ export type Routine = RoutineInput & {
   lastRun: RoutineRun | null;
 };
 /** A routine as it would be saved, for the user to approve before a tool saves it. */
-export type RoutineReview = RoutineInput & Pick<Routine, 'workspaceName'>;
+export type RoutineReview = RoutineInput & Partial<Pick<Routine, 'workspaceName' | 'state'>>;
 export type RoutineGroup = {
   conversationId: string; title: string; archived: boolean; routines: Routine[];
 };

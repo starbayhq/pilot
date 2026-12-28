@@ -107,8 +107,12 @@
     <p>{routine.name}<br>{describeSchedule(routine.schedule)}</p>
     <p class="note">
       {#if routine.workspaceName}Workspace · {routine.workspaceName}.{/if}
-      {#if routine.condition}On that schedule, Pilot checks the {routine.condition.scope ?? 'system'} service {routine.condition.name} and sends this prompt when it starts or stops:
-      {:else}Pilot sends this prompt on that schedule:{/if}
+      {#if routine.state === 'finished'}This one-off has finished. Saving this prompt won’t schedule another run.
+      {:else}
+        {routine.state === 'paused' ? 'This routine stays paused. If you resume it, Pilot' : 'Pilot'}
+        {#if routine.condition}checks the {routine.condition.scope ?? 'system'} service {routine.condition.name} on that schedule and sends this prompt when it starts or stops:
+        {:else}sends this prompt on that schedule:{/if}
+      {/if}
     </p>
   {:else if approval.external}
     <p class="note">

@@ -3960,8 +3960,10 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   const args = JSON.stringify({to:'a@example.com', ['n'.repeat(400)]:'a\nb'});
   snapshot.liveTools = [
     {name:'update_routine', status:'sleeping', output:'', approval:{taskId:'70', park:1, external:true, arguments:'{"revision": 3}',
-      routine:{name:'Morning news', prompt, workspaceName:'No workspace', schedule:{kind:'cron', expression:'0 7 * * 1-5', timezone:'Asia/Kolkata'}}}},
-    {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:args}}
+      routine:{name:'Morning news', prompt, state:'paused', workspaceName:'No workspace', schedule:{kind:'cron', expression:'0 7 * * 1-5', timezone:'Asia/Kolkata'}}}},
+    {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:args}},
+    {name:'update_routine', status:'sleeping', output:'', approval:{taskId:'72', park:1, external:true, arguments:'{}',
+      routine:{name:'Reminder', prompt, state:'finished', schedule:{kind:'once', localTime:'2025-05-07T08:00', timezone:'UTC'}}}}
   ];
   await openSnapshot(page, harness, snapshot);
   const cards = page.getByRole('region', {name:'Workspace approval'});
@@ -3969,8 +3971,10 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   await expect(cards.nth(0)).toContainText('Morning news');
   await expect(cards.nth(0)).toContainText('Weekdays at 07:00 · Asia/Kolkata');
   await expect(cards.nth(0)).toContainText('Workspace · No workspace.');
+  await expect(cards.nth(0)).toContainText('This routine stays paused. If you resume it, Pilot sends this prompt on that schedule:');
   await expect(cards.nth(0).locator('pre')).toHaveText(prompt);
   await expect(cards.nth(0)).not.toContainText('hidden or direction-changing characters');
+  await expect(cards.nth(2)).toContainText('This one-off has finished.');
   await expect(cards.nth(1)).toContainText('Approve mcp__mail__send?');
   await expect(cards.nth(1)).toContainText('YOLO does not cover it.');
   await expect(cards.nth(1)).toContainText('The tool has changed since this request, or is unavailable.');

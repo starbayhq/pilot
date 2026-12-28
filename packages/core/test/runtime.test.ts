@@ -3505,7 +3505,7 @@ it('asks before a tool schedules, changes or resumes a prompt and shows the rout
   const workspaceName = 'No workspace';
   expect((await call('create_routine', hidden)).request).toEqual({
     taskId: expect.any(String), park: 1, external: true, arguments: expect.stringContaining('Report the news.\\u200b'), hiddenCharacters: true,
-    routine: { ...hidden, workspaceName, prompt: 'Report the news.\\u200b\nThen stop.' }
+    routine: { ...hidden, workspaceName, state: 'active', prompt: 'Report the news.\\u200b\nThen stop.' }
   });
   expect(await runtime.routines.list(id)).toEqual([]);
   await decide(runtime, id, false);
@@ -3535,7 +3535,7 @@ it('asks before a tool schedules, changes or resumes a prompt and shows the rout
     ['update_routine', change(3, { schedule: { ...morningRoutine.schedule, expression: '* * * * *' } }),
       { ...morningRoutine, name: 'News', schedule: { ...morningRoutine.schedule, expression: '* * * * *' } }]
   ] as const) {
-    expect((await call(name, args)).request?.routine).toEqual({ ...routine, workspaceName });
+    expect((await call(name, args)).request?.routine).toEqual({ ...routine, workspaceName, state: name === 'pause_routine' ? 'active' : 'paused' });
     await decide(runtime, id, false);
     await settled(runtime, id);
   }
