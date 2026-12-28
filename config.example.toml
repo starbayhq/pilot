@@ -93,6 +93,6 @@ max_concurrent_runs = 2
 
 # Add programs and web servers in Settings → MCP servers without restarting.
 # For a separate, operator-managed file, select entries in add (or strict enabled).
-# Keep it separate from data_dir/mcp.json. See docs/server.md#mcp-tools.
+# Keep the operator file outside data_dir. See docs/server.md#mcp-tools.
 # [mcp]
 # config = "mcp.json"
