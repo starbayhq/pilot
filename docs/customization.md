@@ -266,7 +266,7 @@ Point the web entry at your own client, or configure your own frontend build to 
 To bring up a minimal chat client, implement this round trip first. All paths below use the `/api/v1` prefix.
 
 1. In token mode, prompt for the workspace token and post `{token}` as JSON to `/session`. In passkey mode, use the WebAuthn sign-in routes. Serve the client on the configured origin so the browser supplies the matching Origin on writes and sends the session cookie on API requests. [Sign-in routes](server.md#http-interface)
-2. Post `{}` to `/conversations` and take the conversation ID from the returned snapshot.
+2. Post `{"location":"none","yolo":false,"offline":true}` to `/conversations` and take the conversation ID from the returned snapshot. This starts without a workspace or web access. An empty object uses the owner’s defaults, which can include YOLO.
 3. Open an `EventSource` at `/conversations/:id/events` under the API prefix. Listen for the named `snapshot` event. For both versions 1 and 2, replace the displayed conversation window with the payload’s `snapshot`. Close the stream when switching conversations.
 4. Post `{text, requestId}` to `/conversations/:id/messages`. Send the displayed model as `expectedModel`, the `workspaceRevision` (initially 0) and `offline: true` when web access is off. Generate a UUID for each new submission and reuse it with the same payload on retry. A 202 response acknowledges submission. Render the reply as it arrives on the stream.
 
