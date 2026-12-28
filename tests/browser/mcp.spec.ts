@@ -16,7 +16,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
   let asked = 0;
   const approve = (name: string) => {
     const forum = servers.find(item => item.name === name)!;
-    Object.assign(forum, { target: 'npx -y @discourse/mcp@0.4.1 --site ' + forum.target + ' --profile ••••', state: 'starting', message: undefined });
+    Object.assign(forum, { connectedForum: forum.target, target: 'npx -y @discourse/mcp@0.4.1 --site ' + forum.target + ' --profile ••••', state: 'starting', message: undefined });
   };
   // From the first request on: with its drawer closed, a phone asks again only after a minute.
   await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
@@ -245,6 +245,18 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready, chats with web access');
+
+  // New access means a new sign-in. The form starts from what Pilot may do now.
+  page.once('dialog', dialog => dialog.accept());
+  await row('discourse').getByRole('button', { name: 'Change access' }).click();
+  await expect(settings.getByLabel('Forum address')).toHaveValue('https://forum.example.com');
+  await expect(settings.getByLabel('Let Pilot write posts')).toBeChecked();
+  await expect(settings.getByLabel('Let Pilot manage the forum')).not.toBeChecked();
+  await settings.getByLabel('Let Pilot write posts').uncheck();
+  await connect.click();
+  await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
+  expect(sent.slice(-2)).toEqual([{ method: 'DELETE', path: 'servers/discourse', body: null },
+    { method: 'POST', path: 'discourse', body: { site: 'https://forum.example.com', write: false, privateMessages: false } }]);
 });
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
@@ -358,7 +370,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await settings.getByRole('button', { name: 'Cancel' }).click();
   await forum.locator('summary').click();
   page.once('dialog', dialog => dialog.accept());
-  await forum.getByRole('button', { name: 'Remove' }).click();
+  await forum.getByRole('button', { name: 'Change access' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');
   await expect(forum).toHaveCount(0);
 });

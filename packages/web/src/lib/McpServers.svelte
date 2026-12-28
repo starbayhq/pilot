@@ -95,7 +95,7 @@
   <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse forum' : 'MCP servers'}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse)}
-    <Form address={retry?.target ?? ''} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
+    <Form address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
@@ -177,6 +177,13 @@
                 <button type="button" disabled={busy || state === 'off'} onclick={() => act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + name + ' again.')}>Read again</button>
               {/if}
               {#if own}<button type="button" disabled={busy} onclick={() => act(server, path => api(path, 'PATCH', { enabled: state === 'off' }), '', state === 'off')}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
+              {#if own && server.connectedForum}
+                <button type="button" disabled={busy} onclick={async () => {
+                  if (!window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) return;
+                  await act(server, path => api(path, 'DELETE'));
+                  if (feedback?.role !== 'alert') void show('discourse', '', server); // An alert says what is left to do on the forum.
+                }}>Change access</button>
+              {/if}
               {#if own || forum}
                 <button type="button" class="delete" disabled={busy} onclick={() => {
                   if (window.confirm('Remove ' + name + '? Pilot forgets its address and its keys.')) void act(server, path => api(path, 'DELETE'), 'Removed ' + name + '.');
