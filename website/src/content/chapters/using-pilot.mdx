@@ -21,7 +21,7 @@ You have ten minutes before a meeting. Yesterday Pilot found out why the tests f
 
 ## Find the line you remember
 
-Type `importer.test.ts` into **Search chats** in the sidebar. Pilot looks through titles and saved messages on the host. A match in a message comes with an excerpt. Choose it to open the chat at that message. If you put the conversation away, choose **Archived** at the foot of the sidebar and search there. Use **Chat options → Restore** to continue an archived chat. <Source file="packages/web/src/lib/Sidebar.svelte" />
+Type `importer.test.ts` into **Search chats** in the sidebar. Pilot looks through titles and saved messages on the host. Choose an excerpt to open the chat at the matching message. To search the archive, choose **Archived** at the foot of the sidebar. Use **Chat options → Restore** to continue an archived chat. <Source file="packages/web/src/lib/Sidebar.svelte" />
 
 The message opens among the replies around it. There may be a gap before the latest ones. Choose **Load messages in between** to read on. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
@@ -37,7 +37,7 @@ Clear the search box and give the chat a name you’ll remember. Open **Chat opt
 
 | When you know… | Try this |
 | --- | --- |
-| The title | Press <Kbd>Ctrl K</Kbd> or <Kbd>⌘ K</Kbd> on a Mac. The quick switcher finds recent and archived chats by title, as well as actions. If nothing matches, it offers to search your messages. |
+| The chat | Press <Kbd>Ctrl K</Kbd> or <Kbd>⌘ K</Kbd> on a Mac. The quick switcher finds recent and archived chats by title, project or machine. It shows the machine and project beside the title, as in **SSH · pantry**. It also finds actions. If nothing matches, it offers to search your messages. <Source file="packages/web/src/lib/commands.ts" /> |
 | The command | Type `/` in an empty message box. Use the arrow keys to highlight a command. <Kbd>Enter</Kbd> runs it, <Kbd>Tab</Kbd> fills it in and <Kbd>Escape</Kbd> closes the menu. |
 
 Halfway through a sentence, use the switcher. It keeps your draft. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/ComposerInput.svelte" />
@@ -152,7 +152,7 @@ Which parts of Pilot keep the chat, run a command and send you the results? [The
 
 <Recap>
 
-- Search the sidebar for a phrase, or use the quick switcher for a title.
+- Search the sidebar for an [exact phrase](/handbook/search-context-and-cost/#the-sidebar-searches-saved-chat-text) or use the quick switcher to find a project’s chats.
 - Steer a reply to add a correction. Stopping discards any correction still queued.
 - Answer a question to guide the work. Review an approval to decide whether an action should run.
 - An accepted message lives on the host. A draft belongs to the tab.
@@ -161,7 +161,7 @@ Which parts of Pilot keep the chat, run a command and send you the results? [The
 </Recap>
 
 <Quiz questions={[
-  {q: 'You remember a line of a reply in an archived chat. Where do you look?', options: ['The quick switcher', 'Search chats in the Archived view', 'The command menu'], answer: 1, why: 'Sidebar search checks message text in the current view. The quick switcher looks for chat titles.'},
+  {q: 'You remember a line of a reply in an archived chat. Where do you look?', options: ['The quick switcher', 'Search chats in the Archived view', 'The command menu'], answer: 1, why: 'Sidebar search checks message text in the current view. Choose Archived first to include that reply.'},
   {q: 'You want to stop a reply but keep a correction that still says Queued. What should you do first?', options: ['Copy the queued message', 'Press Stop response', 'Pin the conversation'], answer: 0, why: 'Stop discards guidance that is still waiting. You can paste the copy into a later message.'},
   {q: 'You have a draft and a file ready when Pilot asks a question. What does Send answer submit?', options: ['The draft with the file', 'The file and your selection', 'Your answers to the questions'], answer: 2, why: 'The question form sends its own answers. Your message and the file stay in the composer.'}
 ]} />
