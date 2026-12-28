@@ -16,36 +16,37 @@ import ForumScreenshot from '../../components/mdx/ForumScreenshot.astro';
 
 ## Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**. Paste the forum address or a link to a topic. Check the address Pilot shows below it. The connection covers the forum, even if you pasted just one topic. <Source file="packages/web/src/lib/McpDiscourse.svelte" />
+Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the forum address. Check the address Pilot shows below it. You’re connecting the whole forum. <Source file="packages/web/src/lib/McpDiscourse.svelte" />
 
-**Leave both boxes clear for read-only access.** That can include your private messages, drafts and chat as well as topics and posts. What Pilot reads to answer you goes to your model provider. The forum receives what Pilot searches for. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
+**Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum gets the words Pilot searches for. Your model provider gets what Pilot reads. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-| If you select | What Pilot also asks the forum to allow |
+| If you select | What Pilot also asks the forum’s own server to allow |
 | --- | --- |
-| **Let Pilot write posts** | Write posts, drafts, private messages and chat messages. React, vote and mark solutions. |
-| **Let Pilot manage the forum** | With writing on, also moderate, manage members and change settings, among other admin tasks. This choice needs the forum’s own MCP server. |
+| **Include private messages, drafts and chat** | Read all three. Write them too if you allow writing. Leave this clear to exclude them at every access level. |
+| **Let Pilot write posts** | Write posts, react, vote and mark solutions. |
+| **Let Pilot manage the forum** | Moderate, manage members and change settings, among other admin tasks. Requires writing. |
 
-Choose **Connect**. If Pilot offers to run a program, read the warning below before you approve. Otherwise, choose **Continue to** your forum. Sign in there, check the account and permissions, and choose **Authorize**. The forum decides which rights your account can grant. Back in Settings, look for **Ready** below `discourse`. Next to it is the access you asked for, such as **Read only**. Try the question above with a [model that can use tools](/handbook/agent-and-models/). <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
+Choose **Connect**. If Pilot offers a program, read the warning below first. Otherwise, check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. If sign-in stops, choose **Connect** again. Pilot reuses the unfinished connection with your latest choices. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Pilot asks before posting by default, unless the forum says the tool only reads. Expand the server to see which tools ask first. Choose **Remove** there to disconnect, then reconnect if you want different permissions. <Source file="packages/web/src/lib/McpServers.svelte" />
+Back in Settings, look for **Ready** under `discourse`. Beside it you’ll see the access you requested. The forum can grant less. Expand the entry to see which tools you have, then try the question above with a [model that can use tools](/handbook/agent-and-models/). To change permissions, choose **Remove** and reconnect. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
-Discourse turns on [its own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) by default only on new forums. An admin can enable it at `/admin/config/mcp/settings`. By default, only admins may use it. If your forum turns you away, ask an admin to add your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
+Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key includes private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. To continue, open the forum and approve access. Enter the short code if asked, or paste the encrypted answer into Pilot and choose **Finish**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
-Without it, Pilot runs `@discourse/mcp` on Pilot’s machine. With writing on, **the program’s key allows everything your account may do**, even if you left the management box clear. For read-only access, leave writing off. Open the forum from Pilot and approve access. Enter the short code if asked, or paste the forum’s encrypted answer back into Pilot and choose **Finish**. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/web/src/lib/McpDiscourse.svelte" />
+To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If you can’t sign in or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
 </Callout>
 
-<Figure caption="A topic link gives Pilot the forum address. Both boxes start clear." wide>
-  <ForumScreenshot step="connect" alt="The Discourse form in Settings shows the forum address below a sourdough topic link. Writing is unchecked and managing the forum is unavailable." />
+<Figure caption="All three boxes start clear. The first controls access to private messages, drafts and chat on the forum’s own server." wide>
+  <ForumScreenshot step="connect" alt="The forum address appears below a sourdough topic link. Private messages, drafts and chat are off. Writing is off and the management box is disabled." />
 </Figure>
 
 ## Paste a server from a README
 
 In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. A `claude mcp add` or `codex mcp add` line works too. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
-A command runs on Pilot’s machine. Check the publisher and use an exact package version. Check any reference such as `${API_KEY}` too. Pilot fills it in from its own environment, so the server could get a private key. <Source file="packages/server/src/mcp-config.ts" />
+A command runs on Pilot’s machine. Check the publisher and use an exact package version. Check references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" />
 
 Fill in any missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep a server in chats without web access. You choose those settings yourself. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
@@ -55,25 +56,29 @@ If you use passkeys, confirm each addition and sign-in with your passkey. You’
 
 ## Sign in to a web server
 
-A web server runs at the service. Give Pilot its Streamable HTTP address, often ending in `/mcp`. Some services take a fixed key in a header such as `Authorization`. Others let you sign in on their site and give Pilot access without sharing your password. That’s called OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
+A web server runs at the service. Give Pilot its Streamable HTTP address, often ending in `/mcp`. Some take a key in a header such as `Authorization`. Others let you sign in on their site and give Pilot access without sharing your password. That’s called OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
-Use HTTPS, or HTTP on localhost. Follow the sign-in link in the same browser within ten minutes. Check the rights Pilot requests. If the service names a different sign-in host, check it against the service’s own instructions before you confirm. The service gets the access you approve there. Pilot renews access when it can. If the service refuses, sign in again. <Source file="packages/web/src/lib/McpSignIn.svelte" />
+Use HTTPS, or HTTP on localhost. Follow the sign-in link in the same browser within ten minutes. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
-<Figure caption="Discourse shows the account, the rights Pilot requests and where you’ll return. Here the list includes personal messages." wide>
+<Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
   <ForumScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
 </Figure>
 
-If Pilot asks for a **Client ID**, register the redirect address it shows with the service. For Discourse, an admin can do this at `/admin/config/mcp/clients/new`. Discourse needs only the ID. Other services may also need a client secret. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/server/src/app.ts" />
+If Pilot asks for a **Client ID**, register the redirect address it shows. A Discourse admin can do this at `/admin/config/mcp/clients/new` under **Custom → Set up**. Other services may also need a client secret. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="docs/server.md" /> <Source file="packages/server/src/app.ts" />
 
 ## What asks and what runs at once
 
-Leave **Ask before changes** on. By default, Pilot shows you the arguments before each call unless the server says the tool only reads. Check the proposed post and its destination, then choose **Approve** or **Deny**. [YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat) leaves this rule alone, even for a routine or a delegated task. <Source file="packages/core/src/index.ts" />
+**Ask before changes** is on by default. Pilot asks before each call unless the server marks the tool read-only. This holds for routines and delegated tasks, even in [YOLO mode](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-<Figure caption="This forum marks both tools as read-only. Neither needs your approval.">
-  <ForumScreenshot step="ready" alt="The expanded discourse entry says Ready. Ask before changes is on. Search and Read topic are available and neither asks first." />
+Before you approve a post, check the text and the web server’s address on the card. With the forum’s own server, you can follow a link beside a topic, category or post ID to check the destination. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+
+<Figure caption="The access you requested appears beside Ready. Here both tools can run without asking.">
+  <ForumScreenshot step="ready" alt="The expanded discourse entry says Ready and Read only. Ask before changes is on. The forum marks Search and Read topic as read-only." />
 </Figure>
 
-**The server decides which tools count as read-only.** Pilot trusts its `readOnlyHint: true`. It also passes the server’s own instructions to the model. Even a search can send parts of the chat in its arguments. If you turn off **Ask before changes**, a page that misleads the model could also get it to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
+Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
+
+After a chat uses an MCP tool, Pilot asks before [sending a page address to Jina Reader](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) unless you wrote it in the chat. Web searches through your provider or Exa can still send private text without asking. So can read-only MCP tools. <Source file="docs/server.md" />
 
 Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes MCP tools from that chat by default. **Keep in chats without web access** makes an exception for one server. It still gets the arguments. Choose it only for a server you trust to stay off the web. <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -97,7 +102,9 @@ A long call can report progress. Open the activity row to see the latest update.
 
 ## When the service is unavailable
 
-Choose **Open MCP servers** above the message box. **Not reachable** means Pilot keeps trying. The last good tool list can still appear while calls fail. For **Access refused**, check the key and its permissions. For **Could not start**, expand the server to see why. After a fix, choose **Read again**. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+If the chat says your forum needs a new sign-in, choose **Open MCP servers** above the message box. Expand the forum and choose **Sign in**. Pilot keeps your choice about private messages. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+
+**Not reachable** means Pilot keeps trying. You may still see the last tool list. For **Access refused**, check the key and permissions. For **Could not start**, expand the server to see why. After a fix, choose **Read again**. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" />
 
 A reply can go missing after the forum has published a post. Check the topic before asking Pilot to try again. Pilot doesn’t automatically repeat an interrupted write. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="tests/recovery.test.ts" />
 
@@ -179,7 +186,7 @@ The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 wh
 
 An answer can be up to 8 MiB. Pilot passes pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
 
-A call still waiting for approval when you upgrade from 0.4.0 can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you). Pilot now checks the connection settings as well as the address. <Source file="docs/server.md" />
+If the first start after an upgrade finds no saved tool lists, Pilot waits up to five seconds for web servers in your MCP file before resuming replies. A call waiting for approval during an upgrade from 0.4.0 can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) because Pilot checks the connection settings as well as the address. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
 
 If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
@@ -189,16 +196,16 @@ What if a specialist needs the forum too? [Delegation](/handbook/delegation/) fo
 
 <Recap>
 
-- Use Settings to connect a forum or paste a server. Read-only access can include private messages.
+- Pilot leaves private messages, drafts and chat out by default on a forum’s own server. The program’s key always includes them.
 - The server decides which tools only read. Your model provider gets what Pilot reads for you.
 - After an interrupted change, check the service before trying again.
 
 </Recap>
 
 <Quiz questions={[
-  { q: 'You left both forum boxes clear. Could your model provider see a private message?',
-    options: ['Yes, if Pilot reads it to answer you', 'Only if you let Pilot write posts', 'Only after you approve a read in the chat'],
-    answer: 0, why: 'Read-only access can include private messages. The result of a read goes back to the model.' },
+  { q: 'You let Pilot write posts and manage a forum through its own MCP server. You left the private messages box clear. What access does Pilot request for drafts?',
+    options: ['None', 'Read drafts only', 'Read and write drafts'],
+    answer: 0, why: 'The first box covers private messages, drafts and chat. Leaving it clear excludes all three, even when you allow forum management.' },
   { q: 'Pilot offers to run @discourse/mcp. You want it to post replies but never manage members. Your account can do both. What should you do?',
     options: ['Allow writing and leave management off', 'Ask an admin to enable the forum’s own MCP server before granting writing access', 'Enable YOLO in one chat'],
     answer: 1, why: 'The program’s write key allows everything your account can do. The forum’s own server can grant writing separately from management.' },
