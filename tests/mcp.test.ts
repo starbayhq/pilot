@@ -377,6 +377,21 @@ it('resumes a closed response stream without sending the write again', async () 
   expect(server.calls).toHaveLength(1);
 });
 
+it('refreshes the tools of an already connected chat when Settings reads them again', async () => {
+  const annotations = { readOnlyHint: false };
+  const server = await serveMcp({ annotations });
+  cleanup.push(server.close);
+  const mcp = await open([{ name: 'docs', url: server.url }]);
+  await mcp.start();
+  const ask = () => mcp.extensions()[0].tools![0].execute({ topic: 'guide' }, { conversationId: 1 } as never, {} as never);
+  await ask();
+  annotations.readOnlyHint = true;
+  mcp.refresh('docs');
+  await vi.waitFor(() => expect(mcp.list()[0].tools[0].asks).toBe(false));
+  await expect(ask()).resolves.toMatchObject({ isError: false });
+  expect(server.calls).toHaveLength(2);
+});
+
 it('opens a fresh session just once after an expired session refuses a read', async () => {
   const server = await serveMcp();
   try {

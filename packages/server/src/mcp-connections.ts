@@ -453,7 +453,11 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   return {
-    refresh: (server: McpServer) => run(server),
+    refresh(server: McpServer) {
+      // A chat can have its own tools. Read them on its next call without losing the session.
+      for (const c of connections) if (c.server === server && c.client) c.client.toolsExpireAt = 0;
+      return run(server);
+    },
     async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal, progress?: Call['progress']) {
       const call: Call = { name, args, readOnly, progress };
       // Stop can arrive while another call owns the connection, or while all eight slots are busy.
