@@ -121,7 +121,7 @@ Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context
 
 Set `usesHostExtensions: true` on the UI extension to request the shared list of enabled host extension IDs. Pilot fetches it after sign-in and updates `context.hostExtensions` when it arrives. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
 
-For example, Eclipse checks `context.hostExtensions?.includes('eclipse')` before [mounting Notes](../packages/web/src/extensions/eclipse/HeaderActions.svelte), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
+Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.includes('eclipse')` before [mounting Notes](../packages/web/src/extensions/eclipse/HeaderActions.svelte), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
 
 ## Add a component
 
@@ -139,7 +139,7 @@ On small screens, including when a phone keyboard is open, the welcome region sc
 
 To link back to a message in the main transcript, set the chat URL’s fragment to `#message-` followed by the article’s `data-message-id`. The `data-pilot-message-links` attribute on the transcript indicates that Pilot handles loading earlier pages and focusing the linked message.
 
-An extension can also export an asynchronous `search(query, context)`. Return results with a stable `id`, a display `label` and a `run()` action. The quick switcher calls this function when someone types a search term.
+An extension can also export an asynchronous `search(query, context)`. Return results with a stable `id`, a display `label` and a `run()` action. The quick switcher searches nonempty terms that don’t start with `/`.
 
 To give the checklist command a button, create `ChecklistButton.svelte` beside `index.ts`. The toolbar sits inside the message form, so use `type="button"` for a control that edits a draft.
 
@@ -192,7 +192,7 @@ Borders, panels and muted text derive from the palette. Use `--palette-accent` f
 
 Pilot has one configurable agent. Edit the plain Markdown file `agents/chat.md`, or set `[agent] instructions` to another file. Instructions load at startup. Host configuration selects enabled tools and model defaults; chats keep their selected model and thinking level. [Bundled instructions](../agents/chat.md)
 
-Delegation is enabled by default through `pilot.delegate`. An explicit extension list must include it to offer delegation. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit model, thinking level, tools, and workspace; nested delegation is disabled. [Parallel delegation](server.md#parallel-delegation)
+Delegation is enabled by default through `pilot.delegate`. If you set `extensions.enabled`, include it there. The model supplies a self-contained task to `delegate`, which starts a child immediately and returns its ID. Use `wait_delegate` to collect results, `delegation_status` to inspect progress, `continue_delegate` for follow-ups, and `cancel_delegate` to stop an assignment. Children inherit the model, thinking level, web access and workspace. They cannot delegate, schedule routines or ask the owner questions. [Parallel delegation](server.md#parallel-delegation)
 
 Start with the [clock module](../examples/tools/clock.mjs) and [host setup and approvals](server.md#custom-tool-extensions). A UI command can put a request in the draft with `context.setDraft('Use the clock to tell me the UTC time.')`. The host must enable the tool separately. The optional `namespace` describes a module’s tools in Code Mode.
 
