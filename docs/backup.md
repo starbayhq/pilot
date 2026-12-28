@@ -1,5 +1,7 @@
 # Back up and restore a local Pilot store
 
+Before stopping Pilot, copy any unsent text you need on another machine or at a new address. Drafts stay in the browser tab and are absent from the backup.
+
 Stop local background jobs and other programs writing to the data directory. Jobs can outlive Pilot. Stop the host with Ctrl+C or SIGTERM and wait for it to exit (up to 28 seconds). Keep it stopped throughout the backup. SQLite can store committed data in sidecar files.
 
 From the project root, the following backs up the default data directory to a new private directory. Substitute your configured `storage.data_dir` if you changed it.
