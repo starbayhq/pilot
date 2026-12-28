@@ -205,13 +205,16 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
 
   if (mode === 'ls') {
     if (named) throw new Error('Choose a directory.');
+    let omitted = false;
     for (const entry of entries()) {
       if (full()) break;
       const { name } = entry;
       if (name.toLowerCase() === '.git' || posix.join(base, name) === skip || (visibleOnly && name.startsWith('.') && name !== '.gitignore')) continue;
       if (entry.isDirectory() || entry.isFile()) add(shown(name) + (entry.isDirectory() ? '/' : ''));
+      else omitted = true;
     }
-    return finish('This directory is empty.');
+    if (omitted) add('[Symbolic links or special files omitted.]');
+    return finish('No files or directories to show.');
   }
 
   const inverted = glob.startsWith('!');

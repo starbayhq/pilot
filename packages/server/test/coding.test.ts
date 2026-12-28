@@ -100,12 +100,16 @@ it.skipIf(process.platform === 'win32')('keeps reads and searches inside the pro
   const target = join(root, 'outside.txt');
   await writeFile(target, 'outside');
   await symlink(root, join(project, 'link'));
+  await mkdir(join(project, 'packages'));
+  await symlink(root, join(project, 'packages', 'linked'));
   const { results } = await run([
     fauxToolCall('read', { path: 'link/outside.txt' }),
     fauxToolCall('read', { path: '../outside.txt' }),
     fauxToolCall('grep', { pattern: 'outside', path: 'link' }),
-    fauxToolCall('grep', { pattern: 'outside' })
+    fauxToolCall('grep', { pattern: 'outside' }),
+    fauxToolCall('ls', { path: 'packages' })
   ]);
+  expect(results.pop()!.text).toContain('Symbolic links or special files omitted');
   expect(results.map(result => result.failed)).toEqual([true, true, true, false]);
   expect(results.pop()!.text).toContain('No matches.');
   expect(results.every(result => result.text.includes('Use a path inside the coding project'))).toBe(true);
