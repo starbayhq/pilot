@@ -140,6 +140,8 @@
   .corner-glyph.rounded { border-top-left-radius:6px; }
   @media (max-width:760px) {
     .appearance-panel { inset:auto .5rem max(.5rem,env(safe-area-inset-bottom)); width:auto; max-height:calc(100dvh - 1.5rem); }
+  }
+  @media (pointer:coarse), (max-width:760px) {
     .appearance-trigger,.close,.choice { min-width:40px; min-height:40px; }
     .modes .choice { min-height:46px; }
   }
