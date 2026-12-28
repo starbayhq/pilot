@@ -16,7 +16,7 @@ export const FileArtifactEntry = defineEntry<FileArtifact>('pilot.file-artifact'
 const PublishedArtifact = defineDoc<{ entryId?: EntryId }>({
   kind: 'pilot.published-artifact', version: 1, scope: 'task', initial: () => ({}), checkpointWhen: () => true
 });
-const previewLimits = 'No fetch, external resources, storage, cookies, navigation or popups. WebRTC can send data. Never embed or request secrets. Supports eval, WebAssembly, JS forms, dialogs and data: or blob: images, media and workers.';
+const previewLimits = 'No fetch, external resources, storage, cookies, navigation, popups, downloads, clipboard or fullscreen in previews. WebRTC can send data. Never embed or request secrets. Supports eval, WebAssembly, JS forms, dialogs and data: or blob: images, media and workers.';
 
 // A delegation tree is a top-level chat and the specialist conversations its tool calls own.
 async function treeRoot(tx: Tx, id: ConversationId) {
