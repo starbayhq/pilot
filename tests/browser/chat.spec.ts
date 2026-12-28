@@ -792,14 +792,14 @@ test('switches prompt starters, restores edits after reload and sends the draft 
   await message.fill(body);
   await choose('Explain a concept');
   await expect(message).toHaveValue('Help me understand this concept with a concrete example: ' + body);
-  const testPrompt = 'Suggest test cases for the edge conditions in this code: ' + body;
+  const debugPrompt = 'Help me debug this issue. Here is what I expected and what happened: ' + body;
   for (let i = 0; i < 2; i++) {
-    await choose('Find test gaps');
-    await expect(message).toHaveValue(testPrompt);
+    await choose('Debug a problem');
+    await expect(message).toHaveValue(debugPrompt);
   }
   await expect(message).toBeFocused();
 
-  const edited = testPrompt.replace('the edge conditions', 'missing input');
+  const edited = debugPrompt.replace('what I expected', 'the log');
   await message.fill(edited);
   await choose('Review a patch');
   const text = review + edited;
