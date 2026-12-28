@@ -101,7 +101,7 @@ Try a word from the body of a saved conversation whose title leaves it out. Shor
 
 <DeepDive title="How core turns a query into one ranked hit per chat">
 
-Core trims the query and accepts 1 to 256 UTF-16 code units. `searchPhrase()` recognizes straight or curly double quotes. Core leaves out the outer quotes when it looks for a substring in titles, ignoring case. In messages, a phrase keeps the words together in order, including repetitions. Otherwise, core extracts distinct runs of Unicode letters, numbers and marks. A query such as `train connection?` becomes `"train"* OR "connection"*`, so a message can match either prefix. The index uses the Porter stemmer with SQLite’s Unicode tokenizer. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+Core trims the query and accepts 1 to 256 UTF-16 code units. `searchPhrase()` recognizes straight or curly double quotes. Core leaves out the outer quotes when it looks for a substring in titles, ignoring case. In messages, a phrase keeps the words together in order, including repetitions. Otherwise, core extracts distinct runs of Unicode letters, numbers and marks. A query such as `train connection?` becomes `"train"* OR "connection"*`, so a message can match either prefix. The index uses the Porter stemmer with SQLite’s Unicode tokenizer. With `remove_diacritics 2`, a message containing `Tiếng Việt` matches `tieng`. Title matches still require the accents. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 ```ts title="packages/core/src/transcript-search.ts" source
 const phrase = searchPhrase(query);
@@ -118,7 +118,7 @@ if (words.length && chats.size) {
     : `"${word}"*`).join(' OR ');
 ```
 
-Core keeps the best FTS5 rank in each chat, taking the higher row ID on a tie. It orders these winners by rank, then higher chat ID. Only winners need excerpts. An excerpt is at most 240 UTF-16 code units, including ellipses. Literal title matches lead the combined list, which stops at 50 chats. <Source file="packages/core/src/transcript-search.ts" />
+Core keeps the best FTS5 rank in each chat, taking the higher row ID on a tie. It orders these winners by rank, then higher chat ID. Only winners need excerpts. An excerpt fits in 240 UTF-16 code units, including ellipses. `graphemeSlice()` keeps an emoji or a letter with its accents together. Literal title matches lead the combined list, which stops at 50 chats. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 Core reads up to four entries per page because an entry can carry large attachment inputs. It writes all new entries for a chat into the in-memory index in one transaction, then advances its record of how far it read. The search chain serializes these updates and drains at shutdown. On refresh it removes rows for chats that left the view. When a browser cancels a search, the host releases the caller immediately. The queue handles any rollback before a later search runs. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/app.ts" />
 
