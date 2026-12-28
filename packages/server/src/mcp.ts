@@ -371,7 +371,13 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   }
 
   function describe(m: Managed) {
-    return view(m, programs.unconfined, oauth.forumAccess(m.server) ?? discourse.access(m.server));
+    const { server } = m;
+    const result = view(m, programs.unconfined, oauth.forumAccess(server) ?? discourse.access(server));
+    if (result.discourse) {
+      if ('command' in server && server.args?.[2] === '--site') result.connectedForum = redact(server, server.args[3]);
+      if ('url' in server && oauth.connected(server.name) && result.target.endsWith('/mcp')) result.connectedForum = result.target.slice(0, -4);
+    }
+    return result;
   }
   function find(name: string) {
     const m = managed.get(name);

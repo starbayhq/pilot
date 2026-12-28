@@ -344,7 +344,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', discourse: 'read' });
   expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
   server.approved = true;
-  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready' }), 5000);
+  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready', connectedForum: site }), 5000);
   server.legacy = true;
   const lost = await begin(false);
   const other = await begin(true);
@@ -633,6 +633,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
   const second = await (await next.post('/mcp/discourse', { site, write: true, privateMessages: true })).json();
   expect(second.name).toBe('discourse-2');
   expect(next.mcp.list().map(m => m.discourse)).toEqual(['read', 'write']);
+  expect(next.mcp.list().map(m => m.connectedForum)).toEqual([site, undefined]);
   const restarted = new URL(second.url).searchParams;
   expect(restarted.get('scope')).toContain('mcp:content:write');
   expect(restarted.get('scope')).toContain('mcp:private-messages:write');

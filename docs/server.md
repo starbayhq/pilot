@@ -248,7 +248,9 @@ On macOS and older Linux systems, a program can read everything that Pilot can, 
 
 ### Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server. Choosing **Connect** again for the same forum reuses an unfinished connection with the permissions you now choose. A signed-in connection stays as it is.
+Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server. Choosing **Connect** again for the same forum reuses an unfinished connection with the permissions you now choose.
+
+If you’ve already connected that forum, Pilot shows the server name and offers **Add another connection** for a second account. This creates a separate entry such as `discourse-2`. If you authorize the same account with the same client ID, Discourse revokes the earlier tokens as soon as you approve.
 
 If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. Enter a name and an ID, paste the exact callback address Pilot shows into **Redirect URIs**, then choose **Add client**. Enter that same ID in Pilot.
 
@@ -525,7 +527,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
-| GET | `/mcp/servers` | List server targets, status and tools without credentials. For a forum, `discourse` shows the requested access (`read`, `write` or `admin`) and `privateMessages` the choice for the forum’s own server. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
+| GET | `/mcp/servers` | List server targets, status and tools without credentials. For a forum, `discourse` shows the requested access (`read`, `write` or `admin`) and `privateMessages` the choice for the forum’s own server. `connectedForum` gives the forum address once Pilot has saved a grant or program profile. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
 | POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. In passkey mode, adding requires a fresh MCP confirmation, and so does a patch that sets `entry`, `enabled: true`, `offline: true` or `approval: "never"`. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |

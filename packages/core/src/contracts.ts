@@ -210,6 +210,8 @@ export interface McpServerView {
   /** Access requested for a Discourse forum. The forum can grant less. */
   discourse?: 'read' | 'write' | 'admin';
   privateMessages?: boolean;
+  /** Forum address once a grant or a program profile has been saved. */
+  connectedForum?: string;
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];

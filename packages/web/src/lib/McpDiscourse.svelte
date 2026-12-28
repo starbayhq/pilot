@@ -28,6 +28,7 @@
   // svelte-ignore state_referenced_locally
   let site = $state(address);
   let forum = $derived(forumAddress(site));
+  let existing = $derived(forum && servers.find(server => server.connectedForum === forum));
   let write = $state(false);
   let admin = $state(false);
   /**
@@ -109,6 +110,9 @@
         <input bind:value={site} required inputmode="url" aria-describedby="mcp-forum-address" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://forum.example.com">
       </label>
       <p id="mcp-forum-address">{#if forum}Pilot connects to <strong>{forum}</strong>{:else}The address that you open your forum with, or a link to one of its topics.{/if}</p>
+      {#if existing}
+        <p>This forum is already connected as <strong>{existing.name}</strong>.{#if existing.source === 'settings'} To change its permissions, remove it and reconnect.{/if}</p>
+      {/if}
       <label class="option"><input type="checkbox" bind:checked={privateMessages} aria-describedby="mcp-private-hint">Include private messages, drafts and chat</label>
       <p id="mcp-private-hint" class="metadata">Allow Pilot to read these and, if you allow writing below, to write them too. Your model provider sees what Pilot reads, and a web search can contain parts of it.</p>
       <label class="option"><input type="checkbox" bind:checked={write} onchange={event => { if (!event.currentTarget.checked) admin = false; }} aria-describedby="mcp-write-hint">Let Pilot write posts</label>
@@ -118,7 +122,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
         <button type="button" onclick={cancel}>Cancel</button>
-        <button class="primary" disabled={!forum}>{busy ? 'Asking the forum…' : 'Connect'}</button>
+        <button class="primary" disabled={!forum}>{busy ? 'Asking the forum…' : existing ? 'Add another connection' : 'Connect'}</button>
       </div>
     </fieldset>
   </form>
