@@ -459,25 +459,39 @@ function nativeForum() {
     if (method === 'tools/call' && server.challenge) return failure(403, -32001, 'Insufficient scope', {
       'www-authenticate': challenge + ', scope="' + server.challenge + '", error="insufficient_scope"'
     });
-    const version = '2026-07-28';
-    if (headers.get('mcp-protocol-version') !== version || headers.get('mcp-method') !== method ||
+    const version = '2026-07-28', legacy = '2025-11-25';
+    const capabilities = { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } };
+    const serverInfo = { name: 'discourse', version: '2026' };
+    if (method === 'initialize') {
+      if (!params.protocolVersion) return failure(400, -32602, 'Missing protocol version');
+      return Response.json({ jsonrpc: '2.0', id, result: { protocolVersion: legacy, capabilities, serverInfo } });
+    }
+    const dated = headers.get('mcp-protocol-version') !== legacy;
+    if (dated && (headers.get('mcp-protocol-version') !== version || headers.get('mcp-method') !== method ||
       params?._meta?.['io.modelcontextprotocol/protocolVersion'] !== version || !params._meta['io.modelcontextprotocol/clientCapabilities'] ||
-      method === 'tools/call' && headers.get('mcp-name') !== params.name) return failure(400, -32020, 'HTTP headers do not match request body');
+      method === 'tools/call' && headers.get('mcp-name') !== params.name ||
+      method === 'resources/read' && headers.get('mcp-name') !== params.uri)) return failure(400, -32020, 'HTTP headers do not match request body');
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
     if (method === 'tools/call' && server.rate.length) {
       return failure(429, -32000, 'Rate limit exceeded', { 'Retry-After': String(server.rate.shift()) });
     }
     if (method === 'tools/call' && !server.tools.includes(params.name)) return failure(400, -32602, 'Unknown tool');
-    const from = params.cursor ? Number(Buffer.from(params.cursor, 'base64url').toString()) : 0;
-    const result = method === 'server/discover' ? { supportedVersions: [version, '2025-11-25'],
-      capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } } }
+    const from = params?.cursor ? Number(Buffer.from(params.cursor, 'base64url').toString()) : 0;
+    const result = method === 'server/discover' ? { supportedVersions: [version, legacy], capabilities }
+      : method === 'resources/list' ? { resources: [] }
+      : method === 'resources/templates/list' ? { resourceTemplates: ['topic', 'post'].map(kind => ({
+        uriTemplate: `discourse://${kind}/{${kind}_id}`, name: 'discourse.' + kind, title: 'Discourse ' + kind,
+        description: 'A ' + kind + ' visible to the authenticated user.'
+      })) }
+      : method === 'resources/read' ? { contents: [{ uri: params.uri, mimeType: 'application/json', text: '{"id":42}' }] }
       : method === 'tools/list' ? {
         tools: server.tools.slice(from, from + 50).map(name => ({ name, inputSchema: { type: 'object', properties: {} },
           annotations: { readOnlyHint: !name.startsWith('discourse_create_') } })),
         ...from + 50 < server.tools.length && { nextCursor: Buffer.from(String(from + 50)).toString('base64url') }
       } : server.toolError ? { content: [{ type: 'text', text: 'The operation parameters are invalid' }], isError: true }
       : { content: [{ type: 'text', text: 'Topic' }] };
-    return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete', ttlMs: server.ttl, cacheScope: 'private',
-      _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'discourse', version: '2026' } } } });
+    return Response.json({ jsonrpc: '2.0', id, result: dated ? { ...result, resultType: 'complete', ttlMs: server.ttl, cacheScope: 'private',
+      _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo } } : result });
   });
   cleanup.push(async () => { fetch.mockRestore(); });
   return server;
@@ -563,7 +577,17 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
 });
 
-it('pages the forum catalog, honors its lifetime and retries only short rate limits on reads', async () => {
+it('negotiates the older protocol with initialize when a forum is added as a generic web server', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const server = nativeForum();
+  server.valid = 'private-access';
+  const host = await pilot(dir.path);
+  await host.post('/mcp/servers', { name: 'legacy', entry: { url: site + '/mcp', headers: { Authorization: 'Bearer ' + server.valid } } });
+  await vi.waitFor(() => expect(host.mcp.list()[0]?.state).toBe('ready'));
+  expect(server.methods).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
+});
+
+it('pages the forum catalog, reads its templates, honors its lifetime and retries only short rate limits on reads', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
   const server = nativeForum();
   const basics = ['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic'];
@@ -577,6 +601,15 @@ it('pages the forum catalog, honors its lifetime and retries only short rate lim
   expect(server.methods).toEqual(['server/discover', 'tools/list', 'tools/list']);
   const tools = host.mcp.extensions()[0].tools!;
   expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
+  const resources = tools.find(t => t.name === 'mcp__discourse__resources')!;
+  expect(resources.approval).toMatchObject({ onlyOnChange: true });
+  expect(host.mcp.list()[0].tools.at(-1)).toMatchObject({ name: 'resources', asks: false });
+  const read = (uri?: string) => resources.execute(uri ? { uri } : {}, { conversationId: 1 } as never, {} as never);
+  const list = JSON.stringify((await read()).output);
+  for (const kind of ['topic', 'post']) {
+    expect(list).toContain(`discourse://${kind}/{${kind}_id}`);
+    await expect(read('discourse://' + kind + '/42')).resolves.toMatchObject({ isError: false, output: [{ text: '{"id":42}' }] });
+  }
   const call = (name = 'discourse_read_topic') =>
     tools.find(t => t.name === 'mcp__discourse__' + name)!.execute({ topic_id: 42 }, { conversationId: 1 } as never, {} as never);
   const calls = () => server.methods.filter(m => m === 'tools/call').length;
