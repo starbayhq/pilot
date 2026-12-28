@@ -116,7 +116,7 @@ async function run(request) {
   const timeout = setTimeout(() => { expired = true; cancel(); }, request.timeout * 1000);
   try {
     const [code] = await once(child, 'exit');
-    if (expired) console.error(`Development command timed out after ${request.timeout} seconds.`);
+    if (expired) console.error(`Development command timed out after ${request.timeout} second${request.timeout === 1 ? '' : 's'}.`);
     process.exitCode = expired ? 124 : code ?? 1;
   } finally {
     clearTimeout(timeout);

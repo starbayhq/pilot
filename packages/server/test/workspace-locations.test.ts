@@ -281,6 +281,8 @@ localTest('keeps the local project bound after failure and stop, and revokes it 
   const project = join(dataDir, 'projects', 'Example');
   await writeFile(join(project, 'marker'), 'local marker');
   await checkCommands(chat, 'local marker');
+  const timedOut = await run(chat.id, 'bash', { command: 'exec sleep 30', timeout: 1 }, { failed: true });
+  expect(timedOut).toContain('timed out after 1 second.');
 
   const observer = await runtime.create({ project: 'Example' });
   const updates = runtime.watch(observer.id, AbortSignal.timeout(5000));
