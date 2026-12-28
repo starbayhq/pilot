@@ -298,7 +298,7 @@ export function createApp(options: {
     routes.get('/chats/:id', serveStatic({ root: options.webRoot, precompressed: true, path: 'index.html' }));
     routes.use('/*', serveStatic({ root: options.webRoot, precompressed: true, rewriteRequestPath: path => path.slice(basePath.length) }));
   }
-  app.notFound(c => c.json({ error: 'Not found.' }, 404));
+  app.notFound(c => c.json({ error: 'Not found. Open the full URL from Pilot’s startup log, including the path.' }, 404));
   app.onError((error, c) => {
     // Hono wraps a non-Error disconnect reason as the error's cause.
     const { signal } = c.req.raw;

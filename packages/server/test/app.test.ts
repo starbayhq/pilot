@@ -136,6 +136,9 @@ it.each(['', '/ai'])('serves chat deep links and caches assets at base path %j',
   await writeFile(join(webRoot, 'favicon.ico'), '');
   const host = createApp({ dataDir: dir, runtime, origin, token, webRoot, basePath });
   const baseUrl = origin + basePath;
+  const wrongPath = await host.request(origin + (basePath ? '/' : '/ai/'));
+  expect(wrongPath.status).toBe(404);
+  expect(await wrongPath.json()).toEqual({ error: 'Not found. Open the full URL from Pilot’s startup log, including the path.' });
   if (basePath) {
     const redirect = await host.request(baseUrl + '?view=archived');
     expect(redirect.status).toBe(308);
