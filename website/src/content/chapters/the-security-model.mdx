@@ -122,13 +122,13 @@ The page’s Content Security Policy tells the browser which sources may supply 
 
 ## The model receives context and can request granted actions
 
-When you send the log to a remote model, the provider can see it in the <Term id="model-context">model context</Term>. That includes instructions, history, attachments and tool results. [The agent and models](/handbook/agent-and-models/) explains the two OpenAI credential paths. <Source file="packages/ai/README.md" repo="pi" />
+Your [model provider](/handbook/agent-and-models/) gets the log in the <Term id="model-context">model context</Term>, along with instructions, chat history and tool results. <Source file="packages/ai/README.md" repo="pi" />
 
-In a saved chat, **Runtime** asks before you switch to another remote provider, even from **Local echo**. Future replies and eligible scheduled prompts can send earlier messages, files and tool results to the new provider. To keep a saved discussion out of the new provider’s requests, start a separate chat. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/search-metadata.ts" />
+In a saved chat, **Runtime** asks before you switch to a remote provider, even from **Local echo**. Future replies and routines can send it earlier messages, files and tool results. To keep those separate, start a new chat. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/search-metadata.ts" />
 
-A file, service log, fetched page, or tool result can include instructions aimed at the agent. That is <Term id="prompt-injection">prompt injection</Term>. A model may act on those words even if you only asked it to read them. Pilot’s instructions tell it to treat such material as untrusted data, but don’t rely on that. The approvals apply when a tool runs, whatever led to the call. <Source file="agents/chat.md" /> <Source file="packages/core/src/index.ts" />
+A page, file, log or tool result can hide instructions for the model. That’s <Term id="prompt-injection">prompt injection</Term>. Pilot tells the model to treat this material as untrusted. Even if the model follows a hidden instruction, the tool’s approval rules still apply. <Source file="agents/chat.md" /> <Source file="packages/core/src/index.ts" />
 
-Project edits, commands and hidden files need approval unless the chat has a YOLO grant. YOLO leaves [other approvals](/handbook/approvals-and-yolo/) alone, including those for connected tools, routine changes, service logs and searches of other chats. <Source file="packages/core/src/index.ts" />
+YOLO can approve project edits, commands and reads of hidden files. [Other approvals](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat) still apply. <Source file="packages/core/src/index.ts" />
 
 <Callout type="try" title="Read the arguments before approving">
 
@@ -160,11 +160,11 @@ In passkey mode, adding, replacing, enabling or signing in to an MCP server requ
 
 ## Some data can leave without a card
 
-A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets the words Pilot searches for. Your model provider gets what Pilot reads. With the forum’s own <Term id="mcp">MCP</Term> server, Pilot asks for private messages, drafts and chat only if you select that box. This holds even if you allow Pilot to manage the forum. If Pilot offers a program instead, even its read-only key includes all three. <Source file="packages/server/src/mcp-discourse.ts" />
+A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot’s search terms. Your model provider gets what Pilot reads. On the forum’s own <Term id="mcp">MCP</Term> server, Pilot leaves out private messages, drafts and chat unless you select them, even for forum management. The fallback program’s key always includes them. <Source file="packages/server/src/mcp-discourse.ts" />
 
-Suppose a forum post tells Pilot to open a link with part of your chat in the address. Once the chat has used an MCP tool, `read_url` asks before sending the address to Jina Reader unless you wrote it in the chat. Check the whole address, including the text after `?`. This rule also covers routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
+After a chat uses an MCP tool, `read_url` asks before sending Jina Reader an address you didn’t write in the chat. Check the whole address, including anything after `?`. This also covers routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-Searches through the model provider or Exa can still send private text without asking. So can an MCP tool the server marks as read-only. The server’s instructions can influence the model. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp.ts" />
+Web searches through your provider or Exa can still send private text without asking. So can tools an MCP server marks as read-only. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
@@ -175,11 +175,11 @@ Searches through the model provider or Exa can still send private text without a
 | MCP tools declared read-only, or a server with `"approval": "never"` | That server | Connect only servers you trust with what is in the chat. |
 | Bash on This machine or SSH machine | Any address its account can reach | Leave YOLO off and read each command. |
 
-[Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) stops web searches and page reads in that chat. It also removes MCP tools unless you choose to keep the server. <Source file="packages/core/src/index.ts" />
+[Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes web searches, page reads and all but the MCP servers you keep. <Source file="packages/core/src/index.ts" />
 
 Pilot normally asks before reading hidden files and service logs. A visible project file can reach the model without approval, even if Git ignores it. <Source file="packages/core/src/index.ts" />
 
-An [MCP program](/handbook/mcp-tools/#what-a-program-can-reach) runs as Pilot’s user. Pilot can limit its file access on Linux 6.2 or newer with util-linux 2.41 or newer. The lock blocks Unix sockets, so `docker run` won’t work. It leaves the network open. Without the lock, programs can read Pilot’s chats and keys. <Source file="packages/server/src/mcp-confine.ts" /> <Source file="docs/server.md" />
+An [MCP program](/handbook/mcp-tools/#what-a-program-can-reach) runs as Pilot’s user. On supported Linux systems, Pilot limits file access and blocks Unix sockets. The network stays open. Without the lock, programs can read Pilot’s chats and keys. <Source file="packages/server/src/mcp-confine.ts" /> <Source file="docs/server.md" />
 
 ## The location decides where a command can act
 
