@@ -21,6 +21,8 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
     const forum = servers.find(item => item.name === name)!;
     Object.assign(forum, { target: 'npx -y @discourse/mcp@0.4.1 --site ' + forum.target + ' --profile ••••', state: 'starting', message: undefined });
   };
+  // From the first request on: with its drawer closed, a phone asks again only after a minute.
+  await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
   await page.route('**/api/v1/extensions', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: [...await response.json(), 'pilot.mcp'] });
@@ -69,10 +71,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
   return { servers, sent, approve };
 }
 
-const open = async (page: Page) => {
-  await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
-  await page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
-};
+const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
 
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
   const { sent, approve } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',

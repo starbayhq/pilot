@@ -648,8 +648,9 @@ const alive = (pid: number) => {
 
 it('lists paged resources and templates per chat, refreshes them on change and restores the tool without private lists', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-resources-'));
-  const server = parseMcpServer('docs', program(dir.path, 'resources'));
-  const mcp = await loadMcpExtensions(dir.path, [server]);
+  const { data, work } = await folders(dir.path);
+  const server = parseMcpServer('docs', program(work, 'resources'));
+  const mcp = await loadMcpExtensions(data, [server]);
   try {
     await mcp.start();
     const [read, , resources] = mcp.extensions()[0].tools!;
@@ -660,7 +661,7 @@ it('lists paged resources and templates per chat, refreshes them on change and r
     await expect(get('docs://index/0')).resolves.toMatchObject({ isError: true });
     expect(await list()).toContain('docs://page/{id}');
     expect(await list()).toContain('docs://index/0');
-    expect((await readFile(join(dir.path, 'events'), 'utf8')).match(/list/g)).toHaveLength(2);
+    expect((await readFile(join(work, 'events'), 'utf8')).match(/list/g)).toHaveLength(2);
     await expect(get('docs://index/0', 2)).resolves.toMatchObject({ isError: true });
     await read.execute({ action: 'change' }, { conversationId: 1 } as never, {} as never);
     await expect(get('docs://index/0')).resolves.toMatchObject({ isError: true });
@@ -669,24 +670,25 @@ it('lists paged resources and templates per chat, refreshes them on change and r
     for (const uri of ['docs://index/0', 'docs://page/1/more', 'docs://page/1?private', 'docs://sitextest/a/item/1.json', 'docs://page/']) {
       await expect(get(uri)).resolves.toMatchObject({ isError: true });
     }
-    expect(await readFile(join(dir.path, 'events'), 'utf8')).not.toContain('://');
+    expect(await readFile(join(work, 'events'), 'utf8')).not.toContain('://');
     for (const uri of ['docs://index/1', 'file:///a/b%20c', 'docs://site.test/a/item/1.json']) {
       await expect(get(uri)).resolves.toMatchObject({ isError: false });
     }
     expect((await get('docs://page/1')).output)
       .toEqual([{ type: 'text', text: 'Page body' }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }]);
   } finally { await mcp.close(); }
-  expect(await readFile(join(dir.path, 'mcp-tools.json'), 'utf8')).not.toContain('docs://');
-  const restored = await loadMcpExtensions(dir.path, [server]);
+  expect(await readFile(join(data, 'mcp-tools.json'), 'utf8')).not.toContain('docs://');
+  const restored = await loadMcpExtensions(data, [server]);
   try { expect(restored.extensions()[0].tools?.at(-1)?.name).toBe('mcp__docs__resources'); }
   finally { await restored.close(); }
 });
 
 it('reads a listed resource URI without approval and leaves the tool out of offline chats', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-resources-'));
-  const extensions = await discover([parseMcpServer('docs', program(dir.path, 'resources'))]);
+  const { data, work } = await folders(dir.path);
+  const extensions = await discover([parseMcpServer('docs', program(work, 'resources'))]);
   const name = 'mcp__docs__resources', uri = 'docs://index/0';
-  const runtime = await createRuntime({ dataDir: dir.path, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
+  const runtime = await createRuntime({ dataDir: data, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
     mockResponse: ctx => {
       if (!getCurrentTools(ctx.messages).some(t => t.name === name)) return fauxAssistantMessage('Offline.');
       const results = ctx.messages.filter(m => m.role === 'toolResult');
@@ -697,7 +699,7 @@ it('reads a listed resource URI without approval and leaves the tool out of offl
     const { id } = await runtime.create();
     await runtime.submit(id, 'Read.', 'read');
     await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'), 5000);
-    expect(await readFile(join(dir.path, 'events'), 'utf8')).toContain(uri);
+    expect(await readFile(join(work, 'events'), 'utf8')).toContain(uri);
     const offline = await runtime.create({ offline: true });
     await runtime.submit(offline.id, 'Read.', 'offline');
     await vi.waitFor(async () => expect((await runtime.get(offline.id)).messages.at(-1)?.text).toBe('Offline.'));
@@ -706,7 +708,8 @@ it('reads a listed resource URI without approval and leaves the tool out of offl
 
 it('disconnects a server flooding the connection with progress updates', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
-  const [ext] = await discover([parseMcpServer('docs', program(dir.path))]);
+  const { work } = await folders(dir.path);
+  const [ext] = await discover([parseMcpServer('docs', program(work))]);
   const details = vi.fn(async () => {});
   await expect(ext.tools![0].execute({ action: 'flood' }, { details } as never, {} as never)).rejects.toThrow('too many progress');
   expect(details).toHaveBeenCalledOnce();
@@ -714,8 +717,9 @@ it('disconnects a server flooding the connection with progress updates', async (
 
 it('replaces live progress on every device, extending the idle timeout without copying progress into the answer', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
-  const extensions = await discover([parseMcpServer('docs', { ...program(dir.path), timeout: 1.4 })]);
-  const runtime = await createRuntime({ dataDir: dir.path, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
+  const { data, work } = await folders(dir.path);
+  const extensions = await discover([parseMcpServer('docs', { ...program(work), timeout: 1.4 })]);
+  const runtime = await createRuntime({ dataDir: data, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
     mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : fauxAssistantMessage(fauxToolCall('mcp__docs__read', { action: 'progress' }), { stopReason: 'toolUse' }) });
   try {
