@@ -133,8 +133,17 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(notes.getByRole('listitem')).toHaveCount(8);
   await notes.getByRole('button', { name: 'Show all 11 tools' }).click();
   await expect(notes.getByRole('listitem').last()).toContainText('discourse_create_post' + 'asks first');
+  // A change that failed shows what still applies. A row that the owner opened stays open, with the reason in view.
+  const ask = notes.getByLabel('Ask before changes');
+  await row('logbook').locator('summary').click();
+  await page.route('**/mcp/servers/notes', route => route.abort(), { times: 1 });
   page.once('dialog', dialog => dialog.accept());
-  await notes.getByLabel('Ask before changes').uncheck();
+  await ask.click();
+  await expect(notes.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await expect(ask).toBeChecked();
+  await expect(row('logbook')).toHaveAttribute('open');
+  page.once('dialog', dialog => dialog.accept());
+  await ask.uncheck();
   await expect(notes.locator('summary')).toContainText('11 tools · none ask first');
   await notes.getByLabel('Keep in chats without web access').check();
   await notes.getByRole('button', { name: 'Turn off' }).click();

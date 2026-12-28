@@ -31,7 +31,7 @@
   let busy = $state(false);
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
-  let opened = $state('');
+  let opened = $state<Record<string, boolean>>({});
   let address = $state('');
   let allTools = $state<Record<string, true>>({});
   let section: HTMLElement;
@@ -50,7 +50,7 @@
   onMount(() => {
     // The way back from a sign-in opens the server that the owner left for.
     try {
-      opened = sessionStorage.getItem('pilot.mcp-sign-in') ?? '';
+      opened = { [sessionStorage.getItem('pilot.mcp-sign-in') ?? '']: true };
       sessionStorage.removeItem('pilot.mcp-sign-in');
     } catch { /* Storage is optional. */ }
     void load();
@@ -60,7 +60,7 @@
 
   async function show(next: typeof view, name = '', forum = '') {
     view = next;
-    opened = name;
+    opened = { [name]: true };
     address = forum;
     feedback = name ? { role: 'status', text: 'Added ' + name + '. Every chat can use its tools from the next message.' } : undefined;
     if (next === 'list') await load();
@@ -108,7 +108,7 @@
         {const asking = $derived(server.approval === 'never' ? 0 : tools.filter(tool => tool.asks).length)}
         {const forum = $derived(forumSignIn(server))}
         {const own = $derived(server.source === 'settings' && !forum)}
-        <details open={opened === name} class={state}>
+        <details bind:open={opened[name]} class={state}>
           <summary>
             <span class="mark"><Icon name={states[state].icon}/></span>
             <span class="title"><strong>{name}</strong>
@@ -130,14 +130,17 @@
                 <input type="checkbox" checked={server.approval !== 'never'} disabled={busy} aria-describedby={'mcp-ask-' + name}
                   onchange={({ currentTarget: box }) => {
                     if (box.checked || window.confirm('Let Pilot use every tool of ' + name + ' without asking you?')) {
-                      void act(server, path => api(path, 'PATCH', { approval: box.checked ? null : 'never' }), '', !box.checked);
+                      // A change that failed must not look saved.
+                      void act(server, path => api(path, 'PATCH', { approval: box.checked ? null : 'never' }), '', !box.checked)
+                        .then(() => box.checked = server.approval !== 'never');
                     } else box.checked = true;
                   }}>Ask before changes
               </label>
               <p id={'mcp-ask-' + name} class="metadata">Pilot asks you before it uses a tool that can change something. Tools that only read never ask.</p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}
-                  onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)}>Keep in chats without web access
+                  onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)
+                    .then(() => box.checked = !!server.offline)}>Keep in chats without web access
               </label>
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
             {:else if !forum}
