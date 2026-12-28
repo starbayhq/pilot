@@ -75,6 +75,7 @@ const conversationFields = {
   model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline
 };
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
+const assistantName = compileRequest(obj({ assistantName: str() }));
 const conversation = compileRequest(obj({
   ...conversationFields, autoTitle: opt(bool()), requestId: opt(uuid),
   firstMessage: opt(obj({ text: str(), timezone: opt(timezone), allowQuestions: opt(bool()) }))
@@ -179,6 +180,10 @@ export function createApp(options: {
     return c.json(settings);
   });
   api.put('/settings/workspace', async c => c.json(await runtime.setWorkspaceSettings(await body(c, workspacePreferences))));
+  api.put('/settings/assistant-name', async c => {
+    await runtime.setAssistantName((await body(c, assistantName)).assistantName);
+    return c.json(runtime.agent);
+  });
   api.put('/settings/web-access', async c => {
     const { location, project, offline } = await body(c, offlineDefault);
     await runtime.setOfflineDefault(location, project, offline);

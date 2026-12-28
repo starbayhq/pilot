@@ -16,11 +16,17 @@ import { backgroundJobsDefinition, bashBackgroundDefinition, bashDefinition, clo
 type Config = { dataDir: string; enabledExtensions: readonly string[]; developmentWorkspace?: DevelopmentConfig; projectShell?: ProjectShellConfig };
 type OpenLocation = { binding: WorkspaceBinding; tools: Map<string, ToolRegistration>; lifetime: AbortController };
 
-function valid(input: WorkspacePreferences) {
+type Preferences = WorkspacePreferences & { assistantName?: string };
+function validName(name: string) {
+  return typeof name === 'string' && name.trim().length <= 40 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(name);
+}
+
+function valid(input: Preferences) {
   return input && Number.isSafeInteger(input.revision) && input.revision >= 0 && Array.isArray(input.enabled)
     && input.enabled.every(id => workspaceLocations.includes(id)) && new Set(input.enabled).size === input.enabled.length
     && (input.defaultLocation === null ? input.enabled.length === 0 : input.enabled.includes(input.defaultLocation))
     && (input.defaultYolo === undefined || typeof input.defaultYolo === 'boolean')
+    && (input.assistantName === undefined || validName(input.assistantName))
     && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')));
 }
 
@@ -35,8 +41,8 @@ export async function loadWorkspaceLocations(config: Config) {
   const local = { ...localWorkspaceAccount(), host: hostname(), directory };
   const ssh = config.developmentWorkspace;
   const docker = config.projectShell;
-  let prefs: WorkspacePreferences;
-  const persist = (next: WorkspacePreferences) => replacePrivateFile(path, JSON.stringify(next) + '\n');
+  let prefs: Preferences;
+  const persist = (next: Preferences) => replacePrivateFile(path, JSON.stringify(next) + '\n');
   try {
     prefs = JSON.parse(await readFile(path, 'utf8'));
     if (!valid(prefs)) throw new Error('Invalid saved workspace preferences.');
@@ -142,6 +148,13 @@ export async function loadWorkspaceLocations(config: Config) {
     return settings();
   }
   const locations: WorkspaceLocations = {
+    get assistantName() { return prefs.assistantName; },
+    async setAssistantName(name) {
+      if (!validName(name)) throw new RuntimeError(400, 'Use one line of up to 40 characters without control or direction marks.');
+      const next = { ...prefs, assistantName: name.trim() || undefined };
+      await persist(next);
+      prefs = next;
+    },
     settings, save, binding: id => open.get(id)?.binding,
     subscribe(listener) {
       listeners.add(listener);

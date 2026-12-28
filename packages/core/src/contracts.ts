@@ -149,6 +149,7 @@ export interface ModelInfo {
 }
 export interface AgentInfo {
   model: string;
+  assistantName?: string;
   thinkingLevel?: ThinkingLevel;
   routineServiceChecks?: true;
   workspace?: true;
@@ -187,6 +188,7 @@ export interface ConversationSummary {
 export type McpIssue = 'down' | 'denied' | 'failed';
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {
+  assistantName?: string;
   mcpIssues?: { name: string; reason: McpIssue }[];
   /** Waiting for a workspace decision, also when a delegated task asked for it. */
   waiting: ConversationSummary[];

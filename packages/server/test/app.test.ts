@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import { createRuntime, type ConversationSnapshot, type PilotRuntime, type RuntimeOptions, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core';
@@ -13,6 +14,7 @@ import { loadConfig } from '../src/config.ts';
 import { loadExtensionModules } from '../src/extensions.ts';
 import * as pdf from '../src/pdf.ts';
 import { createUploads } from '../src/uploads.ts';
+import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
 
 const origin = 'https://pilot.example';
 const token = 'test-only-login-key';
@@ -57,6 +59,37 @@ beforeEach(async () => {
 afterEach(async () => {
   await runtime.close();
   await rm(dir, { recursive: true, force: true });
+});
+
+it('applies the saved assistant name on the next turn and in side questions', async () => {
+  const prompts: string[] = [];
+  const reopen = async () => restart({ ...await loadWorkspaceLocations({ dataDir: dir, enabledExtensions: [] }),
+    mockResponse: ({ messages }) => { prompts.push(getCurrentSystemPrompt(messages)); return fauxAssistantMessage('OK'); } });
+  await reopen();
+  const path = '/settings/assistant-name';
+  const save = (assistantName: string) => request('PUT', path, { assistantName });
+  expect((await request('PUT', path, { assistantName: 'Ada' }, { Cookie: '' })).status).toBe(401);
+  for (const name of ['a'.repeat(41), 'A\nB', 'x\u0000', 'a\u2028b', '\u202eAda', 'A\u2067B']) expect((await save(name)).status).toBe(400);
+  const { id } = await runtime.create();
+  async function ask() {
+    await runtime.submit(id, 'Who are you?', crypto.randomUUID());
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    return prompts.at(-1);
+  }
+  const original = await ask();
+  expect(original).not.toContain('named you');
+  const name = 'Ada "🌱"';
+  expect(await (await save('  ' + name + '  ')).json()).toMatchObject({ assistantName: name });
+  await reopen();
+  expect(await (await request('GET', '/agent')).json()).toMatchObject({ assistantName: name });
+  expect(await ask()).toContain('The user named you ' + JSON.stringify(name));
+  await save('Luna');
+  expect(await ask()).toContain('"Luna"');
+  expect(prompts.at(-1)).not.toContain('Ada');
+  await runtime.askAside(id, 'And here?', AbortSignal.timeout(5000));
+  expect(prompts.at(-1)).toContain('"Luna"');
+  await save('  ');
+  expect(await ask()).toBe(original);
 });
 
 it('checks OpenCode Go usage only on request and keeps provider failures separate from Pilot sessions', async () => {
