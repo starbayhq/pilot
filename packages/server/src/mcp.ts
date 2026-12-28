@@ -37,7 +37,11 @@ function includeFields({ content, structuredContent: data }: CallToolResult) {
   const repeated = (value: unknown) => value === text || isDeepStrictEqual(value, parsed) || isDeepStrictEqual(value, content);
   if (repeated(data)) return;
   if (record(data)) {
-    const extra = Object.entries(data).filter(([key, value]) => !repeated(value) && !(record(parsed) && isDeepStrictEqual(value, parsed[key])));
+    const extra = Object.entries(data).filter(([key, value]) => {
+      if (record(parsed) && isDeepStrictEqual(value, parsed[key])) return false;
+      // A bare count or flag doesn't say what it measures. Keep its field name.
+      return typeof value === 'number' || typeof value === 'boolean' || value === null || !repeated(value);
+    });
     if (!extra.length) return;
     data = Object.fromEntries(extra);
   }

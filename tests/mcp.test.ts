@@ -412,6 +412,7 @@ it.each([
   ['a JSON mirror', '{ "title": "Hello", "id": 1 }', { id: 1, title: 'Hello' }, undefined],
   ['an extra field', '{"id":1}', { id: 1, next: 2 }, '{"next":2}'],
   ['a summary', 'One result', { items: ['A'] }, '{"items":["A"]}'],
+  ['a count', '0', { failed: 0, pending: 0 }, '{"failed":0,"pending":0}'],
   ['a wrapped array', '[ "A" ]', { entities: ['A'], skipped: ['B'] }, '{"skipped":["B"]}'],
   ['a plain file', 'File body', { content: 'File body' }, undefined],
   ['a picture', picture, { content: [picture] }, undefined],
