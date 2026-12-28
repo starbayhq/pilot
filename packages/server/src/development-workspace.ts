@@ -132,8 +132,18 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
   const localMachine = local ? '' : await readFile('/etc/machine-id', 'utf8').catch(() => '');
   async function inspect(directory: string, signal?: AbortSignal): Promise<string> {
     const result = await invoke({ operation: 'inspect', directory, timeout: 8 }, signal);
+    // What Bash, zsh and fish say without Node, and what an old Node says about the runner.
+    if (!local && result.code && /(?:^|\s)node: not found|: node$|\[eval\d*\]:[^]*SyntaxError:/m.test(result.stderr)) {
+      throw new RuntimeError(503, 'Check that node --version reports Node.js 18 or newer in a noninteractive SSH login.');
+    }
     if (result.code) throw new RuntimeError(503, `Cannot open development directory ${directory}: ${result.stderr.trim()}`);
-    const { identity, machine, uid } = JSON.parse(result.stdout);
+    let probe;
+    try { probe = JSON.parse(result.stdout); }
+    catch (error) {
+      if (local) throw error;
+      throw new RuntimeError(503, 'Unexpected SSH response. Make sure the login shell prints nothing to standard output for noninteractive commands.');
+    }
+    const { identity, machine, uid } = probe;
     if (typeof identity !== 'string' || !identity || (!local && machine === localMachine.trim() && uid === process.getuid?.())) {
       throw new Error('Configure a development account separate from the Pilot service account.');
     }

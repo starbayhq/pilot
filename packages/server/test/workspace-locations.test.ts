@@ -60,6 +60,21 @@ it.skipIf(process.platform === 'win32')('does not connect to a configured SSH ma
   expect((await save(['ssh'], 'ssh')).status).toBe(503);
   expect(existsSync(connectionAttempt)).toBe(true);
   expect(runtime.workspaceSettings).toMatchObject({ enabled: [], defaultLocation: null, revision: 0 });
+
+  // Even a working login can fail before the directory probe returns JSON.
+  vi.stubEnv('PATH', dataDir);
+  try {
+    for (const [reply, hint] of [
+      ['echo "exec: node: not found" >&2; exit 127', /Node.js 18/],
+      ['echo "[eval1]:12\nSyntaxError: Unexpected token ?" >&2; exit 1', /Node.js 18/],
+      ['echo "sh: ts-node: not found" >&2; exit 127', /ts-node/],
+      ['echo Welcome; echo "{}"', /standard output/]
+    ] as const) {
+      await writeFile(join(dataDir, 'ssh'), '#!/bin/sh\n' + reply, { mode: 0o700 });
+      expect((await save(['ssh'], 'ssh')).status).toBe(503);
+      expect(runtime.workspaceSettings!.locations.find(row => row.id === 'ssh')?.error).toMatch(hint);
+    }
+  } finally { vi.unstubAllEnvs(); }
 });
 
 localTest('enables local execution through Settings, revokes outstanding approvals and restores the pinned project after restart', async () => {
