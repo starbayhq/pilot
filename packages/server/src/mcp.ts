@@ -375,8 +375,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const { server } = m;
     const result = view(m, programs.unconfined, oauth.forumAccess(server) ?? discourse.access(server));
     if (result.discourse) {
-      if ('command' in server && server.args?.[2] === '--site') result.connectedForum = redact(server, server.args[3]);
-      if ('url' in server && oauth.connected(server.name) && result.target.endsWith('/mcp')) result.connectedForum = result.target.slice(0, -4);
+      const forum = 'command' in server ? server.args?.[2] === '--site' && server.args[3]
+        : oauth.connected(server.name) && server.url.endsWith('/mcp') && server.url.slice(0, -4);
+      // Not for an address that is partly masked: Change access could not fill it in again.
+      if (forum && redact(server, forum) === forum) result.connectedForum = forum;
     }
     return result;
   }

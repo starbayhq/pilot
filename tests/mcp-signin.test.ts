@@ -405,6 +405,12 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
     await (await pilot(data)).mcp.close();
     expect(await readdir(data)).toContain(basename(moved[5]));
   }
+  // Settings hides a long name in an address like a key. Change access could not fill in such a forum again.
+  await writeFile(join(data, 'mcp.json'), JSON.stringify({ mcpServers: { [other.name]: { command, enabled: false,
+    args: moved.with(3, 'https://the-forum-of-all-our-customers.example') } } }));
+  const long = await pilot(data);
+  expect(long.mcp.list()[0]).not.toHaveProperty('connectedForum');
+  await long.mcp.close();
   await writeFile(join(data, 'mcp.json'), '{"mcpServers":{}}');
   await mkdir(join(cache, 'mcp-home', 'discourse-2-0123456789ab'));
   await (await pilot(data)).mcp.close();
