@@ -33,7 +33,7 @@
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
   let opened = $state<Record<string, boolean>>({});
-  let address = $state('');
+  let retry = $state.raw<McpServerView>();
   let allTools = $state<Record<string, true>>({});
   let section: HTMLElement;
   let timer: ReturnType<typeof setTimeout>;
@@ -59,10 +59,10 @@
     return () => clearTimeout(timer);
   });
 
-  async function show(next: typeof view, name = '', forum = '') {
+  async function show(next: typeof view, name = '', forum?: McpServerView) {
     view = next;
     opened = { [name]: true };
-    address = forum;
+    retry = forum;
     feedback = name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, every chat can use its tools from the next message.' } : undefined;
     if (next === 'list') await load();
     await tick();
@@ -94,7 +94,7 @@
   <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse forum' : 'MCP servers'}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse)}
-    <Form {address} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
+    <Form address={retry?.target ?? ''} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
@@ -114,7 +114,8 @@
             <span class="mark"><Icon name={states[state].icon}/></span>
             <span class="title"><strong>{name}</strong>
               <span>{[forum && state === 'failed' ? 'Sign-in failed' : states[state].label,
-                ...server.discourse ? [access[server.discourse]] : [], ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
+                ...server.discourse ? [access[server.discourse] + (server.privateMessages || server.kind === 'program' ? ', with private messages' : '')] : [],
+                ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
                 (asking || 'none') + (asking === 1 ? ' asks first' : ' ask first')] : [], ...server.source === 'file' ? ['from Pilot’s configuration'] : []].join(' · ')}</span>
             </span>
             <span class="caret"><Icon name="chevron"/></span>
@@ -166,7 +167,7 @@
             <div class="actions">
               {#if forum}
                 <!-- The link and the code of a sign-in are shown once. A new start gives new ones. -->
-                <button type="button" disabled={busy} onclick={async () => { await act(server, path => api(path, 'DELETE')); void show('discourse', '', server.target); }}>Start again</button>
+                <button type="button" disabled={busy} onclick={async () => { await act(server, path => api(path, 'DELETE')); void show('discourse', '', server); }}>Start again</button>
               {:else}
                 <button type="button" disabled={busy || state === 'off'} onclick={() => act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + name + ' again.')}>Read again</button>
               {/if}

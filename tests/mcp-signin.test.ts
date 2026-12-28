@@ -433,9 +433,10 @@ it('shows an expired forum sign-in until dismissed and stops waiting on removal'
 }, 10_000);
 
 // The forum is mounted below /community. Both well-known documents live there, too.
-const reads = ['mcp:profile:read', 'mcp:content:read', 'mcp:drafts:read', 'mcp:private-messages:read', 'mcp:groups:read',
-  'chat:read', 'discourse-calendar:read', 'discourse-doc-categories:read_index'];
-const writes = ['mcp:content:write', 'mcp:drafts:write', 'mcp:private-messages:write', 'chat:write',
+const privateReads = ['mcp:drafts:read', 'mcp:private-messages:read', 'chat:read'];
+const privateWrites = ['mcp:drafts:write', 'mcp:private-messages:write', 'chat:write'];
+const reads = ['mcp:profile:read', 'mcp:content:read', 'mcp:groups:read', 'discourse-calendar:read', 'discourse-doc-categories:read_index'];
+const writes = ['mcp:content:write',
   'discourse-reactions:write', 'discourse-solved:write', 'discourse-topic-voting:write'];
 const admin = ['mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp:repository:read', 'discourse-doc-categories:write_index',
   ...['categories', 'data-explorer', 'moderation', 'site-settings', 'tag-groups', 'themes', 'users', 'webhooks']
@@ -444,7 +445,7 @@ const admin = ['mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp
 function nativeForum() {
   const resource = site + '/mcp', oauth = site + '/oauth2/mcp/';
   const metadata = site + '/.well-known/oauth-protected-resource/mcp';
-  const scopes = [...reads, ...writes, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
+  const scopes = [...reads, ...writes, ...privateReads, ...privateWrites, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
   const server = {
     scopes, resource, issuer: site, register: true, busy: false, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', holdGrant: undefined as Promise<void> | undefined,
@@ -549,13 +550,16 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
   const server = nativeForum();
   const host = await pilot(dir.path);
-  const start = async (write: boolean, manage = false) => {
-    const response = await host.post('/mcp/discourse', { site: 'forum.example/community/t/title/42', write, admin: manage });
+  expect((await host.post('/mcp/discourse', { site, write: false, privateMessages: 'yes' })).status).toBe(400);
+  const start = async (write: boolean, manage = false, privateMessages = false) => {
+    const response = await host.post('/mcp/discourse', { site: 'forum.example/community/t/title/42', write, admin: manage, privateMessages });
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data).toEqual({ name: expect.any(String), redirect: true, url: expect.stringContaining(site + '/oauth2/mcp/authorize?') });
     const params = new URL(data.url).searchParams;
-    const allowed = [...reads, ...write ? writes : [], ...manage ? admin : []].filter(s => server.scopes.includes(s));
+    const allowed = [...reads, ...write ? writes : [], ...manage ? admin : [], ...privateMessages ? privateReads : [],
+      ...write && privateMessages ? privateWrites : []].filter(s => server.scopes.includes(s));
+    expect(host.mcp.list()[0].privateMessages).toBe(privateMessages);
     expect(params.get('scope')!.split(' ').sort()).toEqual(allowed.sort());
     expect(server.registrations.at(-1)!.scope).toBe(params.get('scope'));
     expect(Object.fromEntries(params)).toMatchObject({ redirect_uri: host.root + '/mcp/callback', resource: site + '/mcp',
@@ -571,11 +575,13 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await host.callback(write.params.get('state')!, cookie(write.response), 'error=access_denied' + auth);
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('declined') });
   server.scopes = server.scopes.filter(s => s !== 'chat:write');
-  const full = await start(true, true);
+  const full = await start(true, true, true);
   expect(full.name).toBe('discourse');
   await host.callback(full.params.get('state')!, cookie(full.response), 'code=abc&iss=https://other.example');
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('failed') });
+  const personal = await start(false, false, true);
   const read = await start(false);
+  expect((await host.callback(personal.params.get('state')!, cookie(personal.response), 'code=old' + auth)).status).toBe(400);
   expect(host.mcp.list()).toHaveLength(1);
   expect(server.grants).toHaveLength(0);
   await host.mcp.close();
@@ -586,13 +592,15 @@ it('limits native forum permissions across registration, refusal, restart, renew
   expect(result.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
   expect(hash('sha256', server.grants[0].get('code_verifier')!, 'base64url')).toBe(read.params.get('code_challenge'));
   await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
-  expect(next.mcp.list()[0].message).toContain('2 of 8 requested permissions');
+  expect(next.mcp.list()[0].message).toContain('2 of 5 requested permissions');
   // Once the first connection is signed in, Connect deliberately makes another.
-  const second = await (await next.post('/mcp/discourse', { site, write: true })).json();
+  const second = await (await next.post('/mcp/discourse', { site, write: true, privateMessages: true })).json();
   expect(second.name).toBe('discourse-2');
   expect(next.mcp.list().map(m => m.discourse)).toEqual(['read', 'write']);
   const restarted = new URL(second.url).searchParams;
   expect(restarted.get('scope')).toContain('mcp:content:write');
+  expect(restarted.get('scope')).toContain('mcp:private-messages:write');
+  expect(new URL((await (await signIn(second.name)).json()).url).searchParams.get('scope')).toBe(restarted.get('scope'));
   expect(restarted.get('scope')).not.toContain('chat:write');
   const call = (conversationId: number) => next.mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
   server.valid = '';
@@ -609,10 +617,10 @@ it('limits native forum permissions across registration, refusal, restart, renew
   server.denied = true;
   await expect(call(1)).rejects.toThrow(/permission/i);
   server.denied = false;
-  server.challenge = 'mcp:moderation:write';
+  server.challenge = 'mcp:moderation:write mcp:private-messages:read';
   await expect(call(1)).rejects.toThrow(/permission.*connect/i);
   expect(new URL((await (await signIn(read.name)).json()).url).searchParams.get('scope')).toBe(read.params.get('scope'));
-  expect(server.registrations).toHaveLength(5);
+  expect(server.registrations).toHaveLength(7);
   expect((await next.remove(read.name)).status).toBe(200);
   expect(server.revoked.sort()).toEqual(['private-access-3', 'private-refresh-3']);
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);

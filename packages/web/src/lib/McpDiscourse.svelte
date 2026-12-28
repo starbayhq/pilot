@@ -12,8 +12,9 @@
   import McpSignIn from './McpSignIn.svelte';
   import MessageActions from './MessageActions.svelte';
 
-  let { address, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { address, privateMessages = false, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
     address: string;
+    privateMessages?: boolean;
     servers: McpServerView[];
     unconfined?: boolean;
     passkeyMode: boolean;
@@ -64,7 +65,7 @@
   const drop = () => signIn && api('mcp/servers/' + signIn.name, 'DELETE').catch(() => {});
   async function connect() {
     await drop();
-    signIn = await send('mcp/discourse', { site: forum, write, ...write && admin && { admin } }) ?? signIn;
+    signIn = await send('mcp/discourse', { site: forum, write, privateMessages, ...write && admin && { admin } }) ?? signIn;
     payload = '';
   }
 </script>
@@ -73,7 +74,7 @@
   <McpSignIn name={signIn.name} {passkeyMode} initial={signIn}/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
 {:else if signIn?.url && pending?.state === 'signin' && !error}
-  <p>Pilot will run <code>@discourse/mcp</code> on its machine.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
+  <p>Pilot will run <code>@discourse/mcp</code> on its machine. Its key always includes private messages, drafts and chat.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
   <form onsubmit={event => { event.preventDefault(); void send('mcp/discourse/' + signIn!.name, { payload: payload.trim() }); }}>
@@ -103,14 +104,16 @@
 {:else}
   <form onsubmit={event => { event.preventDefault(); void connect(); }}>
     <fieldset disabled={busy}>
-      <p>You sign in on the forum. Pilot asks to read what your account can see, including posts, drafts, private messages, chat, profiles, groups, calendars and documentation indexes.</p>
+      <p>You sign in on the forum. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes.</p>
       <p>Searches through your model provider or Exa and read-only MCP tools can send private text without asking.</p>
       <label>Forum address
         <input bind:value={site} required inputmode="url" aria-describedby="mcp-forum-address" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://forum.example.com">
       </label>
       <p id="mcp-forum-address">{#if forum}Pilot connects to <strong>{forum}</strong>{:else}The address that you open your forum with, or a link to one of its topics.{/if}</p>
+      <label class="option"><input type="checkbox" bind:checked={privateMessages} aria-describedby="mcp-private-hint">Include private messages, drafts and chat</label>
+      <p id="mcp-private-hint" class="metadata">Allow Pilot to read these and, if you allow writing below, to write them too.</p>
       <label class="option"><input type="checkbox" bind:checked={write} onchange={event => { if (!event.currentTarget.checked) admin = false; }} aria-describedby="mcp-write-hint">Let Pilot write posts</label>
-      <p id="mcp-write-hint" class="metadata">Also write posts, drafts, private messages and chat, react, vote and mark solutions. On a forum without an MCP server of its own, this allows everything that your account may do. By default Pilot asks before each change.</p>
+      <p id="mcp-write-hint" class="metadata">Also write posts, react, vote and mark solutions. On a forum without an MCP server of its own, this allows everything that your account may do. By default Pilot asks before each change.</p>
       <label class="option"><input type="checkbox" bind:checked={admin} disabled={!write} aria-describedby="mcp-admin-hint">Let Pilot manage the forum</label>
       <p id="mcp-admin-hint" class="metadata">Also edit your profile, moderate, manage members, groups, categories, tags, documentation indexes, themes, webhooks and site settings, use Data Explorer and read reports and source code. Requires writing and the forum’s own MCP server.</p>
       {#if error}<p class="error" role="alert">{error}</p>{/if}

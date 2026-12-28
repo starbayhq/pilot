@@ -46,13 +46,13 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
       const discourse = body.admin ? 'admin' : body.write ? 'write' : 'read';
       if (body.site.includes('new') || body.site.includes('manual')) {
-        servers.push({ name, discourse, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
+        servers.push({ name, discourse, privateMessages: body.privateMessages, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
         if (body.site.includes('manual')) return route.fulfill({ json: { name, clientRequired: true,
           redirectUrl: new URL(request.url()).origin + '/api/v1/mcp/callback',
           hint: 'Ask a forum admin to create a client at ' + body.site + '/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.' } });
         return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1&scope=mcp:users:write', redirect: true } });
       }
-      servers.push({ name, discourse, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
+      servers.push({ name, discourse, privateMessages: body.privateMessages, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
       const hint = 'An admin can turn on the forum’s own MCP server at ' + body.site + '/admin/config/mcp/settings.';
       return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint }
         : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X', hint } });
@@ -209,9 +209,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByRole('link', { name: 'Open forum.example.com' })).toHaveAttribute('href', /^https:\/\/forum\.example\.com\//);
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://forum.example.com/admin/config/mcp/settings');
-  expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true });
+  expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true, privateMessages: false });
   approve('discourse');
-  await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts · 11 tools');
+  await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready,');
 });
 
@@ -225,6 +225,9 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   const calls = (count: number) => sent.slice(-count).map(({ method, path }) => method + ' ' + path);
   await open(page);
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  const privateMessages = settings.getByLabel('Include private messages, drafts and chat');
+  await expect(privateMessages).not.toBeChecked();
+  await privateMessages.check();
   await address.fill('forum.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   await expect(link).toBeVisible();
@@ -236,6 +239,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await again.click();
   await expect(link).toBeVisible();
   expect(calls(2)).toEqual(['DELETE servers/discourse', 'POST discourse']);
+
+  expect(sent.at(-1)!.body).toMatchObject({ privateMessages: true });
 
   // The link and the code are gone after a reload. The list offers a new start with the same address.
   await page.reload();
@@ -253,13 +258,15 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await forum.getByRole('button', { name: 'Read again' }).click();
   await again.click();
   await expect(address).toHaveValue('https://forum.example.com');
+  await expect(privateMessages).toBeChecked();
+  await privateMessages.uncheck();
   expect(calls(1)).toEqual(['DELETE servers/discourse']);
 
   // An older forum shows an answer to paste. A wrong one ends the attempt, and the next one connects.
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   const answer = settings.getByLabel('Answer from the forum');
-  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toContainText('on its machine. On this system it can read everything that Pilot can');
+  await expect(settings.getByText(/Pilot will run @discourse\/mcp/)).toContainText('Its key always includes private messages, drafts and chat. On this system it can read everything that Pilot can');
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://old.example.com/admin/config/mcp/settings');
   const finish = settings.getByRole('button', { name: 'Finish' });
   await expect(finish).toBeDisabled();
@@ -269,7 +276,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await again.click();
   await answer.fill(' encrypted ');
   await finish.click();
-  await expect(forum.locator('summary')).toContainText('Ready · Read only · 11 tools');
+  await expect(forum.locator('summary')).toContainText('Ready · Read only, with private messages · 11 tools');
   expect(sent.at(-1)).toEqual({ method: 'POST', path: 'discourse/discourse', body: { payload: 'encrypted' } });
 
   // The forum did not confirm that it revoked the key. Pilot has removed the server and says where to finish.
@@ -281,9 +288,11 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
   await address.fill('new.example.com');
-  await expect(settings.getByText(/Pilot asks to read/)).toContainText('drafts, private messages, chat');
+  await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
+  await expect(privateMessages).not.toBeChecked();
+  await privateMessages.check();
   await expect(settings).toContainText('Searches through your model provider or Exa and read-only MCP tools can send private text without asking.');
-  await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/private messages and chat, react, vote and mark solutions/);
+  await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/write posts, react, vote and mark solutions/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toHaveAccessibleDescription(/moderate.*webhooks and site settings.*Data Explorer/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();
   await settings.getByLabel('Let Pilot write posts').check();
@@ -294,7 +303,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth2/mcp/authorize?state=1&scope=mcp:users:write');
   await expect(settings.getByText('Pilot asks for these rights: mcp:users:write')).toBeVisible();
   await expect(leave).not.toHaveAttribute('target');
-  expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, admin: true });
+  expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, privateMessages: true, admin: true });
   await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
   Object.assign(servers[0], { message: 'Sign-in was declined. Start again to grant access.' });
   await leave.click();
@@ -303,7 +312,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   Object.assign(servers[0], { state: 'ready', message: undefined, tools: discourseTools });
   await forum.getByRole('button', { name: 'Read again' }).click();
-  await expect(forum.locator('summary')).toContainText('Ready · Manage the forum · 11 tools');
+  await expect(forum.locator('summary')).toContainText('Ready · Manage the forum, with private messages · 11 tools');
   page.once('dialog', dialog => dialog.accept());
   await forum.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');

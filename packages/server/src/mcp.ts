@@ -197,7 +197,7 @@ function view({ server, entry, state, message, catalog }: Managed, unconfined: b
   const safe = (value: unknown) => typeof value === 'string' ? redact(server, value) : undefined;
   return {
     name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
-    target: redact(server, target), state, message, discourse, approval: server.approval, offline: server.offline,
+    target: redact(server, target), state, message, discourse, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
     ...(secrets.length && { secrets }), ...(program && unconfined && { unconfined }),
     tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
       name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
@@ -325,7 +325,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (installed.some(ext => ext.name === name)) throw new Error(`Extension ${name} is already installed.`);
     const identity = 'url' in server ? [server.url, Object.entries(server.headers ?? {}).sort()]
       : [server.command, server.args, server.cwd, Object.entries(server.env ?? {}).sort()];
-    if (server.discourse) identity.push(server.discourse);
+    if (server.discourse) identity.push(server.discourse, String(!!server.privateMessages));
     const id = createHash('sha256').update(JSON.stringify([...identity, server.protocol ?? 'auto'])).digest('base64url');
     const state = entry?.enabled === false ? 'off' : 'starting';
     return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };

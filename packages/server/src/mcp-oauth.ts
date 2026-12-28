@@ -245,7 +245,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       return { clientRequired: true, redirectUrl, hint };
     };
     if (!settings.clientId && (!clientInformation || level) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
-    const scope = level ? discourseScope(level, discovery)
+    const scope = level ? discourseScope(level, discovery, server.privateMessages)
       : challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
       : active?.settings.scope; // Without a challenge, Pi would ask for every scope the server knows.
     const authorization = await startMcpSignIn({

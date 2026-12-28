@@ -5,6 +5,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   name: string;
   exposure?: 'direct';
   discourse?: 'read' | 'write' | 'admin';
+  privateMessages?: boolean;
   approval?: 'never';
   offline?: true;
   redactions?: string[];
@@ -13,7 +14,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
 const common = ['type', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline'];
-const http = new Set([...common, 'url', 'headers', 'discourse']);
+const http = new Set([...common, 'url', 'headers', 'discourse', 'privateMessages']);
 const stdio = new Set([...common, 'command', 'args', 'env', 'cwd']);
 const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
@@ -98,6 +99,10 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
         throw invalid('Use a Discourse /mcp address and choose read, write or admin.');
       }
       server.discourse = entry.discourse;
+    }
+    if (entry.privateMessages !== undefined) {
+      if (!server.discourse || typeof entry.privateMessages !== 'boolean') throw invalid('Use privateMessages only with discourse and set it to true or false.');
+      server.privateMessages = entry.privateMessages;
     }
   } else {
     const { command, cwd } = validated.config;

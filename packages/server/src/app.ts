@@ -183,7 +183,7 @@ export function createApp(options: {
       if (patch.entry || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
-    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()) }));
+    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()), privateMessages: opt(bool()) }));
     const answer = compileRequest(obj({ payload: boundedText(1, 4096) }));
     function signIn(c: Context, result: Awaited<ReturnType<McpServers['signIn']>>, name?: string) {
       if ('error' in result) return c.json(result, 400);
@@ -192,9 +192,9 @@ export function createApp(options: {
       return c.json({ url: result.url, ...name && { name, redirect: true } });
     }
     api.post('/mcp/discourse', async c => {
-      const { site, write, admin } = await body(c, forum);
+      const { site, write, admin, privateMessages } = await body(c, forum);
       confirm?.(c, 'mcp');
-      const result = await mcp.discourse.start(site, write, admin);
+      const result = await mcp.discourse.start(site, write, admin, privateMessages);
       if (!('discovery' in result)) return c.json(result);
       const started = await mcp.signIn(result.name, callbackUrl, {}, result.discovery).catch(async error => {
         await result.discard();

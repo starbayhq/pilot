@@ -254,6 +254,10 @@ it('rejects any other approval setting for an MCP server', async () => {
   await expect(loadConfig(path)).rejects.toThrow(/mcp\.docs.*set it to "never"/);
   await writeFile(join(root.path, 'mcp.json'), JSON.stringify({ mcpServers: { docs: { url: 'https://docs.example.com/mcp', offline: 'yes' } } }));
   await expect(loadConfig(path)).rejects.toThrow(/mcp\.docs.*Set offline to true/);
+  for (const privateMessages of [null, 'yes', 1]) {
+    expect(() => parseMcpServer('docs', { url: 'https://docs.example.com/mcp', discourse: 'read', privateMessages })).toThrow(/privateMessages/);
+  }
+  expect(() => parseMcpServer('docs', { url: 'https://docs.example.com/mcp', privateMessages: true })).toThrow(/privateMessages/);
 });
 
 it('discovers a large catalog once per chat, honors explicit direct exposure and keeps a chosen server without web access', async () => {

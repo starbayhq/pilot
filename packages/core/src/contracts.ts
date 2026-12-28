@@ -209,6 +209,7 @@ export interface McpServerView {
   state: McpState;
   /** Access requested for a Discourse forum. The forum can grant less. */
   discourse?: 'read' | 'write' | 'admin';
+  privateMessages?: boolean;
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
