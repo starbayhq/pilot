@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { configure, defineExtension, defineTool, Harness, type ConversationId } from '@earendil-works/pi-durable';
+import { configure, defineExtension, defineTool, Harness, hook, ToolTask, type ConversationId } from '@earendil-works/pi-durable';
 import type { Message, ToolCall } from '@earendil-works/pi-ai';
 import { obj } from '@earendil-works/pi-schema';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -95,6 +95,35 @@ it('drops a chat whose queued message followed the question, and lists it again 
   await runtime.configure(id, { archived: false });
   expect((await runtime.get(id)).pendingQuestionId).toBe(pendingQuestionId);
   expect(await asking()).toEqual([id]);
+});
+
+it('refuses questions until the last follow-up without changing the tools, and refuses a follow-up once the tool has asked', async () => {
+  const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+  const offered: boolean[] = [];
+  let late: unknown;
+  const extension = defineExtension({ name: 'test.ask', hooks: [hook(ToolTask, {
+    async afterTool(call, result) {
+      if (call.name === 'ask_user' && !result.isError) {
+        const steerId = (await runtime.get(id)).steering!.inputId;
+        late = await runtime.submit(id, 'Too late', 'late', { steerId, followUp: true }).catch(error => error);
+      }
+    }
+  })] });
+  const runtime = await open({ extensions: [extension], mockResponse: async ({ messages }) => {
+    offered.push(getCurrentTools(messages).some(t => t.name === 'ask_user'));
+    started.resolve();
+    await release.promise;
+    return offered.length === 2 ? fauxAssistantMessage('First answer') : calls(ask());
+  } });
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Report', 'one', web);
+  await started.promise;
+  try { await runtime.submit(id, 'Export', 'two', { ...web, steerId, followUp: true }); }
+  finally { release.resolve(); }
+  const state = await settled(runtime, id);
+  expect(offered).toEqual([true, true, true]);
+  expect(state.messages.filter(m => m.questions)).toEqual([expect.objectContaining({ id: state.pendingQuestionId })]);
+  expect(late).toMatchObject({ status: 409, code: 'submission_conflict' });
 });
 
 it('lists the question of an archived chat again when a Telegram message restores the chat', async () => {

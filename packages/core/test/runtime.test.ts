@@ -489,7 +489,7 @@ it('keeps summarized corrections in order through Resume but clears them for a n
   expect(requests[6].map(inputText).join('\n')).not.toContain('Earlier user messages');
 });
 
-it.each(['a hook', 'a hook after files', 'a late steer'])('keeps the active request through compaction before %s goes on', async cause => {
+it.each(['a hook', 'a hook after files', 'a late steer', 'a follow-up'])('keeps the active request through compaction before %s goes on', async cause => {
   const files = cause.endsWith('files');
   let runtime = await open();
   const { id } = await runtime.create();
@@ -499,17 +499,17 @@ it.each(['a hook', 'a hook after files', 'a late steer'])('keeps the active requ
   const requests: string[][] = [];
   const extension = defineExtension({ name: 'test.yield', hooks: [hook(GenerationTask, {
     onYield() {
-      if (requests.length === 1 && cause !== 'a late steer') return { kind: 'continue', continue: 'Finish the report.' };
+      if (requests.length === 1 && cause.startsWith('a hook')) return { kind: 'continue', continue: 'Finish the report.' };
     }
   })] });
   runtime = await open({ dataDir: roots[0], extensions: [extension], mockResponse: async ({ messages }) => {
-    const steer = async (text: string) => runtime.submit(id, text, text, { steerId: (await first).id });
+    const steer = async (text: string) => runtime.submit(id, text, text, { steerId: (await first).id, followUp: cause === 'a follow-up' ? true : undefined });
     if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) {
       if (requests.length === 1 && cause === 'a hook') await steer('Add a chart.');
       return fauxAssistantMessage('Draft saved.');
     }
     requests.push(messages.filter(m => m.role === 'user').map(inputText));
-    if (requests.length === 1 && cause === 'a late steer') await steer('Finish the report.');
+    if (requests.length === 1 && !cause.startsWith('a hook')) await steer('Finish the report.');
     return fauxAssistantMessage('Done.');
   } });
   const instruction = 'Do not edit any files. Report as JSON.';
@@ -519,7 +519,8 @@ it.each(['a hook', 'a hook after files', 'a late steer'])('keeps the active requ
   await settled(runtime, id);
   // What the user sends during the summary is part of the next request.
   expect(requests[1]).toEqual([expect.stringContaining('Draft saved.'), 'Finish the report.', ...cause === 'a hook' ? ['Add a chart.'] : []]);
-  expect(requests[1][0]).toContain(instruction);
+  if (cause === 'a follow-up') expect(requests[1][0]).not.toContain(instruction);
+  else expect(requests[1][0]).toContain(instruction);
   if (files) {
     expect(requests[1][0]).toContain('"export.csv"');
     expect(requests[1][0]).not.toContain('private file contents');
@@ -1511,7 +1512,10 @@ it('keeps extension steers marked for replay across a timeout', async () => {
 });
 
 it('applies an expired deadline when a Pi write places a retained follow-up', async () => {
-  const { runtime, id, clock, chat } = await retainInputs('followUp', ['Later']);
+  const { runtime, id, clock, chat, harness } = await retainInputs('followUp', ['Later']);
+  const queued = (await harness.inspect(BACKGROUND_CONTEXT)).submissions.find(item => item.status === 'queued')!;
+  expect((await runtime.get(id)).steering?.queued).toEqual([]);
+  await expect(runtime.removeSteer(id, String(queued.id))).rejects.toMatchObject({ status: 409 });
   await runtime.stop(id);
   await clock.advance(60_000);
   await chat.submit({ type: 'write', entry: { kind: 'test.write', model: [] } }, BACKGROUND_CONTEXT);
@@ -1801,6 +1805,52 @@ it('delivers queued steers once, in order, after the current tool round and acro
   await expect(steer('too late', 'c')).rejects.toMatchObject({ status: 409, code: 'submission_conflict' });
 });
 
+it('places follow-ups one per answer with a fresh deadline each, even with steering and a restart', async () => {
+  const { extension, agent, workspaceApproval } = workspaceTool();
+  const clock = manualClock(), reply = Promise.withResolvers<void>(), explain = Promise.withResolvers<void>();
+  const config = { extensions: [extension], agent, workspaceApproval, clock, runTimeoutMs: 60_000 };
+  const mockResponse: RuntimeOptions['mockResponse'] = async ({ messages }) => {
+    const last = inputText(messages.findLast(m => m.role === 'user'));
+    if (last === 'Check') return fauxAssistantMessage(fauxToolCall('bash', { command: 'check' }), { stopReason: 'toolUse' });
+    if (last === 'Briefly') await reply.promise;
+    if (last === 'Explain') await explain.promise;
+    if (last === 'Translate') return fauxAssistantMessage(fauxToolCall('bash', { command: 'slow' }), { stopReason: 'toolUse' });
+    return fauxAssistantMessage('Done: ' + last);
+  };
+  let runtime = await open({ ...config, mockResponse });
+  const { id } = await runtime.create();
+  const { id: steerId } = await runtime.submit(id, 'Check', 'one');
+  const request = await approval(runtime, id);
+  const next = () => runtime.submit(id, 'Explain', 'two', { steerId, followUp: true });
+  const second = await next();
+  await runtime.submit(id, 'Briefly', 'steer', { steerId });
+  const third = await runtime.submit(id, 'Translate', 'three', { steerId, followUp: true });
+  await runtime.close();
+  await clock.advance(120_000);
+  runtime = await open({ ...config, dataDir: roots[0], mockResponse });
+  expect(await next()).toEqual(second);
+  await runtime.approveWorkspace(id, request.taskId, true, request.park);
+  await until(runtime, id, 'placed steer', s => s.messages.find(m => m.text === 'Briefly'));
+  await clock.advance(59_999);
+  reply.resolve();
+  const secondRun = await until(runtime, id, 'second run', s => s.steering?.inputId === second.id ? s : undefined);
+  expect(secondRun.steering?.queued).toEqual([{ id: third.id, text: 'Translate', followUp: true }]);
+  expect((await runtime.activity()).unread[0].replies).toContain(secondRun.messages.at(-2)!.id);
+  await expect(runtime.removeSteer(id, second.id)).rejects.toMatchObject({ status: 409 });
+  await clock.advance(59_999);
+  explain.resolve();
+  await decide(runtime, id, true);
+  await running(runtime, id);
+  await clock.advance(59_999);
+  const final = await runtime.get(id);
+  expect(final.steering?.inputId).toBe(third.id);
+  expect(final.messages.filter(m => m.role === 'user' || m.text.startsWith('Done: ')).map(m => m.text))
+    .toEqual(['Check', 'Briefly', 'Done: Briefly', 'Explain', 'Done: Explain', 'Translate']);
+  expect(await next()).toEqual(second);
+  await clock.advance(1);
+  expect(await settled(runtime, id)).toMatchObject({ error: 'time limit reached' });
+});
+
 it('ends a run whose tool never returns at its deadline, on Stop and at shutdown, without holding up other chats', async () => {
   const clock = manualClock();
   let calls = 0;
@@ -1863,9 +1913,12 @@ it('counts a steered chat once and withdraws its queue on a targeted Stop', asyn
   const first = await runtime.submit(id, 'a'.repeat(4096), 'one');
   const steer = () => runtime.submit(id, 'stop me', 'steer', { steerId: first.id });
   await steer();
+  const next = () => runtime.submit(id, 'Later', 'later', { steerId: first.id, followUp: true });
+  await next();
   await runtime.submit(other.id, 'second chat', 'two');
   await runtime.stop(id, (await runtime.get(id)).runId!);
   await expect(steer()).rejects.toMatchObject({ status: 409 });
+  await expect(next()).rejects.toMatchObject({ status: 409 });
   await runtime.submit(id, 'new topic', 'three');
   const final = await settled(runtime, id);
   expect(final.messages.some(m => m.text === 'stop me')).toBe(false);
@@ -1892,7 +1945,7 @@ it.each(['model error', 'turn limit', 'time limit reached'])('shows steering tha
   if (error === 'time limit reached') await running(runtime, id);
   const text = 'Only touch staging.';
   const steer = await runtime.submit(id, text, 'two', { steerId });
-  const extra = await runtime.submit(id, 'Dismiss this.', 'three', { steerId });
+  const extra = await runtime.submit(id, 'Dismiss this.', 'three', { steerId, followUp: true });
   if (error === 'time limit reached') await clock.advance(1_200_000);
   release.resolve();
   const failed = await settled(runtime, id);

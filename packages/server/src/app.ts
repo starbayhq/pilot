@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
-import { arr, bool, int, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
@@ -82,7 +82,7 @@ const conversation = compileRequest(obj({
 }));
 const patch = compileRequest({ ...obj({ ...conversationFields, workspaceRevision, expectedModel, archived: opt(bool()), pinned: opt(bool()) }), minProperties: 1 });
 const message = compileRequest(obj({
-  workspaceRevision, expectedModel, offline, steerId: opt(taskId), allowQuestions: opt(bool()),
+  workspaceRevision, expectedModel, offline, steerId: opt(taskId), followUp: opt(lit(true)), allowQuestions: opt(bool()),
   text: str(),
   attachments: opt(arr(union([uuid, obj({ name: str({ minLength: 1 }), text: str() })]))),
   timezone: opt(timezone),

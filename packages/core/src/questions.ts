@@ -121,6 +121,8 @@ export function createQuestions(enabled: boolean) {
       const allowed = enabled && await api.snapshot(Chat, id, ctx) && await api.commit(async tx => {
         const { run, tools } = await tx.doc(LiveDoc, id);
         const chat = await tx.doc(Chat, id);
+        // The next message would close the question. Keep the tool on offer, because a change to the tools empties the provider's cache.
+        if (chat.steers?.some(item => item.followUp && !item.lost)) throw new Error('Another message waits for this reply. Answer with the information already available.');
         if (!chat.interactive || !run || tools?.length !== 1 || tools[0].taskId !== api.taskId || tools[0].name !== questionTool
             || !canAsk(chat, run) || (await tx.conversation(id))?.owner || (await tx.task(run.taskId))?.abortRequested) return false;
         chat.interactive.asked = true;

@@ -142,6 +142,7 @@ export function rememberInputs(active: InteractiveRun, placed: SubmissionId[], s
 async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, active: InteractiveRun, { steers, closeoutRun }: Metadata) {
   const reference = (entry: EntryId) => '\n\n[A message too long to repeat. '
     + (closeoutRun === run.taskId ? 'Rely on the summary.]' : `Read it with chat_history, entry ${entry}, before you go on.]`);
+  if (active.asked && active.questionRun !== run.inputs[0]) delete active.asked;
   if (active.questionInputs && active.questionRun !== run.inputs[0]) active.questionRun = run.inputs[0];
   const marker = await tx.latestHeadMarker(id);
   // An extension’s reset drops the request before it.
@@ -223,7 +224,8 @@ function repeatedRounds(messages: readonly Message[]) {
   return { rounds, shell };
 }
 
-export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true) {
+export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
+  beginFollowUp?: (meta: Metadata, run?: LiveRun) => void) {
   return defineExtension({
     name: 'pilot.turn-budget',
     // Pi replays changed sections independently. Keep a switch or trip from repeating the agent instructions.
@@ -291,6 +293,7 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
           const chat = await tx.doc(Chat, id);
           const { run } = await tx.doc(LiveDoc, id);
           const { maxTurns, model, thinkingLevel } = await tx.doc(AgentDoc, id);
+          beginFollowUp?.(chat, run);
           if (run?.turns === 0) delete chat.closeoutRun;
           // The same command again can wait for something or work through a list. Only the usual limit ends that.
           const stuck = chat.closeoutRun || (rounds >= 10 && !shell);

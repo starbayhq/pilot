@@ -71,6 +71,7 @@ interface SubmitOptions {
   timezone?: string;
   workspaceRevision?: number;
   steerId?: string;
+  followUp?: true;
   allowQuestions?: boolean;
   attachments?: readonly AttachmentInput[];
   prepare?(ids: readonly string[], supportsImages: boolean): Promise<readonly PreparedAttachment[]>;
@@ -254,7 +255,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const questions = createQuestions(questionsEnabled);
   registry.install(questions);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   registry.install(turnBudget);
   const chatHistory = createChatHistory(() => harness);
@@ -1042,11 +1043,20 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Admission also counts Pi-only conversations and queued writes, which have no Pilot deadline.
   const pending = new Map<SubmissionId, ConversationId>();
   let closed: Promise<void> | undefined;
-  function beginRun(meta: Metadata, timeoutMs: number) {
-    meta.deadline = clock.now() + timeoutMs;
+  function beginRun(meta: Metadata, workerLimit?: number) {
+    meta.deadline = clock.now() + (workerLimit ?? runTimeoutMs);
+    if (!workerLimit) meta.replyGraceMs = Math.min(runTimeoutMs, 90_000);
     delete meta.timeLimit;
     delete meta.toolTime;
     delete meta.closeoutRun;
+  }
+  // Placement, recovery or the previous timer can reach the new run before its first request.
+  function beginFollowUp(meta: Metadata, run?: LiveState['run']) {
+    const next = meta.steers?.find(item => item.followUp && run?.inputs.includes(item.id));
+    if (!next) return;
+    delete next.followUp;
+    beginRun(meta);
+    if (meta.interactive) meta.interactive.inputs = []; // rememberInputs picks up this run, including any late steers.
   }
 
   async function runOnToolTime<T>(api: ToolExecutionApi, ctx: Context, limitMs: number, operation: () => Promise<T>) {
@@ -1093,6 +1103,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const state = await harness.commit(async tx => {
       const meta = await tx.doc(Chat, conversationId);
       if (!meta.deadline) return; // A direct Pi input can predate the first Pilot run.
+      if (meta.steers?.length) beginFollowUp(meta, (await tx.doc(LiveDoc, conversationId)).run);
       // Project commands are replay-unsafe. Return unused time before checking the recovered deadline.
       if (recovering) finishToolTime(meta, clock.now());
       const deadline = meta.deadline + (meta.toolTime?.limitMs ?? 0) + (meta.delegationWait ? meta.delegationWait.until - meta.delegationWait.start : 0);
@@ -1175,8 +1186,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (closed) return;
       const budget: Budget = current ?? { inputs: new Map() };
       if (budget.inputs.has(id)) {
-        // A Pi write can place a retained input after its timer has fired.
-        if (input.status !== 'placed' || budget.timer) return;
+        // Placement can start a fresh budget, or revive a retained input after its timer fired.
+        if (input.status !== 'placed') return;
       } else {
         budget.inputs.set(id, own?.onAnswer);
         budgets.set(conversationId, budget);
@@ -1322,8 +1333,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (questionsEnabled && meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
       await configure(tx, conv.id, access);
       delete meta.delegationWait;
-      beginRun(meta, runTimeoutMs);
-      meta.replyGraceMs = Math.min(runTimeoutMs, 90_000);
+      beginRun(meta);
       return id;
     }
     return { model, meta, agent, live, place };
@@ -1366,7 +1376,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // A send whose connection is lost goes on preparing its files. A retry gets the same result, whatever has changed since.
   const sends = new Map<string, Promise<{ id: string; requestId: string; messageId?: string }>>();
   async function dispatch(target: string | ConversationInput, text: string, requestId: string, options: SubmitOptions, reply?: ReturnType<typeof questionReply>) {
-    const { attachments = [], prepare, timezone, workspaceRevision, steerId } = options;
+    const { attachments = [], prepare, timezone, workspaceRevision, steerId, followUp } = options;
     validateRequestId(requestId);
     const zone = timezone === undefined ? undefined : validateTimezone(timezone.trim());
     const attachmentIds = attachments.filter(item => typeof item === 'string');
@@ -1379,6 +1389,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     if (requestId.startsWith('routine:')) throw new RuntimeError(400, 'Request IDs that start with routine: belong to scheduled prompts.');
     if (requestId.startsWith('resume:')) throw new RuntimeError(400, 'Request IDs that start with resume: belong to resumed responses.');
+    if (followUp && !steerId) throw new RuntimeError(400, 'Supply steerId for a follow-up.');
     if (steerId !== undefined && attachments.length) throw new RuntimeError(400, 'Steering accepts text only.');
     // The first send uses one UUID in two independent receipt scopes. Require explicit
     // settings so a creation retry cannot inherit a later model or permission change.
@@ -1403,17 +1414,18 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           checkWorkspaceRevision(meta, workspaceRevision);
           const { run } = await tx.doc(LiveDoc, conv.id);
           if (meta.archived) throw new RuntimeError(409, 'Restore this conversation before sending.');
-          if (!meta.interactive || !run?.inputs[0] || String(run.inputs[0]) !== steerId || (await tx.task(run.taskId))?.abortRequested) {
+          if (!meta.interactive || !run?.inputs[0] || String(run.inputs[0]) !== steerId || (followUp && meta.interactive.asked)
+              || (await tx.task(run.taskId))?.abortRequested) {
             throw submissionConflict('This response has ended or changed. Check the chat before sending again.');
           }
           submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel);
           checkOffline(meta, offline);
           await dismissResult(tx, conv.id);
-          const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: 'steer', whenIdle: 'reject' });
+          const id = await conv.admit(tx, { type: 'input', content: text, requestId, whenBusy: followUp ? 'followUp' : 'steer', whenIdle: 'reject' });
           // It joins the reply, or gets a run of its own if the model has just finished.
           await expectResult(tx, conv.id, id);
           // Pi drops the text of an input that it withdraws when the run fails.
-          meta.steers = [...meta.steers ?? [], { id, text }];
+          meta.steers = [...meta.steers ?? [], { id, text, ...(followUp && { followUp }) }];
           const inputs = meta.interactive.questionInputs;
           if (questionsEnabled && options.allowQuestions === true) {
             if (!inputs) {
@@ -1791,9 +1803,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async removeSteer(id: string, submissionId: string) {
       const conv = await writable(id);
       const inbox = await harness.snapshot(InboxDoc, conv.id, context);
-      const queued = inbox?.items.find(item => item.mode === 'steer' && String(item.id) === submissionId);
+      const queued = inbox?.items.find(item => String(item.id) === submissionId);
+      const visible = queued?.mode === 'steer' || queued?.mode === 'followUp'
+        && (await harness.snapshot(Chat, conv.id, context))?.steers?.some(item => item.id === queued.id && item.followUp);
       // Pi checks again at withdrawal in case the model has already picked it up.
-      const withdrawn = queued && await harness.abortSubmission(queued.id, context, conv.id) === 'aborted';
+      const withdrawn = visible && await harness.abortSubmission(queued.id, context, conv.id) === 'aborted';
       await conv.commit(async tx => {
         const meta = await tx.doc(Chat, conv.id);
         if (!withdrawn && !undelivered(meta, await tx.doc(LiveDoc, conv.id)).some(steer => String(steer.id) === submissionId)) {

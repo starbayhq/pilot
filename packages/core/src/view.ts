@@ -250,7 +250,8 @@ export function snapshot(
     ...(live.run && { runId: String(live.run.taskId), responseId: String(live.run.first ?? live.run.taskId) }),
     ...(question && { pendingQuestionId: question.id, ...(!view.entries.includes(asked) && { pendingQuestion: question }) }),
     ...(input && { steering: { inputId: String(input), queued: (inbox?.items ?? []).flatMap(item =>
-      item.mode === 'steer' && typeof item.content === 'string' ? [{ id: String(item.id), text: item.content }] : []) } }),
+      item.mode !== 'write' && typeof item.content === 'string' && (item.mode === 'steer' || meta.steers?.some(s => s.id === item.id && s.followUp))
+        ? [{ id: String(item.id), text: item.content, ...(item.mode === 'followUp' && { followUp: true as const }) }] : []) } }),
     ...(generation?.retry && { retry: { attempt: generation.attempt, ...retrySchedule(generation.retry) } }),
     ...(live.compactions?.length && { compactions: live.compactions.map(({ taskId, trigger, blocking, attempt, retry }) => ({
       taskId: String(taskId), trigger, blocking, attempt, ...(retry && { retry: retrySchedule(retry) })
