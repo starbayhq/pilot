@@ -2,13 +2,15 @@
 export type McpEntry = { command: string; args: string[]; env?: Record<string, string> } | { url: string; headers?: Record<string, string> };
 /** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
 export interface McpField {
-  list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string; prefix: string;
+  list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string;
+  /** The text around a placeholder. `more`: another placeholder of the same value comes before this one. */
+  prefix: string; suffix: string; more?: boolean;
   /** The README's example, such as `<your key>`. The owner has to replace it. */
   hint?: string;
 }
 export interface McpDraft { name: string; entry: McpEntry; fields: McpField[] }
 
-const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+|\bx{3,}\b|\.{3}|…/i;
+const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+(?: [\w-]+)*|(?:\bx{3,}\b|\.{3}|…)[\w-]*/gi;
 const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
 const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
 
@@ -81,11 +83,15 @@ function suggest(entry: McpEntry) {
 function draft(entry: McpEntry, name = ''): McpDraft {
   const fields: McpField[] = [];
   const add = (list: McpField['list'], key: string | number, label: string, text: string, always = true) => {
-    const hit = placeholder.exec(text);
-    if (!hit && !always) return;
-    const before = hit ? text.slice(0, hit.index) : '';
-    // "Bearer <token>" and "--key=<key>" keep their start, so the field takes the secret alone.
-    fields.push({ list, key, label, hint: hit?.[0], value: hit ? '' : text, prefix: /[\s=]$/.test(before) ? before : '' });
+    const hits = [...text.matchAll(placeholder)];
+    if (!hits[0] && always) fields.push({ list, key, label, value: text, prefix: '', suffix: '' });
+    // "Bearer <token>" and "user:<password>@host" keep the text around the secret, so that nothing starts that the page did not show.
+    let end = 0;
+    hits.forEach(({ 0: hint, index }, i) => {
+      const prefix = text.slice(end, index);
+      end = index + hint.length;
+      fields.push({ list, key, label, hint, value: '', prefix, suffix: hits[i + 1] ? '' : text.slice(end), more: i > 0 });
+    });
   };
   if ('url' in entry) for (const [key, value] of Object.entries(entry.headers ?? {})) add('headers', key, key, value);
   else {
@@ -138,6 +144,10 @@ export function forumAddress(input: string) {
 export function finishMcpEntry({ entry, fields }: McpDraft): McpEntry {
   const result: McpEntry = structuredClone(entry);
   const lists = result as { [list in McpField['list']]?: Record<string | number, string> };
-  for (const { list, key, value, prefix } of fields) lists[list]![key] = value.startsWith(prefix) ? value : prefix + value;
+  for (const { list, key, value, prefix, suffix, more } of fields) {
+    // The owner may paste "Bearer abc" or "sk-abc" whole.
+    const filled = (/\w/.test(prefix) && value.startsWith(prefix) ? '' : prefix) + value + suffix;
+    lists[list]![key] = more ? lists[list]![key] + filled : filled;
+  }
   return result;
 }

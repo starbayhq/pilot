@@ -59,6 +59,15 @@ it('asks for each secret and puts the answers back where they belong', () => {
   app.fields[0].value = 's3';
   app.fields[1].value = 'k1';
   expect(finishMcpEntry(app)).toEqual({ command: 'npx', args: ['notes-mcp', '--key', 'k1', '--site', 'https://forum.example'], env: { TOKEN: 's3' } });
+
+  // Only the placeholders are replaced. The text around them starts as the page shows it.
+  const [db] = read('docker run -v /home/<you>/docs:/data notes-mcp postgresql://<user>:<password>@db.example/notes "KEY=YOUR API KEY; run"');
+  expect(labels(db)).toEqual(['-v?', 'Value 5?', 'Value 5?', 'Value 6?']);
+  ['sam', 'me', ':pw', 'k2'].forEach((value, index) => db.fields[index].value = value);
+  expect(finishMcpEntry(db)).toHaveProperty('args', ['run', '-v', '/home/sam/docs:/data', 'notes-mcp', 'postgresql://me::pw@db.example/notes', 'KEY=k2; run']);
+  const [key] = read('KEY=sk-xxxx-xxxx npx notes-mcp');
+  key.fields[0].value = 'sk-abc';
+  expect(finishMcpEntry(key)).toHaveProperty('env.KEY', 'sk-abc');
 });
 
 it('finds a forum\'s own address in what the owner copied', () => {
