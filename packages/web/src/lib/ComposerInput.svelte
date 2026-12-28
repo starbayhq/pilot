@@ -170,7 +170,7 @@
       onchange={event => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
-        if (files.length && !filesDisabled) onfiles(files);
+        onfiles(files);
       }}/>
     <button type="button" class="attach-files" title="Attach files" aria-label="Attach files"
       bind:this={attachButton} aria-disabled={filesDisabled} onclick={() => picker.click()}>
