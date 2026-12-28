@@ -246,13 +246,15 @@ On macOS and older Linux systems, a program can read everything that Pilot can, 
 
 ### Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**, enter the forum address or a topic link and choose **Connect**. Sign in on the forum and approve access. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. If sign-in stops, choose **Sign in** beside the server. If the forum requires a client ID, an admin can register Pilot’s callback address at `/admin/config/mcp/clients/new` on the forum.
+Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server.
+
+If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. Enter a name and an ID, paste the exact callback address Pilot shows into **Redirect URIs**, then choose **Add client**. Enter that same ID in Pilot.
 
 - **Read only** is the default. It includes topics, posts, profiles, groups, drafts, private messages, chat, calendars and documentation indexes.
 - **Let Pilot write posts** also allows posts, drafts, private messages, chat, reactions, marking solutions and voting.
 - **Let Pilot manage the forum** adds administrative access, including moderation, users, groups, settings, categories, themes, webhooks, reports, source code and Data Explorer.
 
-The forum grants only the permissions it offers to your account. Pilot asks before changes by default. To change permissions, remove the connection and add it again.
+New forums give only admins MCP access by default. If Discourse says “That page is private” after sign-in or grants fewer permissions than you requested, ask a forum admin to check your group at `/admin/config/mcp/access`. To change permissions, remove the connection and add it again. Pilot asks before changes by default.
 
 If the forum’s own MCP server is off or unavailable on an older version, Pilot uses `npx -y @discourse/mcp@0.4.1` with a private profile. Approve the short code or paste the encrypted answer the forum shows you. The program requests a read key. If you let Pilot write, its key allows everything that your account may do on the forum, including managing members and categories. An admin can enable the built-in server at `/admin/config/mcp/settings`. **Remove** asks the forum to revoke the key and deletes the profile. If Pilot stops before that is done, it does so at the next start. If the forum doesn’t confirm, revoke the key in your forum preferences.
 
