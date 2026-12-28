@@ -1,11 +1,11 @@
 import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 
 /** One entry of the usual `mcpServers` form. */
-export type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
+type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
   { command: string; args: string[]; env?: Record<string, string>; cwd?: string } | { url: string; headers?: Record<string, string> }
 );
 /** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
-export interface McpField {
+interface McpField {
   list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string;
   /** The text around a placeholder. `more`: another placeholder of the same value comes before this one. */
   prefix: string; suffix: string; more?: boolean;
@@ -14,6 +14,7 @@ export interface McpField {
 }
 export interface McpDraft { name: string; entry: McpEntry; fields: McpField[] }
 
+const assignment = /^[A-Za-z_]\w*=/;
 const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+(?: [\w-]+)*|(?:\bx{3,}\b|\.{3}|…)[\w-]*/gi;
 const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
 const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
@@ -49,36 +50,45 @@ function words(text: string) {
   return out;
 }
 
-function program(parts: string[], env?: Record<string, string>): McpEntry | undefined {
+function program(parts: string[], variables?: unknown): McpEntry | undefined {
   const given: Record<string, string> = {};
   let first = 0;
-  for (; /^[A-Za-z_]\w*=/.test(parts[first] ?? ''); first++) {
+  for (; assignment.test(parts[first]); first++) {
     const at = parts[first].indexOf('=');
     given[parts[first].slice(0, at)] = parts[first].slice(at + 1);
   }
   const [command, ...args] = parts.slice(first);
   if (/(^|[\\/])(claude|codex)(\.exe)?$/i.test(command) && args.some((word, i) => word === 'mcp' && args[i + 1]?.startsWith('add'))) return;
-  env = strings({ ...given, ...env });
+  const env = strings({ ...given, ...record(variables) && variables });
   return command ? { command, args, ...(env && { env }) } : undefined;
 }
 
 /** A web address with its host as the browser opens it, so that no look-alike letter passes for another site. */
 function address(text: unknown) {
-  if (typeof text !== 'string' || !/^https?:\/\/\S+$/i.test(text) || !URL.canParse(text)) return;
-  return text.replace(/^(https?:\/\/(?:[^/?#\\]*@)?)[^/?#\\$]+(?=[/?#\\]|$)/i, (_, start) => start + new URL(text).host);
+  if (typeof text !== 'string' || !/^https?:\/\/\S+$/i.test(text)) return;
+  const url = URL.parse(text);
+  if (url) return text.replace(/^(https?:\/\/(?:[^/?#\\]*@)?)[^/?#\\$]+(?=[/?#\\]|$)/i, (_, start) => start + url.host);
 }
 
-function entryOf(value: unknown): McpEntry | undefined {
+function jsonDraft(value: unknown, name = '') {
   if (!record(value)) return;
   const url = address(value.url ?? value.serverUrl ?? value.httpUrl);
+  let entry: McpEntry | undefined;
   if (url) {
     const headers = strings(value.headers);
-    return { url, ...(headers && { headers }) };
+    entry = { url, ...(headers && { headers }) };
+  } else if (typeof value.command === 'string') {
+    const args = Array.isArray(value.args) ? value.args.map(String) : [];
+    // Some READMEs put the whole command line in `command`.
+    entry = program(args.length ? [value.command, ...args] : words(value.command) ?? [], value.env);
   }
-  if (typeof value.command !== 'string') return;
-  const args = Array.isArray(value.args) ? value.args.map(String) : [];
-  // Some READMEs put the whole command line in `command`.
-  return program(args.length ? [value.command, ...args] : words(value.command) ?? [], strings(value.env));
+  if (!entry) return;
+  // The owner sets approval and access in offline chats separately, never through pasted JSON.
+  if (value.enabled === false) entry.enabled = false;
+  if (typeof value.timeout === 'number') entry.timeout = value.timeout;
+  if (value.protocol === '2026-07-28') entry.protocol = value.protocol;
+  if ('command' in entry && typeof value.cwd === 'string') entry.cwd = value.cwd;
+  return draft(entry, name);
 }
 
 function suggest(entry: McpEntry) {
@@ -91,14 +101,7 @@ function suggest(entry: McpEntry) {
   return slug(path.at(-1)?.replace(/\.\w+$/, '')) || slug(path.at(-2));
 }
 
-function draft(entry: McpEntry, name = '', settings?: unknown): McpDraft {
-  // The owner sets approval and access in offline chats separately, never through pasted JSON.
-  if (record(settings)) {
-    if (settings.enabled === false) entry.enabled = false;
-    if (typeof settings.timeout === 'number') entry.timeout = settings.timeout;
-    if (settings.protocol === '2026-07-28') entry.protocol = settings.protocol;
-    if ('command' in entry && typeof settings.cwd === 'string') entry.cwd = settings.cwd;
-  }
+function draft(entry: McpEntry, name = ''): McpDraft {
   const fields: McpField[] = [];
   const add = (list: McpField['list'], key: string | number, label: string, text: string, always = true) => {
     const hits = [...text.matchAll(placeholder)];
@@ -125,7 +128,7 @@ function draft(entry: McpEntry, name = '', settings?: unknown): McpDraft {
 /** The parts of a `claude mcp add` or `codex mcp add` line. An option that the owner would not see in the review is refused. */
 function addLine(parts: string[]) {
   const short: Record<string, string> = { '-t': '--transport', '-e': '--env', '-H': '--header', '-s': '--scope' };
-  const pair = /^[A-Za-z_]\w*=/, env: string[] = [], headers: Record<string, string> = {};
+  const env: string[] = [], headers: Record<string, string> = {};
   let name = '', url = '';
   while (parts.length && parts[0] !== '--') {
     const part = parts.shift()!;
@@ -139,13 +142,13 @@ function addLine(parts: string[]) {
     if (flag === '--url') url = value;
     else if (flag === '--header' && header) headers[header[1]] = header[2];
     else if (flag === '--bearer-token-env-var' && /^\w+$/.test(value)) headers.Authorization = 'Bearer ${' + value + '}';
-    else if (flag === '--env' && pair.test(value)) {
+    else if (flag === '--env' && assignment.test(value)) {
       env.push(value);
-      while (pair.test(parts[0])) env.push(parts.shift()!);
+      while (assignment.test(parts[0])) env.push(parts.shift()!);
     } else if (flag !== '--scope' && (flag !== '--transport' || value === 'sse')) return;
   }
-  const entry = url ? !parts.length && !env.length && entryOf({ url, headers })
-    : !Object.keys(headers).length && program([...env, ...parts.slice(1)]);
+  if (url) return !parts.length && !env.length && jsonDraft({ url, headers }, name);
+  const entry = !Object.keys(headers).length && program([...env, ...parts.slice(1)]);
   return entry && draft(entry, name);
 }
 
@@ -161,36 +164,31 @@ export function readMcpInput(input: string): McpDraft[] | string {
   }
   if (!/^[{"]/.test(text)) {
     const parts = words(text);
-    if (parts && /^(claude|codex) mcp add(-json)?$/.test(parts.slice(0, 3).join(' '))) {
+    if (!parts) return 'A quote in this command is not closed.';
+    if (/^(claude|codex) mcp add(-json)?$/.test(parts.slice(0, 3).join(' '))) {
       if (parts[2] === 'add-json' && parts.length === 5) return readMcpInput(`{${JSON.stringify(parts[3])}:${parts[4]}}`);
       const added = parts[2] === 'add' && addLine(parts.slice(3));
       return added ? [added] : 'Pilot can’t read this line. Paste the server’s web address, the command after -- or its JSON.';
     }
-    const entry = parts && program(parts);
-    return entry ? [draft(entry)] : parts ? 'Paste a web address, a command or JSON.' : 'A quote in this command is not closed.';
+    const entry = program(parts);
+    return entry ? [draft(entry)] : 'Paste a web address, a command or JSON.';
   }
-  let json: unknown;
+  let json: Record<string, unknown>;
   try { json = JSON.parse(text.startsWith('{') ? text : '{' + text.replace(/,\s*$/, '') + '}'); }
   catch { return 'This JSON is not complete. Copy it again with all its brackets and quotes.'; }
-  if (!record(json)) return 'Paste a web address, a command or JSON.';
-  const one = entryOf(json);
-  if (one) return [draft(one, '', json)];
+  const one = jsonDraft(json);
+  if (one) return [one];
   const servers = [json.mcpServers, json.servers, record(json.mcp) && json.mcp.servers, json].find(record)!;
-  const drafts = Object.entries(servers).flatMap(([name, value]) => {
-    const entry = entryOf(value);
-    return entry ? [draft(entry, name, value)] : [];
-  });
+  const drafts = Object.entries(servers).flatMap(([name, value]) => jsonDraft(value, name) ?? []);
   return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
 }
 
 /** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
 export function forumAddress(input: string) {
   const text = input.trim();
-  const address = /^https?:\/\//i.test(text) ? text : 'https://' + text;
-  if (!text || !URL.canParse(address)) return;
-  const { origin, hostname, pathname } = new URL(address);
-  if (!hostname.includes('.') && hostname !== 'localhost') return;
-  return origin + pathname.replace(/\/(?:(?:t|c|u|g|tag|tags|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)?$/, '');
+  const url = URL.parse(/^https?:\/\//i.test(text) ? text : 'https://' + text);
+  if (!url || !url.hostname.includes('.') && url.hostname !== 'localhost') return;
+  return url.origin + url.pathname.replace(/\/(?:(?:t|c|u|g|tag|tags|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)?$/, '');
 }
 
 /**
