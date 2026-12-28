@@ -1,7 +1,4 @@
 import { addAbortListener } from 'node:events';
-import { access, constants, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   isJsonRpcNotification, isJsonRpcResponse, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
@@ -9,6 +6,7 @@ import {
   StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type ProgressNotification, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
+import { mcpPrograms } from './mcp-confine.ts';
 import { discourseProgram } from './mcp-discourse.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import { graphemeSlice, type McpIssue } from '@starbayhq/pilot-core/contracts';
@@ -105,20 +103,6 @@ function refused(error: unknown) {
   return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
 }
 
-async function programEnvironment(dataDir: string) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LANG|LC_.*|TZ|TMPDIR|SHELL)$/.test(key))) as Record<string, string>;
-  // npx sits beside the real node. PATH may only have a link to node, as under systemd.
-  env.PATH = [env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
-  env.HOME ||= homedir();
-  // The home of a service can be the folder with its chats and keys, and downloads would end up in its backups.
-  const cache = process.env.CACHE_DIRECTORY;
-  if (cache || !await access(env.HOME, constants.W_OK).then(() => true, () => false)) {
-    env.HOME = join(cache || dataDir, 'mcp-home');
-    await mkdir(env.HOME, { recursive: true, mode: 0o700 });
-  }
-  return env;
-}
-
 type Connection = {
   server: McpServer; chat?: string; client?: McpClient; transport?: StdioTransport | McpHttpTransport;
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
@@ -145,7 +129,7 @@ function matchesTemplate(uri: string, template: string) {
   return at === uri.length;
 }
 
-function explain(error: unknown, connection: Connection, timedOut: boolean) {
+function explain(error: unknown, connection: Connection, timedOut: boolean, unconfined: boolean) {
   const { server, transport, badOutput } = connection;
   if (timedOut || error instanceof McpTimeoutError) {
     return 'command' in server && !connection.tools
@@ -164,13 +148,16 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
     : error instanceof Error && error.message.startsWith("MCP server supports none of this client's protocol versions:"))) {
     return `the server does not support ${server.protocol}. Set protocol to "auto"`;
   }
-  if (transport instanceof StdioTransport) {
+  if ('command' in server) {
     const code = (error as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') return 'program or working directory not found. Check the command, PATH and cwd';
     if (code === 'EACCES') return 'permission denied. Check that Pilot can run this program';
     if (error instanceof McpConnectionClosedError || code === 'EPIPE') {
-      const tail = redact(server, transport.stderr.trim()).split(/\r?\n/).slice(-4).join('\n').slice(-600);
-      return 'the program exited before replying' + (tail ? ':\n' + tail : '. Check its command and arguments');
+      const { stderr } = transport as StdioTransport;
+      const tail = redact(server, stderr.trim()).split(/\r?\n/).slice(-4).join('\n').slice(-600);
+      const kept = !unconfined && /EACCES|EPERM|permission denied|not permitted/i.test(stderr)
+        ? '. It can only use the folders that you name in its cwd or arguments, and no local sockets such as Docker’s' : '';
+      return 'the program exited before replying' + kept + (tail ? ':\n' + tail : '. Check its command and arguments');
     }
   }
   return failure(error);
@@ -178,10 +165,9 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
 
 /** One queue per chat and server. An unclaimed connection belongs to discovery until the first chat takes it. */
 export function mcpConnections(dataDir: string, listed: (server: McpServer, catalog: Catalog) => void,
-  failed: (server: McpServer, issue: McpIssue | 'signin', message: string) => void, oauth?: Awaited<ReturnType<typeof mcpOAuth>>) {
+  failed: (server: McpServer, issue: McpIssue | 'signin', message: string) => void, oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir)) {
   const connections = new Set<Connection>();
   const removed = new WeakSet<McpServer>();
-  let environment: Promise<Record<string, string>> | undefined;
   let closed = false;
 
   async function disconnect(c: Connection) {
@@ -203,10 +189,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const { server } = c;
     const client = c.client = new CatalogClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
-      const env = await (environment ??= programEnvironment(dataDir));
       const forum = await discourseProgram(dataDir, server);
-      c.transport = new StdioTransport({ command: server.command, args: forum?.args ?? server.args, cwd: server.cwd, inheritEnv: false,
-        env: { ...env, ...server.env, ...forum?.env }, maxMessageBytes, maxStderrBytes: 4096 });
+      const { env, ...program } = await programs.start(server, forum);
+      c.transport = new StdioTransport({ ...program, inheritEnv: false, env: { ...env, ...forum?.env }, maxMessageBytes, maxStderrBytes: 4096 });
       c.transport.onError(error => {
         if (c.client !== client || (error as NodeJS.ErrnoException).code === 'EPIPE') return;
         c.badOutput = error;
@@ -369,7 +354,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
         const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
           denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);
-        const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted);
+        const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted, programs.unconfined);
         const uncertain = sent && !signIn && !call?.readOnly && !refused(error);
         const message = `MCP mcp.${server.name}: ${reason}.`;
         if (!sent || !(error instanceof McpError)) {
@@ -429,8 +414,12 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       return (await Promise.race([run(server, chat, call, abort), waiting.promise]))!;
     },
     archive: (chat: string) => { for (const c of connections) if (c.chat === chat) void retire(c); },
-    reset(server: McpServer) { for (const c of connections) if (c.server === server) void retire(c); },
-    remove(server: McpServer) { removed.add(server); this.reset(server); },
+    reset: (server: McpServer) => Promise.all([...connections].filter(c => c.server === server).map(retire)),
+    async remove(server: McpServer, next?: McpServer) {
+      removed.add(server);
+      await this.reset(server);
+      await programs.remove(server, next);
+    },
     async close() {
       closed = true;
       await Promise.all(Array.from(connections, retire));

@@ -65,7 +65,7 @@ export async function discourseProgram(data: string, server: McpServer) {
       if (next && next.protocol === "https:") uploads.add(next.href);
       return res;
     };`;
-  return { args: server.args!.with(5, path), env: { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') } };
+  return { profile: path, args: server.args!.with(5, path), env: { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') } };
 }
 
 export async function removeDiscourse(data: string, server: McpServer, next?: McpServer) {

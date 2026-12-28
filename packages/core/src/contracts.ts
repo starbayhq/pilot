@@ -214,6 +214,8 @@ export interface McpServerView {
   offline?: boolean;
   /** Names of env entries and headers, never values. */
   secrets?: string[];
+  /** This system cannot confine programs, so this one can read everything that Pilot can. */
+  unconfined?: true;
 }
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {

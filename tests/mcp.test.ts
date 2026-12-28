@@ -1,9 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer as createSocket, type AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
-import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -629,8 +629,15 @@ it('shares the stateless timeout across connection setup and tool execution', as
   }
 }, 10_000);
 
+// The program sits outside the checkout and Pilot's data, which are closed to it.
+async function folders(root: string) {
+  const [data, cache, work] = ['data', 'cache', 'work'].map(name => join(root, name));
+  for (const dir of [data, cache, work]) await mkdir(dir);
+  await copyFile(new URL('./mcp-program.mjs', import.meta.url), join(work, 'program.mjs'));
+  return { data, cache, work };
+}
 const program = (cwd: string, mode = 'normal') => ({
-  command: process.execPath, cwd, args: [fileURLToPath(new URL('./mcp-program.mjs', import.meta.url)), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential', '--header', 'X-Auth: fixture-header'],
+  command: process.execPath, cwd, args: [join(cwd, 'program.mjs'), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential', '--header', 'X-Auth: fixture-header'],
   env: { KEY: 'fixture-key' }
 });
 const alive = (pid: number) => {
@@ -735,16 +742,17 @@ it('replaces live progress on every device, extending the idle timeout without c
 
 it('shares a program within a chat, refreshes changed tools there and closes it on archive, removal and shutdown', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
+  const { data, cache, work } = await folders(dir.path);
   vi.stubEnv('PILOT_TEST_PRIVATE', 'do-not-inherit');
-  // As under systemd: the home holds Pilot's data, and PATH has no npx.
-  vi.stubEnv('HOME', dir.path);
+  // As under systemd: PATH has no npx. Without setpriv there either, programs start unconfined.
+  const { PATH } = process.env;
   vi.stubEnv('PATH', join(dir.path, 'missing'));
-  vi.stubEnv('CACHE_DIRECTORY', dir.path);
-  const mcp = await loadMcpExtensions(dir.path, []);
+  vi.stubEnv('CACHE_DIRECTORY', cache);
+  const mcp = await loadMcpExtensions(data, []);
   const installed = vi.fn();
   await mcp.start(installed);
-  const entry = { ...program(dir.path), command: 'node' };
-  const events = () => readFile(join(dir.path, 'events'), 'utf8');
+  const entry = { ...program(work), command: 'node' };
+  const events = () => readFile(join(work, 'events'), 'utf8');
   try {
     const starting = await mcp.change('docs', { entry }, true);
     expect(starting).toMatchObject({ source: 'settings', state: 'starting', kind: 'program', secrets: ['KEY'] });
@@ -757,7 +765,8 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
       return JSON.parse((result.output as { text: string }[])[0].text);
     };
     const [a, b, other] = await Promise.all([call(1, 'first'), call(1, 'second'), call(2, 'other')]);
-    expect(a).toMatchObject({ count: 1, key: true, isolated: true, arg: true, home: join(dir.path, 'mcp-home') });
+    expect(a).toMatchObject({ count: 1, key: true, isolated: true, arg: true, home: expect.stringContaining(join(cache, 'mcp-home', 'docs-')) });
+    expect(mcp.list()[0].unconfined).toBe(true);
     expect(b).toMatchObject({ count: 2, pid: a.pid });
     expect(other.pid).not.toBe(a.pid);
     expect((await events()).match(/start/g)).toHaveLength(2);
@@ -778,35 +787,74 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
     stop.abort();
     await expect(queued).rejects.toHaveProperty('name', 'AbortError');
     expect(await events()).not.toContain('queued');
+    vi.stubEnv('PATH', PATH);
     await mcp.change('docs');
     await uncertain;
     await vi.waitFor(() => expect(alive(reopened.pid)).toBe(false), 5000);
+    await vi.waitFor(() => expect(stat(a.home)).rejects.toMatchObject({ code: 'ENOENT' }), 5000);
     await expect(call(1, 'obsolete', write)).rejects.toThrow();
     expect(await events()).not.toContain('obsolete');
-    await mcp.change('docs', { entry: program(dir.path, 'large') }, true);
+    await mcp.change('docs', { entry: program(work, 'large') }, true);
     await vi.waitFor(() => expect(mcp.list()[0].tools).toHaveLength(302), 10_000);
     expect(new Set(mcp.list()[0].tools.map(t => t.name)).size).toBe(302);
     expect(mcp.extensions()[0].tools?.every(t => t.deferred)).toBe(true);
     expect(mcp.extensions()[1].tools?.[0].name).toBe('tool_search');
   } finally { await mcp.close(); }
   for (const line of (await events()).trim().split('\n')) expect(alive(Number(line.split(' ')[0]))).toBe(false);
-  for (const file of ['mcp.json', 'mcp-tools.json']) expect((await stat(join(dir.path, file))).mode & 0o777).toBe(0o600);
-  const restored = await loadMcpExtensions(dir.path, []);
+  for (const file of ['mcp.json', 'mcp-tools.json']) expect((await stat(join(data, file))).mode & 0o777).toBe(0o600);
+  const restored = await loadMcpExtensions(data, []);
   expect(restored.extensions()[0].tools).toHaveLength(302);
   await restored.close();
-  const locked = await loadMcpExtensions(dir.path, [], [], undefined, false);
+  const locked = await loadMcpExtensions(data, [], [], undefined, false);
   expect(locked.extensions()).toEqual([]);
   await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
   await locked.close();
 }, 35_000);
 
+const confinable = () => { try { return execFileSync('setpriv', ['--help'], { encoding: 'utf8' }).includes('--landlock-access'); } catch { return false; } };
+it.runIf(confinable())('keeps a program and its children away from Pilot, other servers and local sockets', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-attack-'));
+  const { data, cache, work } = await folders(dir.path);
+  const config = join(dir.path, 'config');
+  await mkdir(config);
+  vi.stubEnv('CACHE_DIRECTORY', cache);
+  const profile = (name: string) => join(data, `mcp-${name}-00000000-0000-4000-8000-000000000000.json`);
+  const files = [join(data, 'durable.sqlite'), join(config, 'config.toml'), join(cache, 'compiled'), profile('discourse-2')];
+  const own = JSON.stringify({ auth_pairs: [{ site: 'http://localhost', user_api_key: 'forum-key' }] });
+  for (const path of [...files, profile('discourse')]) await writeFile(path, own, { mode: 0o600 });
+  const socket = createSocket();
+  const address = '\0pilot-attack-' + process.pid; // No file, so only the filter for system calls can refuse it.
+  await once(socket.listen(address), 'listening');
+  const { command, args } = program(work);
+  // Naming the folder around Pilot's own opens only the rest of it.
+  const attacker = parseMcpServer('discourse', { command, cwd: work, args: [...args.slice(0, 2), dir.path, '-', '--profile', profile('discourse')] });
+  const mcp = await loadMcpExtensions(data, [attacker, parseMcpServer('docs', program(work))], [], undefined, true, [files[1], config]);
+  const call = async (server: number, action: string) => {
+    const result = await mcp.extensions()[server].tools![0].execute({ action }, { conversationId: 1 } as never, {} as never);
+    return JSON.parse((result.output as { text: string }[])[0].text);
+  };
+  try {
+    await mcp.start();
+    expect(mcp.list()).toMatchObject([{ state: 'ready' }, { state: 'ready' }]);
+    expect(mcp.list()[0].unconfined).toBeUndefined();
+    const other = await call(1, 'start');
+    await writeFile(join(other.home, 'own'), 'other-key');
+    files.push(`/proc/${process.pid}/environ`, `/proc/${other.pid}/environ`, join(other.home, 'own'));
+    const closed = files.map(() => 'EACCES');
+    expect(await call(0, JSON.stringify({ files, pid: process.pid, socket: address }))).toEqual({
+      read: closed, write: closed, child: 'closed', debug: 'EPERM', socket: 'EPERM', profile: 'open', home: 'open'
+    });
+  } finally { await mcp.close(); socket.close(); }
+}, 20_000);
+
 it('reports missing, noisy, slow and failed programs without printing their secrets', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
+  const { data, work } = await folders(dir.path);
   using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const servers = ['exit', 'bad', 'slow', 'missing'].map(mode => parseMcpServer(mode, {
-    ...program(dir.path, mode), ...mode === 'slow' && { timeout: 0.2 }, ...mode === 'missing' && { command: join(dir.path, 'absent') }
+    ...program(work, mode), ...mode === 'slow' && { timeout: 0.2 }, ...mode === 'missing' && { command: join(dir.path, 'absent') }
   }));
-  const mcp = await loadMcpExtensions(dir.path, servers);
+  const mcp = await loadMcpExtensions(data, servers);
   try {
     await mcp.start();
     const result = mcp.list();
@@ -820,8 +868,8 @@ it('reports missing, noisy, slow and failed programs without printing their secr
 
 it('restores a parked approval from disk and asks again after a server changes under the same name', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-approval-'));
-  const dataDir = dir.path;
-  const config = parseMcpServer('docs', program(dataDir));
+  const { data: dataDir, work } = await folders(dir.path);
+  const config = parseMcpServer('docs', program(work));
   const agent = { instructions: 'Test MCP', model: 'faux/faux-1' };
   const run = (extensions: HostExtension[]) => createRuntime({ dataDir, agent, extensions,
     mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
@@ -837,7 +885,7 @@ it('restores a parked approval from disk and asks again after a server changes u
   const cached = await loadMcpExtensions(dataDir, [config]);
   const restarted = await run(cached.extensions());
   const changed = await loadMcpExtensions(dataDir, [parseMcpServer('docs', {
-    ...program(dataDir), env: { KEY: 'another-site' }, approval: 'never'
+    ...program(work), env: { KEY: 'another-site' }, approval: 'never'
   })]);
   try {
     const pending = (await restarted.get(id)).liveTools[0].approval!;
@@ -849,10 +897,10 @@ it('restores a parked approval from disk and asks again after a server changes u
     expect((await restarted.get(id)).liveTools[0].approval?.stale).toBe(true);
     await restarted.approveWorkspace(id, pending.taskId, true, pending.park);
     await vi.waitFor(async () => expect((await restarted.get(id)).liveTools[0]?.approval?.park).toBe(2), 5000);
-    expect(await readFile(join(dataDir, 'events'), 'utf8')).not.toContain('save');
+    expect(await readFile(join(work, 'events'), 'utf8')).not.toContain('save');
     await restarted.approveWorkspace(id, pending.taskId, true, 2);
     await vi.waitFor(async () => expect((await restarted.get(id)).status).toBe('idle'), 5000);
-    expect((await readFile(join(dataDir, 'events'), 'utf8')).match(/save/g)).toHaveLength(1);
+    expect((await readFile(join(work, 'events'), 'utf8')).match(/save/g)).toHaveLength(1);
   } finally { await restarted.close(); await changed.close(); await cached.close(); }
 }, 25_000);
 

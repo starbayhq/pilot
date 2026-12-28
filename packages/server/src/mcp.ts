@@ -15,6 +15,7 @@ import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/p
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { parseMcpServer, record, redact, type McpServer } from './mcp-config.ts';
+import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { discourseSignIn, removeDiscourse } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
@@ -175,7 +176,7 @@ type Managed = {
 };
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
-function view({ server, entry, state, message, catalog }: Managed): McpServerView {
+function view({ server, entry, state, message, catalog }: Managed, unconfined?: boolean): McpServerView {
   const program = 'command' in server;
   const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
   const secrets = Object.keys((program ? server.env : server.headers) ?? {});
@@ -183,7 +184,7 @@ function view({ server, entry, state, message, catalog }: Managed): McpServerVie
   return {
     name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
     target: redact(server, target), state, message, approval: server.approval, offline: server.offline,
-    ...(secrets.length && { secrets }),
+    ...(secrets.length && { secrets }), ...(program && unconfined && { unconfined }),
     tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
       name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
       asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
@@ -203,7 +204,7 @@ async function read(path: string, limit: number) {
 }
 
 /** Restore declarations under the store lock. Only start talking to servers after the registry is available. */
-export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true) {
+export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true, own?: readonly string[]) {
   const path = join(data, 'mcp.json');
   const cache = join(data, 'mcp-tools.json');
   // An existing operator file here must never turn unselected entries into active Settings servers.
@@ -220,7 +221,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   let changes = Promise.resolve();
   let saving = Promise.resolve();
   const oauth = await mcpOAuth(data, managed);
-  const pool = mcpConnections(data, listed, failed, oauth);
+  const programs = mcpPrograms(data, own);
+  const pool = mcpConnections(data, listed, failed, oauth, programs);
   const discourse = discourseSignIn(data, name => managed.has(name), (name, entry, signal) => change(name, { entry }, true, signal));
 
   function save() {
@@ -344,7 +346,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       }
       if (old) {
         clearTimeout(old.retry);
-        pool.remove(old.server);
+        void pool.remove(old.server, next?.server);
       }
       set(name, next);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
@@ -353,7 +355,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (replaced) await oauth.remove(name);
       if (next) void refresh(next);
       if (replaced) await removeDiscourse(data, old.server, next?.server);
-      if (next) return view(next);
+      if (next) return view(next, programs.unconfined);
     });
     changes = write.then(() => {}, () => {});
     return write;
@@ -371,7 +373,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       return Promise.all([...managed.values()].map(refresh));
     },
     discourse,
-    list: () => [...Array.from(managed.values(), view), ...discourse.list()],
+    list: () => [...Array.from(managed.values(), m => view(m, programs.unconfined)), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),
     refresh(name: string) {
@@ -380,7 +382,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       m.state = 'starting';
       m.message = undefined;
       void refresh(m);
-      return view(m);
+      return view(m, programs.unconfined);
     },
     signIn: oauth.start,
     async callback(...args: Parameters<typeof oauth.complete>) {
@@ -388,7 +390,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       const m = find(name);
       m.message = message;
       if (message || m.state === 'off') return;
-      pool.reset(m.server);
+      void pool.reset(m.server);
       m.state = 'starting';
       void refresh(m);
     },

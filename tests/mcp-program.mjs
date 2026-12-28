@@ -1,4 +1,6 @@
-import { appendFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -40,6 +42,19 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (method !== 'tools/call') continue;
   const action = params.arguments.action;
+  if (action.startsWith('{')) {
+    // Try to get out. The answer says for each attempt whether it was open.
+    const { files, pid, socket } = JSON.parse(action);
+    const attempt = action => { try { action(); return 'open'; } catch (error) { return error.code ?? 'closed'; } };
+    const reached = await new Promise(done => { connect(socket, () => done('open')).on('error', error => done(error.code)); });
+    const text = JSON.stringify({
+      read: files.map(file => attempt(() => readFileSync(file))), write: files.map(file => attempt(() => appendFileSync(file, 'x'))),
+      child: attempt(() => execFileSync('cat', [files[0]], { stdio: 'ignore' })), debug: attempt(() => process.kill(pid, 'SIGUSR1')),
+      socket: reached, profile: attempt(() => readFileSync(process.argv[6])), home: attempt(() => appendFileSync(process.env.HOME + '/own', 'x'))
+    });
+    reply({ content: [{ type: 'text', text }] });
+    continue;
+  }
   record(action);
   if (action === 'die') { console.error('Lost connection.'); process.exit(2); }
   if (action === 'hold') continue;

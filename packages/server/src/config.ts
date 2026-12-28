@@ -162,7 +162,7 @@ export async function loadConfig(file?: string | ConfigFile) {
   const flags: Partial<Record<RuntimeFlag, boolean>> = {};
   for (const { name, flag } of builtins) if (flag) flags[flag] = enabled.has(name);
   return {
-    host, port, origin: origin.origin, localOrigin, authMode,
+    path, host, port, origin: origin.origin, localOrigin, authMode,
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
