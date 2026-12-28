@@ -41,8 +41,8 @@
     clearTimeout(timer);
     try {
       ({ servers, unconfined } = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers'));
-      // A first install can take a minute.
-      if (servers.some(server => server.state === 'starting')) timer = setTimeout(load, 2000);
+      // A first install can take a minute. A forum's approval arrives from another tab.
+      if (servers.some(server => server.state === 'starting' || server.state === 'signin' && forumSignIn(server))) timer = setTimeout(load, 2000);
     } catch (e) {
       if (!handleUnauthorized(e)) feedback = { role: 'alert', text: passkeyError(e) };
     }

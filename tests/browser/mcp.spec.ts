@@ -174,7 +174,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
 });
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
-  const { servers, sent } = await standIn(page);
+  const { servers, sent, approve } = await standIn(page);
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const address = settings.getByLabel('Forum address');
@@ -203,6 +203,12 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await forum.locator('summary').click();
   await expect(forum).toContainText('Waiting for approval on the forum.');
   await expect(forum.getByRole('button', { name: 'Read again' })).toHaveCount(0);
+  // The list notices the approval by itself, so that "Start again" does not end a forum that has just connected.
+  const waiting = { ...servers[0] };
+  approve('discourse');
+  await expect(forum.locator('summary')).toContainText('Ready');
+  Object.assign(servers[0], waiting);
+  await forum.getByRole('button', { name: 'Read again' }).click();
   await again.click();
   await expect(address).toHaveValue('https://forum.example.com');
   expect(calls(1)).toEqual(['DELETE servers/discourse']);
