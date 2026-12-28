@@ -3913,12 +3913,12 @@ test('keeps the full approval and pairs all requested replacements, including de
   const review = card.getByRole('region', {name:'Requested replacements'});
   await expect(card.locator('pre')).toHaveText(args.replace('\u202e', '\\u202e'));
   await expect(card).toContainText('hidden or direction-changing characters');
-  await expect(review).toHaveCount(0);
-  await card.getByText('Review 2 replacements').press('Enter');
+  await expect(review).toBeVisible();
+  await card.getByText('Original request').focus();
   await expect(review.locator('dd')).toHaveText(['alpha\nbeta','alpha','"<em>title</em>\\u202e"','""']);
   await expect(review.locator('em')).toHaveCount(0);
-  await page.keyboard.press('Tab');
-  await expect(review).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(card.locator('.request')).toBeFocused();
   await expect(card.getByRole('button', {name:'Deny'})).toBeEnabled();
 });
 
@@ -3927,10 +3927,11 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   const prompt = 'Read the news.\n\n<b>Then</b> write a summary.';
   snapshot.status = 'running';
   snapshot.location = 'none';
+  const args = JSON.stringify({to:'a@example.com', ['n'.repeat(400)]:'a\nb'});
   snapshot.liveTools = [
     {name:'update_routine', status:'sleeping', output:'', approval:{taskId:'70', park:1, external:true, arguments:'{"revision": 3}',
       routine:{name:'Morning news', prompt, workspaceName:'No workspace', schedule:{kind:'cron', expression:'0 7 * * 1-5', timezone:'Asia/Kolkata'}}}},
-    {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:'{"to": "a@example.com"}'}}
+    {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:args}}
   ];
   await openSnapshot(page, harness, snapshot);
   const cards = page.getByRole('region', {name:'Workspace approval'});
@@ -3943,7 +3944,9 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   await expect(cards.nth(1)).toContainText('Approve mcp__mail__send?');
   await expect(cards.nth(1)).toContainText('YOLO does not cover it.');
   await expect(cards.nth(1)).toContainText('The tool has changed since this request, or is unavailable.');
-  await expect(cards.nth(1).locator('pre')).toHaveText('{"to": "a@example.com"}');
+  await expect(cards.nth(1).locator('details pre')).toHaveText(args);
+  // The hint about more text is for scrolling down only, so nothing may continue to the side.
+  expect(await cards.nth(1).locator('.request').evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
 });
 
 test('shows requested replacements on demand alongside the actual result of successful and failed edits', async ({page,harness}) => {

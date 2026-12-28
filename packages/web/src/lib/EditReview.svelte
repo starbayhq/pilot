@@ -5,8 +5,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (One keyboard scroll target for the entire request.) -->
-<section aria-label="Requested replacements" tabindex="0"
-  {@attach node => { if (pending) node.parentElement?.scrollIntoView({ block: 'nearest' }); }}>
+<section aria-label="Requested replacements" class={{ pending }} tabindex={pending ? undefined : 0}>
   <h3>{#if !pending}<span>Requested replacements</span>{/if}<code class="exact">{edit.path}</code></h3>
   {#each edit.edits as {oldText, newText}, i}
     {const pair = $derived(replacement(oldText, newText))}
@@ -26,6 +25,7 @@
 
 <style>
   section { max-height:min(26rem,50dvh); overflow:auto; overflow-wrap:anywhere; border-top:1px solid var(--line); padding:.6rem .75rem; line-height:1.5; font-size:.8rem; }
+  .pending { max-height:none; overflow:visible; border:0; padding:0; }
   section:focus-visible { outline-offset:-2px; }
   h3 { display:flex; flex-wrap:wrap; gap:.3rem .7rem; font-size:inherit; margin:0; }
   h3 code { white-space:break-spaces; font-weight:500; }

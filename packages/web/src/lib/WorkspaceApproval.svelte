@@ -12,7 +12,7 @@
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
-  import { multilineArguments, requestedEdit } from './approval-text';
+  import { readArguments, requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import { describeSchedule } from './routine-schedule';
   import { localShellHint } from './workspace-choice';
@@ -33,9 +33,8 @@
   let source = $derived(routine?.prompt ?? approval.arguments);
   let text = $derived(visibleArguments(source).arguments);
   let edit = $derived(name === 'edit' && requestedEdit(text));
-  let reviewing = $state(false);
-  let multiline = $derived(name === 'edit' || routine ? [] : multilineArguments(text));
-  let box: HTMLPreElement;
+  let fields = $derived(routine ? [] : readArguments(text));
+  let box: HTMLDivElement;
   let more = $state(false);
   let actions: HTMLDivElement;
   // A request takes a decision once it has been on screen for a moment. Otherwise the second click of a
@@ -66,6 +65,8 @@
   }
   $effect(() => {
     void text;
+    void request;
+    box.scrollTop = 0;
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
@@ -120,7 +121,7 @@
   {#if approval.location === 'local' && (name === 'bash' || name === 'bash_background')}
     <p class="note">{localShellHint}</p>
   {/if}
-  {#if approval.hiddenCharacters || text !== source}
+  {#if approval.hiddenCharacters || text !== source || fields.some(field => field.hidden)}
     <p class="warning">This request contains hidden or direction-changing characters, shown as \u escapes. Review it carefully before approving.</p>
   {/if}
   {#if routine && rightToLeft.test(text)}
@@ -130,39 +131,48 @@
     <p class="note">{approval.external ? 'The tool has changed since this request, or is unavailable. Deny ends it. Approve can run the call at once, make Pilot ask again, or fail.'
       : 'The workspace has changed since this request, or is unavailable. Deny ends it. Approve runs nothing yet: Pilot asks again if it can, and otherwise the call fails.'}</p>
   {/if}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (The tool arguments must be keyboard-scrollable.) -->
-  <pre bind:this={box} class={{ exact: !routine }} dir={routine ? 'auto' : undefined} tabindex="0" onscroll={measure}>{text}</pre>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (The request must be keyboard-scrollable.) -->
+  <div class="request" bind:this={box} tabindex="0" onscroll={measure}>
+    {#if edit}
+      <EditReview {edit} pending/>
+    {:else}
+      {#each fields as { name, block, text }}
+        {#if block}
+          <h3>{name}</h3>
+          <pre class="exact">{#if name === 'command'}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
+        {:else}<code class="exact">{name}: {text}</code>{/if}
+      {:else}<pre class={{ exact: !routine }} dir={routine ? 'auto' : undefined}>{text}</pre>{/each}
+    {/if}
+  </div>
   {#if more}<p class="note"><span aria-hidden="true">↓ </span>More below. Scroll to review the whole request.</p>{/if}
   {#if decided === request && error}<p class="error" role="alert">{error}</p>{/if}
-  {#if edit}
-    <details class="review" bind:open={reviewing}>
-      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Review {edit.edits.length} replacement{edit.edits.length === 1 ? '' : 's'}</summary>
-      {#if reviewing}<EditReview {edit} pending/>{/if}
-    </details>
-  {:else if multiline.length}
+  {#if fields.length}
     <details>
-      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Read multiline arguments</summary>
-      {#each multiline as field}
-        <h3>{field.name}</h3>
-        <pre class="exact">{field.text}</pre>
-      {/each}
+      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Original request</summary>
+      <pre class="exact">{text}</pre>
     </details>
   {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
-  <div bind:this={actions}>
+  <div class="decisions" bind:this={actions}>
     <button type="button" aria-disabled={!ready || pending} onclick={() => decide(true)}>Approve</button>
     <button type="button" aria-disabled={!ready || pending} onclick={() => decide(false)}>Deny</button>
   </div>
 </section>
 
 <style>
-  section { display:grid; gap:.6rem; min-width:0; padding:.75rem; border:1px solid var(--line); border-radius:var(--radius); }
-  pre { max-height:15rem; margin:0; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
-  h3 { margin:.6rem 0 .2rem; font-size:.8rem; }
+  section { display:grid; gap:.6rem; min-width:0; padding:.75rem; border:1px solid var(--line); border-inline-start:3px solid var(--pilot-accent); border-radius:var(--radius); }
+  .request { display:grid; grid-template-columns:minmax(0,1fr); gap:.45rem; overflow-wrap:anywhere; max-height:min(26rem,50dvh); overflow:auto; font-size:.8rem; }
+  pre { margin:0; }
+  pre, code { white-space:break-spaces; overflow-wrap:anywhere; }
+  .request pre { overflow:visible; padding:.7rem; line-height:1.6; counter-reset:line; }
+  details pre { max-height:15rem; overflow:auto; }
+  /* Numbers tell a new line, which can run a command of its own, from a long one that wraps. */
+  .request span:not(:only-child) { display:block; padding-inline-start:4ch; counter-increment:line; }
+  .request span:not(:only-child)::before { content:counter(line); display:inline-block; width:3ch; margin-inline:-4ch 1ch; text-align:end; color:var(--accent-text); }
+  h3 { margin:0; color:var(--muted); font-size:inherit; }
   .warning { padding:.5rem .65rem; border:1px solid var(--danger); border-inline-start-width:4px; color:var(--danger); font-size:.86rem; font-weight:650; }
-  .review { scroll-margin-block-end:5rem; }
   .note { color:var(--muted); font-size:.8rem; }
   .error { margin:0; }
   p { overflow-wrap:anywhere; }
-  div { display:flex; gap:.5rem; }
+  .decisions { display:flex; flex-wrap:wrap; gap:.5rem; }
 </style>

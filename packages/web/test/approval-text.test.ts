@@ -1,14 +1,16 @@
 import { expect, it } from 'vitest';
-import { multilineArguments, replacement, requestedEdit } from '../src/lib/approval-text';
+import { readArguments, replacement, requestedEdit } from '../src/lib/approval-text';
 
-it('shows multiline command and content fields, ignoring unrelated edits', () => {
-  const command = 'echo start\necho stop\u202e';
-  const edits = [{ oldText: 'first\nsecond', newText: 'replacement' }];
-  expect(multilineArguments(JSON.stringify({ command, content: 'a\nb', edits }))).toEqual([
-    { name: 'command', text: 'echo start\necho stop\\u202e' },
-    { name: 'content', text: 'a\nb' }
+it('shows every argument, the command first, and reveals characters that JSON or a page would hide', () => {
+  const edits = [{ oldText: 'first\nsecond' }];
+  expect(readArguments(JSON.stringify({ content: 'a\nb', edits, 'x: 1\ncommand': '30', timeout: 30, command: 'echo a\recho\u202e b' }))).toEqual([
+    { name: 'command', block: true, text: 'echo a\\u000decho\\u202e b', hidden: true },
+    { name: 'content', block: true, text: 'a\nb' },
+    { name: 'edits', block: false, text: JSON.stringify(edits, null, 2) },
+    { name: '"x: 1\\ncommand"', block: false, text: '"30"' },
+    { name: 'timeout', block: false, text: '30' }
   ]);
-  expect(multilineArguments('plain text')).toEqual([]);
+  for (const text of ['plain text', 'null', '{}']) expect(readArguments(text)).toEqual([]);
 });
 
 it('only previews complete, bounded edit requests', () => {

@@ -1,18 +1,16 @@
 import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 
-/** Multiline fields get a readable preview alongside the complete, escaped arguments. */
-export function multilineArguments(text: string) {
-  const fields: { name: string; text: string }[] = [];
+/** A request as its owner reads it: commands and longer text with real line breaks, other values as JSON.
+ * Every argument stays visible, and the command comes first. */
+export function readArguments(text: string) {
   try {
     const args = JSON.parse(text);
-    for (const name of ['command', 'content']) {
-      const value = args?.[name];
-      if (typeof value === 'string' && value.includes('\n')) {
-        fields.push({ name, text: visibleArguments(value).arguments });
-      }
-    }
-  } catch { /* Text that is not JSON has no preview. */ }
-  return fields;
+    return Object.entries('command' in args ? { command: '', ...args } : args).map(([name, value]) => {
+      const block = typeof value === 'string' && (name === 'command' || value.includes('\n'));
+      const shown = visibleArguments(block ? value : JSON.stringify(value, null, 2));
+      return { name: /^\w+$/.test(name) ? name : visibleArguments(JSON.stringify(name)).arguments, block, text: shown.arguments, hidden: shown.hiddenCharacters };
+    });
+  } catch { return []; /* The card shows the original text. */ }
 }
 
 /** Only describe complete, bounded requests. The tool result is the authority on what ran. */

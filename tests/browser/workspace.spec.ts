@@ -67,7 +67,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     try {
       await openWorkspace(page, host);
       await send(page, 'Run both checks.');
-      await expect(approval.locator('pre')).toContainText('"command": "node --version"');
+      await expect(approval.locator('.request pre')).toHaveText('node --version');
       await decide(approve);
       await expect(group).not.toHaveAttribute('open');
       await expect(toggle).toContainText('1 running');
@@ -79,7 +79,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await expect(first).toContainText(process.version);
     } finally { release.resolve(); }
 
-    await expect(approval.locator('pre')).toContainText(JSON.stringify(command));
+    await expect(approval.locator('.request pre')).toHaveText(command);
     await decide(approve);
     await expect(page.getByText('Checks finished.', { exact: true })).toBeVisible();
     await page.reload();
@@ -231,7 +231,7 @@ test('decides only the request that was on screen and moves focus on to the next
     await expect(approval).toBeFocused();
 
     await page.keyboard.press('Tab');
-    await expect(approval.locator('pre')).toBeFocused();
+    await expect(approval.locator('.request')).toBeFocused();
     await decide(approve);
     await expect(page.getByText('Commands finished.', { exact: true })).toBeVisible();
     expect(executions()).toBe(3);
@@ -251,7 +251,7 @@ test('flags hidden characters and content below the fold in an approval', async 
     await openWorkspace(page, host);
     await send(page, 'Run the tests.');
     const approval = page.getByRole('region', { name: 'Workspace approval' });
-    const args = approval.locator('pre');
+    const args = approval.locator('.request');
     await expect(approval.getByText('This request contains hidden or direction-changing characters, shown as \\u escapes. '
       + 'Review it carefully before approving.', { exact: true })).toBeVisible();
     const text = await args.textContent();
@@ -303,11 +303,11 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
     const cards = page.getByRole('region', { name: 'Workspace approval' });
     await expect(cards).toHaveCount(3);
     const [bash, edit, prompt] = await cards.all();
-    expect(await seen(bash.locator('pre').first())).toBe(plain(JSON.stringify({ command }, null, 2)));
-    await bash.getByText('Read multiline arguments').click();
-    expect(await seen(bash.locator('pre').last())).toBe(plain(command));
+    expect(await seen(bash.locator('.request pre'))).toBe(plain(command));
+    await bash.getByText('Original request').click();
+    expect(await seen(bash.locator('details pre'))).toBe(plain(JSON.stringify({ command }, null, 2)));
+    await edit.getByText('Original request').click();
     expect(await seen(edit.locator('pre'))).toBe(plain(JSON.stringify({ path: 'א > ב.js', edits }, null, 2)));
-    await edit.getByText('Review 1 replacement').click();
     await expect(edit.locator('code')).toHaveCount(3);
     expect(await Promise.all((await edit.locator('code').all()).map(seen))).toEqual(['"א>ב.js"', plain(edits[0].oldText), plain(edits[0].newText)]);
     // A sentence stays readable. The card says that its order can differ.
