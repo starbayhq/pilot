@@ -153,7 +153,7 @@
   .form-actions button { padding:.35rem .65rem; }
   @media (pointer:coarse) {
     .row-options { width:44px; height:44px; }
-    .actions button { min-height:44px; }
+    .actions button,input { min-height:44px; }
     input { font-size:1rem; }
   }
 </style>
