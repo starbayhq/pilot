@@ -501,6 +501,10 @@ it.each([
 it.each([
   ['is too large', { content: [{ type: 'text', text: 'x'.repeat(8 * 1024 * 1024) }] }, {},
     'the answer is larger than 8 MiB. Ask for less at once.'],
+  ['has missing text', { content: [{ type: 'text', text: null }] }, {},
+    'the server returned invalid content. Check the server’s reply.'],
+  ['has a broken image', { content: [{ type: 'image', data: null, mimeType: 'image/png' }] }, {},
+    'the server returned invalid content. Check the server’s reply.'],
   ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
     'request timed out. Check the server or increase its "timeout" setting (in seconds). The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},

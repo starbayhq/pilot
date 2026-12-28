@@ -367,6 +367,16 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           const text = (pages[page - 1] ?? 'No such page.') || 'No resources or templates.';
           result = { content: [{ type: 'text', text: text + (page < pages.length ? 'Next page: ' + (page + 1) : '') }] };
         }
+        // Pi checks the array, but a malformed block saved to the transcript can break every later turn.
+        if (result.content.some(block => {
+          if (!block || typeof block.type !== 'string') return true;
+          if (block.type === 'text') return typeof block.text !== 'string';
+          if (block.type === 'image') return typeof block.data !== 'string' || typeof block.mimeType !== 'string';
+          if (block.type !== 'resource') return false;
+          const r = block.resource;
+          return !r || typeof r.uri !== 'string' || typeof ('text' in r ? r.text : r.blob) !== 'string'
+            || r.mimeType !== undefined && typeof r.mimeType !== 'string';
+        })) throw new CatalogError('the server returned invalid content. Check the server’s reply');
         checkReply(server, result);
         return result;
       } catch (error) {
