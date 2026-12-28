@@ -22,7 +22,7 @@ export const configuration = [
   { text: '\n' },
   { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional. Supply the matching key to the server before enabling a model. IDs must exist in the pinned Pi AI catalog.' },
   { text: '\nmax_concurrent_runs = 2\n' },
-  { id: 'turns', label: 'Chat turn cap', text: '# max_turns = 50', body: 'Leave this commented for 50 tool rounds when workspace capabilities are enabled and 20 otherwise. Uncommenting overrides that default for new top-level chats.' },
+  { id: 'turns', label: 'Chat turn cap', text: '# max_turns = 50', body: 'New chats get 50 turns with workspace capabilities and 20 without. The last turn is for the answer. Uncomment this line to set the cap for both.' },
   { text: '\n' },
   { id: 'run-timeout', label: 'Time for a reply', text: '# run_timeout_ms = 1200000', body: 'Leave this commented for 20 minutes per reply. **Resume response** starts a new run with its own deadline. Restarting the server keeps the deadline on disk.' },
   { text: '\n' },
@@ -113,14 +113,14 @@ An *origin* is the scheme, hostname, and port at the start of a browser address.
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
-[The core runtime](/handbook/the-core-runtime/) explains <Term id="tool-round">tool rounds</Term>. [Workers](/handbook/workers/) follows the separate assignment budget.
+For both chats and workers, [the core runtime](/handbook/the-core-runtime/) saves the last turn for the answer when the cap is above 1. A cap of 20 leaves up to 19 <Term id="tool-round">tool rounds</Term>. A cap of 1 still allows tools. [Workers](/handbook/workers/) follows the separate assignment budget. <Source file="packages/core/src/turn-budget.ts" />
 
 | Key in `[runtime]` | Type | Default | Accepted values and effect |
 | --- | --- | --- | --- |
 | `max_concurrent_runs` | Integer | 2 | 1–16. Counts top-level chats with a live run. Queued input alone, approval waits and sleeping `wait_delegate` calls take no slot. The same setting caps active delegated tasks in a separate pool. |
-| `max_turns` | Integer | 50 with enabled workspace capabilities, 20 otherwise | 1–100 tool rounds. An explicit value replaces both defaults. A direct Core caller can supply a lower `AgentConfig.maxTurns`. |
+| `max_turns` | Integer | 50 with enabled workspace capabilities, 20 otherwise | 1–100 turns. An explicit value replaces both defaults. A direct Core caller can supply a lower `AgentConfig.maxTurns`. |
 | `run_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms. Each top-level run starts with this much time. Approval waits and bounded workspace commands have separate timing. A live reply can get one finishing window of up to 90 seconds. |
-| `worker_max_turns` | Integer | 100 | 1–500 tool rounds. Applied on every delegated assignment, subject to a direct Core `AgentConfig.maxTurns` cap. |
+| `worker_max_turns` | Integer | 100 | 1–500 turns per assignment. A direct Core caller can lower the cap with `AgentConfig.maxTurns`. |
 | `worker_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms. Worker assignment time budget, with separate timing for approvals and bounded workspace commands. |
 | `openai_model` | Nonblank string | Unset | Pi AI OpenAI catalog ID. Requires `OPENAI_API_KEY` and takes the place of the ChatGPT connection. |
 | `deepseek_model` | Nonblank string | Unset | Pi AI DeepSeek catalog ID such as `deepseek-flash`. Requires `DEEPSEEK_API_KEY`. Can be used alongside either OpenAI mode. |

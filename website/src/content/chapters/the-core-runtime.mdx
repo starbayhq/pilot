@@ -181,12 +181,12 @@ Start with an idle chat whose model asks for two tools in one response. That is 
 | `max_concurrent_runs` | 2 | 1–16 | Active top-level chats that count at admission. Also sets the size of a separate pool of worker slots. |
 | `max_turns` | 50 with enabled workspace capabilities, 20 otherwise | 1–100 | A configured value replaces both defaults. A direct Core `AgentConfig.maxTurns` can lower the cap. |
 | `run_timeout_ms` | 1,200,000 ms | 1,000–3,600,000 ms | Initial time for a top-level run, including a continuation after **Resume response**. |
-| `worker_max_turns` | 100 | 1–500 | Tool rounds per independent worker run, subject to a direct Core agent limit. |
+| `worker_max_turns` | 100 | 1–500 | Turns per worker assignment, including the final answer. A direct Core agent limit can lower the cap. |
 | `worker_timeout_ms` | 1,200,000 ms | 1,000–3,600,000 ms | Initial elapsed-time budget for a worker assignment. The worker budget does not set a finishing window. |
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
-The cap is saved in `pi.agent`. With default project extensions and no override, a new top-level chat gets 50 rounds. Later admissions refresh instructions and tools while preserving that cap, model and thinking level. Delegated children use the worker cap, refreshed on each assignment. [The agent and models](/handbook/agent-and-models/) follows saved settings. <Source file="packages/core/src/index.ts" />
+With workspace capabilities and no override, a new top-level chat gets 50 turns. That leaves up to 49 rounds of tools and one turn for the answer. Later admissions refresh instructions and tools while preserving that cap, model and thinking level. Delegated children use the worker cap, refreshed on each assignment. [The agent and models](/handbook/agent-and-models/) follows saved settings. <Source file="packages/core/src/index.ts" />
 
 Pilot warns the model when it has two tool rounds left before the final request, then again when it has one. With a cap of 3, two rounds can run tools before Pilot asks for a text answer. A cap of 1 still allows a round of tools. If the model uses it, Pi reaches the hard cap and records `turn_limit` after the tools finish. A model that gets the same results from the same calls hears so after three rounds. After ten, Pilot asks for the text answer early, unless a shell command is among the calls. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 

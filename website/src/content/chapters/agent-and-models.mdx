@@ -157,7 +157,9 @@ Pi writes a full prompt baseline after a compaction or a reset. On a later reque
 
 `AgentConfig` contains `instructions` and optional `model`, `thinkingLevel`, and `maxTurns`. These are Core API fields. `loadAgent()` returns only instructions from the Markdown file. The host’s TOML schema exposes the instruction path and runtime limits. `settings()` chooses the input model, the agent default, or the model registry default, in that order. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/index.ts" />
 
-Without a global override, top-level chats get 50 tool rounds when workspace extensions are available and 20 otherwise. An optional direct-Core agent cap lowers that value. Child assignments use `workerMaxTurns`, default 100, subject to the same optional agent cap. A model-only or thinking-only PATCH changes those settings without recalculating a top-level chat’s turn cap. Runtime settings changes during a run return 409. <Source file="packages/core/src/index.ts" />
+Top-level chats default to 50 turns with workspace capabilities and 20 without. Child assignments use `workerMaxTurns`, which defaults to 100. Pilot reserves the last turn for the answer unless the cap is 1. A direct Core caller can lower either cap. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+A model-only or thinking-only PATCH changes those settings without recalculating a top-level chat’s turn cap. Runtime settings changes during a run return 409. <Source file="packages/core/src/index.ts" />
 
 </DeepDive>
 
