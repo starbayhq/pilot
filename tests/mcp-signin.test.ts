@@ -48,7 +48,7 @@ function issuer(register = true) {
   };
   const grants: URLSearchParams[] = [];
   const requests: string[] = [];
-  const server = { metadata, grants, requests, valid: '', refused: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
+  const server = { metadata, grants, requests, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
@@ -58,6 +58,7 @@ function issuer(register = true) {
     if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
     if (url === remote + '/token') {
+      if (server.down) return new Response(null, { status: 503 });
       const params = new URLSearchParams(String(init?.body));
       grants.push(params);
       if (server.refused) return Response.json({ error: 'invalid_grant', error_description: 'private-refresh' }, { status: 400 });
@@ -118,6 +119,13 @@ it('binds the callback to its browser across restart, rotates once across chats 
   server.valid = '';
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(g => g.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
+  server.valid = '';
+  server.down = true;
+  await expect(call(1)).rejects.toThrow(/server unavailable/);
+  expect(mcp.list()[0].state).toBe('down');
+  server.down = false;
+  await call(1);
+  expect(mcp.list()[0].state).toBe('ready');
   server.echoed = server.valid;
   await expect(call(1)).rejects.toThrow(/returned a private credential/);
   server.valid = '';

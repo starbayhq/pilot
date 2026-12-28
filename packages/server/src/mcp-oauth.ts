@@ -1,6 +1,6 @@
 import { hash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { McpAuthRequiredError, type AuthProvider, type McpFetch } from '@earendil-works/pi-mcp';
+import { McpAuthRequiredError, McpHttpError, type AuthProvider, type McpFetch } from '@earendil-works/pi-mcp';
 import {
   completeMcpSignIn, createMcpAuthProvider, discoverAuthorizationServerMetadata, discoverProtectedResourceMetadata,
   McpOAuthAuthorizationRequiredError, MemoryOAuthStateStore, OAuthRegistrationError, selectResource,
@@ -16,7 +16,7 @@ type Settings = { clientId?: string; clientSecret?: string; authorizationServer?
 type Grant = { state: McpOAuthState; settings: Settings };
 type Attempt = Grant & { authorization: McpSignInRedirect; expires: number; browser: string };
 type Account = {
-  id: string; active?: Grant; pending?: Attempt[]; challenge?: OAuthChallenge; provider?: McpAuthProvider;
+  id: string; active?: Grant; pending?: Attempt[]; challenge?: OAuthChallenge; provider?: McpAuthProvider; outage?: boolean;
 };
 const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
@@ -81,7 +81,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const account = accountFor(server);
     const { active } = account;
     const serverUrl = server.url;
-    const fetch: McpFetch = (...args) => requests(serverUrl, active?.settings ?? {})(...args);
+    const fetch: McpFetch = async (...args) => {
+      const res = await requests(serverUrl, active?.settings ?? {})(...args).catch(error => { account.outage = true; throw error; });
+      account.outage = res.status === 429 || res.status >= 500;
+      return res;
+    };
     const pi = account.provider ??= createMcpAuthProvider({
       serverUrl, clientName, fetch, settings: () => active?.settings ?? {},
       store: {
@@ -116,7 +120,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
           const metadata = !header && await discoverProtectedResourceMetadata(serverUrl, { fetch }).catch(() => undefined);
           if (!metadata) throw new McpAuthRequiredError(context.response);
         }
-        await pi.onUnauthorized!({ ...context, fetch });
+        account.outage = false;
+        await pi.onUnauthorized!({ ...context, fetch }).catch(error => {
+          // The saved grant still works once the sign-in server is back, so try again later instead of asking the owner.
+          throw account.outage && active?.state.tokens?.refresh_token ? new McpHttpError(503, 'The sign-in server is not available.') : error;
+        });
       }
     };
   }
