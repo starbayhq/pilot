@@ -143,7 +143,7 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   expect(requests.at(-1)!.headers.get('x-opencode-session')).toBe(sessions[0]);
 });
 
-it('saves a partial Go answer for explicit resume instead of replaying it on restart', async () => {
+it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
   const apiModels = [go];
   let runtime = await open({ apiModels });
   const { id } = await runtime.create({ model: go });
@@ -155,8 +155,21 @@ it('saves a partial Go answer for explicit resume instead of replaying it on res
       signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
     } }), { headers: { 'content-type': 'text/event-stream' } });
   });
+  if (step === 'summary') {
+    // Leave enough history to summarize and report a nearly full context window.
+    const chunk = { choices: [{ index: 0, delta: { content: 'word '.repeat(17_000) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1_020_000, completion_tokens: 22_000, total_tokens: 1_042_000 } };
+    post.mockResolvedValueOnce(new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } }));
+    await runtime.submit(id, 'Review the project', 'initial', { expectedModel: go });
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    post.mockClear();
+  }
   const { id: steerId } = await runtime.submit(id, 'Write a note', 'one', { expectedModel: go });
-  await vi.waitFor(async () => expect((await runtime.get(id)).partial).toBe('First draft'), { timeout: 4000 });
+  await vi.waitFor(async () => {
+    if (step === 'summary') expect(post.mock.calls[0]?.[1]?.body).toContain('context summarization assistant');
+    else expect((await runtime.get(id)).partial).toBe('First draft');
+  }, { timeout: 4000 });
   const next = await runtime.submit(id, 'Translate it', 'two', { expectedModel: go, steerId, followUp: true });
   await runtime.close();
   runtime = await open({ dataDir: roots[0], apiModels });
@@ -165,7 +178,7 @@ it('saves a partial Go answer for explicit resume instead of replaying it on res
     expect(chat.status).toBe('stopped');
     return chat;
   });
-  expect(stopped.messages.at(-1)?.text).toBe('First draft');
+  expect(stopped.messages.at(-1)?.text).toBe(step === 'summary' ? 'Write a note' : 'First draft');
   expect(stopped.resumableRunId).toBeTruthy();
   expect(stopped.undelivered).toEqual([{ id: next.id, text: 'Translate it' }]);
   await expect(runtime.resume(id, stopped.resumableRunId!)).rejects.toMatchObject({ status: 409 });

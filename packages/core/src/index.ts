@@ -1103,18 +1103,18 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const state = await harness.commit(async tx => {
       const meta = await tx.doc(Chat, conversationId);
       if (!meta.deadline) return; // A direct Pi input can predate the first Pilot run.
-      if (meta.steers?.length) beginFollowUp(meta, (await tx.doc(LiveDoc, conversationId)).run);
+      const live = await tx.doc(LiveDoc, conversationId);
+      if (meta.steers?.length) beginFollowUp(meta, live.run);
       // Project commands are replay-unsafe. Return unused time before checking the recovered deadline.
       if (recovering) finishToolTime(meta, clock.now());
       const deadline = meta.deadline + (meta.toolTime?.limitMs ?? 0) + (meta.delegationWait ? meta.delegationWait.until - meta.delegationWait.start : 0);
       const now = clock.now();
-      // A provider may already have charged for an interrupted request. Let the user resume it.
+      // A provider may already have charged for the reply or the summary it was waiting for.
       const interrupted = recovering && requiresInteractiveSession((await tx.doc(AgentDoc, conversationId)).model?.provider)
-        && !!(await tx.doc(LiveDoc, conversationId)).generation;
+        && (live.generation || live.compactions?.some(task => task.blocking));
       if (deadline > now && !interrupted) return deadline;
       // Pi can place a retained follow-up ahead of this admission. Only inputs still
       // in the run or subject to withdrawal in its inbox share this timeout.
-      const live = await tx.doc(LiveDoc, conversationId);
       const queued: SubmissionId[] = [];
       const scheduled: SubmissionId[] = [];
       const { items } = await tx.doc(InboxDoc, conversationId);
