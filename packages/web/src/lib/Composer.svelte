@@ -355,7 +355,7 @@
           {#if current?.contextWindow}
             <ContextMeter window={current.contextWindow} model={current.model} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
           {/if}
-          {#if schedule && prompt && activeModel && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
+          {#if schedule && prompt && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
             <button class="send schedule" type="button" title={schedule.label} aria-label={schedule.label}
               aria-haspopup="dialog" onclick={schedule.run}><Icon name="calendar"/></button>
           {/if}
