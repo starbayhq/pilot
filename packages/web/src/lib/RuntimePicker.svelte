@@ -298,7 +298,7 @@
     .runtime-panel {
       position-anchor:--pilot-runtime; position-try-fallbacks:flip-inline; inset:auto; margin:0;
       left:anchor(left); bottom:calc(anchor(--pilot-composer top) + 8px);
-      top:8px; margin-top:auto; max-height:stretch;
+      top:8px; align-self:safe end;
     }
   }
   .panel-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:13px; }
