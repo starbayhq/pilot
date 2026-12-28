@@ -261,7 +261,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .chat-search input { font-size:1rem; }
   .work { --composer-control:44px; --header-control:44px; }
   .sidebar-new,.sidebar-routines,.drawer-close,.chat-search input,.sidebar-foot button,:where(#workspace-navigation) > nav a,
-  .offer button,.workspace-dialog :is(button,select,input:not([type=checkbox],[type=radio])) { min-height:44px; }
+  .offer button,.dock-inner > :is(p,.resume-status) > button,.workspace-dialog :is(button,select,input:not([type=checkbox],[type=radio])) { min-height:44px; }
   .drawer-close,.sidebar-switcher,.sidebar-foot button,.workspace-dialog :is(.dialog-close,.dismiss) { min-width:44px; }
   .connection-dialog :is(.continue,summary) { min-height:44px; align-content:center; }
   .connection-dialog details:not([open]) { padding-block:0; }
