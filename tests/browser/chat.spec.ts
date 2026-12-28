@@ -3533,7 +3533,7 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   const [chat, other] = await seedChats(page.request, harness, ['Routine test', 'Other chat']);
   const chatUrl = harness.url + '/chats/' + chat.id;
   const api = harness.url + '/api/v1/conversations/' + chat.id;
-  await page.goto(chatUrl);
+  await page.goto(harness.url + '/chats/' + other.id);
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   await openChatOptions(page.getByRole('button', { name: 'Options for Routine test' }));
   await page.getByRole('button', { name: 'Routines', exact: true }).click();
@@ -3545,11 +3545,16 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   // Keyboard focus follows each step and never drops to the page.
   await expect(name).toBeFocused();
   await name.fill('Morning report');
-  // Escape keeps typed text, and Cancel discards it.
+  // Dismissing a browser navigation warning or Escape keeps typed text. Cancel discards it.
+  const canLeave = () => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await canLeave()).toBe(false);
+  await page.evaluate(() => window.navigation?.back().finished?.catch(() => {}));
+  await expect(name).toHaveValue('Morning report');
   await name.press('Escape');
   await expect(name).toHaveValue('Morning report');
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(newRoutine).toBeFocused();
+  expect(await canLeave()).toBe(true);
   await newRoutine.click();
   await name.fill('Morning report');
   await form.getByLabel('Prompt', { exact: true }).fill('Check memory');

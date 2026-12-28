@@ -40,6 +40,16 @@
   let path = $derived('conversations/' + id + '/routines');
   onMount(() => dialog.showModal());
 
+  $effect(() => {
+    if (!editor || !dirty) return;
+    const signal = getAbortSignal();
+    window.addEventListener('beforeunload', event => event.preventDefault(), { signal });
+    // Back and Forward between chats close the editor without unloading the page.
+    window.navigation?.addEventListener('navigate', event => {
+      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && !confirmDiscard(true)) event.preventDefault();
+    }, { signal });
+  });
+
   function report(e: unknown) {
     if (!handleUnauthorized(e)) error = e instanceof Error ? e : new Error('Could not reach Pilot.');
   }
