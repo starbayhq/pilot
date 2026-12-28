@@ -50,7 +50,8 @@ function issuer(register = true, revocation_endpoint?: string) {
   const grants: URLSearchParams[] = [];
   const revocations: { headers: Headers; body: URLSearchParams }[] = [];
   const requests: string[] = [];
-  const server = { metadata, grants, requests, revocations, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
+  const server = { metadata, grants, requests, revocations, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '',
+    refreshToken: '', onRevoke: undefined as (() => Promise<Response>) | undefined };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
@@ -63,6 +64,7 @@ function issuer(register = true, revocation_endpoint?: string) {
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
     if (url === remote + '/revoke') {
       revocations.push({ headers, body: new URLSearchParams(String(init?.body)) });
+      if (server.onRevoke) return server.onRevoke();
       return server.down ? Response.redirect('https://other.example/revoke', 307) : new Response(null);
     }
     if (url === remote + '/token') {
@@ -71,7 +73,7 @@ function issuer(register = true, revocation_endpoint?: string) {
       grants.push(params);
       if (server.refused) return Response.json({ error: 'invalid_grant', error_description: 'private-refresh' }, { status: 400 });
       server.valid = 'private-access-' + grants.length;
-      return Response.json({ access_token: server.valid, refresh_token: 'private-refresh-' + grants.length, token_type: server.tokenType, expires_in: 3600 });
+      return Response.json({ access_token: server.valid, refresh_token: server.refreshToken || 'private-refresh-' + grants.length, token_type: server.tokenType, expires_in: 3600 });
     }
     if (url !== remote + '/mcp') throw new Error('Unexpected destination');
     if (!server.valid || headers.get('Authorization') !== 'Bearer ' + server.valid) return new Response(null, { status: 401,
@@ -193,6 +195,37 @@ it('revokes both credentials only at the sign-in host and reports unconfirmed re
     server.valid = '';
     server.down = false;
   }
+});
+
+it('revokes an independent grant in the background only after saving its replacement', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const server = issuer(true, remote + '/revoke');
+  const host = await pilot(dir.path);
+  await add(host);
+  const signIn = async (clientId?: string) => {
+    const start = await host.post(path + '/sign-in', { clientId });
+    const state = new URL((await start.json()).url).searchParams.get('state')!;
+    expect((await host.callback(state, cookie(start))).status).toBe(303);
+    await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
+  };
+  await signIn();
+  await signIn('registered'); // Different tokens may still belong to the same client grant.
+  server.refreshToken = 'private-refresh-2';
+  await signIn('second');
+  expect(server.revocations).toEqual([]);
+  server.refreshToken = '';
+  const reply = Promise.withResolvers<Response>();
+  const saved: Promise<string>[] = [];
+  server.onRevoke = () => {
+    saved.push(readFile(join(dir.path, 'mcp-oauth.json'), 'utf8'));
+    return reply.promise;
+  };
+  try {
+    await signIn('third');
+    expect(server.revocations.map(r => r.body.get('token')).sort()).toEqual(['private-access-3', 'private-refresh-2']);
+    for (const { body } of server.revocations) expect(body.get('client_id')).toBe('second');
+    for (const file of await Promise.all(saved)) expect(file).toContain('private-refresh-4');
+  } finally { reply.resolve(new Response(null, { status: 503 })); }
 });
 
 it('supports pre-registered clients on localhost and never follows a challenge to another host', async () => {

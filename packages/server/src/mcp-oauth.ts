@@ -29,7 +29,7 @@ function withinScope(state: McpOAuthState, requested?: string) {
   return granted?.includes('mcp:profile:read') && granted.every(scope => allowed?.includes(scope));
 }
 
-async function revoke({ state, settings }: Grant) {
+async function revoke({ state, settings }: Grant, keep?: Grant) {
   const metadata = state.discovery?.authorizationServerMetadata;
   const endpoint = metadata?.revocation_endpoint;
   if (!endpoint || !state.tokens) return;
@@ -38,6 +38,13 @@ async function revoke({ state, settings }: Grant) {
   if (typeof endpoint !== 'string') throw failed();
   const client = state.clientInformation;
   const id = settings.clientId ?? client?.client_id;
+  if (keep) {
+    // RFC 7009 allows revocation of the whole grant. New tokens for the same client need not mean a new grant.
+    const other = keep.settings.clientId ?? keep.state.clientInformation?.client_id;
+    if (!id || !other || id === other && issuer === signInUrl(keep.settings.authorizationServer ?? keep.state.serverUrl).origin) return;
+    const { access_token, refresh_token } = state.tokens;
+    if ([keep.state.tokens?.access_token, keep.state.tokens?.refresh_token].some(t => t && (t === access_token || t === refresh_token))) return;
+  }
   const secret = settings.clientSecret ?? client?.client_secret;
   const methods = metadata.revocation_endpoint_auth_methods_supported ?? metadata.token_endpoint_auth_methods_supported;
   // Discourse revokes a refresh token family and an access token separately. Try both even if one fails.
@@ -56,6 +63,12 @@ async function revoke({ state, settings }: Grant) {
     if (!res.ok) throw failed();
   }));
   if (results.some(r => r.status === 'rejected')) throw failed();
+}
+
+async function revokeAccount({ active, provider }: Account, keep?: Grant) {
+  // An in-flight refresh may have rotated both tokens.
+  await provider?.settled();
+  if (active) await revoke(active, keep);
 }
 
 // The owner can name a separate authorization server. Discovery alone cannot authorize a new destination.
@@ -296,14 +309,16 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'
         : forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope) ? 'The forum returned different permissions than requested.' : undefined;
       if (replaced || problem) {
-        await revoke({ state: grant, settings }).catch(() => {}); // Nobody will use these tokens.
+        await revoke({ state: grant, settings }, accounts.get(name)?.active).catch(() => {});
         if (replaced) throw expired();
         return { name, message: 'Sign-in failed. ' + problem };
       }
       delete grant.codeVerifier;
       delete grant.oauthState;
-      accounts.set(name, { id: account.id, active: { state: grant, settings: { ...settings, scope: authorization.scope } } });
+      const active = { state: grant, settings: { ...settings, scope: authorization.scope } };
+      accounts.set(name, { id: account.id, active });
       await save();
+      if (account.active) void revokeAccount(account, active).catch(() => {});
       return { name };
     }
     throw expired();
@@ -323,13 +338,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       const account = accounts.get(name);
       if (!account) return;
       accounts.delete(name);
-      // An in-flight refresh may have rotated both tokens after removal started.
-      await account.provider?.settled();
-      // Until then the file keeps the tokens, so that the next start can revoke them if Pilot stops here.
-      try { if (account.active) await revoke(account.active); }
+      // Keep the tokens on disk so the next start can revoke them if Pilot stops here.
+      try { await revokeAccount(account); }
       finally { await save(); }
     },
-    revokeUnused: () => Promise.all(unused.splice(0).map(revoke)),
+    revokeUnused: () => Promise.all(unused.splice(0).map(grant => revoke(grant))),
     async close() {
       await Promise.all(Array.from(accounts.values(), a => a.provider?.settled()));
       await saving;
