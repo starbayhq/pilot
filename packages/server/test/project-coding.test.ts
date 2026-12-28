@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { chmod, link, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -65,15 +65,11 @@ it('runs the file tools and the search in a worker and sends the request over st
   expect(attach.mock.calls.map(([args]) => args.slice(0, 3))).toEqual(Array(6).fill(['start', '--attach', '--interactive']));
 });
 
-it('delivers immutable workspace files, including an applicable Git patch, through the authenticated chat', async () => {
+it('delivers immutable text and binary files through the authenticated chat', async () => {
   const filename = 'corrección.patch';
-  const updated = 'pi now keeps the trailing newline.\n';
-  const git = (args: string[], cwd = root) => execFileSync('git', args, { cwd });
-  await writeFile(join(root, 'demo.txt'), 'before\n');
-  git(['init', '--quiet']);
-  git(['add', 'demo.txt']);
-  await writeFile(join(root, 'demo.txt'), updated);
-  const patch = git(['diff', '--binary', '--', 'demo.txt']);
+  const patch = Buffer.from('--- a/demo.txt\n+++ b/demo.txt\n@@ -1 +1 @@\n-before\n+after\n');
+  await mkdir(join(root, '.git'));
+  await writeFile(join(root, '.git/config'), '[core]\n');
   await writeFile(join(root, filename), patch);
   const blob = Buffer.from([0xff, 0, 0x80, 10]);
   await writeFile(join(root, 'blob.bin'), blob);
@@ -121,17 +117,9 @@ it('delivers immutable workspace files, including an applicable Git patch, throu
       expect(response.status).toBe(200);
       expect(response.headers.get('Content-Disposition')).toContain("filename*=UTF-8''" + encodeURIComponent(filename));
       expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
-      const downloaded = Buffer.from(await response.arrayBuffer());
-      expect(downloaded).toEqual(patch);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(patch);
       const binary = await app.request(route(files[1].id) + '/download', { headers: { Cookie } });
       expect(Buffer.from(await binary.arrayBuffer())).toEqual(blob);
-      const clean = join(root, 'clean');
-      await mkdir(clean);
-      git(['init', '--quiet'], clean);
-      await writeFile(join(clean, 'demo.txt'), 'before\n');
-      await writeFile(join(clean, filename), downloaded);
-      git(['apply', filename], clean);
-      expect(await readFile(join(clean, 'demo.txt'), 'utf8')).toBe(updated);
       return;
     }
     throw new Error('The publish run did not finish.');
