@@ -72,7 +72,7 @@ export async function openSkills(dataDir: string): Promise<{ extension: HostExte
     if (data !== undefined) {
       const remove = request.method === 'DELETE';
       if (!change.check(data) || !folder.test(data.name) || (!remove && (!data.text?.trim() || Buffer.byteLength(data.text) > maxBytes))) {
-        return Response.json({ error: 'Give the skill some text, up to 128 KiB, and a name with letters, digits and single spaces or hyphens.' }, { status: 400 });
+        return Response.json({ error: 'Use up to 128 KiB of text and a name of up to 64 characters. Separate words of letters and digits with a single space, hyphen or underscore.' }, { status: 400 });
       }
       const dir = join(root, data.name);
       const file = join(dir, 'SKILL.md');

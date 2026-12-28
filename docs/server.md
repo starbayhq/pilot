@@ -287,15 +287,15 @@ With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers
 }
 ```
 
-Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it. With `"offline": true`, the agent can use your notes also in chats with [web access off](using-pilot.md#keep-a-chat-off-the-web). Leave it out if such chats should not reach Logbook.
+Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it. With `"offline": true`, the agent can use your notes also in chats with [web access off](using-pilot.md#keep-a-chat-off-the-web). Leave it out to keep the model from using Logbook in those chats.
 
-With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: the passage becomes a new entry in Logbook's logs, with a link back to the chat, and does not go through the model. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent [asks before it changes your notes](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
+With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: Pilot sends the passage, chat title and chat URL directly to Logbook, even with web access off. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent [asks before it changes your notes](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
 
 Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
 
 The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
 
-Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add` and restart Pilot.
+Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add`, restart Pilot and reload the page.
 
 ## Custom tool extensions
 
@@ -471,7 +471,7 @@ Pilot saves delivery alongside each dispatch, so a restart or a later edit to th
 
 `GET /healthz` returns `{"ok":true}`. The following routes use the prefix `/api/v1`. When the build uses a base like `/ai/`, prepend `/ai` to both paths. Send the exact configured `Origin` on every mutation.
 
-The built-in JSON routes require `Content-Type: application/json`. A different media type returns 415. Invalid JSON returns 400 with `Invalid JSON.` If the JSON does not match the route’s schema, the server returns 400 with `Invalid request fields.`
+Outside extension routes, JSON requests require `Content-Type: application/json`. A different media type returns 415. Invalid JSON returns 400 with `Invalid JSON.` If the JSON does not match the route’s schema, the server returns 400 with `Invalid request fields.`
 
 Text limits on these routes count UTF-16 code units, like JavaScript’s `string.length`. For example, `🌱` counts as two. Pilot trims chat titles and routine names before checking their length. Message text and routine prompts keep their surrounding whitespace.
 
@@ -498,6 +498,9 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages` and `thinkingLevels`. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
+| GET, PUT, DELETE | `/extensions/pilot.skills/` | List skills as `{name,text,purpose}` entries. PUT `{name,text,base?}` to save, DELETE `{name,base}` to remove the whole folder. Send the previous text as `base` for changes. A conflict returns 409. |
+| GET | `/extensions/mcp.logbook/open`, `/extensions/mcp.logbook/new` | Redirect to Logbook or its new entry page. |
+| POST | `/extensions/mcp.logbook/notes` | Send `{id,body,source:{url,title}}` to [save a passage](#connect-logbook). Returns 201 with `{url}`, or 502 if Logbook did not confirm the save. |
 | GET, POST, PATCH, DELETE | `/extensions/eclipse/notes`, `/extensions/eclipse/notes/:id`, `/extensions/eclipse/notes/:id/restore` | List, search, create, read, edit, delete and restore [Eclipse notes](../packages/server/src/extensions/eclipse/notes.mjs) when enabled. |
 | GET | `/settings/workspace` | Return the revision, enabled locations, default location, `defaultYolo`, `offline` and connection details for this signed-in installation. |
 | PUT | `/settings/workspace` | Save `{revision, enabled, defaultLocation}` with an optional boolean `defaultYolo`. Omitting `defaultYolo` keeps its saved value. The default location belongs to the enabled list, or is `null` when empty. A stale revision returns HTTP 409. A failed probe preserves the saved preferences. |
