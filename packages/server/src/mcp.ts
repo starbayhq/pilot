@@ -13,6 +13,7 @@ import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/co
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { parseMcpServer, record, redact, type McpServer } from './mcp-config.ts';
 import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
+import { discourseSignIn, removeDiscourse } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
 import { logbookNotes } from './logbook.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -179,6 +180,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   let saving = Promise.resolve();
   const oauth = await mcpOAuth(data, managed);
   const pool = mcpConnections(data, listed, failed, oauth);
+  const discourse = discourseSignIn(data, name => managed.has(name), (name, entry) => change(name, { entry }, true));
 
   function save() {
     saving = saving.then(async () => {
@@ -303,7 +305,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       set(name, next);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
-      if (old && old.id !== next?.id) await oauth.remove(name);
+      if (old && old.id !== next?.id) {
+        await oauth.remove(name);
+        await removeDiscourse(data, old.server, next?.server);
+      }
       if (next) {
         void refresh(next);
         return view(next);
@@ -324,7 +329,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       install = register;
       return Promise.all([...managed.values()].map(refresh));
     },
-    list: () => [...managed.values()].map(view),
+    discourse,
+    list: () => [...Array.from(managed.values(), view), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),
     refresh(name: string) {
@@ -351,6 +357,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     enabled: () => [...managed.values()].flatMap(m => m.state === 'off' ? [] : [m.extension.name]),
     async close() {
       closed = true;
+      discourse.close();
       for (const m of managed.values()) clearTimeout(m.retry);
       await changes;
       await pool.close();

@@ -1,5 +1,5 @@
-import { hash } from 'node:crypto';
-import { mkdtempDisposable, readFile, stat } from 'node:fs/promises';
+import { constants, hash, publicEncrypt } from 'node:crypto';
+import { mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -32,7 +32,9 @@ async function pilot(dir: string, origin = publicOrigin) {
   }
   const login = async () => cookie(await post('/session', { token }));
   const session = await login();
-  return { mcp, root, login, post: (path: string, data?: unknown, id = session) => post(path, data, id),
+  return { mcp, root, login,
+    remove: (name: string) => app.request(root + '/mcp/servers/' + name, { method: 'DELETE', headers: { Origin: origin, Cookie: session } }),
+    post: (path: string, data?: unknown, id = session) => post(path, data, id),
     callback: (state: string, cookie: string, query = 'code=the-code') =>
       app.request(root + '/mcp/callback?state=' + state + '&' + query, { headers: { Cookie: cookie } }) };
 }
@@ -114,6 +116,8 @@ it('binds the callback to its browser across restart, rotates once across chats 
   server.valid = '';
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(g => g.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
+  server.echoed = server.valid;
+  await expect(call(1)).rejects.toThrow(/returned a private credential/);
   server.valid = '';
   server.refused = true;
   await expect(call(1)).rejects.toThrow(/sign in to this server in Settings/);
@@ -142,4 +146,117 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   await add(host);
   expect((await start(client)).status).toBe(400);
   expect(server.requests.every(url => url.startsWith(remote + '/'))).toBe(true);
+});
+
+const key = '0123456789abcdef'.repeat(2);
+const site = 'https://forum.example/community';
+const device = 'a'.repeat(64);
+const payload = (params: Record<string, string>, legacy = false) => publicEncrypt({
+  key: params.public_key, padding: legacy ? constants.RSA_PKCS1_PADDING : constants.RSA_PKCS1_OAEP_PADDING
+}, Buffer.from(JSON.stringify({ nonce: params.nonce, key }))).toString('base64');
+
+function forum() {
+  const requests: string[] = [];
+  const revoked: Headers[] = [];
+  const state = {
+    legacy: false, approved: false, redirect: false, badNonce: false, requests, revoked,
+    params: {} as Record<string, string>, verification_uri: site + '/user-api-key/activate'
+  };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    requests.push(url);
+    if (init?.redirect !== 'manual' || !url.startsWith(site + '/user-api-key/')) throw new Error();
+    if (url.endsWith('/new')) return new Response(null, { headers: state.legacy ? {} : { 'auth-api-device-code': 'true' } });
+    if (url.endsWith('/device.json')) {
+      state.params = JSON.parse(String(init?.body));
+      return Response.json({ device_code: device, user_code: 'ABCD-2345', verification_uri: state.verification_uri, expires_in: 600, interval: 1 });
+    }
+    if (url.endsWith('/device/poll.json')) {
+      if (JSON.parse(String(init?.body)).device_code !== device) throw new Error();
+      if (!state.approved) return Response.json({ status: 'authorization_pending' });
+      return Response.json({ status: 'authorized', payload: payload(state.badNonce ? { ...state.params, nonce: 'wrong' } : state.params) });
+    }
+    if (url.endsWith('/revoke')) {
+      revoked.push(new Headers(init?.headers));
+      return state.redirect ? Response.redirect('https://other.example/revoke', 307) : Response.json({ success: 'OK' });
+    }
+    throw new Error();
+  });
+  cleanup.push(async () => { fetch.mockRestore(); });
+  return state;
+}
+
+it('connects two forums by code and pasted answer, limits scopes, and revokes only the removed profile', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  // Only this stand-in can be found. Its Node process receives the same fetch guard as the installed program.
+  vi.stubEnv('PATH', dir.path);
+  await writeFile(join(dir.path, 'npx'), `#!${process.execPath}
+    process.chdir(${JSON.stringify(dir.path)});
+    try { await fetch('data:text/plain,unexpected'); process.exit(2); }
+    catch (error) { if (error.message !== 'Unexpected forum address') throw error; }
+    await import(${JSON.stringify(new URL('./mcp-program.mjs', import.meta.url).href)});
+  `, { mode: 0o700 });
+  const server = forum();
+  const host = await pilot(dir.path);
+  const begin = (write: boolean) => host.post('/mcp/discourse', { site, write }).then(r => r.json());
+  const start = await begin(false);
+  expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri });
+  expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
+  expect(host.mcp.list()[0].state).toBe('signin');
+  server.approved = true;
+  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready' }), 5000);
+  server.legacy = true;
+  const other = await begin(true);
+  expect(other).toMatchObject({ name: 'discourse-2', paste: true });
+  const params = Object.fromEntries(new URL(other.url).searchParams);
+  expect(params.scopes).toBe('read,write');
+  expect(params.client_id).not.toBe(server.params.client_id);
+  const finish = () => host.post('/mcp/discourse/' + other.name, { payload: payload(params, true) });
+  expect((await finish()).status).toBe(200);
+  expect((await finish()).status).toBe(400);
+  await vi.waitFor(() => expect(host.mcp.list()[1].state).toBe('ready'), 5000);
+  const config = await readFile(join(dir.path, 'mcp.json'), 'utf8');
+  expect(config + JSON.stringify(host.mcp.list())).not.toContain(key);
+  const entries = JSON.parse(config).mcpServers;
+  const args = entries.discourse.args;
+  expect(args.slice(0, 5)).toEqual(['-y', '@discourse/mcp@0.4.1', '--site', site, '--profile']);
+  expect(args).not.toContain('--allow_writes');
+  expect(entries[other.name].args).toContain('--allow_writes');
+  expect((await stat(args[5])).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(await readFile(args[5], 'utf8'))).toEqual({
+    auth_pairs: [{ site, user_api_key: key, user_api_client_id: server.params.client_id }]
+  });
+  await host.mcp.close();
+  const restored = await pilot(dir.path);
+  expect((await restored.remove(start.name)).status).toBe(200);
+  await expect(stat(args[5])).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(server.revoked[0].get('User-Api-Key')).toBe(key);
+  expect(server.revoked[0].get('User-Api-Client-Id')).toBe(server.params.client_id);
+  server.redirect = true;
+  const failed = await restored.remove(other.name);
+  expect(failed.status).toBe(502);
+  expect(await failed.text()).toContain('Revoke Pilot');
+  await expect(stat(entries[other.name].args[5])).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
+  expect(restored.mcp.list()).toEqual([]);
+}, 15_000);
+
+it('refuses unsafe forum addresses, foreign approval links and a key with the wrong nonce', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  vi.stubEnv('PATH', dir.path);
+  const server = forum();
+  const host = await pilot(dir.path);
+  const begin = (site: string) => host.post('/mcp/discourse', { site, write: false });
+  for (const address of ['http://example.com', 'https://a:b@example.com', 'https://example.com/?secret']) {
+    expect((await begin(address)).status).toBe(400);
+  }
+  expect(server.requests).toHaveLength(0);
+  server.verification_uri = 'https://other.example/activate';
+  expect((await begin(site)).status).toBe(400);
+  server.verification_uri = site + '/user-api-key/activate';
+  server.approved = server.badNonce = true;
+  expect((await begin(site)).status).toBe(200);
+  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('valid answer') }));
+  expect(JSON.stringify(host.mcp.list())).not.toContain(key);
+  await expect(stat(join(dir.path, 'mcp.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });

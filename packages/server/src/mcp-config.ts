@@ -7,6 +7,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   approval?: 'never';
   offline?: true;
   redactions?: string[];
+  credentials?: string[];
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
 const common = ['type', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline'];
@@ -27,6 +28,7 @@ const mask = '•••';
 
 export function redact(server: McpServer, text: string, identifier = false) {
   for (const secret of server.redactions ?? []) text = text.replaceAll(secret, mask);
+  for (const secret of server.credentials ?? []) text = text.replaceAll(secret, mask);
   if (identifier) return text;
   return text.replace(/(https?:\/\/)(?:[^/\s@]+@)?([^?\s#]+)[?#]\S+/gi, '$1$2?•••')
     .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 •••')

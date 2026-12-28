@@ -9,6 +9,7 @@ import {
   StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
+import { discourseEnvironment } from './mcp-discourse.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
 import type { McpIssue } from '@starbayhq/pilot-core/contracts';
 import { redact, type McpServer } from './mcp-config.ts';
@@ -147,8 +148,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const client = c.client = new McpClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
       const env = await (environment ??= programEnvironment(dataDir));
+      const forum = await discourseEnvironment(dataDir, server);
       c.transport = new StdioTransport({ command: server.command, args: server.args, cwd: server.cwd, inheritEnv: false,
-        env: { ...env, ...server.env }, maxMessageBytes, maxStderrBytes: 4096 });
+        env: { ...env, ...server.env, ...forum }, maxMessageBytes, maxStderrBytes: 4096 });
       c.transport.onError(error => {
         if (c.client !== client || (error as NodeJS.ErrnoException).code === 'EPIPE') return;
         c.badOutput = error;
@@ -175,6 +177,15 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     }
   }
 
+  // A server might echo its credentials in a tool definition or result. Keep that out of the cache and the chat.
+  function checkReply(server: McpServer, reply: unknown) {
+    if (!server.credentials?.length) return;
+    const text = JSON.stringify(reply);
+    if (server.credentials.some(secret => text.includes(JSON.stringify(secret).slice(1, -1)))) {
+      throw new CatalogError('the server returned a private credential. Check the server before trying again');
+    }
+  }
+
   async function request(c: Connection, call?: Call, abort?: AbortSignal) {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
@@ -195,7 +206,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
           if (tools.length > 1024 || Buffer.byteLength(JSON.stringify(tools)) > maxMessageBytes) throw new CatalogError('tool catalog exceeds 1,024 tools or 8 MiB');
           signal.throwIfAborted();
-          listed(server, { tools, instructions: client.instructions?.slice(0, 4000) });
+          const catalog = { tools, instructions: client.instructions?.slice(0, 4000) };
+          checkReply(server, catalog);
+          listed(server, catalog);
           c.tools = tools;
         }
         if (!call) return;
@@ -205,7 +218,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         }
         signal.throwIfAborted();
         sent = true;
-        return await client.callTool(call.name, call.args, { signal });
+        const result = await client.callTool(call.name, call.args, { signal });
+        checkReply(server, result);
+        return result;
       } catch (error) {
         if (error instanceof McpSessionExpiredError && !retry && (!sent || call?.readOnly)) {
           await disconnect(c);

@@ -1,0 +1,178 @@
+import { constants, generateKeyPair, privateDecrypt, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { RuntimeError } from '@starbayhq/pilot-core';
+import type { McpServerView } from '@starbayhq/pilot-core/contracts';
+import type { McpServer } from './mcp-config.ts';
+import { signInFetch, signInUrl } from './mcp-signin.ts';
+import { readPrivateFile, replacePrivateFile } from './private-file.ts';
+
+const invalid = () => new RuntimeError(400, 'The forum did not give Pilot a valid answer. Check the forum address and start again.');
+const expired = () => new RuntimeError(400, 'The forum sign-in has expired. Start again in Settings → MCP servers.');
+type Pair = { site: string; user_api_key: string; user_api_client_id: string };
+type Pending = {
+  site: string; write: boolean; clientId: string; nonce: string; key?: KeyObject; device?: string;
+  stop: AbortController; expires: number; timer: NodeJS.Timeout; message?: string;
+};
+
+async function forum(site: string, path: string, init: RequestInit) {
+  const response = await signInFetch(signInUrl(site + '/user-api-key/' + path), init).catch(() => {
+    throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
+  });
+  if (!response.ok) throw new RuntimeError(400, `The forum refused the request (HTTP ${response.status}). Check that it allows user API keys.`);
+  return response;
+}
+
+async function post(site: string, path: string, body: object, signal?: AbortSignal) {
+  const response = await forum(site, path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return response.json().catch(() => { throw invalid(); });
+}
+
+// Only Pilot's own profiles belong to the entry. Never delete or send a key from a user-supplied --profile path.
+function profile(data: string, server: McpServer) {
+  if (!('command' in server) || !/^discourse(-\d+)?$/.test(server.name)) return;
+  const path = server.args?.[5];
+  const prefix = join(data, 'mcp-' + server.name + '-');
+  if (server.args?.[4] === '--profile' && path?.startsWith(prefix) && /^[a-f0-9-]{36}\.json$/.test(path.slice(prefix.length))) return path;
+}
+
+async function pair(path: string): Promise<Pair> {
+  const { auth_pairs: [key] } = JSON.parse(await readPrivateFile(path, 16 * 1024));
+  return key;
+}
+
+export async function discourseEnvironment(data: string, server: McpServer) {
+  const path = profile(data, server);
+  if (!path) return;
+  const { site, user_api_key } = await pair(path);
+  server.credentials = [user_api_key];
+  // @discourse/mcp 0.4.1 uses fetch for its API and uploads. A redirect must never carry
+  // User-Api-Key to another origin, even when an upload redirects or a tool takes an absolute URL.
+  const guard = `const send = globalThis.fetch;
+    globalThis.fetch = (url, init) => {
+      if (new URL(url).origin !== ${JSON.stringify(signInUrl(site).origin)}) throw new Error("Unexpected forum address");
+      return send(url, { ...init, redirect: "error" });
+    };`;
+  return { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') };
+}
+
+export async function removeDiscourse(data: string, server: McpServer, next?: McpServer) {
+  const path = profile(data, server);
+  if (!path || next && path === profile(data, next)) return;
+  try {
+    const { site, user_api_key, user_api_client_id } = await pair(path);
+    const res = await forum(site, 'revoke', { method: 'POST', headers: {
+      'User-Api-Key': user_api_key, 'User-Api-Client-Id': user_api_client_id, Accept: 'application/json'
+    } });
+    if ((await res.json()).success !== 'OK') throw invalid();
+  } catch {
+    throw new RuntimeError(502, 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.');
+  } finally { await rm(path, { force: true }); }
+}
+
+export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>) => Promise<unknown>) {
+  const pending = new Map<string, Pending>();
+
+  function cancel(name: string) {
+    const p = pending.get(name);
+    if (!p) return false;
+    clearTimeout(p.timer);
+    p.stop.abort();
+    return pending.delete(name);
+  }
+
+  async function finish(name: string, payload: string, device = false) {
+    const p = pending.get(name);
+    if (!p?.key || !!p.device !== device || p.expires <= Date.now()) throw expired();
+    const { key, site, clientId } = p;
+    p.key = undefined;
+    let user_api_key: string;
+    try {
+      const padding = device ? constants.RSA_PKCS1_OAEP_PADDING : constants.RSA_PKCS1_PADDING;
+      const answer = JSON.parse(privateDecrypt({ key, padding }, Buffer.from(payload, 'base64')).toString());
+      if (answer.nonce !== p.nonce || typeof answer.key !== 'string' || !/^[a-f0-9]{32}$/i.test(answer.key)) throw invalid();
+      user_api_key = answer.key;
+    } catch { throw invalid(); }
+    const path = join(data, `mcp-${name}-${clientId}.json`);
+    const args = ['-y', '@discourse/mcp@0.4.1', '--site', site, '--profile', path, '--tools_mode', 'discourse_api_only'];
+    if (p.write) args.push('--allow_writes');
+    await replacePrivateFile(path, JSON.stringify({ auth_pairs: [{ site, user_api_key, user_api_client_id: clientId }] }));
+    try {
+      if (pending.get(name) !== p) throw expired();
+      await add(name, { command: 'npx', args });
+      cancel(name);
+    } catch (error) {
+      await removeDiscourse(data, { name, command: 'npx', args });
+      throw error;
+    }
+  }
+
+  async function poll(name: string, p: Pending, interval: number) {
+    const { signal } = p.stop;
+    while (Date.now() < p.expires) {
+      const answer = await post(p.site, 'device/poll.json', { device_code: p.device }, signal);
+      if (answer?.status === 'authorized' && typeof answer.payload === 'string') return finish(name, answer.payload, true);
+      if (answer?.status === 'access_denied') throw new RuntimeError(400, 'The forum sign-in was declined.');
+      if (answer?.status === 'expired_token') throw expired();
+      if (answer?.status !== 'authorization_pending') throw invalid();
+      await delay(interval, undefined, { signal, ref: false });
+    }
+    throw expired();
+  }
+
+  async function start(address: string, write: boolean) {
+    const base = signInUrl(address);
+    if (base.search || base.href.includes('?') || base.href.includes('#')) throw new RuntimeError(400, 'Enter the forum address without a query or fragment.');
+    const site = base.href.replace(/\/+$/, '');
+    const head = await forum(site, 'new', { method: 'HEAD' });
+    const advertised = head.headers.get('auth-api-device-code')?.toLowerCase();
+    if (advertised && !['true', 'false'].includes(advertised)) throw invalid();
+    const { privateKey, publicKey } = await promisify(generateKeyPair)('rsa', { modulusLength: 2048 });
+    const nonce = randomBytes(16).toString('hex');
+    const clientId = randomUUID();
+    const params = { application_name: 'Starbay Pilot', client_id: clientId, scopes: write ? 'read,write' : 'read',
+      public_key: publicKey.export({ type: 'spki', format: 'pem' }).toString(), nonce };
+    let url = site + '/user-api-key/new?' + new URLSearchParams(params);
+    let code: string | undefined, device: string | undefined;
+    let lifetime = 600_000, interval = 0;
+    if (advertised === 'true') {
+      const reply = await post(site, 'device.json', { ...params, padding: 'oaep' });
+      if (!reply || typeof reply.device_code !== 'string' || !/^[a-f0-9]{64}$/i.test(reply.device_code) ||
+        typeof reply.user_code !== 'string' || !/^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(reply.user_code) ||
+        !Number.isSafeInteger(reply.expires_in) || reply.expires_in <= 0 ||
+        !Number.isSafeInteger(reply.interval) || reply.interval <= 0 || reply.interval >= reply.expires_in ||
+        reply.verification_uri !== site + '/user-api-key/activate') throw invalid();
+      device = reply.device_code;
+      code = reply.user_code;
+      url = signInUrl(reply.verification_uri_with_request ?? reply.verification_uri, base.origin).href;
+      if (url.split('?')[0] !== reply.verification_uri || url.includes(reply.device_code)) throw invalid();
+      lifetime = Math.min(lifetime, reply.expires_in * 1000);
+      interval = reply.interval * 1000;
+    }
+    let name = 'discourse';
+    for (let i = 2; taken(name) || pending.has(name); i++) name = 'discourse-' + i;
+    const p: Pending = { site, write, key: privateKey, nonce, clientId, device, expires: Date.now() + lifetime,
+      stop: new AbortController(), timer: setTimeout(() => cancel(name), lifetime).unref() };
+    pending.set(name, p);
+    if (device) void poll(name, p, interval).catch(error => {
+      p.key = undefined;
+      p.message = error instanceof RuntimeError ? error.message : invalid().message;
+    });
+    return { name, url, code, ...(!code && { paste: true }) };
+  }
+
+  return {
+    start, cancel,
+    async paste(name: string, payload: string) {
+      try { await finish(name, payload); }
+      catch (error) { if (!pending.get(name)?.device) cancel(name); throw error; }
+    },
+    list: (): McpServerView[] => Array.from(pending, ([name, p]) => ({
+      name, source: 'settings', kind: 'program', target: p.site, state: p.message ? 'failed' : 'signin',
+      message: p.message ?? 'Waiting for approval on the forum.', tools: []
+    })),
+    close() { for (const name of pending.keys()) cancel(name); }
+  };
+}

@@ -177,6 +177,19 @@ export function createApp(options: {
       if (patch.entry || patch.approval || patch.offline) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
+    const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool() }));
+    const answer = compileRequest(obj({ payload: boundedText(1, 4096) }));
+    api.post('/mcp/discourse', async c => {
+      const { site, write } = await body(c, forum);
+      confirm?.(c, 'mcp');
+      return c.json(await mcp.discourse.start(site, write));
+    });
+    api.post('/mcp/discourse/:name', async c => {
+      const { payload } = await body(c, answer);
+      confirm?.(c, 'mcp');
+      await mcp.discourse.paste(c.req.param('name'), payload);
+      return c.json({ ok: true });
+    });
     const client = compileRequest(obj({
       clientId: opt(boundedText(1, 2048, true)), clientSecret: opt(boundedText(1, 4096)), authorizationServer: opt(boundedText(1, 2048))
     }));
@@ -190,7 +203,8 @@ export function createApp(options: {
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
     servers.delete('/:name', async c => {
-      await mcp.change(c.req.param('name'));
+      const name = c.req.param('name');
+      if (!mcp.discourse.cancel(name)) await mcp.change(name);
       return c.json({ ok: true });
     });
   }

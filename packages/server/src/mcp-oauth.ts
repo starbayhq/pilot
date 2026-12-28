@@ -93,7 +93,14 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       onChallenge: challenge => { account.challenge = challenge; }
     });
     return {
-      token: pi.token,
+      async token() {
+        const token = await pi.token();
+        if (active) {
+          server.credentials = [token, active.state.tokens?.refresh_token, active.state.clientInformation?.client_secret,
+            active.settings.clientSecret].filter((value): value is string => !!value);
+        }
+        return token;
+      },
       async onUnauthorized(context) {
         const header = context.response.headers.get('www-authenticate');
         if (!active && !/^\s*Bearer\b/i.test(header ?? '')) {
