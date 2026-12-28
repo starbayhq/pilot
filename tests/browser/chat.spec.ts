@@ -76,9 +76,13 @@ test('loads sign-in options once and retries a failed lookup', async ({page,harn
   await expect(page.getByRole('alert')).toHaveText('Invalid access token.');
   await expect(page.getByLabel('Access token')).toHaveAccessibleDescription('Invalid access token.');
   expect(lookups).toBe(1);
+  // The sign-in succeeds, but the browser keeps no session cookie.
+  await page.route('**/api/v1/session', route => route.fulfill({ json: { ok: true } }), { times: 1 });
+  await signIn(page, harness.token);
+  await expect(page.getByRole('alert')).toContainText('Allow cookies for this site');
   await signIn(page, harness.token);
   await expect(page.getByLabel('Message', {exact:true})).toBeVisible();
-  expect(lookups).toBe(2);
+  expect(lookups).toBe(3);
   await page.route('**/api/v1/access', route => route.abort(), {times:1});
   await page.getByLabel('Message', {exact:true}).fill('/settings');
   await page.getByLabel('Message', {exact:true}).press('Enter');

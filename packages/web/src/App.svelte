@@ -170,6 +170,7 @@
   // The sign-in form that held focus is gone.
   async function unlocked() {
     await bootstrap();
+    if (stage === 'locked') error = 'Pilot couldn’t keep you signed in. Allow cookies for this site and try again.';
     await tick();
     if (stage === 'ready' && !active.jump) focusChat(!!selectedRow?.archived);
   }
