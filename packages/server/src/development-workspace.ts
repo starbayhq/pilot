@@ -184,6 +184,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       const result = await invoke({ ...catalog, operation: 'openProject', name });
       if (result.code) throw new RuntimeError(503, `Cannot open the development project: ${result.stderr.trim()}`);
       const opened = JSON.parse(result.stdout);
+      if (opened.denied) throw new RuntimeError(400, `Permission denied for ${posix.join(parent, name)}. Check that ${config.user} can open this folder or choose another project.`);
       if (opened.conflict) throw new RuntimeError(409, 'A file or symbolic link already uses this name. Choose another project name.');
       project = opened;
     }

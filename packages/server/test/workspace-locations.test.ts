@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -127,6 +127,12 @@ localTest('enables local execution through Settings, revokes outstanding approva
   expect((await save([], null, 0)).status).toBe(409);
   const scratch = await runtime.create({});
   expect(scratch).toMatchObject({ location: 'local', project: 'pilot-scratch' });
+  const project = join(dataDir, 'projects', 'Example App');
+  await mkdir(project, { mode: 0o600 });
+  await expect(runtime.create({ project: 'Example App' })).rejects.toMatchObject({
+    status: 400, message: expect.stringMatching(/Permission denied.*Example App/)
+  });
+  await chmod(project, 0o700);
   const created = await request('POST', '/conversations', { location: 'local', project: 'Example App' });
   expect(created.status).toBe(201);
   const { id } = await created.json() as ConversationSnapshot;

@@ -55,8 +55,11 @@ async function run(request) {
       if (typeof request.name !== 'string' || !names.test(request.name)) throw new Error('Invalid project name.');
       const path = resolve(parent, request.name);
       try {
-        console.log(JSON.stringify({ id: request.name, directory: path, identity: await openDirectory(path) }));
+        const identity = await openDirectory(path);
+        await access(path, constants.X_OK);
+        console.log(JSON.stringify({ id: request.name, directory: path, identity }));
       } catch (error) {
+        if (error.code === 'EACCES') return console.log(JSON.stringify({ denied: true }));
         if (error.code !== 'EEXIST') throw error;
         // A regular file or symlink already owns this name.
         console.log(JSON.stringify({ conflict: true }));
