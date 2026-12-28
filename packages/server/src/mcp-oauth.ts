@@ -96,6 +96,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     let changed = false;
     for (const [name, account] of accounts) {
       const current = managed.get(name);
+      if (current?.server.problem) continue; // The resolved identity is unknown until the variable is back.
       // Turning off pilot.mcp hides the Settings entries without removing them.
       if (current ? current.id !== account.id : settingsLoaded) changed = accounts.delete(name);
       else if (account.pending?.some(p => p.expires <= Date.now())) {
@@ -107,6 +108,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
   }
 
   function accountFor(server: McpServer) {
+    if (server.problem) throw new RuntimeError(409, server.problem);
     const current = managed.get(server.name);
     if (current?.server !== server || current.state === 'off') throw expired();
     let account = accounts.get(server.name);

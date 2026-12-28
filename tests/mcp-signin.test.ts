@@ -121,10 +121,18 @@ it('binds the callback to its browser across restart, rotates once across chats 
   const file = join(dir.path, 'mcp-oauth.json');
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(await readFile(file, 'utf8')).not.toContain('codeVerifier');
+  vi.stubEnv('PILOT_MCP_VERSION', '1');
+  await next.mcp.change('docs', { entry: { url: remote + '/mcp', headers: { 'X-Version': '${PILOT_MCP_VERSION}' } } });
   await next.mcp.close();
   const disabled = await loadMcpExtensions(dir.path, [], [], undefined, false);
   await disabled.close();
+  vi.stubEnv('PILOT_MCP_VERSION', undefined);
+  const incomplete = await loadMcpExtensions(dir.path, []);
+  await incomplete.start();
+  expect(incomplete.list()[0].state).toBe('failed');
+  await incomplete.close();
   expect(await readFile(file, 'utf8')).toContain(server.valid);
+  vi.stubEnv('PILOT_MCP_VERSION', '1');
   const last = await pilot(dir.path);
   const { mcp } = last;
   // Nobody asked for more access since, so a new sign-in does not ask the owner for it either.
