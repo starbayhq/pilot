@@ -186,7 +186,8 @@
               {/if}
               {#if own || forum}
                 <button type="button" class="delete" disabled={busy} onclick={() => {
-                  if (window.confirm('Remove ' + name + '? Pilot forgets its address and its keys.')) void act(server, path => api(path, 'DELETE'), 'Removed ' + name + '.');
+                  if (window.confirm('Remove ' + name + '? Pilot forgets its address and its keys' +
+                    (server.kind === 'program' ? ' and deletes what the program saved in its own folder.' : '.'))) void act(server, path => api(path, 'DELETE'), 'Removed ' + name + '.');
                 }}>Remove</button>
               {/if}
             </div>
