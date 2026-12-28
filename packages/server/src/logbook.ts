@@ -38,12 +38,16 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
   /** Finds the note that has exactly this text, among those with the same link back. */
   async function find(text: string, link: string) {
     const answer = await call('search', { query: `"${link}"`, limit: 50, lines: 1 });
-    const paths = Array.from(answer.matchAll(/^(.+) {2}\([\d-]+ [\d:]+(?:, pinned)?\)$/gm), match => match[1]!);
+    // Newer Logbooks quote paths and include the weekday and time zone.
+    const path = (name: string): string => name.startsWith('"') && name.endsWith('"') ? JSON.parse(name) : name;
+    const hits = /^(.+) {2}\((?:\w{3} )?[\d-]+ [\d:]+(?: [+-][\d:]+)?(?:, pinned)?\)$/gm;
+    const paths = Array.from(answer.matchAll(hits), match => path(match[1]!));
     if (!paths.length) return;
     // With the last line of a note, Logbook tells its version, which starts like the hash of its text.
     const notes = await call('read', { paths, line: text.split('\n').length - 1 });
     const version = createHash('sha256').update(text).digest('hex').slice(0, 10);
-    return Array.from(notes.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version)?.[1];
+    const found = Array.from(notes.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version);
+    if (found) return path(found[1]!);
   }
 
   async function save(body: string, chat: URL, title: string) {
@@ -55,7 +59,7 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
     if (!note) {
       // Without a path, Logbook makes a new entry in its logs.
       const answer = await call('write', { text });
-      note = /^Saved (.+), version \w+\.$/.exec(answer)?.[1];
+      note = /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
     }
     return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
   }

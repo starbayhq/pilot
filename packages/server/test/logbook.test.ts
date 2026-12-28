@@ -17,20 +17,20 @@ function look({ name, arguments: { query, paths, line } }: Call) {
   const notes = written.map(({ arguments: { text } }, i) => ({ path: ['Logs/one.md', 'Logs/two.md', 'Logs/three.md'][i]!, text }));
   if (name === 'search') {
     const found = notes.filter(note => note.text.includes(query.slice(1, -1)));
-    return found.length ? `${found.length} notes.\n` + found.map(note => `\n${note.path}  (2026-12-24 09:30, pinned)\n3: From …\n`).join('') : 'No notes found.';
+    return found.length ? `${found.length} notes.\n` + found.map(note => `\n"${note.path}"  (Thu 2026-12-24 09:30 +01:00, pinned)\n3: From …\n`).join('') : 'No notes found.';
   }
   return notes.filter(note => paths.includes(note.path)).map(({ path, text }) => {
     const lines = text.trimEnd().split('\n');
     if (line > lines.length) return `KXQZPA === ${path}: This note ends at line ${lines.length}.\n`;
     const version = line === lines.length ? `version ${createHash('sha256').update(text).digest('hex').slice(0, 10)}, ` : '';
-    return `KXQZPA === ${path}  (${version}2026-12-24 09:30, lines ${line} to ${line} of ${lines.length} lines)\n${lines[line - 1]}\n`;
+    return `KXQZPA === "${path}"  (${version}Thu 2026-12-24 09:30 +01:00, lines ${line} to ${line} of ${lines.length} lines)\n${lines[line - 1]}\n`;
   }).join('');
 }
 
 beforeEach(async () => {
   written = [];
   failedLookup = undefined;
-  answer = { text: 'Saved Logs/2026-12-23-160100.md, version 35af894786.' };
+  answer = { text: 'Saved Logs/2026-12-23-160100.md, version 35af894786.\nhttps://notes.example/note/Logs/2026-12-23-160100.md' };
   server = createServer(async (req, res) => {
     const { id, method, params } = await json(req) as { id?: number; method: string; params: Call };
     if (id === undefined) return res.writeHead(202).end();
