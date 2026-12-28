@@ -36,9 +36,10 @@ function chapterText(doc: Document, chapter: Chapter, base: URL) {
   if (!prose) throw new Error(`Missing article text for ${chapter.slug}`);
   const page = new URL(pagePath(chapter.slug), base);
   const md = new TurndownService({ headingStyle: 'atx', bulletListMarker: '-', codeBlockStyle: 'fenced' });
-  for (const node of prose.querySelectorAll('script, style, link, .interactive, .definition, .mark, .copy, .sr-only, [aria-hidden="true"]')) node.remove();
+  for (const node of prose.querySelectorAll('script, style, link, picture.for-dark, .interactive, .definition, .mark, .copy, .sr-only, [aria-hidden="true"]')) node.remove();
   for (const label of prose.querySelectorAll('summary .label')) label.textContent += ' · ';
   for (const node of prose.querySelectorAll('[data-tone]')) node.replaceWith(node.getAttribute('aria-label') + ' · ');
+  for (const img of prose.querySelectorAll('img[src]')) img.setAttribute('src', new URL(img.getAttribute('src')!, page).href);
   for (const a of prose.querySelectorAll('a[href]')) {
     const url = new URL(a.getAttribute('href')!, page);
     // Keep section links on the HTML page where the anchor ID is defined.

@@ -60,6 +60,12 @@ test('Markdown keeps usable examples, diagrams, deep dives, sources and API tabl
   expect(intro).toContain('The token loader uses an exclusive create');
   expect(intro).toContain(`${pilot.repo}/blob/${pilot.commit}/packages/server/src/host.ts`);
   expect(intro).toContain(origin + '/handbook/agent-and-models');
+  const shots = [...markdown('mcp-tools').matchAll(/!\[.+?\]\(([^)]+)\)/g)];
+  expect(shots).toHaveLength(3);
+  for (const [, src] of shots) {
+    expect(new URL(src).origin).toBe(origin);
+    expect(existsSync('dist' + new URL(src).pathname)).toBe(true);
+  }
   const api = markdown('http-api');
   expect(api).toMatch(/^\|.*POST \/conversations\/:id\/messages.*requestId.*202.*\|/m);
   expect(api).toMatch(/\| Route and contract \|\n\| --- \|\n\| `GET \/access`/);
