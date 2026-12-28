@@ -119,7 +119,7 @@ A parked call can wake, and a replay-safe call interrupted in progress can execu
 
 The host loads selected modules, including Eclipse when enabled. It follows the order in `builtins.ts`, calling `open()` for each enabled entry that provides it. The host loads workspace tools as a group before entries marked `afterLocations` (`pilot.workspace` and `codemode`). Saved MCP tools follow. Core adds hosted search last if enabled. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
-Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. `read`, `ls`, `find` and `grep` on a visible project path and local job inspection (`background_jobs`) run without approval. The same tools on a hidden path and the other project tools need approval for the bound workspace or a matching YOLO grant. A tool with an `approval` scope of its own asks in every chat, even with YOLO on. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
+Pi starts with an empty default selection. Pilot installs definitions in the registry, then selects those available to each conversation. The host wrapper checks cancellation and workspace state. Delegation and routine tools check their own permissions. `read`, `ls`, `find` and `grep` on a visible project path and local job inspection (`background_jobs`) run without approval. The same tools on a hidden path and the other project tools need approval for the bound workspace or a matching YOLO grant. YOLO leaves a tool’s own `approval` rule in place. See [Approvals and YOLO](/handbook/approvals-and-yolo/). <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/routines.ts" />
 
 `grants()` omits project extensions when the chat has no current binding. With a binding, it removes tools absent from that location’s `toolNames` from the model request. `createTurnContext()` describes the workspace for this turn. <Source file="packages/core/src/turn-budget.ts" /> On execution, Core supplies `executionLocation` and the project’s scope in `developmentProject`. The host’s `route()` rechecks the open location and scope, then calls that location’s implementation. The shared Bash, job and clone definitions live in `project-tool-definitions.ts`. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
 
@@ -188,7 +188,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 <Aside>
 
-Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. Scripts get 64 MiB and two minutes. Use `await` for each call. Pi cancels pending calls when the script ends. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`, `ls`, `find` and `grep`. Those fail on a hidden path unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. Scripts get 64 MiB and two minutes. Use `await` for each call. Pi cancels pending calls when the script ends. It can’t call delegation tools, tools with their own `approval` rule such as `read_url`, or `pilot.coding` and `pilot.bash` tools other than `read`, `ls`, `find` and `grep`. Those fail on a hidden path unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 
@@ -229,6 +229,8 @@ When `enabled` or `add` selects a module with a configured path, the production 
 
 The default export is an extension object or a function that takes `{ dataDir }` and returns one. The extension’s name must match the TOML key. Each tool needs a `parameters` object and an `execute` function. At startup, Pilot also checks any `approval.review`, `render` and `fetch` functions. A load error names the module and path. <Source file="packages/server/src/extensions.ts" />
 
+To decide which calls need approval, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show the proposed routine or `undefined` to go ahead. <Source file="packages/core/src/workspace-approval.ts" />
+
 In TypeScript, check tool definitions with `satisfies GuardedTool`. Pass `ctx.abortSignal` to slow work and set your own timeout. Ten seconds after cancellation Pilot stops waiting, but the work can continue. <Source file="packages/core/src/index.ts" /> <Source file="docs/server.md" />
 
 To disable a module, remove its name from `extensions.add` or `extensions.enabled` and restart. To uninstall it, also remove its path from `extensions.modules` and any entry in `extensions.disabled`. Pilot keeps the module’s `dataDir`, the folder `extensions/<name>/` in the data directory. Chats keep their history and get the updated tools on their next message. <Source file="packages/server/src/config.ts" /> <Source file="docs/server.md" />
@@ -259,9 +261,11 @@ OpenAI reports search items and annotations in its event stream or terminal resp
 
 ## The host can look up a public page
 
-Ask Pilot to check `https://nodejs.org/api/fs.html`. A link alone does not trigger a fetch. If the provider handles search, Pilot leaves Exa out of the request. If the sources it has still lack a detail, `read_url` can send the public URL to Jina Reader and return the page as Markdown. <Source file="packages/server/src/public-web.ts" />
+Ask Pilot to check `https://nodejs.org/api/fs.html`. The link alone doesn’t open the page. If search results and the provider’s tools miss a detail, `read_url` can send the address to Jina Reader. It returns the page as Markdown. <Source file="packages/server/src/public-web.ts" />
 
-Both web extensions are on by default, and neither asks for approval. When hosted search is unavailable or disabled, `search_public_web` lets the host send a query to Exa for titles, URLs and excerpts. Keep private details out of both queries and URLs. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
+Once the chat uses an [MCP tool](/handbook/mcp-tools/), Pilot asks before sending Jina Reader an address you didn’t write in the chat. Pilot can send the link above at once. It asks about a new link it found on a forum. This holds for routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" />
+
+Both web extensions are on by default. When hosted search is off or unavailable, `search_public_web` can ask Exa for titles, URLs and excerpts. Searches through the provider or Exa run without approval. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
 
 Either web extension can work in a Docker chat, where Bash and ordinary file calls still run offline. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
@@ -272,6 +276,8 @@ When `hostedSearchPayload()` selects hosted search, it removes `search_public_we
 `search_public_web` accepts a nonblank query of up to 400 UTF-16 code units. The host trims it and calls Exa’s `web_search_exa` tool with a JSON-RPC POST to `https://mcp.exa.ai/mcp`. Exa can reply with JSON or a stream of events. For a stream, `readExaReplyEvent()` passes the incoming bytes to Pi AI’s `SseDecoder` and selects the reply with the request’s ID. Pilot then checks the URLs in the first five hits and drops hits that fail validation. Each title is capped at 256 code units and each excerpt at 1,500. Results can include a publication date and mark a shortened excerpt as truncated. <Source file="packages/server/src/public-web.ts" />
 
 `read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends it to `https://r.jina.ai/` and sends a GET. It returns the normalized URL and up to 24,000 code units of page content. `nextOffset` says where to read on. <Source file="packages/server/src/public-web.ts" />
+
+For a delegated task, `pageReview()` counts MCP calls in both the task and the parent chat. It looks for addresses you wrote in the parent. Approval covers one call and later parts of that page in the same conversation. Starting over requires another approval. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
 
 Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
 

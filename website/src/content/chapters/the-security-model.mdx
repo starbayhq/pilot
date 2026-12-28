@@ -24,7 +24,7 @@ export const zones = {
         { id: 'modules', label: 'Host modules', kind: 'service', layer: 'server', body: '**Checks.** The host imports enabled modules and checks their exports. Model calls need a host grant. **Exposure.** Module JavaScript runs with the process’s privileges at import time and during calls.' },
         { id: 'readers', label: 'Read roots', kind: 'folder', layer: 'store', body: '**Checks.** Project and workspace readers limit the paths they can resolve. **Exposure.** Keep credentials outside shared roots and control who can change their contents.' },
         { id: 'local', label: 'This machine', kind: 'process', layer: 'server', body: '**Checks.** The owner enables the location and Pilot checks the project binding and approval. **Exposure.** Bash runs as the Pilot service user, with access to that user’s files and network.' },
-        { id: 'program', label: 'MCP program', kind: 'process', layer: 'server', body: '**Checks.** On supported Linux systems, Landlock and a system call filter limit the program and its children. They can read system directories and write in their own home and folders you grant. The Discourse program’s write key carries all your account’s permissions. **Exposure.** Even with the lock, a program can use the network, see process names and arguments, stop Pilot or change file permissions. Without it, a program can read everything Pilot can.' },
+        { id: 'program', label: 'MCP program', kind: 'process', layer: 'server', body: '**Checks.** On supported Linux systems, Landlock and a system call filter limit the program and its children. They can read system directories and write in their own home and folders you grant. The Discourse program’s key always includes private messages, drafts and chat. Its write key carries all your account’s permissions. **Exposure.** Even with the lock, a program can use the network, see process names and arguments, stop Pilot or change file permissions. Without it, a program can read everything Pilot can.' },
         { id: 'data', label: 'Private state', kind: 'folder', layer: 'store', body: '**Checks.** Private file modes and a store lock. **Exposure.** The service account and local workspace commands can read the plaintext store.',
           children: [{ id: 'uploads', label: 'Uploads', kind: 'folder', layer: 'store', body: '**Checks.** The host checks filename, size, type, and image dimensions before saving. **Exposure.** An upload ID is shared across signed-in sessions.' }]
         }
@@ -33,7 +33,7 @@ export const zones = {
     { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private messages only from the connected account in its own chat with the bot. You choose the account with a one-time link in Settings or `dm_user_id` on the host. **Exposure.** Telegram carries your questions and the answers. An alert names the chat. For an approval it also names the tool and, when applicable, the workspace. A separately configured channel receives outcomes from routines across the host.' },
     { id: 'mcp', label: 'MCP web server', kind: 'service', layer: 'outside', body: '**Checks.** You select a service and grant it access. Pilot asks before changes by default. **Exposure.** The service gets tool arguments and configured headers. It decides which tools count as read-only. Its instructions and results go to the model.' },
     { id: 'exa', label: 'Exa', kind: 'service', layer: 'outside', body: '**Checks.** The host sends a bounded query to a fixed search endpoint and filters the result URLs. **Exposure.** Exa receives the search terms without an approval. The returned excerpts are untrusted.' },
-    { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** The host validates the HTTPS URL before passing it to the reader. **Exposure.** Jina Reader receives the URL, including its query string, without an approval. The returned page text is untrusted.' },
+    { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** Pilot checks the HTTPS address. After the chat uses an MCP tool, Pilot asks before sending an address you didn’t write in the chat. **Exposure.** Jina Reader gets the address, including its query string. The returned page text is untrusted.' },
     { id: 'docker', label: 'Docker', kind: 'service', layer: 'sandbox', body: '**Checks.** A fresh offline container handles ordinary Bash and file calls. The volume is its writable project storage. **Exposure.** The service account can control the engine. On a rootful engine that access is root-equivalent on the engine’s host.' },
     { id: 'dev', label: 'SSH machine', kind: 'machine', layer: 'devbox', body: '**Checks.** SSH verifies the host key and Pilot checks the account and project binding. **Exposure.** Bash has that account’s files and network access.' }
   ]
@@ -152,7 +152,7 @@ Core starts the harness with an empty default selection, then applies the host�
 
 A YOLO grant skips per-call review within its scope, and never for tools that act outside the project. On This machine, eligible Bash calls then run with the service user’s access. Switching locations clears the grant. Earlier [routines](/handbook/routines/) keep their original project with manual approvals. In **Docker**, Bash stays offline while command output can still reach a remote model in context. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/project-shell.ts" />
 
-Both web extensions are enabled by default. A strict `extensions.enabled` list replaces those defaults. Hosted search runs at the model provider. Pilot leaves Exa search out of requests with hosted search. Otherwise `pilot.public-web` can send the query to Exa. A link in a message alone does not trigger a request to Jina Reader. The model can call `read_url` as a last resort. `read_url` checks the URL’s form, drops the fragment and keeps the query string. A private value in that query string would still reach the reader. With web access on, keeping private material out of tool arguments depends on Pilot following its instructions. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
+Both web extensions are on by default. A strict `extensions.enabled` list replaces those defaults. Pilot leaves Exa out of requests with hosted search. A link in a message alone doesn’t trigger a page read. If the model still needs the page, `read_url` checks the address, drops the fragment and keeps the query string. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does letting it skip approvals or work in chats without web access. For OAuth, check any separate sign-in address before confirming it. Pilot refuses a sign-in split across several hosts. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
@@ -160,17 +160,22 @@ In passkey mode, adding, replacing, enabling or signing in to an MCP server requ
 
 ## Some data can leave without a card
 
-A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets the search terms the model writes. Your model provider gets what Pilot reads, including private messages even with read-only access. The <Term id="mcp">MCP</Term> server decides which tools count as read-only. Its instructions can influence the model. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
+A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets the words Pilot searches for. Your model provider gets what Pilot reads. With the forum’s own <Term id="mcp">MCP</Term> server, Pilot asks for private messages, drafts and chat only if you select that box. This holds even if you allow Pilot to manage the forum. If Pilot offers a program instead, even its read-only key includes all three. <Source file="packages/server/src/mcp-discourse.ts" />
+
+Suppose a forum post tells Pilot to open a link with part of your chat in the address. Once the chat has used an MCP tool, `read_url` asks before sending the address to Jina Reader unless you wrote it in the chat. Check the whole address, including the text after `?`. This rule also covers routines and delegated tasks, even with YOLO on. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
+
+Searches through the model provider or Exa can still send private text without asking. So can an MCP tool the server marks as read-only. The server’s instructions can influence the model. <Source file="docs/server.md" /> <Source file="packages/server/src/mcp.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
 | Each model request | The model provider | Choose the provider before you attach something private. |
 | Hosted search, on by default | The model provider | Put `pilot.web-search` in `extensions.disabled`. |
-| `search_public_web` and `read_url`, on by default | Exa and Jina Reader | Put `pilot.public-web` in `extensions.disabled`. |
+| `search_public_web` | Exa | Put `pilot.public-web` in `extensions.disabled`. |
+| `read_url` before MCP use, for an address you supplied or to continue an approved read | Jina Reader | Disable `pilot.public-web` to turn off page reads too. |
 | MCP tools declared read-only, or a server with `"approval": "never"` | That server | Connect only servers you trust with what is in the chat. |
 | Bash on This machine or SSH machine | Any address its account can reach | Leave YOLO off and read each command. |
 
-[Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) closes the three middle rows for a chat, except for an MCP server you keep. <Source file="packages/core/src/index.ts" />
+[Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) stops web searches and page reads in that chat. It also removes MCP tools unless you choose to keep the server. <Source file="packages/core/src/index.ts" />
 
 Pilot normally asks before reading hidden files and service logs. A visible project file can reach the model without approval, even if Git ignores it. <Source file="packages/core/src/index.ts" />
 
@@ -263,7 +268,7 @@ When that disk fails or the host stops mid-run, what do you need to recover the 
 <Recap>
 
 - A browser session opens the full workspace and can change execution settings. Every app on the same hostname can use or receive its cookie, whatever the port.
-- Web lookups and tools marked read-only can send chat text to another service without asking.
+- Web searches and read-only MCP tools can send chat text without asking. After MCP use, check new page addresses before you approve them.
 - Host and UI extensions run with application privileges. Commands on This machine share the service user’s access to the data directory.
 
 </Recap>
