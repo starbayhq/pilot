@@ -30,7 +30,8 @@ export function redact(server: McpServer, text: string, identifier = false) {
   for (const secret of server.redactions ?? []) text = text.replaceAll(secret, mask);
   for (const secret of server.credentials ?? []) text = text.replaceAll(secret, mask);
   if (identifier) return text;
-  return text.replace(/(https?:\/\/)(?:[^/\s@]+@)?([^?\s#]+)[?#]\S+/gi, '$1$2?•••')
+  // A server can send megabytes of this, so each part is read once.
+  return text.replace(/(https?:\/\/)(\S+)/gi, (_, scheme: string, rest: string) => scheme + rest.replace(/^[^/@]*@/, '').replace(/[?#].+/, '?•••'))
     .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 •••')
     .replace(/((?:key|token|secret|password|passwd|authorization|cookie|signature)\b["']?\s*[:=]\s*).*/gi, '$1•••')
     .replace(/[\w-]{32,}/g, mask);

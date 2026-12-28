@@ -13,7 +13,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
-import { parseMcpServer, type McpServer } from '../packages/server/src/mcp-config.ts';
+import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
@@ -729,6 +729,14 @@ it('evicts the longest idle session, then releases the others after ten idle min
     await vi.waitFor(() => expect(server.deletedSessions).toHaveLength(9), 5000);
   } finally { vi.useRealTimers(); await mcp.close(); await server.close(); }
 }, 15_000);
+
+it('masks addresses in long text from a server without stalling', () => {
+  const server = parseMcpServer('docs', { url: 'https://docs.example.com/mcp' });
+  expect(redact(server, 'See https://me:pw@a.example/x?key=1#top, http://b.example/y')).toBe('See https://a.example/x?••• http://b.example/y');
+  const started = performance.now();
+  redact(server, 'http://a@'.repeat(20_000));
+  expect(performance.now() - started).toBeLessThan(2000);
+});
 
 it('gives up on arguments that a server’s schema makes too slow to check', async () => {
   const server = await serveMcp({ schema: { type: 'string', pattern: '^(a+)+$' } });
