@@ -6,7 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { section } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
-  createMcpToolName, isJsonRpcNotification, JSON_RPC_ERROR_CODES, limitMcpContent, McpAbortError, McpClient, McpError, McpHttpError, McpInitializeRejectedError, McpTimeoutError,
+  createMcpToolName, isJsonRpcNotification, JSON_RPC_ERROR_CODES, limitMcpContent, McpAbortError, McpClient, McpError,
+  McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError,
   normalizeMcpInputSchema, STATELESS_PROTOCOL_VERSION, StreamableHttpTransport, toMcpModelContent,
   type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions
 } from '@earendil-works/pi-mcp';
@@ -54,6 +55,7 @@ class McpHttpTransport extends StreamableHttpTransport {
 function failure(error: unknown): string {
   if (error instanceof McpInitializeRejectedError) return failure(error.rejection);
   if (error instanceof McpTimeoutError) return 'request timed out';
+  if (error instanceof McpSessionExpiredError) return 'the session expired (HTTP 404). The next request starts a new session';
   if (error instanceof McpHttpError) {
     const status = `(HTTP ${error.status})`;
     if (error.status === 401 || error.status === 403) return `access denied ${status}. Check the credentials and permissions for this server`;
@@ -74,6 +76,7 @@ function failure(error: unknown): string {
 /** Whether the server could not answer, such as during its own restart. A refusal or a bad catalog stays until someone changes it. */
 function serverDown(error: unknown): boolean {
   if (error instanceof McpInitializeRejectedError) return serverDown(error.rejection);
+  if (error instanceof McpSessionExpiredError) return true;
   if (error instanceof McpHttpError) return error.status >= 500 || error.status === 408 || error.status === 429;
   return !(error instanceof McpError) && !(error instanceof CatalogError);
 }

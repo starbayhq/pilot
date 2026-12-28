@@ -330,6 +330,20 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
   } finally { await server.close(); }
 });
 
+it('retries discovery but never replays a tool call when the server expires a session', async () => {
+  const server = await serveMcp();
+  try {
+    const missing: MissingServer[] = [];
+    const [, calls] = await loadMcpExtensions([
+      { name: 'list', url: server.url + '/expire/tools/list' },
+      { name: 'call', url: server.url + '/expire/tools/call' }
+    ], [], missing);
+    expect(missing).toMatchObject([{ name: 'list', reason: 'down' }]);
+    await expect(calls.tools![0].execute({ topic: 'guide' }, {} as never, {} as never)).rejects.toThrow('the session expired (HTTP 404)');
+    expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(1);
+  } finally { await server.close(); }
+});
+
 const pdfBlock = (name: string, data: Buffer) =>
   ({ type: 'resource', resource: { uri: 'notes:///' + name, mimeType: 'application/pdf', blob: data.toString('base64') } });
 const page = (text: string) => `BT /F1 10 Tf 10 40 Td (${text}) Tj ET`;

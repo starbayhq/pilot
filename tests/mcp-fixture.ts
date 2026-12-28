@@ -82,6 +82,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
       authorization: req.headers.authorization, language: req.headers['x-language']
     });
     if (req.url === '/offline') return res.writeHead(503).end();
+    if (session && req.url === '/expire/' + body.method) return res.writeHead(404).end();
     if (authorization && req.headers.authorization !== authorization) return res.writeHead(401).end();
     const reply = (payload: object, { sse = false, status = 200, sessionId }: {
       sse?: boolean; status?: number; sessionId?: string;
