@@ -84,8 +84,10 @@ function earliest(state: RoutineState) {
   }
   return first;
 }
-function matchesOccurrence(item: StoredRoutine, occurrence?: Occurrence) {
-  return occurrence?.routineId === item.id && occurrence.revision === item.revision && occurrence.dueAt === item.nextRunAt;
+function matchesOccurrence(item: StoredRoutine, occurrence?: Occurrence | ObservedCheck) {
+  // A rename or prompt edit keeps an observation already saved while the chat was busy. Changing the service clears it.
+  return occurrence?.routineId === item.id && occurrence.dueAt === item.nextRunAt
+    && (occurrence.revision === item.revision || ('observation' in occurrence && isDeepStrictEqual(item.lastCheck, occurrence.observation)));
 }
 function find(state: RoutineState, id: string, revision?: number) {
   // UUIDs compare without regard to case.
@@ -208,7 +210,7 @@ export function createRoutines(options: {
       async dispatch(task, runtime, ctx) {
         const snapshot = await runtime.snapshot(Routines, task.conversationId, ctx);
         const candidate = snapshot?.alarm?.id === task.id && earliest(snapshot);
-        let check = options.checkService ? task.state.checkpoint.check : undefined;
+        let check = task.state.checkpoint.check;
         // The diagnostic can take seconds. Let chat admissions and routine edits proceed while it runs.
         if (candidate && candidate.condition && candidate.nextRunAt !== null
             && candidate.nextRunAt <= runtime.now() && !matchesOccurrence(candidate, check)) {
