@@ -17,13 +17,16 @@ export async function signInFetch(url: URL, init: RequestInit = {}) {
     const res = await fetch(url, { ...init, signal, redirect: 'manual' });
     if ((res.status === 403 || res.status === 503) && /^text\/html\b/i.test(res.headers.get('content-type') ?? '')) {
       await res.body?.cancel();
-      throw new RuntimeError(502, `The server sent a web page instead of sign-in data (HTTP ${res.status}). Ask its admin whether a browser check is blocking Pilot.`);
+      // The sign-in of a forum goes on waiting after a 502.
+      throw new RuntimeError(res.status === 403 ? 400 : 502, `The server sent a web page instead of sign-in data (HTTP ${res.status}). Try again later, or ask its admin whether a browser check is blocking Pilot.`);
     }
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       await res.body?.cancel();
       const location = res.headers.get('location');
       if (!location || redirects >= 3 || init.method === 'POST' && res.status < 307) throw new Error();
-      url = signInUrl(new URL(location, url), url.origin);
+      const next = new URL(location, url);
+      if (next.origin !== url.origin) throw new RuntimeError(400, 'The server redirects Pilot to another host. Open its address in your browser and use the one you arrive at.');
+      url = signInUrl(next);
       continue;
     }
     if (!res.body) return res;

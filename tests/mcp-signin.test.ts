@@ -299,12 +299,13 @@ function forum() {
   const requests: string[] = [];
   const revoked: Headers[] = [];
   const state = {
-    legacy: false, approved: false, busy: 0, redirect: false, badNonce: false, requests, revoked, lifetime: 600,
+    legacy: false, approved: false, busy: 0, redirect: false, moved: false, blocked: false, badNonce: false, requests, revoked, lifetime: 600,
     params: {} as Record<string, string>, verification_uri: site + '/user-api-key/activate'
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
+    if (state.moved) return Response.redirect('https://other.example/', 301);
     if (url === site + '/.well-known/oauth-protected-resource/mcp') return Response.json({ error_type: 'not_found' }, { status: 404 });
     if (init?.redirect !== 'manual' || !url.startsWith(site + '/user-api-key/')) throw new Error();
     if (url.endsWith('/new')) return new Response(null, { headers: state.legacy ? {} : { 'auth-api-device-code': 'true' } });
@@ -314,6 +315,7 @@ function forum() {
     }
     if (url.endsWith('/device/poll.json')) {
       if (JSON.parse(String(init?.body)).device_code !== device) throw new Error();
+      if (state.blocked) return new Response('<title>Just a moment…</title>', { status: 403, headers: { 'Content-Type': 'text/html' } });
       if (state.busy-- > 0) return new Response(null, { status: 429 });
       if (!state.approved) return Response.json({ status: 'authorization_pending' });
       return Response.json({ status: 'authorized', payload: payload(state.badNonce ? { ...state.params, nonce: 'wrong' } : state.params) });
@@ -449,9 +451,17 @@ it('refuses unsafe forum addresses, foreign approval links and a key with the wr
     expect((await begin(address)).status).toBe(400);
   }
   expect(server.requests).toHaveLength(0);
+  server.moved = true;
+  expect((await (await begin(site)).json()).error).toMatch(/redirects Pilot to another host/);
+  server.moved = false;
   server.verification_uri = 'https://other.example/activate';
   expect((await begin(site)).status).toBe(400);
   server.verification_uri = site + '/user-api-key/activate';
+  // Waiting for an approval that cannot arrive would end ten minutes later without the reason.
+  server.blocked = true;
+  expect((await begin(site)).status).toBe(200);
+  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('browser check') }));
+  server.blocked = false;
   server.approved = server.badNonce = true;
   expect((await begin(site)).status).toBe(200);
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('valid answer') }));
@@ -703,7 +713,8 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   server.scopes = ['mcp:profile:read'];
   for (const path of ['oauth-protected-resource/mcp', 'oauth-authorization-server', 'register']) {
     server.blocked = path;
-    expect((await (await begin()).json()).error).toMatch(/browser check/);
+    // A forum that is being updated answers like this, too.
+    expect((await (await begin()).json()).error).toMatch(/Try again later.*browser check/);
   }
   server.blocked = '';
   const blocked = await begin();
