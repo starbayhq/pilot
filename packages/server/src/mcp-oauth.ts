@@ -112,6 +112,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     return account;
   }
 
+  // Pasting a forum's /mcp URL in Add server must not ask for its entire scope catalog either.
+  function forumAccess(server: McpServer, info = accounts.get(server.name)?.active?.state.discovery) {
+    return server.discourse ?? (info?.authorizationServerMetadata?.authorization_endpoint === info?.authorizationServerUrl + '/oauth2/mcp/authorize' ? 'read' : undefined);
+  }
+
   function provider(server: McpServer): AuthProvider | undefined {
     if (!('url' in server) || new Headers(server.headers).has('authorization')) return;
     const account = accountFor(server);
@@ -128,7 +133,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         withRefreshLock, load: () => active?.state,
         async save(state) {
           if (active && active === account.active) {
-            if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || server.discourse && !withinScope(state, active.settings.scope))) {
+            if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || forumAccess(server) && !withinScope(state, active.state.tokens?.scope ?? active.settings.scope))) {
               delete state.tokens;
               delete state.tokensExpireAt;
             }
@@ -138,7 +143,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         }
       },
       onChallenge: challenge => {
-        if (server.discourse && challenge.error === 'insufficient_scope') throw new McpHttpError(403, 'Insufficient scope');
+        if (forumAccess(server) && challenge.error === 'insufficient_scope') throw new McpHttpError(403, 'Insufficient scope');
         account.challenge = challenge;
       }
     });
@@ -179,7 +184,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const account = accountFor(server);
     const { active } = account;
     // Pi merges a challenge's scope into the request, even if an explicit scope was supplied.
-    const challenge = server.discourse ? undefined : account.challenge;
+    const knownForum = forumAccess(server);
+    const challenge = knownForum ? undefined : account.challenge;
     const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
     const serverUrl = server.url;
     const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
@@ -189,7 +195,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
     // their destinations before registration, even when one is only used later. A server that says nothing
     // about its authorization server can only be its own.
-    const discovery = server.discourse ? forum ?? await discourseDiscovery(serverUrl.slice(0, -4))
+    const discovery = knownForum ? forum ?? await discourseDiscovery(serverUrl.slice(0, -4))
       : await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
       if (resourceMetadataUrl || !error.message.startsWith('HTTP 404 ')) throw error;
     }).then(async resourceMetadata => {
@@ -219,7 +225,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     });
     if (!discovery) throw new RuntimeError(400, 'This forum’s MCP server is off. Connect the forum again to use the program.');
     if (discovery.authorizationServerUrl === undefined) return discovery;
-    if (server.discourse && (discovery.resourceMetadata?.resource !== serverUrl || settings.authorizationServer || settings.clientSecret)) {
+    const level = forumAccess(server, discovery);
+    if (level && (discovery.resourceMetadata?.resource !== serverUrl || settings.authorizationServer || settings.clientSecret)) {
       throw new RuntimeError(400, 'Discourse signs you in on the forum itself and needs only a client ID.');
     }
     const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
@@ -228,15 +235,15 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       ? active.state.clientInformation : undefined;
     store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
     const clientRequired = () => {
-      const hint = server.discourse ? `Ask a forum admin to create a client at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.` : undefined;
+      const hint = level ? `Ask a forum admin to create a client at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.` : undefined;
       return { clientRequired: true, redirectUrl, hint };
     };
-    if (!settings.clientId && (!clientInformation || server.discourse) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
-    const scope = server.discourse ? discourseScope(server.discourse, discovery)
+    if (!settings.clientId && (!clientInformation || level) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
+    const scope = level ? discourseScope(level, discovery)
       : challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
       : active?.settings.scope; // Without a challenge, Pi would ask for every scope the server knows.
     const authorization = await startMcpSignIn({
-      serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge, fetch
+      serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge: level ? undefined : challenge, fetch
     }).catch(error => {
       if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait and choose Sign in again.');
       if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
@@ -283,7 +290,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (accountFor(server) !== account) throw expired();
       const grant = store.load()!;
       if (grant.tokens?.token_type.toLowerCase() !== 'bearer') return { name, message: 'Sign-in failed. The server did not issue a bearer token.' };
-      if (server.discourse && !withinScope(grant, authorization.scope)) {
+      if (forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope)) {
         return { name, message: 'Sign-in failed. The forum returned different permissions than requested.' };
       }
       delete grant.codeVerifier;
@@ -296,7 +303,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
   }
 
   return {
-    start, complete, provider, prune, connected: (name: string) => !!accounts.get(name)?.active,
+    start, complete, provider, prune, forumAccess, connected: (name: string) => !!accounts.get(name)?.active,
     async remove(name: string) {
       const account = accounts.get(name);
       if (accounts.delete(name) && (account?.active || account?.pending)) await save();

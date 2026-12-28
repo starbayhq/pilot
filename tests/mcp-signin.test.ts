@@ -405,7 +405,7 @@ function nativeForum() {
   const server = {
     scopes, resource, issuer: site, register: true, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
-    tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false
+    tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false, denied: false
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -413,7 +413,8 @@ function nativeForum() {
     server.requests.push(url);
     if (url === metadata) return Response.json({ resource: server.resource, authorization_servers: [server.issuer],
       scopes_supported: server.scopes, bearer_methods_supported: ['header'] });
-    if (url === site + '/.well-known/oauth-authorization-server') return Response.json({
+    if (url.startsWith(new URL(site).origin + '/.well-known/')) return new Response(null, { status: 404 });
+    if (url === site + '/.well-known/oauth-authorization-server' || url === site + '/.well-known/openid-configuration') return Response.json({
       issuer: server.issuer, authorization_endpoint: oauth + 'authorize', token_endpoint: oauth + 'token', revocation_endpoint: oauth + 'revoke',
       ...server.register && { registration_endpoint: oauth + 'register' }, response_types_supported: ['code'],
       grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'],
@@ -447,15 +448,16 @@ function nativeForum() {
     const { id, method, params } = JSON.parse(String(init.body));
     server.methods.push(method);
     const failure = (status: number, code: number, message: string, headers?: HeadersInit) =>
-      Response.json({ jsonrpc: '2.0', id, error: { code, message } }, { status, headers });
+      Response.json({ jsonrpc: '2.0', id: status === 401 || status === 429 ? null : id, error: { code, message } }, { status, headers });
     if (headers.get('content-type') !== 'application/json' || !['application/json', 'text/event-stream'].every(t => headers.get('accept')?.includes(t))) {
       return failure(406, -32600, 'Accept must include application/json and text/event-stream');
     }
     if (server.off) return Response.json({ error_type: 'not_found' }, { status: 404 });
     const challenge = 'Bearer resource_metadata="' + metadata + '"';
     if (!server.valid || headers.get('authorization') !== 'Bearer ' + server.valid) {
-      return failure(401, -32001, 'Authorization required', { 'www-authenticate': challenge });
+      return failure(401, -32001, 'Authorization required', { 'www-authenticate': challenge + (headers.has('authorization') ? ', error="invalid_token"' : '') });
     }
+    if (method === 'tools/call' && server.denied) return failure(403, -32001, 'Not authorized');
     if (method === 'tools/call' && server.challenge) return failure(403, -32001, 'Insufficient scope', {
       'www-authenticate': challenge + ', scope="' + server.challenge + '", error="insufficient_scope"'
     });
@@ -490,8 +492,8 @@ function nativeForum() {
         ...from + 50 < server.tools.length && { nextCursor: Buffer.from(String(from + 50)).toString('base64url') }
       } : server.toolError ? { content: [{ type: 'text', text: 'The operation parameters are invalid' }], isError: true }
       : { content: [{ type: 'text', text: 'Topic' }] };
-    return Response.json({ jsonrpc: '2.0', id, result: dated ? { ...result, resultType: 'complete', ttlMs: server.ttl, cacheScope: 'private',
-      _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo } } : result });
+    return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete',
+      ...method !== 'tools/call' && { ttlMs: server.ttl, cacheScope: 'private' }, _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo } } });
   });
   cleanup.push(async () => { fetch.mockRestore(); });
   return server;
@@ -541,12 +543,18 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
   expect(server.grants[1].get('scope')).toBeNull();
+  using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+  await Promise.all([call(1), call(2)]);
+  expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1', 'private-refresh-2']);
+  server.denied = true;
+  await expect(call(1)).rejects.toThrow(/permission/i);
+  server.denied = false;
   server.challenge = 'mcp:moderation:write';
   await expect(call(1)).rejects.toThrow(/permission.*connect/i);
   expect(new URL((await (await signIn(read.name)).json()).url).searchParams.get('scope')).toBe(read.params.get('scope'));
   expect(server.registrations).toHaveLength(4);
   expect((await next.remove(read.name)).status).toBe(200);
-  expect(server.revoked.sort()).toEqual(['private-access-2', 'private-refresh-2']);
+  expect(server.revoked.sort()).toEqual(['private-access-3', 'private-refresh-3']);
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
 });
 
@@ -574,17 +582,27 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   const params = new URL((await start.json()).url).searchParams;
   expect(params.get('client_id')).toBe('mine');
   expect(params.get('scope')).toBe('mcp:profile:read');
+  server.granted = 'mcp:profile:read mcp:users:write';
+  await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('different permissions') });
+  expect(server.methods).toEqual([]);
+  expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).not.toContain('private-access-');
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
 });
 
-it('negotiates the older protocol with initialize when a forum is added as a generic web server', async () => {
+it('uses read access and negotiates the older protocol when a forum is added as a generic web server', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
   const server = nativeForum();
-  server.valid = 'private-access';
   const host = await pilot(dir.path);
-  await host.post('/mcp/servers', { name: 'legacy', entry: { url: site + '/mcp', headers: { Authorization: 'Bearer ' + server.valid } } });
+  await host.post('/mcp/servers', { name: 'legacy', entry: { url: site + '/mcp' } });
+  await vi.waitFor(() => expect(host.mcp.list()[0]?.state).toBe('signin'));
+  const start = await host.post('/mcp/servers/legacy/sign-in');
+  const params = new URL((await start.json()).url).searchParams;
+  expect(params.get('scope')!.split(' ').sort()).toEqual([...reads].sort());
+  server.granted = params.get('scope')!;
+  await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
   await vi.waitFor(() => expect(host.mcp.list()[0]?.state).toBe('ready'));
-  expect(server.methods).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
+  expect(server.methods.slice(-3)).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
 });
 
 it('pages the forum catalog, reads its templates, honors its lifetime and retries only short rate limits on reads', async () => {
