@@ -14,7 +14,7 @@ import { compile, obj } from '@earendil-works/pi-schema';
 import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
-import { parseMcpServer, record, redact, type McpServer } from './mcp-config.ts';
+import { parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { discourseSignIn, removeDiscourse } from './mcp-discourse.ts';
@@ -311,7 +311,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     set(name, m);
   }
   for (const server of servers) restore(prepare(server));
-  for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseMcpServer(name, entry), entry as Entry));
+  for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
   await oauth.prune();
 
   function find(name: string) {
@@ -332,7 +332,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
         const { entry = old?.entry, ...changes } = patch;
         const raw = { ...entry, ...changes };
         if (raw.approval === null) delete raw.approval;
-        try { next = prepare(parseMcpServer(name, raw), raw); }
+        try { next = prepare((patch.entry ? parseMcpServer : parseSavedServer)(name, raw), raw); }
         catch (error) { throw new RuntimeError(400, (error as Error).message); }
         if (next.state !== 'off' && old?.id === next.id && old.catalog) build(next, old.catalog);
       }

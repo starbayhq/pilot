@@ -187,6 +187,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   async function open(c: Connection, signal: AbortSignal, timeout: number) {
     const { server } = c;
+    if (server.problem) throw new CatalogError(server.problem);
     const client = c.client = new CatalogClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
     if ('command' in server) {
       const forum = await discourseProgram(dataDir, server);

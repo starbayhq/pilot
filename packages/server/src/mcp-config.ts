@@ -8,6 +8,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   offline?: true;
   redactions?: string[];
   credentials?: string[];
+  problem?: string;
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
 const common = ['type', 'timeout', 'protocol', 'enabled', 'description', 'exposure', 'approval', 'offline'];
@@ -53,7 +54,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   const secrets = new Set<string>();
   const expand = (value: string) => value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, variable: string) => {
     const secret = process.env[variable];
-    if (!secret) throw invalid(`Set ${variable} in the host environment.`);
+    if (!secret) throw Object.assign(invalid(`Set ${variable} in the host environment.`), { variable });
     secrets.add(secret);
     return secret;
   });
@@ -105,6 +106,17 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   secrets.delete('');
   if (secrets.size) server.redactions = [...secrets].sort((a, b) => b.length - a.length);
   return server;
+}
+
+/** A variable that is gone must not keep Pilot from starting. The server fails with its name instead. */
+export function parseSavedServer(name: string, entry: Record<string, unknown>): McpServer {
+  try { return parseMcpServer(name, entry); }
+  catch (error) {
+    const { variable } = error as { variable?: string };
+    if (!variable) throw error;
+    const problem = `Set ${variable} in Pilot’s environment, then restart Pilot`;
+    return typeof entry.url === 'string' ? { name, url: entry.url, problem } : { name, command: String(entry.command), problem };
+  }
 }
 
 export async function loadMcpConfig(path: string, names: readonly string[]): Promise<McpServer[]> {

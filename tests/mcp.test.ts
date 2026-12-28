@@ -809,6 +809,13 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   expect(locked.extensions()).toEqual([]);
   await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
   await locked.close();
+  await writeFile(join(data, 'mcp.json'), JSON.stringify({ mcpServers: { docs: { ...entry, env: { KEY: '${PILOT_TEST_MISSING}' } } } }));
+  using _warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const incomplete = await loadMcpExtensions(data, []);
+  await incomplete.start();
+  expect(incomplete.list()).toMatchObject([{ state: 'failed', message: expect.stringContaining('Set PILOT_TEST_MISSING') }]);
+  expect(await incomplete.change('docs', { enabled: false })).toMatchObject({ state: 'off' });
+  await incomplete.close();
 }, 35_000);
 
 const confinable = () => { try { return execFileSync('setpriv', ['--help'], { encoding: 'utf8' }).includes('--landlock-access'); } catch { return false; } };
