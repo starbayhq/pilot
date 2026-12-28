@@ -220,7 +220,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   const inverted = glob.startsWith('!');
   const wanted = glob.replace(/^!/, '').replace(/^\.\//, '');
   const byPath = glob.includes('/');
-  const globs = wanted && new RegExp('^(?:' + alternatives(wanted).map(globSource).join('|') + ')$', 's');
+  const globs = wanted && new RegExp('^(?:' + alternatives(wanted).map(globSource).join('|') + ')$', 'su');
   const from = (named ? parts.slice(0, -1) : parts).map(part => part + '/').join('').length;
   const selected = (file, name) => !globs || globs.test(byPath ? file.slice(from) : name) !== inverted;
 

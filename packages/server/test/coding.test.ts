@@ -127,15 +127,18 @@ it('searches by glob and regex while honoring ignores and excluding storage', as
   await writeFile(join(project, 'docs', 'kept1.log.txt'), 'Test Value 51\n');
   await writeFile(join(project, 'docs', 'readme.md'), 'test value 47\ntest value 48\n');
   await writeFile(join(project, 'docs', 'nested', 'readme.md'), 'test value 49\ntest value 50\n');
+  await writeFile(join(project, 'docs', 'notes🚀.ts'), 'launch\n');
   await link(join(data, 'sentinel.txt'), join(project, 'linked.txt'));
   const { results } = await run([
     fauxToolCall('find', { pattern: '*.txt' }),
     fauxToolCall('grep', { pattern: '^test value [0-9]+', glob: '*.txt' }),
     fauxToolCall('find', { path: 'docs', pattern: '{**/*.md,{nested,other}/**/*.txt}' }),
     fauxToolCall('grep', { path: 'docs', pattern: 'value', glob: './*.md' }),
-    fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true })
+    fauxToolCall('grep', { path: 'docs', pattern: '^test', glob: '*.{txt,csv}', ignore_case: true }),
+    fauxToolCall('find', { path: 'docs', pattern: 'notes?.ts' })
   ]);
-  expect(results.map(result => result.failed)).toEqual([false, false, false, false, false]);
+  expect(results.map(result => result.failed)).toEqual([false, false, false, false, false, false]);
+  expect(results[5].text.trim()).toBe('docs/notes🚀.ts');
   expect(results[4].text.trim()).toBe('docs/kept1.log.txt:1:Test Value 51');
   expect(results[2].text.trim()).toBe('docs/nested/readme.md\ndocs/readme.md');
   expect(results[3].text.trim().split('\n')).toEqual(['docs/readme.md:1:test value 47', 'docs/readme.md:2:test value 48']);
