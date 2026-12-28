@@ -39,7 +39,9 @@ export const backupTree = [{
     { name: 'access-token', layer: 'store', note: 'Workspace credential in token mode' },
     { name: 'passkeys/', kind: 'dir', layer: 'store', note: 'Workspace credentials in passkey mode' },
     { name: 'chatgpt-auth.json', layer: 'store', note: 'Saved ChatGPT connections and any active credential' },
-    { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations and the default for new chats' },
+    { name: 'telegram.json', layer: 'store', note: 'Bot token and account connected in Settings' },
+    { name: 'workspace-settings.json', layer: 'store', note: 'Locations, chat defaults and the assistant’s name' },
+    { name: 'skills/', kind: 'dir', layer: 'store', note: 'Your skills and their supporting files' },
     { name: 'projects/', kind: 'dir', layer: 'store', note: 'Project files on This machine, when used' },
     { name: 'workspace-jobs/', kind: 'dir', layer: 'store', note: 'Local job status and recent output, when used' },
     { name: 'extensions/', kind: 'dir', layer: 'store', note: 'Host extension data, including Eclipse’s notebook' }
@@ -250,15 +252,15 @@ A normal stop refuses new messages with “Pilot is shutting down.” and gives 
   <FileTree id="backup-files" title="Inside a Pilot backup" root={backupTree} />
 </Figure>
 
-First let [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) finish or ask Pilot to stop them and check their final status. Their supervisors can keep writing to `workspace-jobs/` and their commands can keep changing project files after the Pilot process exits. <Source file="packages/server/src/local-background-worker.mjs" /> <Source file="tests/recovery-worker.ts" />
+Copy any unsent text you’ll need at a new address or on another machine. Drafts stay in the tab. Stop [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) and check they’ve ended. They can keep writing after Pilot exits. <Source file="docs/backup.md" /> <Source file="packages/server/src/local-background-worker.mjs" /> <Source file="tests/recovery-worker.ts" />
 
-Stop Pilot with Ctrl+C or SIGTERM and wait for exit, which can take up to 30 seconds. Keep all hosts using the directory stopped until copying finishes. Archive the entire <Term id="data-directory">data directory</Term> named by `storage.data_dir`. SQLite sidecars can hold committed changes. <Source file="docs/backup.md" />
+Stop Pilot with Ctrl+C or SIGTERM and wait for it to exit, which can take up to 28 seconds. Keep Pilot and all other writers stopped until the copy finishes. Copy the whole <Term id="data-directory">data directory</Term> (`storage.data_dir`), including SQLite sidecars that can hold committed changes. For [systemd installations](/handbook/deployment/#update-the-build-alongside-the-server), back up the service account’s files as root. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
 
 Make this backup before an upgrade. Pi Durable can migrate saved SQLite data when it opens the store. Keep your pre-upgrade copy in case you need to go back. <Source repo="pi" file="packages/durable/CHANGELOG.md" />
 
-Keep the archive private. It holds credentials alongside chats and original uploads. Stop any apps writing to local projects before copying them. Save the matching configuration and instruction file separately. Record the Pilot revision (`git rev-parse HEAD` from the checkout) beside the backup, and supply provider credentials from your usual secret store. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
+Keep the archive private. It holds credentials alongside chats and uploads. Save the configuration, instructions and Pilot revision (`git rev-parse HEAD`) separately. Supply provider credentials from your usual secret store. <Source file="docs/backup.md" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-For **SSH machine**, save `projects_root`, any separately mapped project directories, and the dedicated SSH identity and verified host key. Detached services can keep writing after Pilot stops. For a consistent backup, stop the relevant writers or use database dumps. Back up application volumes and databases separately, along with any Docker project volume. Start a new chat if the workspace identity changed. This includes local projects extracted into the new restore directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/development-runner.mjs" />
+For **SSH machine**, save `projects_root`, separately mapped projects, the SSH identity and verified host key. Back up databases and Docker volumes separately. Detached services can keep writing, so stop them or use database dumps. If the SSH machine or project identity changes, start a new chat. <Source file="docs/backup.md" /> <Source file="packages/server/src/development-runner.mjs" />
 
 <Callout type="try" title="Make a private archive of a stopped default store">
 
@@ -284,9 +286,11 @@ restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
 
 After successful extraction, set `storage.data_dir` in a copy of your config to the absolute path in `restore_dir`. Keep the instruction and extension paths valid. Relative paths are resolved from the config file’s directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/config.ts" />
 
-Keep the original host stopped. Check which extensions could act on unfinished work before starting the restored host. Overdue routines catch up at once, and expired runs get no finishing window. Chats and routines in local projects still point to the old folders. The backup guide shows how to reconnect them. For an interrupted OpenCode Go request, choose **Resume response**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
+Keep the original host stopped. Check which extensions could act before you sign in. Overdue routines can start at once. Expired runs get no finishing window. To continue an interrupted OpenCode Go request, choose **Resume response** or **Try again**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
 
-From the matching Pilot checkout with both the server and web builds in place, start with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start`, substituting the path to the copied config. Sign in with the restored token or a passkey enrolled for the configured hostname. Check a known conversation’s history and settings, and keep the original directory until you have verified the restore. <Source file="docs/backup.md" /> <Source file="package.json" />
+From the matching Pilot checkout with both builds in place, run `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` with your config path. If Pilot can’t open `durable.sqlite` or read `workspace-settings.json`, check permissions and the backup. Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments before discarding the original directory. If Pilot reports a missing or incomplete attachment, restore it from a backup or attach it again. <Source file="packages/server/src/uploads.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+
+Restored local folders have new identities. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again. Send a new message and recreate the project’s routines. <Source file="docs/backup.md" />
 
 Which checks would catch a regression in these paths before you ship a change? [Changing Pilot](/handbook/changing-pilot/) follows the tests from an HTTP refusal through to a real process crash.
 
