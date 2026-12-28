@@ -793,7 +793,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
   const server = nativeForum();
   const basics = ['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic'];
-  server.tools = [...Array.from({ length: 60 }, (_, i) => 'other_' + i), 'resources', ...basics];
+  server.tools = [...Array.from({ length: 60 }, (_, i) => 'other_' + i), 'other-0', 'other.0', 'resources', ...basics];
   const host = await pilot(dir.path);
   const start = await host.post('/mcp/discourse', { site, write: true });
   const params = new URL((await start.json()).url).searchParams;
@@ -812,6 +812,8 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   expect(resources).toMatchObject({ approval: { onlyOnChange: true } });
   const names = host.mcp.list()[0].tools.map(tool => tool.name);
   expect(new Set(names).size).toBe(names.length);
+  expect(tools.map(t => t.name).filter(n => /__other.0/.test(n))).toEqual(['mcp__discourse__other_0', 'mcp__discourse__other-0',
+    expect.stringMatching(/^mcp__discourse__other_0_[a-f0-9]{8}$/)]);
   const read = (uri?: string) => resources.execute(uri ? { uri } : {}, { conversationId: 1 } as never, {} as never);
   const list = JSON.stringify((await read()).output);
   for (const kind of ['topic', 'post']) {

@@ -117,11 +117,11 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
-    // Hash lossy names and ambiguous separators regardless of present peers. A restart may
+    // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
+    // Hash other lossy names and ambiguous separators regardless of present peers. A restart may
     // change the catalog, so assigning the plain name to the first tool seen is unsafe.
-    const toolName = createMcpToolName(server.name, remoteName, candidate =>
-      candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
-    );
+    const plain = /^[\w-]{1,64}$/.test(raw) && !server.name.includes('__') && !server.name.endsWith('_') && !/_[a-f0-9]{8}$/.test(raw);
+    const toolName = plain ? raw : createMcpToolName(server.name, remoteName, () => true);
     if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',

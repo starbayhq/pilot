@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const remoteTool = 'lookup-page';
-export const modelTool = 'mcp__docs__lookup_page_0a944487';
+export const modelTool = 'mcp__docs__lookup-page';
 export const instructions = 'Link to a page as https://docs.example.com/ and its topic.';
 
 // The program sits outside the checkout and Pilot's data, which are closed to it.
