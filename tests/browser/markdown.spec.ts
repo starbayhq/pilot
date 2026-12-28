@@ -410,11 +410,12 @@ test('matches a full render for seeded Markdown streams', async ({ page }) => {
 test('keeps unlabeled citations visible after sanitizing links', async ({ page }) => {
   const url = 'https://rail.example/timetable?line=E&lang=en#times';
   const text = `Every 20 minutes ([](${url})). [ ](${url}) [**Details**](${url}) ![](${url}) [](javascript:alert%281%29)
-[https://bus.example](${url}) [www.rail.example](${url})`;
+[https://bus.example](${url}) [https://rail.example](mailto:help@bus.example) [www.rail.example](${url})`;
   await page.evaluate(text => window.markdownFixture.update(text), text);
   const root = page.locator('.markdown');
-  await expect(root.getByRole('link')).toHaveCount(6);
+  await expect(root.getByRole('link')).toHaveCount(7);
   await expect(root.getByRole('link').nth(4)).toHaveText('https://bus.example → rail.example');
+  await expect(root.getByRole('link').nth(5)).toHaveText('https://rail.example → mailto:help@bus.example');
   await expect(root.getByRole('link').last()).toHaveText('www.rail.example');
   await expect(root.getByRole('link', { name: url, exact: true })).toHaveCount(3);
   await expect(root.getByRole('link').first()).toBeVisible();
