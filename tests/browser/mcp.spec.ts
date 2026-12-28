@@ -105,6 +105,8 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(add).toBeDisabled();
   await paste.fill('{"mcpServers":');
   await expect(settings.getByText('This JSON is not complete.')).toBeVisible();
+  await paste.fill('https://mcp.example.com/mcp?key=${OPENAI_API_KEY}');
+  await expect(settings.getByText('Pilot fills in ${OPENAI_API_KEY} from its own environment.')).toBeVisible();
   await paste.fill('API_KEY=<your key> npx -y @example/notes-mcp@latest --site https://notes.example');
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('Pilot will run this program on the machine where Pilot runs.');
   // As on macOS, where Pilot can't lock a program away.

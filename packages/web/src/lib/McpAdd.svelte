@@ -67,6 +67,8 @@
           <legend>{program ? 'Program' : 'Web server'}</legend>
           {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           <code class="exact">{commandLine(draft)}</code>
+          {const own = $derived(JSON.stringify([draft.entry, draft.fields]).match(/\$\{[A-Za-z_]\w*\}/g))}
+          {#if own}<p>Pilot fills in {[...new Set(own)].join(', ')} from its own environment. Add it only if this server may have that value.</p>{/if}
           {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
           <label>Name
             <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
