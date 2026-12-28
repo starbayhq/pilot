@@ -137,7 +137,7 @@ export function rememberInputs(active: InteractiveRun, placed: SubmissionId[], s
   if (!added.length) return;
   // A steer sent during the final answer starts a run of its own. The request before it still counts.
   const follows = known >= 0 || steers?.some(steer => steer.id === placed[0]);
-  active.inputs = [...follows ? active.inputs : [], ...added].slice(-4);
+  active.inputs = [...follows ? active.inputs : [], ...added].slice(-8);
 }
 
 // Restore only complete, recent user instructions from the active run. Pi may

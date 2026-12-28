@@ -1313,7 +1313,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (draft.requestId) await expectResult(tx, conv.id, id);
       if (continued) {
         continued.continuationId = id;
-        if (!resume) continued.inputs = [...continued.inputs.slice(-3), id];
+        if (!resume) continued.inputs = [...continued.inputs.slice(-7), id];
         delete continued.asked;
         if (!resume || (first && continued.questionInputs?.includes(first))) continued.questionInputs = [id];
         else delete continued.questionInputs;
@@ -1526,7 +1526,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         const steers = undelivered(meta, live).filter(steer => !steer.lost).map(steer => steer.text);
         const data = { ...(isUnanswered(live, items) && { unanswered: true }), ...(steers.length && { steers }) };
         const receipt = await place({ requestId, content: resumeInput(attempt.partial, steers), entry: { kind: ResumeMessage.kind, data } }, meta.routineWorkspace);
-        if (steers.length && meta.interactive) meta.interactive.inputs = [...meta.interactive.inputs.slice(-3), receipt];
+        if (steers.length && meta.interactive) meta.interactive.inputs = [...meta.interactive.inputs.slice(-7), receipt];
         return { id: receipt, fresh: true };
       }, context);
       if (result.fresh) await checkRunDeadline(conv.id);
