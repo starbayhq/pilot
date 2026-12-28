@@ -230,48 +230,36 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-Set `config = "mcp.json"` under `[mcp]` in `config.toml`. Pilot resolves the path relative to the TOML file. Put your Streamable HTTP endpoints in that JSON file.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm additions and edits with your passkey. Changes take effect without a restart.
+
+For example, to read a public Discourse forum, replace the site in `npx -y @discourse/mcp@0.4.1 --site https://forum.example`. The first install can take a minute. To upgrade, change the package version in the command. Keep keys out of command arguments, which other users on the host may see. Use the server’s `--profile` option with a private profile file for a forum key.
+
+Settings saves entries in `mcp.json` in the private data directory. To manage servers yourself, use a separate JSON file beside `config.toml`. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.forum"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Only selected entries in this file are used. They appear read-only in Settings.
 
 ```json
 {
   "mcpServers": {
+    "forum": {
+      "command": "npx",
+      "args": ["-y", "@discourse/mcp@0.4.1", "--site", "https://forum.example"]
+    },
     "docs": {
       "url": "https://docs.example.com/mcp",
-      "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" },
-      "protocol": "auto",
-      "timeout": 30
+      "headers": { "Authorization": "Bearer ${DOCS_TOKEN}" }
     }
   }
 }
 ```
 
-Set `DOCS_TOKEN` in the host environment. Headers and timeout are optional. Use literal header values or environment references. Pilot rejects `!command` values and manages the MCP protocol and routing headers, including `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*`. Timeout is in seconds and defaults to 30, including connection setup. Add `"mcp.docs"` to `extensions.add`, then restart Pilot. Pilot receives enabled MCP tools automatically. MCP grants are off by default; defining `[mcp]` alone does not contact any servers. In strict mode, add the server to `extensions.enabled` instead.
+Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Set `cwd` for a working directory. Web servers use Streamable HTTP with static headers. Pilot manages protocol headers and does not run header commands or handle OAuth. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
-Pilot asks for your approval before each call of a tool that its server does not declare read-only with the MCP annotation `readOnlyHint: true`. The card shows the arguments and works like the one for [project actions](#project-tools-and-shells). It appears in every chat, also without a workspace, in YOLO mode, and for delegated tasks. A scheduled run waits for the decision. To let a server’s tools run without asking, set `"approval": "never"` on its entry. Any text that reaches the model, such as a web page, can then lead to a change in that service, so use it only for a service where every change is harmless or easy to undo, or with a key that can only read. A server’s annotations are its own claims: enable only servers that you trust to state them correctly. A chat with [web access off](using-pilot.md#keep-a-chat-off-the-web) has no MCP tools, including those of a server on the same machine. To keep a server’s tools there, set `"offline": true` on its entry and restart Pilot. The server then still receives what the model writes into their arguments, so use it only for a server that you run yourself and whose tools reach no other service.
+Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. Trust the server’s annotations only if you trust the server. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
 
-Set `"protocol": "2026-07-28"` on a server entry to use only the stateless revision, starting with `server/discover`. With `"auto"` or the field omitted, Pilot starts with `initialize` and tries stateless discovery if the server rejects it in a way Pi recognizes. The setting applies at startup and to each fresh client used for a tool call. [Pi 1.12 MCP protocol versions](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/mcp.md#protocol-versions)
+Chats have separate connections. Pilot closes them on archive, after ten idle minutes, or when it needs the oldest idle slot for another of its eight connections. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection.
 
-Pilot discovers the complete tool catalog of each selected server at startup. Discovery has a five-second deadline per server, shortened by a lower configured timeout, and accepts catalogs of up to 128 tools. If discovery fails, the host logs a warning and that server offers zero tools. A notice above the message box names the server and says what happens next, then clears on the next activity refresh after Pilot installs its tools. If the server was down or the session expired during discovery, Pilot asks again after 5 seconds and then at growing intervals of up to 5 minutes. Chats get the tools as soon as it answers, without a restart. A refusal, such as a rejected token, or an invalid catalog needs a restart after you fix it. A server entry with `"enabled": false` is skipped.
+Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries discovery after five seconds, backing off to five minutes. Use **Refresh** in Settings after fixing a problem. Pilot lists up to 1,024 tools and 8 MiB per server. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct.
 
-Pilot keeps the discovered tools in memory. Restart Pilot when a server adds or removes tools or changes their descriptions, parameters or read-only hints. A tool list change notification does not update the catalog or the approval rules.
-
-With `exposure` omitted, Pilot offers small catalogs directly. At 24 KiB or more of serialized tool names, descriptions and parameter schemas per server, Pilot names the connector in the prompt and offers `tool_search`. Matching tools become available on the next model call and stay available in that conversation branch. Set `"exposure": "direct"` on a server to offer its tools immediately. Pilot also uses direct exposure if another enabled extension already provides `tool_search` or uses the extension name `tool-search`. Tool names retain their stable `mcp__` prefix.
-
-Each call opens a fresh client and closes it afterwards. State kept only in a session can disappear between calls. For example, Playwright MCP can open a page and then return a blank tab on the next snapshot. To keep tabs, start a dedicated browser separately and connect Playwright MCP to it with `--cdp-endpoint`. Keep that endpoint private. All chats using that server can then share the browser.
-
-A stateless client lists tools within the call deadline so Pi can generate routing headers from the server's `x-mcp-header` annotations. An interrupted call is never automatically replayed. If a tool that may change data ends without a clear answer, the error tells the model that the action may already have happened.
-
-Pilot supports tools that can finish without asking the client for workspace folders (roots), model calls (sampling) or user input (elicitation). It does not request progress updates. Pilot rejects `toolExposure`, OAuth configuration and stdio commands for selected servers.
-
-- For a stdio server, run a bridge on the Pilot host. For example, with [Supergateway](https://github.com/supercorp-ai/supergateway) and the server installed, run `supergateway --stdio "mcp-server-memory" --outputTransport streamableHttp --stateful --host 127.0.0.1 --port 8931` and use `http://127.0.0.1:8931/mcp` as the URL. Other users on that host can also reach this endpoint.
-- If a service lets you obtain a bearer access token outside Pilot, use the `Authorization` header shown above. Pilot reads the token at startup. Replace it and restart Pilot when it expires. Pilot cannot sign in or refresh it for you.
-- For interactive OAuth, [Supergateway 4.5](https://github.com/supercorp-ai/supergateway#signing-in-to-remote-servers-oauth) can handle sign-in. In its own configuration file, set `host` to `127.0.0.1` and choose a free `port`. Under `mcpServers`, give the remote entry its `url`, `"oauth": {}` and `"outputTransport": "streamableHttp"`. Run `supergateway oauth login docs --config gateway.json` for an entry named `docs`, then `supergateway --config gateway.json` as the same user. Give Pilot the local URL the gateway prints. Anyone who can reach that URL can act as the signed-in account, so restrict access to it.
-
-If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
-
-An answer from a server can have up to 8 MiB. The model receives up to 20 KiB of its text, without the middle if there is more, and its pictures. Embedded text resources count as text. The model sees resource links but Pilot does not fetch them. Pilot sends `structuredContent` as JSON only when the server returns no content blocks. Otherwise the server should include any details the model needs in the blocks themselves. Text from Logbook arrives whole, because Logbook sets its own limit. Pilot reads one PDF per answer in the same way as an attached one: the model receives the text of each page and, if it accepts images, a rendering of each page. The [limits for attached PDFs](#http-interface) apply. For a PDF that Pilot does not read, the model receives the reason. Audio and other binary files are left out.
-
-With `[mcp]` configured, the `mcp.` extension prefix is reserved for MCP servers.
+Pilot includes up to 4,000 characters of server instructions. Answers can be up to 8 MiB. The model receives pictures, up to 20 KiB of text (all of it for Logbook), and one PDF under the [attachment limits](#http-interface). Pilot includes structured results when there are no content blocks and leaves out audio and other binary files.
 
 ### Connect Logbook
 
@@ -485,7 +473,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | POST | `/session/passkey/enroll/options`, `/session/passkey/enroll/verify` | Begin setup or recovery with `{code,name}` and verify the new passkey |
 | DELETE | `/session` | End the current session |
 | GET | `/passkeys` | List enrolled key IDs and names for the current session |
-| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}` or `{"telegram":true}`. Verification returns registration options, removes the key or authorizes one Telegram setup |
+| POST | `/passkeys/change/options`, `/passkeys/change/verify` | Request a fresh assertion with `{name}`, `{remove}`, `{"telegram":true}` or `{"mcp":true}`. Verification returns registration options, removes the key or authorizes one change for the selected service |
 | POST | `/passkeys/add/verify` | Complete passkey addition for the current session |
 | GET | `/providers/openai/status` | Provider connection and pending sign-in state for the current session |
 | POST | `/providers/openai/login` | Start with `{}` for the most recent connection, `{"profile":1}` for a saved connection or `{"profile":null}` for a new one. Poll status for the authorization link |
@@ -493,6 +481,11 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
+| GET | `/mcp/servers` | List server targets, status and tools without credentials. |
+| POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
+| PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
+| POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
+| DELETE | `/mcp/servers/:name` | Remove a server added in Settings. |
 | GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
 | POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
