@@ -426,11 +426,17 @@ it('explains a failed certificate check without showing the network error', asyn
   await expect(mcp.discourse.start('forum.example', false)).rejects.toThrow('TLS certificate');
 });
 
-it('keeps a tool with a field name that Anthropic refuses out of requests to its models only', async () => {
+it('sends each provider only tool definitions that it accepts, and checks calls against the original', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'test-key');
-  const server = await serveMcp({ schema: { type: 'object', properties: { $filter: { type: 'string' } } } });
-  const extensions = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+  const topic = { type: 'string', pattern: '^(?!-)' }, id = { type: 'integer' };
+  // Discourse's status tool repeats a field in its choices. Others name some fields only there.
+  const plain = await serveMcp({ schema: topic, choices: { not: { required: ['all'] }, oneOf: [
+    { properties: { topic: { const: 'all' }, kind: { const: 'post' }, id }, required: ['id'] },
+    { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] } }, required: ['tags'] }
+  ] } });
+  const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic } } });
+  const extensions = await discover([{ name: 'docs', url: plain.url + '/mcp' }, { name: 'odd', url: odd.url + '/mcp' }]);
   const bodies: string[] = [];
   using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     bodies.push(await new Request(input, init).text());
@@ -444,11 +450,21 @@ it('keeps a tool with a field name that Anthropic refuses out of requests to its
       await runtime.submit(id, 'Look up the guide.', model);
       await expect.poll(async () => (await runtime.get(id)).status).toBe('failed');
     }
-    expect(bodies.map(body => body.includes('"' + modelTool + '"'))).toEqual([false, true]);
-    expect(bodies[0]).toContain('"tools":');
+    const [claude, gpt] = bodies.map(body => JSON.parse(body).tools.map((tool: { function?: object }) => tool.function ?? tool)
+      .filter((tool: { name: string }) => tool.name.startsWith('mcp__')));
+    expect(gpt.map((tool: { name: string }) => tool.name)).toEqual([modelTool, 'mcp__odd__lookup-page']);
+    expect(gpt[0].parameters).toEqual({ type: 'object', required: ['topic'], properties: {
+      topic: { type: 'string' }, kind: { anyOf: [{ const: 'post' }, { const: 'tag' }] }, id, tags: { type: ['array', 'null'], items: {} }
+    } });
+    // Anthropic refuses a field name such as `$filter`.
+    expect(claude).toEqual([expect.objectContaining({ name: modelTool, input_schema: gpt[0].parameters })]);
+    const prepare = extensions[0].tools![0].prepareArguments!;
+    expect(prepare({ topic: 'all', id: '7' })).toEqual({ topic: 'all', id: 7 });
+    for (const args of [{ topic: 'guide' }, { topic: '-', tags: [] }]) expect(() => prepare(args)).toThrow('Validation failed');
   } finally {
     await runtime.close();
-    await server.close();
+    await plain.close();
+    await odd.close();
   }
 });
 
@@ -1082,13 +1098,16 @@ it('masks addresses in long text from a server without stalling', () => {
 });
 
 it('gives up on arguments that a server’s schema makes too slow to check', async () => {
-  const server = await serveMcp({ schema: { type: 'string', pattern: '^(a+)+$' } });
+  const slow = { type: 'string', pattern: '^(a+)+$' };
+  const server = await serveMcp({ schema: slow, choices: { anyOf: [{ required: ['topic'] }, { properties: { other: slow } }] } });
   cleanup.push(server.close);
   const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
-  const prepare = (topic: string) => tools![0].prepareArguments!({ topic });
-  expect(prepare('aaa')).toEqual({ topic: 'aaa' });
-  expect(prepare('b')).toEqual({ topic: 'b' });
-  expect(() => prepare('a'.repeat(40) + '!')).toThrow('too long to check');
+  const prepare = (topic: string, other = 'a') => tools![0].prepareArguments!({ topic, other });
+  expect(prepare('aaa')).toEqual({ topic: 'aaa', other: 'a' });
+  expect(() => prepare('b')).toThrow('Validation failed');
+  const endless = 'a'.repeat(40) + '!';
+  expect(() => prepare(endless)).toThrow('too long to check');
+  expect(() => prepare('a', endless)).toThrow('too long to check');
 });
 
 it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {

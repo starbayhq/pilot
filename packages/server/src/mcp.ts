@@ -74,14 +74,32 @@ function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Prom
 }
 
 // The server wrote the schema. Nested choices or a bad pattern can take hours to check, and Pi checks on the main thread,
-// again after a restart. Try it with a time limit first, and leave every other complaint to Pi.
-function checkInTime(name: string, parameters: object, args: unknown) {
-  const check = () => { validateToolArguments({ name, description: '', parameters }, { type: 'toolCall', id: '', name, arguments: args as never }); };
-  try { runInNewContext('check()', { check }, { timeout: 500 }); }
+// again after a restart. Check with a time limit first, also what `declaration` made of it.
+function checkInTime(name: string, parameters: object, args: unknown): Record<string, unknown> {
+  const check = () => validateToolArguments({ name, description: '', parameters }, { type: 'toolCall', id: '', name, arguments: args as never });
+  try { return runInNewContext('check()', { check }, { timeout: 500 }); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Error('The MCP server describes these arguments in a way that takes too long to check.');
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+    throw new Error('The MCP server describes these arguments in a way that takes too long to check.');
   }
-  return args as Record<string, unknown>;
+}
+
+/**
+ * What the model sees of the arguments. OpenAI and Anthropic refuse every request of a chat over one tool with a choice at the
+ * top, OpenAI also over a list without items, and some services over a pattern that looks ahead. Calls are checked against the original.
+ */
+function declaration(input: Record<string, unknown>) {
+  const fields = new Map<string, unknown[]>();
+  for (const branch of [input.anyOf, input.oneOf, input.allOf].flat()) {
+    if (!record(branch) || !record(branch.properties)) continue;
+    for (const [name, field] of Object.entries(branch.properties)) fields.set(name, [...fields.get(name) ?? [], field]);
+  }
+  const choices = Object.fromEntries(Array.from(fields, ([name, all]) => [name, all.length > 1 ? { anyOf: all } : all[0]]));
+  const root = Object.entries({ ...input, properties: { ...choices, ...input.properties as object } })
+    .filter(([key]) => !/^(anyOf|oneOf|allOf|not|if|then|else|enum)$/.test(key));
+  return JSON.parse(JSON.stringify(Object.fromEntries(root), (key, value) =>
+    key === 'pattern' && typeof value === 'string' && /\(\?<?[=!]/.test(value) ? undefined
+      : record(value) && [value.type].flat().includes('array') && !value.items ? { ...value, items: {} } : value));
 }
 
 const resources: Tool = {
@@ -114,6 +132,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !record(input.properties)) {
       throw new CatalogError('invalid or duplicate tool definition');
     }
+    const parameters = declaration(input);
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
@@ -125,7 +144,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
-      parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
+      parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
