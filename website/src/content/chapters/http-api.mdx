@@ -278,7 +278,7 @@ Name an [MCP server](/handbook/mcp-tools/) `logbook` and the host adds three rou
 | --- |
 | `GET /extensions/mcp.logbook/open` <br /> **Returns** 302 redirect to Logbook, which has its own sign-in |
 | `GET /extensions/mcp.logbook/new` <br /> **Returns** 302 redirect to a new entry in Logbook |
-| `POST /extensions/mcp.logbook/notes` <br /> **Body** `{id,body,source}`, a nonempty ID and passage, and `{url,title}` of the chat <br /> **Returns** 201 `{url}` of the entry in Logbook. Saving the same passage again returns the entry that is already there. <br /> **Errors** 400 invalid fields or chat address, 502 Pilot could not check for an existing note, or Logbook refused the save or did not confirm it |
+| `POST /extensions/mcp.logbook/notes` <br /> **Body** `{id,body,source}`, a nonempty ID and passage, and `{url,title}` of the chat <br /> **Returns** 201 `{url}` of the entry in Logbook. Pilot reuses a matching entry if it finds one. The save sends the passage, chat title and URL to Logbook even with web access off. <br /> **Errors** 400 invalid fields or chat address, 502 Pilot could not check for an existing note, or Logbook refused the save or did not confirm it |
 
 For the reasons behind the API’s access checks and stream format, see [Decisions and trade-offs](/handbook/design-decisions/).
 

@@ -197,7 +197,7 @@ Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the
 
 ## When the service is unavailable
 
-**During discovery.** The startup log gives a tool count or a warning for each selected server. Invalid JSON stops startup if you selected an MCP server. If a service is down, Pilot starts without its tools. A line above the message box names the service and says what to do, until its tools are ready. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+**During discovery.** The startup log gives a tool count or a warning for each selected server. Invalid JSON stops startup if you selected an MCP server. If a service is down, Pilot starts without its tools. A line above the message box names the service and says whether Pilot will retry or you need to act. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Pilot tries again after five seconds, then at growing intervals of up to five minutes. When the server answers, chats get its tools with their next message. For “access denied” (HTTP 401 or 403), check the credentials and permissions, then restart Pilot. A bad catalog also needs a fix and a restart. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -209,7 +209,7 @@ Discovery gets at most five seconds per server, less if you set a shorter timeou
 
 <DeepDive title="Which failures Pilot tries again">
 
-`serverDown()` checks the cause even when the server rejected the first connection. Pilot retries discovery after a failed connection, a timeout (including HTTP 408), too many requests (429) or a server error (500 and up). Other HTTP statuses, protocol errors and invalid catalogs stop discovery for that server. <Source file="packages/server/src/mcp.ts" />
+`serverDown()` checks the cause even when the server rejected the first connection. Pilot retries discovery after a failed connection, a timeout (including HTTP 408), too many requests (429) or a server error (500 and up). Pilot also retries an HTTP 404 that Pi identifies as an expired session (`McpSessionExpiredError`). An ordinary 404, other HTTP refusals, protocol errors and invalid catalogs stop discovery for that server. <Source file="packages/server/src/mcp.ts" />
 
 `awaitMcpServers()` waits 5, 10 and 20 seconds, doubling up to 300, and logs nothing while the server stays down. It passes what it found to `runtime.installExtension()`. Pilot saves no catalog, so descriptions and annotations come from the running server. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -227,7 +227,7 @@ Connecting, reading the catalog and calling the tool share one deadline, 30 seco
 
 In `config.toml`, set `config = "mcp.json"` under `[mcp]` and `add = ["mcp.logbook"]` under `[extensions]`. If you already have an `add` or `enabled` list, include `"mcp.logbook"` there. <Source file="packages/server/src/config.ts" />
 
-In `mcp.json` beside `config.toml`, put `logbook` under `mcpServers`. For links to work, use your Logbook address before `/mcp`. Restart Pilot.
+In `mcp.json` beside `config.toml`, put `logbook` under `mcpServers`. For links to work, use your Logbook address before `/mcp`. Restart Pilot and reload the tab.
 
 ```json title="docs/server.md" source
 {
@@ -243,7 +243,7 @@ In `mcp.json` beside `config.toml`, put `logbook` under `mcpServers`. For links 
 
 The agent can search and read notes, including pictures and PDFs. It asks before making changes. With `"offline": true`, this works with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). Logbook [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). <Source file="docs/server.md" />
 
-**Save to Logbook** bypasses the model and needs no approval. Pilot’s key needs search, read and write access. If the duplicate check fails, Pilot stops before writing. Each entry links to the chat and ends with `#pilot`. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
+**Save to Logbook** sends the passage, chat title and URL directly to Logbook, even with web access off. It bypasses the model and needs no approval. Pilot’s key needs search, read and write access. If the duplicate check fails, Pilot stops before writing. Each entry links to the chat and ends with `#pilot`. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
 
 Pilot can also give an assignment to an independent child conversation with its parent’s model and tools. [Delegation](/handbook/delegation/) follows that handoff.
 
