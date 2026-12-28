@@ -88,9 +88,9 @@ You open a Pilot chat, attach a log, and ask the agent to fix what failed. The b
   ]} />
 </Figure>
 
-A <Term id="trust-boundary">trust boundary</Term> is a crossing between parts with different permissions. At the browser boundary, Pilot assumes one trusted owner. A <Term id="browser-session">browser session</Term> gives its holder the entire workspace. There are no per-user ownership checks on conversations or uploads. <Source file="packages/server/src/app.ts" />
+A <Term id="trust-boundary">trust boundary</Term> is a crossing between parts with different permissions. At the browser boundary, Pilot assumes one trusted owner. A <Term id="browser-session">browser session</Term> gives its holder the entire workspace. No per-user checks protect conversations or uploads. <Source file="packages/server/src/app.ts" />
 
-Any signed-in session can also change **Settings → Workspace**. Enabling the **This machine** <Term id="workspace-location">location</Term> lets approved Bash calls reach the service user’s files, including the chat database, saved model login, API keys and tokens. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Any signed-in session can change **Settings → Workspace**. With passkeys, enabling the **This machine** <Term id="workspace-location">location</Term> needs yours. It lets approved Bash calls reach the service user’s files, including the chat database, saved model login, API keys and tokens. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 The optional [Telegram receiver](/handbook/telegram/) accepts a message, photo or PDF when both the sender ID and private chat ID match the connected account. It enters one Pilot conversation with its usual workspace rules. Pending approvals still need the web workspace. Readers of a routine channel see the final text or failure details that Pilot posts there. <Source file="packages/server/src/telegram.ts" /> <Source file="packages/core/src/index.ts" />
 
