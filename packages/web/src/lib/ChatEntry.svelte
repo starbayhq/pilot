@@ -69,7 +69,7 @@
         <div class="sources">
           <strong>Sources</strong>
           <ul>{#each sources as source}
-            <li><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}{source.title && linkTargetHint(source.title, source.url)}</a></li>
+            <li><a href={source.url} target="_blank" rel="noopener noreferrer"><bdi>{source.title || source.url}</bdi>{source.title && linkTargetHint(source.title, source.url)}</a></li>
           {/each}</ul>
         </div>
       {/if}

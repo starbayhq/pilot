@@ -165,7 +165,16 @@
     for (const link of content.querySelectorAll('a[href]')) {
       const href = link.getAttribute('href')!;
       if (!link.textContent.trim()) link.textContent = href;
-      else link.append(linkTargetHint(link.textContent, href));
+      else {
+        const hint = linkTargetHint(link.textContent, href);
+        if (hint) {
+          // Hebrew letters or a direction control in the name would otherwise move or reverse the real site.
+          const name = document.createElement('bdi');
+          name.append(...link.childNodes);
+          link.append(name, hint);
+          link.setAttribute('dir', 'ltr');
+        }
+      }
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
     }

@@ -421,6 +421,18 @@ test('keeps unlabeled citations visible after sanitizing links', async ({ page }
   await expect(root.getByRole('link').first()).toBeVisible();
   await expect(root.getByRole('link').first()).toHaveAttribute('href', url);
   await expect(root.getByRole('link', { name: 'Details' }).locator('strong')).toBeVisible();
+  // The real site follows the name, whatever direction the text or the name asks for.
+  await page.evaluate(text => window.markdownFixture.update(text), `שלום [https://bus.example/א](${url}) [https://bus.example/\u202eabc](${url})`);
+  expect(await root.getByRole('link').evaluateAll(links => links.map(link => {
+    const hint = link.lastChild as Text, site = hint.data.indexOf('rail');
+    const box = (start: Node, from: number, to: number) => {
+      const range = document.createRange();
+      range.setStart(start, from);
+      range.setEnd(hint, to);
+      return range.getBoundingClientRect();
+    };
+    return box(link, 0, 1).right <= box(hint, site, site + 1).left && box(hint, site, site + 1).left < box(hint, site + 1, site + 2).left;
+  }))).toEqual([true, true]);
 });
 
 test('shows the plain text of a reply that cannot be formatted', async ({ page }) => {
