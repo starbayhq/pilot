@@ -46,10 +46,10 @@ function summary(status: JobStatus) {
 export function localBackgroundJobTools(root: string, binding: (ctx: Context) => Project, launch: Launch) {
   function projectJobs(ctx: Context) { return join(root, binding(ctx).scope); }
   async function find(id: string, ctx: Context) {
-    if (!jobId.test(id)) throw new Error('Supply a background job ID.');
+    if (!jobId.test(id)) throw new Error('Use an id from background_jobs({}).');
     const directory = join(projectJobs(ctx), id);
     const status = await readStatus(directory);
-    if (!status) throw new Error('No such background job in this project.');
+    if (!status) throw new Error('No such background job in this project. List IDs with background_jobs({}).');
     return { directory, status };
   }
 
@@ -82,6 +82,7 @@ export function localBackgroundJobTools(root: string, binding: (ctx: Context) =>
     defineTool({
       ...backgroundJobsDefinition,
       async execute({ id, wait }, _api, ctx) {
+        if (wait !== undefined && id === undefined) throw new Error('Supply an id with wait. List IDs with background_jobs({}).');
         if (id !== undefined) {
           const status = async () => visible((await find(id, ctx)).status);
           if (wait) await withWorkspaceToolTime(ctx, wait * 1000, async () => {

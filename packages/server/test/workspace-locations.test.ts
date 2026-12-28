@@ -423,6 +423,7 @@ localTest('preserves the exit code and bounded tail of local jobs and enforces t
   await open();
   expect((await save(['local'], 'local')).status).toBe(200);
   const { id: chat } = await runtime.create({ yolo: true });
+  expect(await run(chat, 'background_jobs', { wait: 5 }, { failed: true })).toContain('id');
   const finished = JSON.parse(await run(chat, 'bash_background', {
     command: 'printf "first line\\n%17000s\\nlast line\\n" x; exit 7'
   }));
