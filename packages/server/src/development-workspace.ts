@@ -67,7 +67,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     ...(config.ssh_config ? ['-F', config.ssh_config] : []), '-l', config.user, '--', config.host,
     "exec node --input-type=module -e '" + runner.replaceAll("'", "'\\''") + "'"];
 
-  async function invoke(request: { directory: string; timeout: number; operation: string; [key: string]: unknown },
+  async function invoke(request: { directory: string; timeout: number; operation: string; file?: object; [key: string]: unknown },
     signal?: AbortSignal, output?: (text: string) => void) {
     if (lifecycle.signal) signal = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
     signal?.throwIfAborted();
@@ -90,29 +90,29 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       child.stdin.destroy();
       child.kill();
     });
-    child.stdin.write(JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine }) + '\n');
+    child.stdin.write(JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine, ssh: !local }) + '\n');
     const { code, ended } = await closed.catch(error => {
       if (!signal?.aborted) lifecycle.unavailable?.(error);
       throw error;
     });
-    signal?.throwIfAborted();
-    if (overflow || ended) {
-      const error = new Error(overflow ? 'Development tool output exceeded its limit.' : 'Development command was interrupted.');
-      if (!local && !overflow) lifecycle.unavailable?.(error);
+    // Another call can find the machine gone while this one still waits for its result.
+    const gone = !local && lifecycle.signal?.aborted;
+    if (!gone) signal?.throwIfAborted();
+    if (overflow) throw new Error('Development tool output exceeded its limit.');
+    if (gone || (!local && (code === 255 || ended))) {
+      const error = new Error(ended ? 'The SSH connection was interrupted.' : stderr.trim() || 'The SSH connection closed.');
+      // A new login shows whether the machine still answers, but not how the command ended.
+      if (request.operation === 'bash' && !ended) await inspect(request.directory, signal).catch(() => undefined);
+      else lifecycle.unavailable?.(error);
+      if (request.operation === 'bash' || (request.file && ('content' in request.file || 'edits' in request.file))) {
+        throw new Error('The SSH connection closed. The outcome is unknown. Check the project before retrying.');
+      }
+      signal?.throwIfAborted();
       throw error;
     }
+    if (ended) throw new Error('Development command was interrupted.');
     if (code === 124 && local && (request.operation === 'read' || request.operation === 'change')) {
       stderr = `Development command timed out after ${request.timeout} seconds.`;
-    }
-    if (!local && code === 255) {
-      // OpenSSH and Bash can both exit 255. A read-only probe distinguishes a lost
-      // connection without repeating the command.
-      if (request.operation === 'bash') await inspect(request.directory, signal);
-      else {
-        const error = new Error(stderr.trim() || 'The SSH connection closed.');
-        lifecycle.unavailable?.(error);
-        throw error;
-      }
     }
     if (code === 254 && request.identity) {
       // The runner reserves 254 for changed directories. Bash can choose it too:
@@ -126,7 +126,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
         else if (index !== -1) lifecycle.projectsChanged?.();
       }
     }
-    return { code: code ?? 1, stdout, stderr };
+    return { code: code === 250 && !local ? 255 : code ?? 1, stdout, stderr };
   }
 
   const localMachine = local ? '' : await readFile('/etc/machine-id', 'utf8').catch(() => '');

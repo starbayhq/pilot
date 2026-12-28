@@ -77,6 +77,36 @@ it.skipIf(process.platform === 'win32')('does not connect to a configured SSH ma
   } finally { vi.unstubAllEnvs(); }
 });
 
+localTest('does not infer a command or write result from a new SSH connection', async () => {
+  await writeFile(join(dataDir, 'ssh'), `#!/bin/sh
+read -r request
+case "$request" in
+  *'"operation":"inspect"'*) echo '{"identity":"test"}' ;;
+  *'"operation":"listProjects"'*) echo '[]' ;;
+  *'"command":"fatal"'*) exit 250 ;;
+  *'"command":"build"'*) echo 'build output' >&2; : > "\${0%/*}/building"; exec /bin/sleep 30 ;;
+  *) exit 255 ;;
+esac`, { mode: 0o700 });
+  vi.stubEnv('PATH', dataDir);
+  onTestFinished(() => { vi.unstubAllEnvs(); });
+  await open({ developmentWorkspace: { host: 'build', user: 'dev', projects: { app: '/app' } } });
+  expect((await save(['ssh'], 'ssh')).status).toBe(200);
+  const { id } = await runtime.create({ project: 'app', yolo: true });
+  const result = await run(id, 'bash', { command: 'deploy' }, { failed: true });
+  expect(result).toContain('before retrying');
+  expect(result).not.toContain('Project command exited');
+  expect((await runtime.get(id)).workspaceUnavailable).toBeUndefined();
+  expect(await run(id, 'bash', { command: 'fatal' }, { failed: true })).toContain('exited with code 255');
+
+  // A failure in one chat ends the calls of the others.
+  const other = await runtime.create({ project: 'app', yolo: true });
+  const build = run(other.id, 'bash', { command: 'build' }, { failed: true });
+  await vi.waitFor(() => expect(existsSync(join(dataDir, 'building'))).toBe(true));
+  expect(await run(id, 'write', { path: 'note', content: 'saved' }, { failed: true })).toContain('before retrying');
+  expect((await runtime.get(id)).workspaceUnavailable).toBe(true);
+  expect(await build).toContain('before retrying');
+});
+
 localTest('enables local execution through Settings, revokes outstanding approvals and restores the pinned project after restart', async () => {
   await open();
   expect((await app.request(origin + '/api/v1/settings/workspace')).status).toBe(401);

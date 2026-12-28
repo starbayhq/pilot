@@ -117,7 +117,8 @@ async function run(request) {
   try {
     const [code] = await once(child, 'exit');
     if (expired) console.error(`Development command timed out after ${request.timeout} second${request.timeout === 1 ? '' : 's'}.`);
-    process.exitCode = expired ? 124 : code ?? 1;
+    // OpenSSH reports a lost connection as 255. A command's own 255 travels as 250, which programs hardly use.
+    process.exitCode = expired ? 124 : code === 255 && request.ssh ? 250 : code ?? 1;
   } finally {
     clearTimeout(timeout);
     cancel(); // Background services belong to Docker or the user's service manager.
