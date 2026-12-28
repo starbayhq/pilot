@@ -143,10 +143,21 @@ test('follows transcript resizes until the reader scrolls up', async ({page,harn
   const [snapshot] = await seedChats(page.request, harness, ['Long transcript']);
   snapshot.status = 'stopped';
   snapshot.messages = Array.from({length:35}, (_, i) => ({id:String(i + 1), role:'user', text:'Message ' + (i + 1)}));
+  snapshot.messages.at(-1)!.attachments = [{id:'chart', name:'chart.png', mimeType:'image/png'}];
+  const image = Promise.withResolvers<void>();
+  await page.route('**/uploads/chart', async route => {
+    await image.promise;
+    await route.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240"/>'});
+  });
   await openSnapshot(page, harness, snapshot);
   const transcript = page.locator('.transcript');
   const distanceFromEnd = () => fromEnd(transcript);
   await expect(transcript.locator('article')).toHaveCount(35);
+  await expect.poll(distanceFromEnd).toBeLessThan(2);
+  const reserved = await transcript.locator('.sent-files img').evaluate(img => img.clientHeight);
+  image.resolve();
+  expect(reserved).toBeGreaterThan(0);
+  await transcript.locator('.sent-files img').evaluate((img: HTMLImageElement) => img.decode());
   await expect.poll(distanceFromEnd).toBeLessThan(2);
   const {width,height} = page.viewportSize()!;
   await page.setViewportSize({width, height:height - 300});

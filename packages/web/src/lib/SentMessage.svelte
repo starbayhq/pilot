@@ -45,10 +45,10 @@
   .text-file { max-width:100%; overflow-wrap:anywhere; }
   .text-file pre { max-height:45dvh; white-space:pre-wrap; overflow-wrap:anywhere; }
   .pending-file { font-size:.82rem; color:var(--muted); }
-  .sent-files { display:flex; flex-wrap:wrap; gap:.65rem; margin:.35rem 0 0; padding:0; list-style:none; }
+  .sent-files { display:flex; flex-wrap:wrap; align-items:flex-start; gap:.65rem; margin:.35rem 0 0; padding:0; list-style:none; }
   .sent-files li, .sent-files a { display:flex; flex-direction:column; align-items:flex-start; max-width:100%; }
   .sent-files a { gap:.3rem; color:var(--accent-text); font-size:.82rem; overflow-wrap:anywhere; }
-  .sent-files img { max-width:min(180px,100%); max-height:120px; border-radius:var(--radius-sm); }
+  .sent-files img { width:180px; max-width:100%; height:120px; object-fit:scale-down; background:var(--surface); border-radius:var(--radius-sm); }
   .sent-files small { color:var(--muted); font-size:.72rem; }
   .speaker { color:var(--muted); }
 </style>
