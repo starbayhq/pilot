@@ -52,9 +52,11 @@ To continue a long task in a new chat, type `/handoff`. Pilot fills the message 
 
 <Aside>
 
-Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or pick **System** to follow your device. **Eclipse preferences** lets you enlarge the chat text or change its font independently of the controls. **Assistant name** replaces “Pilot” above the replies. These choices stay in this browser, and the model doesn’t learn the name. <Source file="packages/web/src/extensions/eclipse/README.md" />
+Eclipse starts in Starship Dawn. In **Appearance**, choose one of 11 palettes or pick **System** to follow your device. **Eclipse preferences** lets you enlarge the chat text or change its font independently of the controls. These choices stay in this browser. <Source file="packages/web/src/extensions/eclipse/README.md" />
 
 </Aside>
+
+To name your assistant, select **Pilot** beside **name** on the new chat screen. From your next message, it answers to that name on every device and in Telegram. The app and its alerts still say Pilot. <Source file="packages/web/src/extensions/eclipse/Home.svelte" /> <Source file="packages/core/src/index.ts" />
 
 ## Check the destination before you send
 
@@ -102,7 +104,7 @@ The browser checks the receipt for `question:` followed by the question ID. A re
 
 </Callout>
 
-Check the workspace name and the proposed action. For an edit, expand **Review 1 replacement** (the number depends on the edit). Check the file path and each pair of **Find** and **Replace with** fields. Choose **Approve** or **Deny**. Running the tests is a separate command, so expect a separate decision. <Source file="packages/web/src/lib/EditReview.svelte" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+Check the workspace name and the proposed action. For an edit, compare **Find** with **Replace with**. Choose **Approve** or **Deny**. Running the tests is a separate command, so expect a separate decision. <Source file="packages/web/src/lib/EditReview.svelte" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
 ## Leave for the meeting
 

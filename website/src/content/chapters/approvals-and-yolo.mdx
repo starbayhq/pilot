@@ -110,7 +110,7 @@ Public web lookups run outside the project. With the relevant grants, Pilot can 
 
 Look for the destination in the question, for example “Approve bash in This machine · pantry?” A [routine](/handbook/routines/) may be working in a different location from the one in your composer. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" />
 
-Read the complete arguments in the scrollable box. If a command or file has several lines, **Read multiline arguments** shows the line breaks. For an edit, open **Review 1 replacement** or **Review 2 replacements** to compare **Find** with **Replace with**. Pilot highlights what differs and uses JSON strings to show changes in spacing or hidden characters. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/EditReview.svelte" />
+Read the whole request in the scrollable box. A command comes first, with its real line breaks and a number beside each line when there are several. The other arguments follow by name. For an edit, the card compares **Find** with **Replace with**. Pilot highlights what differs and uses JSON strings to show changes in spacing or hidden characters. **Original request** holds the same arguments as JSON. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/EditReview.svelte" />
 
 This preview shows what Pilot proposes. Check the tool result to see whether it worked. <Source file="packages/web/src/lib/approval-text.ts" />
 
@@ -152,7 +152,7 @@ The wrapper writes the workspace scope, indented JSON arguments, request time an
 
 The browser posts `{allow, park}` to `POST /api/v1/conversations/:id/workspace-approvals/:task`. In `approveWorkspace()`, the admission queue orders the decision alongside new inputs and deadline aborts. In one commit, the handler verifies that the tool task belongs to that conversation, has no abort requested and still sleeps on the specified park. Then it delivers the signal and extends the deadline by the time since the request. For a delegated child, it credits that child’s own deadline. A parent waiting on the child accounts for its bounded wait separately. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
-The replacement review needs a complete request with just the path and 1 to 20 replacements, and at most 65,536 characters of arguments. <Source file="packages/web/src/lib/approval-text.ts" />
+`readArguments()` lists every argument of a request. Text with line breaks gets a block of its own, and other values appear as JSON. The comparison of an edit needs a complete request with just the path and 1 to 20 replacements, and at most 65,536 characters of arguments. Any other edit appears as a list of its arguments. <Source file="packages/web/src/lib/approval-text.ts" />
 
 The card ties a decision to its task, park and stale flag. A delivery error lets you retry on that card. If a later card is already showing, a late error for the old request stays off the new one. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
