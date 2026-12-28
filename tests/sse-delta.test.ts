@@ -609,7 +609,8 @@ it('limits buffered deltas and releases blocked writes on shutdown', async () =>
   const shutdown = new AbortController();
   let pulled = 0;
   const closed = Promise.withResolvers<void>();
-  const { request } = await host(async function* () {
+  const { request } = await host(async function* (_, signal) {
+    signal?.throwIfAborted();
     try {
       while (true) yield { ...first, partial: String(++pulled) };
     } finally { closed.resolve(); }
@@ -624,6 +625,8 @@ it('limits buffered deltas and releases blocked writes on shutdown', async () =>
   // Middleware scheduling may leave one frame queued before the abort.
   if (!(await reader.read()).done) expect((await reader.read()).done).toBe(true);
   expect(pulled).toBeLessThanOrEqual(3);
+  // A tab reconnects as soon as its stream ends, which can still reach the stopping server.
+  expect((await request('/conversations/1/events?delta=1')).status).toBe(503);
 });
 
 it('returns a JSON 404 for a missing delta watch before opening a stream', async () => {

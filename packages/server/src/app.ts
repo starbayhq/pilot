@@ -303,6 +303,7 @@ export function createApp(options: {
     // Hono wraps a non-Error disconnect reason as the error's cause.
     const { signal } = c.req.raw;
     if (signal.aborted && (error === signal.reason || error.cause === signal.reason)) return new Response(null, { status: 499 });
+    if (shutdown?.aborted && error === shutdown.reason) return c.json({ error: 'Pilot is shutting down.' }, 503);
     if (error instanceof RuntimeError) return c.json({ error: error.message, code: error.code }, error.status);
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
     console.error(JSON.stringify({ event: 'request_failed', method: c.req.method }));
