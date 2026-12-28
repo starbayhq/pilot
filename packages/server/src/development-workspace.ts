@@ -10,7 +10,7 @@ import { projectShell } from './project-tool-definitions.ts';
 import { developmentProject, RuntimeError, withWorkspaceToolTime } from '@starbayhq/pilot-core';
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { Context } from '@earendil-works/chord/context';
-import { projectCoding } from './project-coding.ts';
+import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
 import { waitForWorker } from './project-worker.ts';
 import { localBackgroundJobTools } from './local-background-jobs.ts';
@@ -95,6 +95,8 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       if (!signal?.aborted) lifecycle.unavailable?.(error);
       throw error;
     });
+    const change = changesFile(request.file);
+    const unknown = request.operation === 'bash' || change ? ' The outcome is unknown. Check the project before retrying.' : '';
     // Another call can find the machine gone while this one still waits for its result.
     const gone = !local && lifecycle.signal?.aborted;
     if (!gone) signal?.throwIfAborted();
@@ -104,13 +106,12 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       // A new login shows whether the machine still answers, but not how the command ended.
       if (request.operation === 'bash' && !ended) await inspect(request.directory, signal).catch(() => undefined);
       else lifecycle.unavailable?.(error);
-      if (request.operation === 'bash' || (request.file && ('content' in request.file || 'edits' in request.file))) {
-        throw new Error('The SSH connection closed. The outcome is unknown. Check the project before retrying.');
-      }
+      if (unknown) throw new Error('The SSH connection closed.' + unknown);
       signal?.throwIfAborted();
       throw error;
     }
-    if (ended) throw new Error('Development command was interrupted.');
+    // A signal or the time limit can end a file worker after it replaced the file.
+    if (ended || (change && (code === 124 || code! > 128) && code !== 254)) throw new Error('Development command was interrupted.' + unknown);
     if (code === 124 && local && (request.operation === 'read' || request.operation === 'change')) {
       stderr = `Development command timed out after ${request.timeout} seconds.`;
     }

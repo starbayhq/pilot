@@ -84,6 +84,7 @@ case "$request" in
   *'"operation":"inspect"'*) echo '{"identity":"test"}' ;;
   *'"operation":"listProjects"'*) echo '[]' ;;
   *'"command":"fatal"'*) exit 250 ;;
+  *'"content":"killed"'*) exit 137 ;;
   *'"command":"build"'*) echo 'build output' >&2; : > "\${0%/*}/building"; exec /bin/sleep 30 ;;
   *) exit 255 ;;
 esac`, { mode: 0o700 });
@@ -97,6 +98,9 @@ esac`, { mode: 0o700 });
   expect(result).not.toContain('Project command exited');
   expect((await runtime.get(id)).workspaceUnavailable).toBeUndefined();
   expect(await run(id, 'bash', { command: 'fatal' }, { failed: true })).toContain('exited with code 255');
+  // The file worker was killed, perhaps after it replaced the file. The connection still works.
+  expect(await run(id, 'write', { path: 'note', content: 'killed' }, { failed: true })).toContain('The outcome is unknown.');
+  expect((await runtime.get(id)).workspaceUnavailable).toBeUndefined();
 
   // A failure in one chat ends the calls of the others.
   const other = await runtime.create({ project: 'app', yolo: true });

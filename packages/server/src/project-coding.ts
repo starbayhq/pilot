@@ -15,6 +15,7 @@ import { projectSearch, type SearchRequest } from './coding-search.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
 type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true };
+export const changesFile = (request?: object) => !!request && ('content' in request || 'edits' in request);
 type Workspace = {
   root?(ctx: Context): string;
   file(path: string, ctx: Context, change?: Change): Promise<{ stdout: string; stderr: string }>;
