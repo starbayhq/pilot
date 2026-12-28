@@ -1,0 +1,128 @@
+/** One entry of the usual `mcpServers` form. */
+export type McpEntry = { command: string; args: string[]; env?: Record<string, string> } | { url: string; headers?: Record<string, string> };
+/** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
+export interface McpField { list: 'env' | 'headers' | 'args'; key: string | number; label: string; value: string; prefix: string; secret: boolean }
+export interface McpDraft { name: string; entry: McpEntry; fields: McpField[] }
+
+const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|\b(?:your|my)[-_ ][\w-]+|\bx{3,}\b|\.{3}|…/i;
+const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
+const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
+
+const slug = (text = '') => text.toLowerCase().split(/[^a-z0-9]+/).filter(part => part && !noise.has(part)).join('-');
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const strings = (value: unknown) => record(value) && Object.keys(value).length
+  ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, String(item ?? '')])) : undefined;
+
+/** Split as a shell does: quotes group, a backslash keeps the next character, and one at a line's end joins the lines. */
+function words(text: string) {
+  const out: string[] = [];
+  let word: string | undefined, quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], next = text[i + 1];
+    // READMEs write placeholders such as <your key> without quotes.
+    const hole = !quote && c === '<' && /^<[^<>\n]+>/.exec(text.slice(i));
+    if (hole) {
+      word = (word ?? '') + hole[0];
+      i += hole[0].length - 1;
+    } else if (c === '\\' && next && (quote ? quote === '"' && (next === '"' || next === '\\') : true)) {
+      if (next !== '\n') word = (word ?? '') + next;
+      i++;
+    } else if (quote) {
+      if (c === quote) quote = '';
+      else word += c;
+    } else if (c === '"' || c === "'") { quote = c; word ??= ''; }
+    else if (/\s/.test(c)) { if (word !== undefined) out.push(word); word = undefined; }
+    else word = (word ?? '') + c;
+  }
+  if (quote) return;
+  if (word !== undefined) out.push(word);
+  return out;
+}
+
+function program(parts: string[], env?: Record<string, string>): McpEntry | undefined {
+  const given: Record<string, string> = {};
+  let first = 0;
+  for (; /^[A-Za-z_]\w*=/.test(parts[first] ?? ''); first++) {
+    const at = parts[first].indexOf('=');
+    given[parts[first].slice(0, at)] = parts[first].slice(at + 1);
+  }
+  const [command, ...args] = parts.slice(first);
+  env = strings({ ...given, ...env });
+  return command ? { command, args, ...(env && { env }) } : undefined;
+}
+
+function entryOf(value: unknown): McpEntry | undefined {
+  if (!record(value)) return;
+  const url = value.url ?? value.serverUrl ?? value.httpUrl;
+  if (typeof url === 'string' && URL.canParse(url)) {
+    const headers = strings(value.headers);
+    return { url, ...(headers && { headers }) };
+  }
+  if (typeof value.command !== 'string') return;
+  const args = Array.isArray(value.args) ? value.args.map(String) : [];
+  // Some READMEs put the whole command line in `command`.
+  return program(args.length ? [value.command, ...args] : words(value.command) ?? [], strings(value.env));
+}
+
+function suggest(entry: McpEntry) {
+  if ('url' in entry) {
+    const { hostname } = new URL(entry.url);
+    return slug(/[a-z]/i.test(hostname) ? hostname.split('.').at(-2) : '') || slug(hostname);
+  }
+  const path = ([entry.command, ...entry.args].find(word => !word.startsWith('-') && !runners.has(word)) ?? entry.command)
+    .replace(/(?!^)@[^/]*$/, '').split(/[\\/]/).filter(Boolean);
+  return slug(path.at(-1)?.replace(/\.\w+$/, '')) || slug(path.at(-2));
+}
+
+function draft(entry: McpEntry, name = ''): McpDraft {
+  const fields: McpField[] = [];
+  const add = (list: McpField['list'], key: string | number, label: string, text: string, always = true) => {
+    const hit = placeholder.exec(text);
+    if (!hit && !always) return;
+    const before = hit ? text.slice(0, hit.index) : '';
+    // "Bearer <token>" and "--key=<key>" keep their start, so the field takes the secret alone.
+    fields.push({ list, key, label, secret: !!hit, value: hit ? '' : text, prefix: /[\s=]$/.test(before) ? before : '' });
+  };
+  if ('url' in entry) for (const [key, value] of Object.entries(entry.headers ?? {})) add('headers', key, key, value);
+  else {
+    for (const [key, value] of Object.entries(entry.env ?? {})) add('env', key, key, value);
+    entry.args.forEach((arg, index) => {
+      const flag = arg.startsWith('-') ? arg.split('=')[0] : entry.args[index - 1];
+      add('args', index, flag?.startsWith('-') ? flag : 'Value ' + (index + 1), arg, false);
+    });
+  }
+  return { name: name.replace(/[^A-Za-z0-9_-]+/g, '-') || suggest(entry) || 'server', entry, fields };
+}
+
+/**
+ * Read what a server's README gives: a web address, a command, or JSON in any of the usual forms
+ * (`mcpServers`, VS Code's `servers`, one named entry, one bare entry). Answers with the reason if it cannot.
+ */
+export function readMcpInput(input: string): McpDraft[] | string {
+  const text = input.trim().replace(/^\$\s+/, '');
+  if (/^https?:\/\/\S*$/i.test(text)) return URL.canParse(text) ? [draft({ url: text })] : 'This web address is not complete.';
+  if (!/^[{"]/.test(text)) {
+    const parts = words(text);
+    const entry = parts && program(parts);
+    return entry ? [draft(entry)] : parts ? 'Paste a web address, a command or JSON.' : 'A quote in this command is not closed.';
+  }
+  let json: unknown;
+  try { json = JSON.parse(text.startsWith('{') ? text : '{' + text.replace(/,\s*$/, '') + '}'); }
+  catch { return 'This JSON is not complete. Copy it again with all its brackets and quotes.'; }
+  if (!record(json)) return 'Paste a web address, a command or JSON.';
+  const one = entryOf(json);
+  if (one) return [draft(one)];
+  const servers = [json.mcpServers, json.servers, record(json.mcp) && json.mcp.servers, json].find(record)!;
+  const drafts = Object.entries(servers).flatMap(([name, value]) => {
+    const entry = entryOf(value);
+    return entry ? [draft(entry, name)] : [];
+  });
+  return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
+}
+
+/** The entry to send, with the fields filled in. */
+export function finishMcpEntry({ entry, fields }: McpDraft): McpEntry {
+  const result = structuredClone(entry) as Record<string, Record<string | number, string>>;
+  for (const { list, key, value, prefix } of fields) result[list][key] = value.startsWith(prefix) ? value : prefix + value;
+  return result as unknown as McpEntry;
+}

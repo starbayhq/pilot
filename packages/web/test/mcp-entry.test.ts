@@ -1,0 +1,61 @@
+import { expect, it } from 'vitest';
+import { finishMcpEntry, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+
+const read = (text: string) => readMcpInput(text) as McpDraft[];
+const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
+const labels = (draft: McpDraft) => draft.fields.map(field => field.label + (field.secret ? '?' : '=' + field.value));
+
+it('reads a web address and suggests a name from its host', () => {
+  expect(brief(' https://mcp.linear.app/mcp ')).toEqual([{ name: 'linear', url: 'https://mcp.linear.app/mcp' }]);
+  expect(brief('http://192.168.1.5:8080/mcp')[0].name).toBe('192-168-1-5');
+  expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
+  expect(readMcpInput('https://')).toBe('This web address is not complete.');
+});
+
+it('reads a command with quotes, leading values and continued lines', () => {
+  expect(brief('npx -y @discourse/mcp@latest --site https://forum.example')).toEqual([
+    { name: 'discourse', command: 'npx', args: ['-y', '@discourse/mcp@latest', '--site', 'https://forum.example'] }
+  ]);
+  const [draft] = read('$ API_KEY="a b" DEBUG= uvx mcp-server-fetch \\\n  --agent \'my "own" agent\' C:\\\\tools --key=<your key>');
+  expect(draft.entry).toEqual({
+    command: 'uvx', args: ['mcp-server-fetch', '--agent', 'my "own" agent', 'C:\\tools', '--key=<your key>'], env: { API_KEY: 'a b', DEBUG: '' }
+  });
+  expect(draft.name).toBe('fetch');
+  expect(labels(draft)).toEqual(['API_KEY=a b', 'DEBUG=', '--key?']);
+  expect(brief('docker run -i --rm ghcr.io/github/github-mcp-server')[0].name).toBe('github');
+  expect(brief('node /opt/tools/weather/index.js')[0].name).toBe('index');
+  expect(brief('npx -y @upstash/context7-mcp')[0].name).toBe('context7');
+  expect(readMcpInput('npx "open')).toBe('A quote in this command is not closed.');
+  expect(readMcpInput('  ')).toBe('Paste a web address, a command or JSON.');
+});
+
+it('reads JSON in the forms that READMEs use', () => {
+  const entry = { command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], env: { GITHUB_TOKEN: '<YOUR_TOKEN>' } };
+  const expected = [{ name: 'github', ...entry }];
+  expect(brief(JSON.stringify({ mcpServers: { github: entry } }))).toEqual(expected);
+  expect(brief(JSON.stringify({ servers: { github: { type: 'stdio', ...entry } }, inputs: [] }))).toEqual(expected);
+  expect(brief(JSON.stringify({ mcp: { servers: { github: entry } } }))).toEqual(expected);
+  expect(brief(JSON.stringify(entry))).toEqual(expected);
+  expect(brief('"github": ' + JSON.stringify(entry) + ',\n')).toEqual(expected);
+  expect(brief(JSON.stringify({ 'My notes!': { command: 'npx -y notes-mcp' }, docs: { serverUrl: 'https://docs.example/mcp' }, broken: { args: [] } }))).toEqual([
+    { name: 'My-notes-', command: 'npx', args: ['-y', 'notes-mcp'] }, { name: 'docs', url: 'https://docs.example/mcp' }
+  ]);
+  expect(readMcpInput('{"mcpServers":')).toMatch(/not complete/);
+  expect(readMcpInput('{"mcpServers":{"a":{}}}')).toMatch(/found no server/);
+});
+
+it('asks for each secret and puts the answers back where they belong', () => {
+  const [web] = read(JSON.stringify({ url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer ${input:token}', 'X-Team': 'blue' } }));
+  expect(labels(web)).toEqual(['Authorization?', 'X-Team=blue']);
+  web.fields[0].value = 'abc';
+  expect(finishMcpEntry(web)).toEqual({ url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer abc', 'X-Team': 'blue' } });
+  web.fields[0].value = 'Bearer abc';
+  expect(finishMcpEntry(web)).toHaveProperty('headers.Authorization', 'Bearer abc');
+  expect(web.entry).toHaveProperty('headers.Authorization', 'Bearer ${input:token}');
+
+  const [app] = read('TOKEN=your_api_key npx notes-mcp --key YOUR-KEY --site https://forum.example');
+  expect(labels(app)).toEqual(['TOKEN?', '--key?']);
+  app.fields[0].value = 's3';
+  app.fields[1].value = 'k1';
+  expect(finishMcpEntry(app)).toEqual({ command: 'npx', args: ['notes-mcp', '--key', 'k1', '--site', 'https://forum.example'], env: { TOKEN: 's3' } });
+});
