@@ -89,7 +89,6 @@ function failure(error: unknown): string {
     const status = `(HTTP ${error.status})`;
     if (error.status === 401 || error.status === 403) return `access denied ${status}. Check the credentials and permissions for this server`;
     if (error.status === 408) return 'request timed out';
-    if (error.status === 429) return 'too many requests. Try again later';
     if (error.status >= 500) return `server unavailable ${status}. Check that it is running`;
     return `request refused ${status}. Check the server address and settings`;
   }
@@ -115,7 +114,7 @@ function serverDown(error: unknown): boolean {
 
 /** Whether the server turned a call down before it did anything. */
 function refused(error: unknown) {
-  if (error instanceof McpHttpError) return [400, 401, 403, 405, 429].includes(error.status);
+  if (error instanceof McpHttpError) return [400, 401, 403, 405].includes(error.status);
   return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
 }
 
@@ -324,8 +323,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       const text = typeof message === 'string' && message.length <= 4096 && redact(server, message).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
       report(text ? graphemeSlice(amount + ' · ' + text, 0, 140) : amount);
     });
-    let sent = false;
     for (let retry = false; ; retry = true) {
+      let sent = false;
       try {
         signal.throwIfAborted();
         if (c.client?.connectionState === 'closed') await disconnect(c);
@@ -381,22 +380,20 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         return result;
       } catch (error) {
         if (error instanceof ToolChanged) throw error;
-        if (error instanceof RateLimit) {
-          if (!retry && (!sent || call?.readOnly) && error.seconds <= 2) {
+        if (!retry && (!sent || call?.readOnly)) {
+          if (error instanceof RateLimit && error.seconds <= 2) {
             await delay(error.seconds * 1000, undefined, { signal }).catch(() => {});
-            sent = false;
             continue;
           }
-          if (sent) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
+          if (error instanceof McpSessionExpiredError) {
+            await disconnect(c);
+            continue;
+          }
         }
+        if (sent && error instanceof RateLimit) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
         if (server.discourse && sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && error.message === 'Unknown tool') {
           void enqueue(c).catch(() => {});
           throw new Error('This tool is no longer available on the forum. Pilot is refreshing its tools.');
-        }
-        if (error instanceof McpSessionExpiredError && !retry && (!sent || call?.readOnly)) {
-          await disconnect(c);
-          sent = false;
-          continue;
         }
         // Pi throws a plain Error for input_required without a handler. Keep the server available.
         if (error instanceof Error && error.message.startsWith('MCP server asked for input this client does not provide:')) {
