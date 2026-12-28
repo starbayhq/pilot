@@ -80,11 +80,23 @@ function editFile(bytes, edits) {
     const index = original.indexOf(text, start);
     if (index < 0) {
       // A near match can guide the next read, never a write.
-      const key = s => s.replace(/[^\p{L}\p{N}\n]+/gu, '');
+      const eol = crlf ? '\r\n' : '\n';
+      if (text !== eol && text.endsWith(eol) && !original.endsWith(eol) && original.endsWith(text.slice(0, -eol.length))) {
+        throw new Error('No changes made. The file has no final newline. Remove it from edits['+i+'].oldText and retry.');
+      }
+      const key = s => s.normalize('NFC').replace(/[^\p{L}\p{N}\n]+/gu, '');
       const want = key(text);
       const content = want.trim() ? key(original) : '';
       const at = content ? content.indexOf(want) : -1;
       const line = lineAt(content, at);
+      if (at >= 0 && content.indexOf(want, at + 1) < 0) {
+        // Show spacing only for a short, unique line whose text the caller already supplied.
+        const candidate = original.slice(start).split(eol, line).at(-1);
+        if (candidate.length <= 160 && candidate.trim() === text.trim()) {
+          throw new Error('No changes made. Check edits['+i+'].oldText spacing. Original line ' + line + ' is ' +
+            JSON.stringify(candidate) + ' (excluding the line ending).');
+        }
+      }
       const hint = at < 0 ? '' : ' Possible match at line ' + line + '.';
       throw new Error('No changes made. edits['+i+'].oldText must match the original file exactly, including whitespace.' + hint + ' Read the file and retry.');
     }

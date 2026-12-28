@@ -313,6 +313,17 @@ it('rejects intersecting spans and replacements that would only match after anot
   expect(await readFile(join(root, path), 'utf8')).toBe('abcde');
 });
 
+it('points out a missing final newline and a different Unicode spelling without applying either edit', async () => {
+  const path = 'menu.txt', before = 'Cafe\u0301\n\tCart  \nHome';
+  await writeFile(join(root, path), before);
+  const call = await tools();
+  const edit = (oldText: string) => call('edit', { path, edits: [{ oldText, newText: 'Shop' }] });
+  await expect(edit('Home\n')).rejects.toThrow('final newline');
+  await expect(edit('Café')).rejects.toThrow(/line 1/);
+  await expect(edit('  Cart\n')).rejects.toThrow('line 2 is "\\tCart  "');
+  expect(await readFile(join(root, path), 'utf8')).toBe(before);
+});
+
 it('does not consume the next newline when a limited read ends halfway through CRLF', async () => {
   const path = 'partial.txt';
   const before = '\uFEFFa\r\nb\r\nc';
