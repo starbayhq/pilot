@@ -18,21 +18,23 @@ import ForumScreenshot from '../../components/mdx/ForumScreenshot.astro';
 
 Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the forum address. Check the address Pilot shows below it. You’re connecting the whole forum. <Source file="packages/web/src/lib/McpDiscourse.svelte" />
 
-**Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum gets the words Pilot searches for. Your model provider gets what Pilot reads. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
+**Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum receives Pilot’s queries. What Pilot reads goes to your model provider and can enter a web search. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 | If you select | What Pilot also asks the forum’s own server to allow |
 | --- | --- |
-| **Include private messages, drafts and chat** | Read all three. Write them too if you allow writing. Leave this clear to exclude them at every access level. |
+| **Include private messages, drafts and chat** | Read all three and, with writing enabled, write them. Off by default at every level. |
 | **Let Pilot write posts** | Write posts, react, vote and mark solutions. |
 | **Let Pilot manage the forum** | Moderate, manage members and change settings, among other admin tasks. Requires writing. |
 
-Choose **Connect**. If Pilot offers a program, read the warning below first. Otherwise, check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. If sign-in stops, choose **Connect** again. Pilot reuses the unfinished connection with your latest choices. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
+Choose **Connect**. If you see **Open**, read the warning below first. Otherwise, check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Back in Settings, look for **Ready** under `discourse`, beside the access you requested. The forum can grant less. Expand the entry to see its tools, then try the question above with a [model that can use tools](/handbook/agent-and-models/). To change permissions, choose **Change access** and sign in again. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
+Back in Settings, expand `discourse`. If sign-in stopped, choose **Sign in**. Once **Ready** appears, check the tools. The forum can grant less than you asked for.
+
+**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
-Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. To continue, open the forum and approve access. Enter the short code if asked, or paste the encrypted answer into Pilot and choose **Finish**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
+Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. Choose **Open** and approve on the forum. Enter the short code there if asked. If you get an encrypted reply, paste it into **Answer from the forum** and choose **Finish**. For an expired sign-in, choose **Start again**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
 To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If Discourse says “That page is private” or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
@@ -50,15 +52,15 @@ A command runs on Pilot’s machine. Check the publisher and use an exact packag
 
 Fill in any missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep a server in chats without web access. You choose those settings yourself. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
-If you see **Sign-in needed**, choose **Sign in**. Once the server says **Ready**, expand it to see its tools. Chats with web access can use them from the next message, without a restart. Use **Turn off** to keep the setup for later or **Remove** to forget it. <Source file="packages/web/src/lib/McpServers.svelte" />
+For **Sign-in needed**, choose **Sign in**. Once **Ready** appears, chats with web access can use the tools from the next message. **Turn off** keeps the setup and credentials. <Source file="packages/web/src/lib/McpServers.svelte" />
 
-If you use passkeys, confirm each addition and sign-in with your passkey. You’ll also need it to change an entry, turn a server back on, let it act without asking or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
+In passkey mode, confirm additions and sign-ins, including **Finish**. Confirm again to replace an entry, turn it back on, skip approvals or keep it in chats without web access. <Source file="packages/server/src/app.ts" />
 
 ## Sign in to a web server
 
-A web server runs at the service. Give Pilot its Streamable HTTP address, often ending in `/mcp`. Some take a key in a header such as `Authorization`. Others let you sign in on their site and give Pilot access without sharing your password. That’s called OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
+Use the service’s Streamable HTTP address, often ending in `/mcp`. Some services accept an `Authorization` header. Others let you sign in on their site and grant access without sharing your password with Pilot. That’s OAuth. <Source file="packages/server/src/mcp-oauth.ts" />
 
-Use HTTPS, or HTTP on localhost. Follow the sign-in link in the same browser within ten minutes. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
+Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Follow the sign-in link in the same browser within ten minutes. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
 <Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
   <ForumScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
@@ -78,7 +80,7 @@ Before you approve a post, check the text and the web server’s address on the 
 
 Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
 
-After a chat uses an MCP tool or searches your other chats, Pilot asks before [sending a page address to Jina Reader](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) unless you wrote it in the chat. Web searches and read-only MCP tools can still send private text without asking. <Source file="docs/server.md" />
+After MCP use or a search of other chats, [new page addresses can need approval](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page). Searches and read-only tools can still send private text without asking. <Source file="docs/server.md" />
 
 Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes MCP tools from that chat by default. **Keep in chats without web access** makes an exception for one server. Choose it only for a server you trust to stay off the web. <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -88,9 +90,9 @@ Turning [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-t
 
 A program runs as the system user that runs Pilot, even if your chat works on another machine. On supported Linux systems, Pilot limits the files the program and its children can use. The lock works on x64 and arm64. It needs Linux 6.2 or newer and `setpriv` from util-linux 2.41 or newer. On macOS or a system without the lock, Settings warns that the program can read everything Pilot can, including chats and keys. <Source file="packages/server/src/mcp-confine.ts" /> <Source file="docs/server.md" />
 
-With the lock, the program has a home of its own. It can read system folders and the folder of its command. A directory you give it as `cwd` or as an absolute path in its arguments can give it **read and write** access there. Give it only the folder it needs. Keep your home folder out of the command. <Source file="packages/server/src/mcp-confine.ts" />
+With the lock, the program has a home of its own. It can read system folders and usually its command’s folder. A directory you give it as `cwd` or as an absolute path in its arguments can give it **read and write** access there. Give it only the folder it needs. Keep your home folder out of the command. <Source file="packages/server/src/mcp-confine.ts" />
 
-The lock keeps the program out of Pilot’s chats and sign-ins. It blocks Unix sockets, so servers that start with `docker run` don’t work with it. It leaves the network open, including services on the same machine. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) explains the limits. <Source file="packages/server/src/mcp-confine.ts" />
+The lock protects Pilot’s files except the program’s own Discourse profile. It blocks Unix sockets, including Docker’s socket. The network stays open, including local services. [The security model](/handbook/the-security-model/#some-data-can-leave-without-a-card) explains the limits. <Source file="packages/server/src/mcp-confine.ts" />
 
 ## When the model searches the catalog
 
@@ -137,10 +139,12 @@ add = ["mcp.docs"]
 
 A web server takes `url` and optional `headers`. Pilot manages protocol headers and rejects header commands. A program takes `command` and optional `args`, `env` and `cwd`. It exchanges MCP messages on standard input and output. Keep logs on standard error. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
 
-Pilot expands `${NAME}` in `url`, `headers`, `args` and `env`. A missing value in a selected entry stops startup. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ` and `SHELL`. Pilot adds the folder of its Node executable to `PATH` and sets up a private home and temporary directory under `mcp-home`. <Source file="packages/server/src/mcp-confine.ts" />
+Pilot expands `${NAME}` in `url`, `headers`, `args` and `env`. A missing variable in your file stops startup for a selected entry. In Settings, only that server fails. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ` and `SHELL`. Pilot adds the folder of its Node executable to `PATH` and sets up a private home and temporary directory under `mcp-home`. <Source file="packages/server/src/mcp-confine.ts" />
 
 | Setting | Effect |
 | --- | --- |
+| `"discourse": "read"` | Request `read`, `write` or `admin` access on a forum’s own `/mcp` server. Sign in through Settings. |
+| `"privateMessages": true` | With `discourse`, include private messages, drafts and chat. |
 | `"enabled": false` | Skip the server. |
 | `"offline": true` | Keep its tools in chats without web access. |
 | `"approval": "never"` | Skip approval for new calls to this server. |
@@ -186,7 +190,7 @@ The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 wh
 
 An answer can be up to 8 MiB. Pilot passes pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
 
-If the first start after an upgrade finds no saved tool lists, Pilot waits up to five seconds for web servers in your MCP file before resuming replies. A call waiting for approval during an upgrade from 0.5.0 or earlier can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) because Pilot also checks the tool’s definition. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
+With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A changed tool definition can make a waiting call [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you). <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
 
 If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 

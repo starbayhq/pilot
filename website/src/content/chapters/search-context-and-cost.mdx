@@ -209,7 +209,7 @@ Under **Cache activity estimates**, <Term id="cache-rebilling">cache re-billing<
 
 <Callout type="gotcha" title="Recorded spend already covers the re-billed input">
 
-Read the cache figure as an estimate of the premium for input already counted in recorded spend. The dialog includes it in **Estimated total cost**. Adding the cache estimate again would double count it. The public-web tools return search hits or page text without adding a usage record for the lookup. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/server/src/public-web.ts" />
+Read the cache figure as an estimate of the premium for input already counted in recorded spend. The dialog includes it in **Estimated total cost**. Adding the cache estimate again would double count it. Pilot doesn’t include separate charges from MCP services or public web lookups. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </Callout>
 
