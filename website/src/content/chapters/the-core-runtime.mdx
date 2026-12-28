@@ -131,9 +131,13 @@ An ordinary send starts a run. A busy chat rejects it with 409. If the chat is f
 
 **Steering a reply.** Suppose you ask for a report, then remember it should cover only Friday. Type “Friday only” and choose **Steer** or press Enter. The correction appears above the message box. Use **×** to remove it while it’s queued. Files have to wait until the reply finishes. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a follow-up. **Stop response** discards the queue. If the run fails first, the corrections stay above the message box as **Not delivered**, and **Resume response** sends them along. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/view.ts" />
+Pilot delivers the remaining corrections together, in order, after the current tool round. If the final answer is already streaming, the corrections start a new run. **Stop response** discards the queue. If the run fails first, the corrections stay above the message box as **Not delivered**, and **Resume response** sends them along. <Source file="packages/core/test/runtime.test.ts" /> <Source file="packages/core/src/view.ts" />
 
-Core checks that `steerId` names the live run’s first input and that the model and workspace still match. A correction shares the run’s deadline. Answering a question form is different. Pilot has ended its turn, so `answer()` starts a run with a fresh budget and a request ID derived from the question. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
+Core checks that `steerId` names the live run’s first input and that the model and workspace still match. A correction shares the run’s deadline.
+
+**Sending after this reply.** Now suppose you also want the report as a table, but only once it’s finished. Type the request and choose **Send after this reply**, or press **Alt+Enter**. Core admits it with Pi’s `whenBusy: 'followUp'`. Each of these messages gets a run of its own, one after the other, with a fresh deadline. The model can’t ask you a question while one waits. A correction sent during the final answer can join the first of them. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
+
+Answering a question form is different. Pilot has ended its turn, so `answer()` starts a run with a fresh budget and a request ID derived from the question. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/questions.ts" />
 
 <DeepDive title="Why the next attempt runs even when this one fails">
 

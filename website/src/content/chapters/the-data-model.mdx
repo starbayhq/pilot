@@ -179,7 +179,7 @@ export const Chat = defineDoc<Metadata>({
 | `toolTime` | Bounded tools reserve `{startedAt, limitMs}`. A tool exiting with an active context, or startup recovering a pending submission, adds capped elapsed time and clears the reservation. New budgets clear it. <Source file="packages/core/src/index.ts" /> |
 | `replyGraceMs` | Admission sets a finishing window. Expiry uses it once if text is streaming and the window has time left. Recovery skips it. <Source file="packages/core/src/index.ts" /> |
 | `delegations`, `published` | Parents track children and assignments. Workers retain artifact references for their supervisor. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/chat.ts" /> |
-| `steers` | Accepted guidance stays here until a request includes it. After a failed run, the composer shows it as **Not delivered**. Stop discards it. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `steers` | Accepted corrections and messages for after the reply stay here until a request includes them. After a failed run, the composer shows them as **Not delivered**. Stop discards them. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" /> |
 | `retrySummary` | Names a failed summary worth repeating because the model or thinking level changed. <Source file="packages/core/src/index.ts" /> |
 | `startFailure` | Points to the newest `pilot.routine-failure` entry and the last other entry before it. <Source file="packages/core/src/unread.ts" /> |
 | `question` | The entry of an open question that a routine or Telegram prompt has followed. <Source file="packages/core/src/questions.ts" /> |

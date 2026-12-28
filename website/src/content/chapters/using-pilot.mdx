@@ -72,7 +72,7 @@ Press **Send**. At a keyboard, <Kbd>Enter</Kbd> sends and <Kbd>Shift Enter</Kbd>
 
 You remember that the integration tests use a different price list. Type “Only check `importer.test.ts`” and choose **Steer**. Sending a correction while Pilot works is called <Term id="steering">steering</Term>. The correction waits above the message box until Pilot can take it into account. Save any files for your next message. <Source file="packages/web/src/lib/Composer.svelte" />
 
-Pilot reads your correction after the current round of tools. If the final answer is already coming in, Pilot can take up the correction in a follow-up. Until then you can copy or remove it. <Source file="packages/web/src/lib/MessageActions.svelte" />
+Pilot reads your correction after the current round of tools, or in a new reply if the final answer is already coming in. For a separate request, choose **Send after this reply** beside **Steer**. Pilot finishes the current reply first. While a message waits, you can copy or remove it. <Source file="packages/web/src/lib/MessageActions.svelte" />
 
 To ask something without changing the work, such as “Which file are you on?”, type `/side`. The model answers from what the chat has so far, without tools. The work goes on, and the chat keeps neither the question nor the answer. <Source file="packages/web/src/lib/SideQuestion.svelte" />
 
@@ -155,7 +155,7 @@ Which parts of Pilot keep the chat, run a command and send you the results? [The
 <Recap>
 
 - Search the sidebar for an [exact phrase](/handbook/search-context-and-cost/#the-sidebar-searches-saved-chat-text) or use the quick switcher to find a project’s chats.
-- Steer a reply to add a correction. Stopping discards any correction still queued.
+- Steer a reply to correct it, or send a request for after it. Stopping discards both.
 - Answer a question to guide the work. Review an approval to decide whether an action should run.
 - An accepted message lives on the host. A draft belongs to the tab.
 - **Needs attention** lists the chats that wait for you. A reply leaves it once you have seen its end.
