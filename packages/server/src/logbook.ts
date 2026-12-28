@@ -30,6 +30,8 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
   async function call(tool: string, args: Record<string, unknown>) {
     const { isError, content } = await callMcpTool(server, tool, args);
     const answer = content.find(part => part.type === 'text')?.text ?? '';
+    // A single shorter passage from the same message cannot be a match.
+    if (isError && tool === 'read' && /^This note ends at line \d+\.$/.test(answer)) return '';
     if (isError) throw new SaveError((tool === 'write' ? 'Logbook did not save this. '
       : 'Could not check for an existing note. Check that Pilot’s key can search and read Logbook, then try again. ') + answer);
     return answer;

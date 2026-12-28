@@ -21,7 +21,10 @@ function look({ name, arguments: { query, paths, line } }: Call) {
   }
   return notes.filter(note => paths.includes(note.path)).map(({ path, text }) => {
     const lines = text.trimEnd().split('\n');
-    if (line > lines.length) return `KXQZPA === ${path}: This note ends at line ${lines.length}.\n`;
+    if (line > lines.length) {
+      const end = `This note ends at line ${lines.length}.`;
+      return paths.length > 1 ? `KXQZPA === "${path}": ${end}\n` : end;
+    }
     const version = line === lines.length ? `version ${createHash('sha256').update(text).digest('hex').slice(0, 10)}, ` : '';
     return `KXQZPA === "${path}"  (${version}Thu 2026-12-24 09:30 +01:00, lines ${line} to ${line} of ${lines.length} lines)\n${lines[line - 1]}\n`;
   }).join('');
@@ -39,12 +42,14 @@ beforeEach(async () => {
       if (!answer?.isError) written.push(params);
       if (!answer) return req.socket.destroy();
     }
+    const text = looks ? look(params) : '';
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'logbook', version: '1' } }
       : method === 'tools/list' ? { tools: [{ name: req.url === '/read' ? 'read' : 'write', inputSchema: { type: 'object', properties: {} },
         description: req.url === '/large' ? 'x'.repeat(25_000) : 'A tool' }] }
       : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
-      : looks ? { content: [{ type: 'text', text: look(params) }] } : { ...answer, content: [{ type: 'text', text: answer?.text }] };
+      : looks ? { isError: text.startsWith('This note ends'), content: [{ type: 'text', text }] }
+      : { ...answer, content: [{ type: 'text', text: answer?.text }] };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -80,7 +85,7 @@ it('saves a passage once as a new entry, with links in both directions', async (
 
 it.each(['search', 'read'])('finds what was saved after a lost answer and a failed %s', async tool => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const passage = { id: 'one', body: 'It said "go".', source };
+  const passage = { id: 'one', body: 'It said "go".\nThen "stop".', source };
   const saved = { status: 201, data: { url: url + '/note/Logs/two.md' } };
   let save = connect();
   await save({ ...passage, id: 'zero', body: 'Another passage of the same message.' });
