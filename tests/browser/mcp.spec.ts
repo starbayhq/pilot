@@ -43,13 +43,17 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
       const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
-      if (body.site.includes('new')) {
+      if (body.site.includes('new') || body.site.includes('manual')) {
         servers.push({ name, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
-        return route.fulfill({ json: { name, url: body.site + '/oauth/authorize?state=1', redirect: true } });
+        if (body.site.includes('manual')) return route.fulfill({ json: { name, clientRequired: true,
+          redirectUrl: new URL(request.url()).origin + '/api/v1/mcp/callback',
+          hint: 'Ask a forum admin to create a client at ' + body.site + '/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.' } });
+        return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1', redirect: true } });
       }
       servers.push({ name, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
-      return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint: 'An admin can turn on the forum’s own MCP server.' }
-        : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X' } });
+      const hint = 'An admin can turn on the forum’s own MCP server at ' + body.site + '/admin/config/mcp/settings.';
+      return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint }
+        : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X', hint } });
     } else if (path.startsWith('discourse/')) {
       if (body.payload !== 'wrong') approve(server!.name);
       else {
@@ -60,6 +64,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
     else if (!server) return route.fulfill({ status: 404, json: { error: 'MCP server not found.' } });
     else if (method === 'DELETE') {
       servers.splice(servers.indexOf(server!), 1);
+      if (server!.target.includes('new.example.com')) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.' } });
       if (/npx.*old/.test(server!.target)) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.' } });
     } else if (method === 'PATCH') {
       const { enabled, approval, ...rest } = body;
@@ -150,6 +155,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await connect.click();
   await expect(settings.getByRole('link', { name: 'Open forum.example.com' })).toHaveAttribute('href', /^https:\/\/forum\.example\.com\//);
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
+  await expect(settings.getByText(/An admin can turn on/)).toContainText('https://forum.example.com/admin/config/mcp/settings');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true });
   approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · 11 tools');
@@ -194,7 +200,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   const answer = settings.getByLabel('Answer from the forum');
-  await expect(settings.getByText('An admin can turn on the forum’s own MCP server.')).toBeVisible();
+  await expect(settings.getByText(/An admin can turn on/)).toContainText('https://old.example.com/admin/config/mcp/settings');
   const finish = settings.getByRole('button', { name: 'Finish' });
   await expect(finish).toBeDisabled();
   await answer.fill('wrong');
@@ -215,14 +221,56 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
   await address.fill('new.example.com');
+  await expect(settings.getByText(/Pilot asks to read/)).toContainText('drafts, private messages, chat');
+  await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/private messages and chat, react, vote and mark solutions/);
+  await expect(settings.getByLabel('Let Pilot manage the forum')).toHaveAccessibleDescription(/moderate.*webhooks and site settings.*Data Explorer/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();
   await settings.getByLabel('Let Pilot write posts').check();
   await settings.getByLabel('Let Pilot manage the forum').check();
   await settings.getByRole('button', { name: 'Connect' }).click();
   const leave = settings.getByRole('link', { name: 'Continue to new.example.com' });
-  await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth/authorize?state=1');
+  await expect(leave).toHaveAttribute('href', 'https://new.example.com/oauth2/mcp/authorize?state=1');
   await expect(leave).not.toHaveAttribute('target');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, admin: true });
+  await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
+  Object.assign(servers[0], { message: 'Sign-in was declined. Start again to grant access.' });
+  await leave.click();
+  await expect(forum.locator('summary')).toContainText('Sign-in needed');
+  await expect(forum.getByText(/Sign-in was declined/)).toBeVisible();
+  await expect(forum.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  Object.assign(servers[0], { state: 'ready', message: undefined, tools: discourseTools });
+  await forum.getByRole('button', { name: 'Read again' }).click();
+  await expect(forum.locator('summary')).toContainText('Ready · 11 tools');
+  page.once('dialog', dialog => dialog.accept());
+  await forum.getByRole('button', { name: 'Remove' }).click();
+  await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');
+  await expect(forum).toHaveCount(0);
+});
+
+test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness }) => {
+  const { sent } = await standIn(page, [], undefined, () => ({ json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }));
+  await page.clock.install();
+  await openWorkspace(page, harness);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await open(page);
+  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await settings.getByLabel('Forum address').fill('manual.example.com');
+  await settings.getByRole('button', { name: 'Connect' }).click();
+  await expect(settings.getByText(/Ask a forum admin/)).toContainText('https://manual.example.com/admin/config/mcp/clients/new');
+  await expect(settings.getByText(harness.url + '/api/v1/mcp/callback')).toBeVisible();
+  await expect(settings.getByLabel('Client secret')).toHaveCount(0);
+  await settings.getByLabel('Client ID').fill('mine');
+  const start = settings.getByRole('button', { name: 'Sign in', exact: true });
+  await start.click();
+  const link = settings.getByRole('link', { name: 'Continue to manual.example.com' });
+  await expect(link).toBeVisible();
+  expect(sent.at(-1)).toEqual({ method: 'POST', path: 'servers/discourse/sign-in', body: { clientId: 'mine' } });
+  await page.clock.fastForward(600_001);
+  await expect(settings.getByRole('alert')).toContainText('sign-in link has expired');
+  await expect(link).toHaveCount(0);
+  await start.click();
+  await expect(link).toBeVisible();
+  expect(sent.at(-1)!.body).toEqual({ clientId: 'mine' });
 });
 
 test('signs in to web servers that use another sign-in address or need a client, and shows the result on the way back', async ({ page, harness }) => {

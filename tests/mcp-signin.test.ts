@@ -569,7 +569,7 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   const result = await (await begin()).json();
   expect(result).toMatchObject({ name: 'discourse', clientRequired: true, redirectUrl: host.root + '/mcp/callback',
     hint: expect.stringContaining(site + '/admin/config/mcp/clients/new') });
-  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: result.hint });
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('Sign in') });
   const start = await host.post('/mcp/servers/discourse/sign-in', { clientId: 'mine' });
   const params = new URL((await start.json()).url).searchParams;
   expect(params.get('client_id')).toBe('mine');
@@ -602,7 +602,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   const tools = host.mcp.extensions()[0].tools!;
   expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
   const resources = tools.find(t => t.name === 'mcp__discourse__resources')!;
-  expect(resources.approval).toMatchObject({ onlyOnChange: true });
+  expect(resources).toMatchObject({ approval: { onlyOnChange: true } });
   expect(host.mcp.list()[0].tools.at(-1)).toMatchObject({ name: 'resources', asks: false });
   const read = (uri?: string) => resources.execute(uri ? { uri } : {}, { conversationId: 1 } as never, {} as never);
   const list = JSON.stringify((await read()).output);

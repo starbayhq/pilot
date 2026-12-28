@@ -3,10 +3,12 @@
   import { confirmPasskey, passkeyError } from './passkey';
   import MessageActions from './MessageActions.svelte';
 
-  let { name, passkeyMode }: { name: string; passkeyMode: boolean } = $props();
+  type Answer = { url?: string; clientRequired?: true; redirectUrl?: string; hint?: string };
+  let { name, passkeyMode, initial }: { name: string; passkeyMode: boolean; initial?: Answer } = $props();
 
   const handleUnauthorized = getUnauthorizedHandler();
-  let answer = $state.raw<{ url?: string; clientRequired?: true; redirectUrl?: string }>({});
+  // svelte-ignore state_referenced_locally
+  let answer = $state.raw<Answer>(initial ?? {});
   /** The other address that the server names for its sign-in, until the owner has confirmed it. */
   let named = $state('');
   let authorizationServer = $state('');
@@ -64,12 +66,14 @@
         <p>The service signs you in at another address than its own. Take it from the service’s documentation, never from a chat or a message.</p>
       {/if}
       {#if answer.clientRequired}
-        <p>This service does not register apps by itself. Create an OAuth app in the service’s developer settings, give it this redirect address, and enter the client ID that you get there.</p>
+        <p>{answer.hint ?? 'This service does not register apps by itself. Create an OAuth app in the service’s developer settings, give it this redirect address, and enter the client ID that you get there.'}</p>
         <div class="code"><code>{answer.redirectUrl}</code><MessageActions text={answer.redirectUrl!}/></div>
         <label>Client ID<input bind:value={clientId} required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-        <label><span>Client secret <small>if the service gave you one</small></span>
-          <input type="password" bind:value={clientSecret} autocomplete="off">
-        </label>
+        {#if !answer.hint}
+          <label><span>Client secret <small>if the service gave you one</small></span>
+            <input type="password" bind:value={clientSecret} autocomplete="off">
+          </label>
+        {/if}
       {/if}
       <div class="actions"><button class="primary">{busy ? 'Asking the server…' : 'Sign in'}</button></div>
     </fieldset>

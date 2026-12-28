@@ -74,7 +74,7 @@ function requests(serverUrl: string, settings: Settings): McpFetch {
 // Pilot holds the data directory lock. All chats share Pi's one refresh per server.
 const withRefreshLock = <T>(fn: () => Promise<T>) => fn();
 
-export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string; message?: string }>) {
+export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string }>) {
   const path = join(data, 'mcp-oauth.json');
   const saved = await readPrivateFile(path, limit).catch(error => { if (error.code !== 'ENOENT') throw error; });
   let accounts: Map<string, Account>;
@@ -228,9 +228,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       ? active.state.clientInformation : undefined;
     store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
     const clientRequired = () => {
-      const hint = server.discourse ? `Ask a forum admin to create a client ID at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new, then choose Sign in and enter it.` : undefined;
-      const current = managed.get(name);
-      if (hint && current?.server === server) current.message = hint;
+      const hint = server.discourse ? `Ask a forum admin to create a client at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.` : undefined;
       return { clientRequired: true, redirectUrl, hint };
     };
     if (!settings.clientId && (!clientInformation || server.discourse) && !discovery.authorizationServerMetadata?.registration_endpoint) return clientRequired();
