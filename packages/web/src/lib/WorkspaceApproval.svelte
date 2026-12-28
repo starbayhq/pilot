@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { onMount, tick } from 'svelte';
   import { visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
@@ -135,12 +136,12 @@
   {#if decided === request && error}<p class="error" role="alert">{error}</p>{/if}
   {#if edit}
     <details class="review" bind:open={reviewing}>
-      <summary>Review {edit.edits.length} replacement{edit.edits.length === 1 ? '' : 's'}</summary>
+      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Review {edit.edits.length} replacement{edit.edits.length === 1 ? '' : 's'}</summary>
       {#if reviewing}<EditReview {edit} pending/>{/if}
     </details>
   {:else if multiline.length}
     <details>
-      <summary>Read multiline arguments</summary>
+      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Read multiline arguments</summary>
       {#each multiline as field}
         <h3>{field.name}</h3>
         <pre class="exact">{field.text}</pre>

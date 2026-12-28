@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { formatMessageText, type MessageAttachment } from '@starbayhq/pilot-core/contracts';
   import MessageActions from './MessageActions.svelte';
   import { apiPath } from './api';
@@ -19,7 +20,7 @@
         <li>
           {#if 'text' in file}
             <details class="text-file">
-              <summary>{file.name}</summary>
+              <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>{file.name}</summary>
               <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable preview needs keyboard focus.) -->
               <pre tabindex="0">{file.text}</pre>
             </details>

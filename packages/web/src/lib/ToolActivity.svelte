@@ -66,7 +66,7 @@
       {#if edit}<EditReview {edit}/>{/if}
     {/if}
     <details class="arguments">
-      <summary>Arguments</summary>
+      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Arguments</summary>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The complete arguments need keyboard scrolling.) -->
       <pre class="exact" tabindex="0">{visibleArguments(args).arguments}</pre>
     </details>

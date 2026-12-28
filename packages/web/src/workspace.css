@@ -216,7 +216,7 @@ details { padding:.55rem .8rem; font-size:.78rem; }
 .transcript .transcript-flow > :where(:not(:first-child)) { margin-block-start:var(--entry-gap); }
 .transcript .transcript-flow > :is(.tool-activity,.tool-group,.delegation) + :is(.tool-activity,.tool-group,.delegation) { margin-block-start:var(--activity-gap); }
 .thread details { padding:0; }
-.thread summary { min-height:var(--activity-height,auto); align-content:center; padding:.45rem .7rem; color:var(--muted); }
+.thread summary { gap:.45rem; min-height:var(--activity-height,auto); align-content:center; padding:.45rem .7rem; color:var(--muted); }
 .thread details[open] summary { color:var(--pilot-foreground); }
 .transcript-flow .activity-heading { display:flex; align-items:center; list-style:none; min-height:var(--activity-height,2.25rem); }
 summary.activity-heading::-webkit-details-marker { display:none; }
