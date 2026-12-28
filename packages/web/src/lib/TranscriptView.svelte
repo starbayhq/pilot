@@ -73,7 +73,7 @@
     {@render gap?.()}
   {:else if row.role === 'assistant' && row.id && row.id === snapshot?.pendingQuestionId}
     <div id={'message-' + row.id} data-message-id={row.id} class="waiting-response">
-      <Mark size={20} />{assistantName} has {('questions' in row && row.questions && row.questions.length > 1) ? row.questions.length + ' questions' : 'a question'} for you
+      <Mark size={20} /><span><bdi>{assistantName}</bdi> has {('questions' in row && row.questions && row.questions.length > 1) ? row.questions.length + ' questions' : 'a question'} for you</span>
     </div>
   {:else if row.role === 'tools'}
     <ToolGroup calls={row.calls} {transcript}/>

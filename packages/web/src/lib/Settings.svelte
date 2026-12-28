@@ -13,7 +13,7 @@
 
   const tabs = ['Account', 'Workspace', 'Skills', 'Extensions'] as const;
   type Section = typeof tabs[number];
-  let { initialSection, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, logout, close }: {
+  let { initialSection, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
     initialSection: 'Account' | 'Workspace';
     extensions: ReturnType<typeof createExtensions>;
     unsavedDrafts: boolean;
@@ -24,6 +24,7 @@
     passkeyMode: boolean;
     openProvider: () => void;
     openTelegram: () => void;
+    renameAssistant: () => void;
     logout: () => Promise<void>;
     close: () => void;
   } = $props();
@@ -111,6 +112,10 @@
     {#each sections as section (section)}
       <div role="tabpanel" id={'settings-panel-' + section} aria-labelledby={'settings-tab-' + section} hidden={active !== section}>
         {#if section === 'Account'}
+          <div class="setting-row">
+            <div><h3>Assistant name</h3><span dir="auto">{runtime.agent?.assistantName || 'Pilot'}</span></div>
+            <button aria-haspopup="dialog" onclick={renameAssistant}>Rename your assistant</button>
+          </div>
           {#if provider.enabled}
             <div class="setting-row">
               <div><h3>ChatGPT connection</h3><span>{provider.connected ? 'Connected' : 'Not connected'}</span></div>
@@ -184,7 +189,7 @@
   [role="tab"][aria-selected="true"] { background:var(--tint); color:var(--pilot-foreground); border-color:var(--pilot-accent); font-weight:600; }
   [role="tab"]:focus-visible { outline-offset:-2px; }
   [role="tabpanel"] { min-width:0; overflow:auto; overscroll-behavior:contain; padding:1.2rem 1.4rem; }
-  .setting-row { flex-wrap:wrap; }
+  .setting-row { flex-wrap:wrap; overflow-wrap:anywhere; }
   .setting-row:not(:first-child) { border-top:1px solid var(--line); padding-top:1rem; }
   .setting-row:not(:last-child) { padding-bottom:1rem; }
   h3 { margin:0; font-size:.95rem; font-weight:600; }

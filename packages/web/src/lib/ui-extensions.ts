@@ -8,6 +8,8 @@ export interface UiContext {
   /** Available server extension IDs after sign-in, when requested by a UI extension. */
   readonly hostExtensions?: readonly string[];
   refreshHostExtensions?(): Promise<void>;
+  readonly assistantName?: string;
+  renameAssistant?(): void;
   readonly conversationId: string | null;
   readonly model: string;
   /** Catalog entry for the active model, if it is available. */

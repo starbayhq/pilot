@@ -214,8 +214,9 @@ export class ChatWorkspace {
    * `asked` is when the poll left, by the page's clock, and `before` the chats at that moment. Returns false for one that is
    * out of date and changes nothing.
    */
-  updateActivity({ waiting, asking, running, unread = [], mcpIssues }: ConversationActivity, asked: number, before = this.byId) {
+  updateActivity({ waiting, asking, running, unread = [], mcpIssues, assistantName }: ConversationActivity, asked: number, before = this.byId) {
     if (asked < this.#confirmedAt) return false;
+    if (assistantName !== this.runtime.agent?.assistantName) void this.runtime.refreshAgent();
     this.mcpIssues = mcpIssues;
     this.#polled = document.hidden || this.active.connection !== 'Connected';
     for (const row of [...running, ...asking, ...waiting, ...unread]) if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
@@ -434,11 +435,11 @@ export class ChatWorkspace {
     () => void this.runtime.refreshAgent());
   }
   // Other tabs read the settings again.
-  #announceSettings() {
+  announceSettings() {
     try { localStorage.setItem(workspaceSettingsKey, crypto.randomUUID()); } catch { /* Storage is optional. */ }
   }
   workspaceChanged = async () => {
-    this.#announceSettings();
+    this.announceSettings();
     await this.runtime.refreshAgent(true);
   };
 
@@ -446,8 +447,8 @@ export class ChatWorkspace {
   keepWebAccess = async () => {
     const session = this.#session;
     try {
-      await this.runtime.keepWebAccess();
-      this.#announceSettings();
+      const { location, project, offline } = this.runtime;
+      await this.runtime.savePreference('web-access', { location, project, offline });
     } catch (cause) { if (session === this.#session) this.report(cause); }
   };
 

@@ -167,6 +167,20 @@ test('accent text stays readable in every bundled theme', async ({ page, harness
 
 test('changes the assistant’s name and both fonts, while code stays in JetBrains Mono', async ({ page, harness, message }) => {
   await openWorkspace(page, harness);
+  const rename = page.getByRole('button', { name: /Rename your assistant/ });
+  await expect(rename).toHaveText('Pilot · give it a name');
+  await rename.click();
+  const editor = page.getByRole('textbox', { name: 'Assistant name' });
+  await expect(editor).toBeFocused();
+  await editor.fill('W'.repeat(40));
+  await editor.press('Enter');
+  await expect(rename).toHaveText('W'.repeat(40));
+  const lastLine = (await rename.locator('bdi').boundingBox())!;
+  expect(lastLine.y + lastLine.height).toBeLessThanOrEqual((await page.locator('.runtime dt').nth(1).boundingBox())!.y + 1);
+  await rename.click();
+  await editor.fill('  Ada 🌙  ');
+  await editor.press('Enter');
+  await expect(rename).toHaveText('Ada 🌙');
   await send(page, 'Try *reading* `example`.');
   const reply = page.locator('.transcript .markdown');
   const prompt = page.locator('article.user .plain');
@@ -196,17 +210,23 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
     return Array.from(document.fonts).filter(face => face.status === 'loaded').map(face => face.family);
   });
   expect(loaded).toEqual(expect.arrayContaining(['Instrument Sans', 'Literata', 'DM Sans', 'JetBrains Mono']));
-  await appearance.getByRole('textbox', { name: 'Assistant name' }).fill('Ada Lovelace');
+  await page.keyboard.press('Escape');
   const name = page.locator('.assistant-name .name');
+  await expect(name).toHaveText('Ada 🌙');
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search chats, actions and commands' }).fill('rename');
+  await page.getByRole('option', { name: 'Rename your assistant' }).click();
+  await expect(editor).toHaveValue('Ada 🌙');
+  await editor.fill('Ada Lovelace');
+  await editor.press('Enter');
   await expect(name).toHaveText('Ada Lovelace');
   await page.reload();
   await expect(name).toHaveText('Ada Lovelace');
   // It has a line of its own beside the logo, also where the logo alone stands for Pilot.
   expect((await name.boundingBox())!.width).toBeGreaterThan(40);
-  // A quote goes to the model, which does not learn the name.
   await page.locator('.transcript-flow').evaluate(node => getSelection()!.selectAllChildren(node));
   await page.getByRole('button', { name: 'Quote', exact: true }).click();
-  await expect(message).toHaveValue(/\*\*You:\*\*[^]*\*\*Pilot:\*\*/);
+  await expect(message).toHaveValue(/\*\*You:\*\*[^]*\*\*Ada Lovelace:\*\*/);
   await expect(speaker).toHaveCSS('font-family', /DM Sans/);
   await expect(reply).toHaveCSS('font-family', /Literata/);
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);

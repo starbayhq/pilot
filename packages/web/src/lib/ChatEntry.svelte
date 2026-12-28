@@ -53,9 +53,9 @@
     {:else}
       <!-- Switching position on the same speaker suppresses scroll anchoring in Chromium. -->
       {#if msg.id === undefined}
-        <h2 class="speaker"><Mark size={20} />{assistantName} · generating</h2>
+        <h2 class="speaker"><Mark size={20} /><span><bdi>{assistantName}</bdi> · generating</span></h2>
       {:else}
-        <h2 class="speaker assistant-name"><Mark size={20} /><span class="name">{assistantName}</span></h2>
+        <h2 class="assistant-name"><span class="speaker"><Mark size={20} /><bdi class="name">{assistantName}</bdi></span></h2>
       {/if}
       {#if msg.searches?.length}<SearchActivity searches={msg.searches}/>{/if}
       {#if msg.text && Markdown && !msg.questions}

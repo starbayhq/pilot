@@ -121,10 +121,11 @@ export class ChatRuntime {
     }
   }
 
-  async keepWebAccess() {
+  async savePreference(setting: 'web-access' | 'assistant-name', value: object) {
     const request = ++this.#agentRequest;
-    const agent = await api<AgentInfo>('settings/web-access', 'PUT', { location: this.location, project: this.project, offline: this.offline });
+    const agent = await api<AgentInfo>('settings/' + setting, 'PUT', value);
     if (request === this.#agentRequest) this.agent = agent;
+    this.#workspace.announceSettings();
   }
 
   async refreshTelegram() {

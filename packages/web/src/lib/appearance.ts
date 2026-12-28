@@ -26,8 +26,6 @@ export interface Appearance {
   lightTheme: string;
   darkTheme: string;
   corners: 'sharp' | 'rounded';
-  /** What replies are signed with here. Empty for Pilot. */
-  assistantName: string;
 }
 
 export type AppearanceState = Appearance & { scheme: Scheme };
@@ -45,8 +43,8 @@ export function selectPalette(scheme: Scheme, id: string) {
 
 function readAppearance(): AppearanceState {
   // The blocking head script validates storage and sets these attributes before any module runs.
-  const { mode, lightTheme, darkTheme, corners, assistantName, scheme } = document.documentElement.dataset;
-  return { mode, lightTheme, darkTheme, corners, assistantName, scheme } as AppearanceState;
+  const { mode, lightTheme, darkTheme, corners, scheme } = document.documentElement.dataset;
+  return { mode, lightTheme, darkTheme, corners, scheme } as AppearanceState;
 }
 
 export function applyAppearance(settings: Partial<Appearance>) {

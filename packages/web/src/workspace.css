@@ -176,7 +176,8 @@ h1,h2,p { margin:0; }
 .history-gap { overflow-anchor:none; }
 .transcript article { font-size:1rem; line-height:1.65; overflow-wrap:anywhere; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }
-.speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; color:var(--accent-text); font-size:.78rem; font-weight:650; }
+.assistant-name,.speaker { color:var(--accent-text); }
+.speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; font-size:.78rem; font-weight:650; }
 .plain { white-space:pre-wrap; }
 .waiting-response { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
 .sources { margin-top:.85rem; font-size:.78rem; }

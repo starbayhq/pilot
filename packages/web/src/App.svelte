@@ -12,6 +12,7 @@
   import CommandSwitcher, { type SwitcherItem } from './lib/CommandSwitcher.svelte';
   import Sidebar from './lib/Sidebar.svelte';
   import AppearancePicker from './lib/AppearancePicker.svelte';
+  import AssistantName from './lib/AssistantName.svelte';
   import type { AccessMode } from './lib/passkey';
   import Mark from './lib/Mark.svelte';
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
@@ -36,6 +37,8 @@
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
   let appearancePicker = $state<ReturnType<typeof AppearancePicker>>();
+  let nameEditor = $state<ReturnType<typeof AssistantName>>();
+  const renameAssistant = () => nameEditor?.open();
   const openProvider = () => { showLogin = true; };
   const openTelegram = () => { showTelegram = true; };
 
@@ -93,6 +96,7 @@
     { label: 'New chat', command: '/new', available: !busy, run: newChat },
     { label: 'Open settings', command: '/settings', run: () => { panel = 'settings'; } },
     { label: 'Open appearance', run: () => appearancePicker?.open() },
+    { label: 'Rename your assistant', run: renameAssistant },
     { label: 'Focus message box', available: !chatArchived && !busy, run: () => composer?.focus() },
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
@@ -116,6 +120,7 @@
     const owner = active;
     return {
       uiExtensions: uiRegistry.ids,
+      assistantName: agent?.assistantName, renameAssistant,
       hostExtensions: extensions.host, refreshHostExtensions: extensions.refresh,
       conversationId: selected || null, model, modelInfo: activeModel, thinkingLevel, draft: draft.text,
       canEditDraft: stage === 'ready' && !busy && !chatArchived && (!selected || hasConversation),
@@ -270,7 +275,7 @@
     void tick().then(() => composer?.focus());
   }
   function checkWorkspace() {
-    if (stage === 'ready' && runtime.managed) void runtime.refreshAgent();
+    if (stage === 'ready') void runtime.refreshAgent();
   }
 
   async function openChatRoutines(row: Pick<ConversationSummary, 'id' | 'archived'>) {
@@ -385,7 +390,7 @@
         {extensions} unsavedDrafts={drafts.unsaved.size > 0}
         reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
-        {logout} {openProvider} {openTelegram} close={() => panel = null}/>
+        {logout} {openProvider} {openTelegram} {renameAssistant} close={() => panel = null}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}
     <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)} {searchMessages}
@@ -411,6 +416,7 @@
       {:catch}{@render dialogLoadError()}{/await}
     {/key}
   {/if}
+  <AssistantName bind:this={nameEditor} {runtime}/>
   {#if showLogin}
     {#await loadChatGPTLogin() then ChatGPTLogin}
       <ChatGPTLogin initial={provider} updated={next => runtime.refreshCatalog(next)} close={() => showLogin = false}/>

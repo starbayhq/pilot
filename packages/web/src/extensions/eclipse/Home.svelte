@@ -109,6 +109,13 @@
         <section class="runtime">
           <h2>runtime</h2>
           <dl>
+            <div class="row">
+              <dt>name</dt>
+              <dd><button class="features" aria-label={'Rename your assistant, currently ' + (context.assistantName || 'Pilot')}
+                aria-haspopup="dialog" onclick={context.renameAssistant}>
+                <span><bdi>{context.assistantName || 'Pilot'}</bdi> {#if !context.assistantName}<span class="muted">· give it a name</span>{/if}</span><Icon name="chevron"/>
+              </button></dd>
+            </div>
             {#if model}
               <div class="row"><dt>provider</dt><dd>{model.provider === 'faux' ? 'local' : model.provider}</dd></div>
             {/if}
@@ -274,6 +281,7 @@
   .swatch { display:inline-block; width:.64em; height:.64em; border-radius:50%; margin-inline-end:.55ch; background:var(--pilot-accent); }
   .features {
     display:inline-flex;
+    max-width:100%;
     align-items:center;
     gap:.65ch;
     border:0;
@@ -284,7 +292,7 @@
   }
   .features :global(svg) { color:var(--heading-ink); flex:none; }
   @media (pointer:coarse) {
-    .features { min-height:44px; margin-block:calc(.8em - 22px); }
+    .features { padding-block:max(0px,22px - .5lh); margin-block:min(0px,.5lh - 22px); }
     .features:hover:not(:disabled) { background:transparent; }
   }
   @media (hover:hover) { .features:hover { color:var(--heading-ink); } }
