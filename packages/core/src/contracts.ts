@@ -197,6 +197,19 @@ export interface ConversationSummary {
   offline?: true;
 }
 export type McpIssue = 'down' | 'denied' | 'failed';
+export type McpState = 'starting' | 'ready' | McpIssue | 'signin' | 'off';
+export interface McpServerView {
+  name: string;
+  source: 'settings' | 'file';
+  kind: 'program' | 'web';
+  target: string;
+  state: McpState;
+  message?: string;
+  tools: { name: string; title?: string; description?: string; asks: boolean }[];
+  approval?: 'never';
+  offline?: boolean;
+  secrets?: string[];
+}
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {
   assistantName?: string;
