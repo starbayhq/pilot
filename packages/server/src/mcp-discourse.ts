@@ -62,17 +62,17 @@ export async function removeDiscourse(data: string, server: McpServer, next?: Mc
   const path = profile(data, server);
   if (!path || next && path === profile(data, next)) return;
   try {
-    const { site, user_api_key, user_api_client_id } = await pair(path);
+    const { site, user_api_key, user_api_client_id } = await pair(path).finally(() => rm(path, { force: true }));
     const res = await forum(site, 'revoke', { method: 'POST', headers: {
       'User-Api-Key': user_api_key, 'User-Api-Client-Id': user_api_client_id, Accept: 'application/json'
     } });
     if ((await res.json()).success !== 'OK') throw invalid();
   } catch {
     throw new RuntimeError(502, 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.');
-  } finally { await rm(path, { force: true }); }
+  }
 }
 
-export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>) => Promise<unknown>) {
+export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) {
   const pending = new Map<string, Pending>();
 
   function cancel(name: string) {
@@ -101,7 +101,7 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
     await replacePrivateFile(path, JSON.stringify({ auth_pairs: [{ site, user_api_key, user_api_client_id: clientId }] }));
     try {
       if (pending.get(name) !== p) throw expired();
-      await add(name, { command: 'npx', args });
+      await add(name, { command: 'npx', args }, p.stop.signal);
       cancel(name);
     } catch (error) {
       await removeDiscourse(data, { name, command: 'npx', args });
@@ -124,7 +124,7 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
 
   async function start(address: string, write: boolean) {
     const base = signInUrl(address);
-    if (base.search || base.href.includes('?') || base.href.includes('#')) throw new RuntimeError(400, 'Enter the forum address without a query or fragment.');
+    if (/[?#]/.test(base.href)) throw new RuntimeError(400, 'Enter the forum address without a query or fragment.');
     const site = base.href.replace(/\/+$/, '');
     const head = await forum(site, 'new', { method: 'HEAD' });
     const advertised = head.headers.get('auth-api-device-code')?.toLowerCase();
@@ -153,18 +153,23 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
     }
     let name = 'discourse';
     for (let i = 2; taken(name) || pending.has(name); i++) name = 'discourse-' + i;
-    const p: Pending = { site, write, key: privateKey, nonce, clientId, device, expires: Date.now() + lifetime,
-      stop: new AbortController(), timer: setTimeout(() => cancel(name), lifetime).unref() };
-    pending.set(name, p);
-    if (device) void poll(name, p, interval).catch(error => {
-      p.key = undefined;
+    const fail = (error: unknown) => {
+      if (p.stop.signal.aborted) return;
+      clearTimeout(p.timer);
+      p.stop.abort();
+      p.key = p.device = undefined;
       p.message = error instanceof RuntimeError ? error.message : invalid().message;
-    });
+      p.timer = setTimeout(() => cancel(name), 600_000).unref();
+    };
+    const p: Pending = { site, write, key: privateKey, nonce, clientId, device, expires: Date.now() + lifetime,
+      stop: new AbortController(), timer: setTimeout(() => fail(expired()), lifetime).unref() };
+    pending.set(name, p);
+    if (device) void poll(name, p, interval).catch(fail);
     return { name, url, code, ...(!code && { paste: true }) };
   }
 
   return {
-    start, cancel,
+    start, cancel, has: (name: string) => pending.has(name),
     async paste(name: string, payload: string) {
       try { await finish(name, payload); }
       catch (error) { if (!pending.get(name)?.device) cancel(name); throw error; }

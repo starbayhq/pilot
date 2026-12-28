@@ -180,7 +180,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   let saving = Promise.resolve();
   const oauth = await mcpOAuth(data, managed);
   const pool = mcpConnections(data, listed, failed, oauth);
-  const discourse = discourseSignIn(data, name => managed.has(name), (name, entry) => change(name, { entry }, true));
+  const discourse = discourseSignIn(data, name => managed.has(name), (name, entry, signal) => change(name, { entry }, true, signal));
 
   function save() {
     saving = saving.then(async () => {
@@ -276,10 +276,10 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (!m) throw new RuntimeError(404, 'MCP server not found.');
     return m;
   }
-  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false) {
+  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: AbortSignal) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
-      if (add && managed.has(name)) throw new RuntimeError(409, 'This MCP server name is already taken.');
+      if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');
       if (reserved) throw new RuntimeError(409, 'Move the owner’s MCP file outside the data directory first.');
@@ -297,7 +297,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       else entries.delete(name);
       const contents = JSON.stringify({ mcpServers: Object.fromEntries(entries) }, null, 2) + '\n';
       if (Buffer.byteLength(contents) > settingsLimit) throw new RuntimeError(400, 'The MCP configuration exceeds 2 MiB.');
-      await replacePrivateFile(path, contents);
+      if (!await replacePrivateFile(path, contents, () => !forum?.aborted)) {
+        throw new RuntimeError(409, 'Forum sign-in cancelled.');
+      }
       if (old) {
         clearTimeout(old.retry);
         pool.remove(old.server);
@@ -305,14 +307,11 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       set(name, next);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
-      if (old && old.id !== next?.id) {
-        await oauth.remove(name);
-        await removeDiscourse(data, old.server, next?.server);
-      }
-      if (next) {
-        void refresh(next);
-        return view(next);
-      }
+      const replaced = old && old.id !== next?.id;
+      if (replaced) await oauth.remove(name);
+      if (next) void refresh(next);
+      if (replaced) await removeDiscourse(data, old.server, next?.server);
+      if (next) return view(next);
     });
     changes = write.then(() => {}, () => {});
     return write;

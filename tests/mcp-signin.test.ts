@@ -145,6 +145,11 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   server.challenge = 'http://127.0.0.1:4444/metadata';
   await add(host);
   expect((await start(client)).status).toBe(400);
+  await host.mcp.change('docs');
+  server.challenge = remote + '/resource';
+  server.metadata.token_endpoint = 'https://other.example/token';
+  await add(host);
+  expect((await start(client)).status).toBe(400);
   expect(server.requests.every(url => url.startsWith(remote + '/'))).toBe(true);
 });
 
@@ -159,7 +164,7 @@ function forum() {
   const requests: string[] = [];
   const revoked: Headers[] = [];
   const state = {
-    legacy: false, approved: false, redirect: false, badNonce: false, requests, revoked,
+    legacy: false, approved: false, redirect: false, badNonce: false, requests, revoked, lifetime: 600,
     params: {} as Record<string, string>, verification_uri: site + '/user-api-key/activate'
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -169,7 +174,7 @@ function forum() {
     if (url.endsWith('/new')) return new Response(null, { headers: state.legacy ? {} : { 'auth-api-device-code': 'true' } });
     if (url.endsWith('/device.json')) {
       state.params = JSON.parse(String(init?.body));
-      return Response.json({ device_code: device, user_code: 'ABCD-2345', verification_uri: state.verification_uri, expires_in: 600, interval: 1 });
+      return Response.json({ device_code: device, user_code: 'ABCD-2345', verification_uri: state.verification_uri, expires_in: state.lifetime, interval: 1 });
     }
     if (url.endsWith('/device/poll.json')) {
       if (JSON.parse(String(init?.body)).device_code !== device) throw new Error();
@@ -203,6 +208,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
   expect(host.mcp.list()[0].state).toBe('signin');
+  expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
   server.approved = true;
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready' }), 5000);
   server.legacy = true;
@@ -260,3 +266,17 @@ it('refuses unsafe forum addresses, foreign approval links and a key with the wr
   expect(JSON.stringify(host.mcp.list())).not.toContain(key);
   await expect(stat(join(dir.path, 'mcp.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
+
+it('shows an expired forum sign-in until dismissed and stops waiting on removal', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const server = forum();
+  const host = await pilot(dir.path);
+  server.lifetime = 2;
+  const begin = () => host.post('/mcp/discourse', { site, write: false });
+  expect((await begin()).status).toBe(200);
+  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('expired') }), 4000);
+  expect((await host.remove('discourse')).status).toBe(200);
+  expect((await begin()).status).toBe(200);
+  expect((await host.remove('discourse')).status).toBe(200);
+  expect(host.mcp.list()).toEqual([]);
+}, 10_000);
