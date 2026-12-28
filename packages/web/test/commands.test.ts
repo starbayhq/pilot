@@ -6,27 +6,14 @@ function chat(title: string): ConversationSummary {
   return { id: title, title, archived: false, model: 'test', thinkingLevel: null, createdAt: new Date(2026, 2, 9).getTime() };
 }
 
-it('lists available slash commands alphabetically with Eclipse appearance commands last', () => {
+it('lists available slash commands alphabetically', () => {
   const run = vi.fn();
   const commands = slashCommands([
     { label: 'Show session info', command: '/session', run }, { label: 'Focus message box', run },
     { label: 'Choose reasoning effort', command: '/effort', run }, { label: 'Rename', command: '/rename', available: false, run },
-    { label: 'Eclipse accent · red', command: '/eclipse-accent-red', run }, { label: 'Both fonts · System', command: '/eclipse-font-system', run },
     { label: 'Open notes', command: '/notes', run }, { label: 'Archive conversation', command: '/archive', run }
   ], action => action.run());
-  expect(commands.map(item => item.command)).toEqual([
-    '/archive', '/effort', '/notes', '/session', '/eclipse-accent-red', '/eclipse-font-system'
-  ]);
-});
-
-it('keeps Eclipse appearance commands behind every other command in the quick switcher', () => {
-  const run = vi.fn();
-  const search = switcherItems([
-    { label: 'Open settings', command: '/settings', run }, { label: 'Focus message box', run },
-    { label: 'Both fonts · System', command: '/eclipse-font-system', run }, { label: 'Insert a starter', command: '/starter', run }
-  ], [], '', vi.fn());
-  expect(search('').map(item => item.label)).toEqual(['Open settings', 'Focus message box', 'Insert a starter', 'Both fonts · System']);
-  expect(search('/').map(item => item.detail)).toEqual(['/settings', '/starter', '/eclipse-font-system']);
+  expect(commands.map(item => item.command)).toEqual(['/archive', '/effort', '/notes', '/session']);
 });
 
 it('defers hidden chats until text search and keeps their status, local date and selection', () => {

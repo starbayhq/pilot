@@ -111,7 +111,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
   await expect(message).toHaveCSS('font-family', /Instrument Sans/);
   await expect(palettes).toHaveCount(0);
-  await message.fill('/eclipse');
+  await message.fill('/notes');
   await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);
   expect(requests).toEqual([]);
   await message.clear();
@@ -212,26 +212,13 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);
 });
 
-test('Eclipse restores saved fonts and accepts separate or combined font commands', async ({ page, harness, message, isMobile }) => {
+test('Eclipse restores the saved fonts and text size', async ({ page, harness, message, isMobile }) => {
   await page.goto(harness.url);
   await page.evaluate(() => localStorage.setItem('pilot.eclipse.appearance', JSON.stringify({ uiFont: 'fira', chatFont: 'fira', size: 'compact' })));
   await openWorkspace(page, harness);
   const root = page.locator('html');
   await expect(root).toHaveCSS('font-family', /Fira Code/);
   await expect(message).toHaveCSS('font-family', /Fira Code/);
-  async function command(name: string) {
-    await message.fill(name);
-    await page.getByRole('option', { name }).click();
-  }
-  await command('/eclipse-chat-font-instrument-sans');
-  await expect(root).toHaveCSS('font-family', /Fira Code/);
-  await expect(message).toHaveCSS('font-family', /Instrument Sans/);
-  await command('/eclipse-ui-font-system');
-  await expect(root).toHaveCSS('font-family', /^system-ui/);
-  await expect(message).toHaveCSS('font-family', /Instrument Sans/);
-  await command('/eclipse-font-jetbrains');
-  await expect(root).toHaveCSS('font-family', /JetBrains Mono/);
-  await expect(message).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(root).toHaveAttribute('data-eclipse-size', 'compact');
   if (isMobile) {
     await page.setViewportSize({ width: 844, height: 390 });

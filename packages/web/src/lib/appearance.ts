@@ -5,18 +5,17 @@ type Scheme = 'light' | 'dark';
 interface Palette {
   id: string;
   name: string;
-  scheme: Scheme;
   extension?: string;
 }
 
 export function palettesFor(scheme: Scheme): Palette[] {
   const tags = [...document.querySelectorAll<HTMLMetaElement>(`meta[name="pilot-theme"][data-scheme="${scheme}"]`)];
   const options: Palette[] = tags.map(tag => ({
-    id: tag.content, name: tag.dataset.label ?? tag.content, scheme, extension: tag.dataset.extension
+    id: tag.content, name: tag.dataset.label ?? tag.content, extension: tag.dataset.extension
   }));
   options.sort((a, b) => a.name.localeCompare(b.name));
   // Keep the base colors selectable when extensions add only optional palettes.
-  if (!tags.some(tag => tag.dataset.preferred)) options.unshift({ id: '', name: 'Default', scheme });
+  if (!tags.some(tag => tag.dataset.preferred)) options.unshift({ id: '', name: 'Default' });
   return options;
 }
 

@@ -7,13 +7,10 @@ export type Action = { label: string; command?: string; available?: boolean; run
 const machines = { local: 'Local', ssh: 'SSH', docker: 'Docker', none: '' };
 export const slashPrefix = /^\/[^\s/]*$/u;
 
-// Eclipse has a command for every palette, font and size. List those after everything else.
-const inEclipse = (command = '') => Number(command.startsWith('/eclipse-'));
-
 export function slashCommands(actions: Action[], execute: (action: Action) => void) {
   return actions.flatMap(action => action.command && action.available !== false
     ? [{ command: action.command, label: action.label, run: () => execute(action) }] : [])
-    .sort((a, b) => inEclipse(a.command) - inEclipse(b.command) || a.command.localeCompare(b.command));
+    .sort((a, b) => a.command.localeCompare(b.command));
 }
 
 // Exact names and prefixes lead. Initials and other subsequences still find longer titles.
@@ -50,7 +47,6 @@ export function switcherItems(actions: Action[], rows: ConversationSummary[], se
     commands.push({ id: 'action:' + (action.command ?? action.label), group: 'Actions',
       label: action.label, detail: action.command, run: action.run });
   }
-  commands.sort((a, b) => inEclipse(a.detail) - inEclipse(b.detail));
 
   // Adjacent chats often share a local day. Its length can change with daylight saving.
   let start = Infinity, end = -Infinity, date = '';

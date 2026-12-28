@@ -12,9 +12,7 @@ Eclipse opens in [Starship Dawn](https://www.arpitjalan.com/posts/starship-dawn-
 
 **UI font** applies to navigation, titles and controls. **Chat font** applies to the composer, sent messages, replies and note previews. Both default to **Instrument Sans**, with 16px chat text at the standard browser size. Code, tool names and the note editor use **JetBrains Mono**.
 
-For example, try `/eclipse-chat-font-literata` for serif messages and `/eclipse-ui-font-dm-sans` for the interface. Use `/eclipse-font-instrument-sans` to return both to the default.
-
-Use **Ctrl+K** or **⌘K** and type a palette name to switch quickly.
+To open **Appearance** from the keyboard, press **Ctrl+K** or **⌘K**, type “appearance” and choose **Open appearance**.
 
 <details>
 <summary>View the Appearance picker</summary>
