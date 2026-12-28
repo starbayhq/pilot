@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -8,6 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 export const remoteTool = 'lookup-page';
 export const modelTool = 'mcp__docs__lookup_page_0a944487';
 export const instructions = 'Link to a page as https://docs.example.com/ and its topic.';
+
+// The program sits outside the checkout and Pilot's data, which are closed to it.
+export async function folders(root: string) {
+  const [data, cache, work] = ['data', 'cache', 'work'].map(name => join(root, name));
+  for (const dir of [data, cache, work]) await mkdir(dir);
+  await copyFile(new URL('./mcp-program.mjs', import.meta.url), join(work, 'program.mjs'));
+  return { data, cache, work };
+}
 
 export async function writeMcpConfig(root: string, mcpServers: Record<string, unknown>, enabled = ['mcp.docs']) {
   const agents = join(root, 'agents');

@@ -1,11 +1,12 @@
 import { constants, hash, publicEncrypt } from 'node:crypto';
 import { cp, mkdtempDisposable, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../packages/server/src/app.ts';
 import { discourseProgram } from '../packages/server/src/mcp-discourse.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
+import { folders } from './mcp-fixture.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -268,16 +269,20 @@ function forum() {
 
 it('connects two forums by code and pasted answer, limits scopes, and revokes only the removed profile', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
-  // Only this stand-in can be found. Its Node process receives the same fetch guard as the installed program.
-  vi.stubEnv('PATH', dir.path);
-  await writeFile(join(dir.path, 'npx'), `#!${process.execPath}
-    process.chdir(${JSON.stringify(dir.path)});
+  // Keep setpriv on PATH. The confined program gets its own profile and the same fetch guard as the installed program.
+  const { data, work, cache } = await folders(dir.path);
+  vi.stubEnv('CACHE_DIRECTORY', cache);
+  vi.stubEnv('PATH', work + delimiter + process.env.PATH);
+  await writeFile(join(work, 'npx'), `#!${process.execPath}
+    import { readFileSync } from 'node:fs';
+    const profile = process.argv[process.argv.indexOf('--profile') + 1];
+    if (JSON.parse(readFileSync(profile, 'utf8')).auth_pairs[0].site !== ${JSON.stringify(site)}) process.exit(1);
     try { await fetch('data:text/plain,unexpected'); process.exit(2); }
     catch (error) { if (error.message !== 'Unexpected forum address') throw error; }
-    await import(${JSON.stringify(new URL('./mcp-program.mjs', import.meta.url).href)});
+    await import('./program.mjs');
   `, { mode: 0o700 });
   const server = forum();
-  const host = await pilot(dir.path);
+  const host = await pilot(data);
   const begin = (write: boolean, address = site) => host.post('/mcp/discourse', { site: address, write }).then(r => r.json());
   server.busy = 1;
   const start = await begin(false, 'forum.example/community/t/a-topic/12?u=sam');
@@ -297,7 +302,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect((await finish()).status).toBe(200);
   expect((await finish()).status).toBe(400);
   await vi.waitFor(() => expect(host.mcp.list()[1].state).toBe('ready'), 5000);
-  const config = await readFile(join(dir.path, 'mcp.json'), 'utf8');
+  const config = await readFile(join(data, 'mcp.json'), 'utf8');
   expect(config + JSON.stringify(host.mcp.list())).not.toContain(key);
   const entries = JSON.parse(config).mcpServers;
   const args = entries.discourse.args;
@@ -311,7 +316,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   await host.mcp.close();
   // A backup is restored to another folder. The keys there keep their guard and are revoked on removal.
   await using backup = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
-  await cp(dir.path, backup.path, { recursive: true });
+  await cp(data, backup.path, { recursive: true });
   await rm(args[5]);
   const restored = await pilot(backup.path);
   await vi.waitFor(() => expect(restored.mcp.list().map(m => m.state)).toEqual(['ready', 'ready']), 5000);

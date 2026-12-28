@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { createServer as createSocket, type AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
@@ -17,7 +17,7 @@ import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
-import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
+import { folders, instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
 async function open(servers: McpServer[], installed?: HostExtension[]) {
@@ -630,13 +630,6 @@ it('shares the stateless timeout across connection setup and tool execution', as
   }
 }, 10_000);
 
-// The program sits outside the checkout and Pilot's data, which are closed to it.
-async function folders(root: string) {
-  const [data, cache, work] = ['data', 'cache', 'work'].map(name => join(root, name));
-  for (const dir of [data, cache, work]) await mkdir(dir);
-  await copyFile(new URL('./mcp-program.mjs', import.meta.url), join(work, 'program.mjs'));
-  return { data, cache, work };
-}
 const program = (cwd: string, mode = 'normal') => ({
   command: process.execPath, cwd, args: [join(cwd, 'program.mjs'), mode, '--key', 'fixture-argument', '--api-key=fixture-long-inline-credential', '--header', 'X-Auth: fixture-header'],
   env: { KEY: 'fixture-key' }
