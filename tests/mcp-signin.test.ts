@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApp } from '../packages/server/src/app.ts';
+import { discourseProgram } from '../packages/server/src/mcp-discourse.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -268,6 +269,32 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
   expect(restored.mcp.list()).toEqual([]);
 }, 15_000);
+
+it('lets the forum program read an upload from an object store without the key, and nothing else from other hosts', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const file = 'mcp-discourse-' + crypto.randomUUID() + '.json';
+  await writeFile(join(dir.path, file), JSON.stringify({ auth_pairs: [{ site, user_api_key: key }] }), { mode: 0o600 });
+  const program = await discourseProgram(dir.path, { name: 'discourse', command: 'npx', args: ['-y', 'package', '--site', site, '--profile', file] });
+  const store = 'https://store.example/image.png?signature=1';
+  let location = store;
+  using send = vi.spyOn(globalThis, 'fetch').mockImplementation(async input =>
+    String(input).startsWith(site) ? new Response(null, { status: 302, headers: { location } }) : new Response('image'));
+  const original = globalThis.fetch;
+  try {
+    await import(program!.env.NODE_OPTIONS.replace('--import=', ''));
+    const get = (url: string, redirect?: RequestRedirect) => fetch(url, { headers: { 'User-Api-Key': key }, redirect });
+    await expect(get(store, 'manual')).rejects.toThrow('Unexpected forum address');
+    await get(site + '/uploads/short-url/a.png', 'manual');
+    expect(await (await get(store, 'manual')).text()).toBe('image');
+    expect(send.mock.lastCall![1]).toEqual({ signal: undefined, redirect: 'manual' });
+    await expect(get(store, 'manual')).rejects.toThrow('Unexpected forum address');
+    location = 'http://127.0.0.1:8091/';
+    await get(site + '/uploads/short-url/b.png', 'manual');
+    await expect(get(location, 'manual')).rejects.toThrow('Unexpected forum address');
+    await get(site + '/posts.json');
+    expect(send.mock.lastCall![1]).toMatchObject({ headers: { 'User-Api-Key': key }, redirect: 'error' });
+  } finally { globalThis.fetch = original; }
+});
 
 it('refuses unsafe forum addresses, foreign approval links and a key with the wrong nonce', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));

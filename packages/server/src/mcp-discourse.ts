@@ -51,10 +51,17 @@ export async function discourseProgram(data: string, server: McpServer) {
   server.credentials = [user_api_key];
   // @discourse/mcp 0.4.1 uses fetch for its API and uploads. A redirect must never carry
   // User-Api-Key to another origin, even when an upload redirects or a tool takes an absolute URL.
-  const guard = `const send = globalThis.fetch;
-    globalThis.fetch = (url, init) => {
-      if (new URL(url).origin !== ${JSON.stringify(signInUrl(site).origin)}) throw new Error("Unexpected forum address");
-      return send(url, { ...init, redirect: "error" });
+  // Many forums keep uploads in an object store. Follow their own redirect there once, by HTTPS and without any header.
+  const guard = `const send = globalThis.fetch, uploads = new Set();
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input), manual = init?.redirect === "manual";
+      const own = url.origin === ${JSON.stringify(signInUrl(site).origin)};
+      if (!own && !uploads.delete(url.href)) throw new Error("Unexpected forum address");
+      const res = await send(url, own ? { ...init, redirect: manual ? "manual" : "error" } : { signal: init?.signal, redirect: "manual" });
+      const location = manual && res.headers.get("location");
+      const next = location && URL.parse(location, url);
+      if (next && next.protocol === "https:") uploads.add(next.href);
+      return res;
     };`;
   return { args: server.args!.with(5, path), env: { NODE_OPTIONS: '--import=data:text/javascript;base64,' + Buffer.from(guard).toString('base64') } };
 }
