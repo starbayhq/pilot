@@ -232,7 +232,23 @@ Pilot retries transient failures for about a minute within the response deadline
 
 In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart.
 
-For example, to read a public Discourse forum, replace the site in `npx -y @discourse/mcp@0.4.1 --site https://forum.example`. The first install can take a minute. To upgrade, change the package version in the command. Keep keys out of command arguments, which other users on the host may see. Use the server’s `--profile` option with a private profile file for a forum key.
+### Connect a Discourse forum
+
+1. Open **Settings → MCP servers → Discourse forum** and enter the forum address.
+2. Leave **Let Pilot write posts** off for read-only access. Turn it on if you want Pilot to post for you. Pilot asks before each change by default.
+3. Choose **Connect**, then open the forum link. Sign in there, enter the short code if asked and approve Pilot.
+4. Return to Pilot. On older forums, paste the encrypted answer the forum shows you. In passkey mode, confirm each step that asks for your passkey.
+5. Wait for `discourse` to say **Ready**. The first install can take a minute. Add another forum the same way and it gets its own name, such as `discourse-2`.
+
+Pilot runs `npx -y @discourse/mcp@0.4.1` with the forum address and a private profile. To change the version, stop Pilot, change `@0.4.1` in that entry’s `args` in the data directory’s `mcp.json` and restart. Keep keys out of command arguments, which other users on the host can see. **Remove** deletes the profile and asks the forum to revoke the key. If the forum doesn’t confirm, revoke it in your forum preferences.
+
+### Sign in to a web server
+
+When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again.
+
+Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, check its address with the service and enter it yourself. Pilot won’t trust a new host just because a server names it. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
+
+### Configure servers in a file
 
 Settings saves entries in `mcp.json` in the private data directory. To manage servers yourself, use a separate JSON file beside `config.toml`. Set `config = "mcp.json"` under `[mcp]`, add `"mcp.forum"` and `"mcp.docs"` to `extensions.add` (or the strict `extensions.enabled` list), and restart Pilot. Only selected entries in this file are used. They appear read-only in Settings.
 
@@ -251,7 +267,7 @@ Settings saves entries in `mcp.json` in the private data directory. To manage se
 }
 ```
 
-Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Set `cwd` for a working directory. Web servers use Streamable HTTP with static headers. Pilot manages protocol headers and does not run header commands or handle OAuth. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
+Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Set `cwd` for a working directory. Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
 Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. Trust the server’s annotations only if you trust the server. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
 
@@ -485,7 +501,11 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
-| DELETE | `/mcp/servers/:name` | Remove a server added in Settings. |
+| POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
+| GET | `/mcp/callback` | Finish OAuth with the one-time state and the initiating browser’s callback cookie, then return to Settings. |
+| POST | `/mcp/discourse` | Start with `{site,write}`. Returns `{name,url,code}` or `{name,url,paste:true}`. Poll `/mcp/servers` for the result. |
+| POST | `/mcp/discourse/:name` | Send an older forum’s encrypted answer as `{payload}`. |
+| DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials, or cancel a pending forum sign-in. A 502 on revocation means the profile was removed locally but the forum didn’t confirm. |
 | GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
 | POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
