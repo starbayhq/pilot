@@ -5,9 +5,14 @@ import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { logbookNotes } from '../src/logbook.ts';
-import { loadMcpExtensions, type MissingServer } from '../src/mcp.ts';
+import { loadMcpExtensions } from '../src/mcp.ts';
+import { mcpConnections } from '../src/mcp-connections.ts';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
+let pool: ReturnType<typeof mcpConnections>;
 let server: Server, url: string, written: Call[];
 let failedLookup: string | undefined;
 let answer: { isError?: boolean; text: string } | undefined; // to a write. Without one, the connection breaks after it
@@ -31,6 +36,7 @@ function look({ name, arguments: { query, paths, line } }: Call) {
 }
 
 beforeEach(async () => {
+  pool = mcpConnections(tmpdir(), () => {}, () => {});
   written = [];
   failedLookup = undefined;
   answer = { text: 'Saved Logs/2026-12-23-160100.md, version 35af894786.\nhttps://notes.example/note/Logs/2026-12-23-160100.md' };
@@ -55,7 +61,8 @@ beforeEach(async () => {
   await once(server, 'listening');
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-afterEach(() => {
+afterEach(async () => {
+  await pool.close();
   server.close();
   server.closeAllConnections();
   vi.restoreAllMocks();
@@ -64,7 +71,7 @@ afterEach(() => {
 const source = { url: 'https://pilot.example/chats/1#message-2', title: ' Launch\n[v2] ' };
 
 function connect() {
-  const fetch = logbookNotes({ name: 'logbook', url: url + '/mcp' });
+  const fetch = logbookNotes({ name: 'logbook', url: url + '/mcp' }, pool.call);
   return async (data: unknown, method = 'POST') => {
     const response = await fetch(new Request('https://pilot.example/', {
       method, ...(method === 'POST' && { body: JSON.stringify(data) })
@@ -144,23 +151,34 @@ it('says why nothing was saved and lets the same passage try again', async () =>
 });
 
 it('asks for the tag only if the agent can write to Logbook', async () => {
-  const [writes, other] = await loadMcpExtensions([{ name: 'logbook', url }, { name: 'docs', url }]);
-  const [reads] = await loadMcpExtensions([{ name: 'logbook', url: url + '/read' }]);
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
+  const mcp = await loadMcpExtensions(dir.path, [{ name: 'logbook', url }, { name: 'docs', url }]);
+  await mcp.start();
+  const [writes, other] = mcp.extensions();
+  await mcp.close();
+  const read = await loadMcpExtensions(dir.path, [{ name: 'logbook', url: url + '/read' }]);
+  await read.start();
+  const [reads] = read.extensions();
+  await read.close();
   expect(writes!.sections?.map(s => s.key)).toEqual(['logbook_tag']);
   expect(other!.sections).toEqual([]);
   expect(reads!.sections).toEqual([]);
 });
 
 it('adds the tag after tool discovery when Logbook recovers with a large catalog', async () => {
-  const missing: MissingServer[] = [];
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
   vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 502 }));
-  await loadMcpExtensions([{ name: 'logbook', url: url + '/large' }], [], missing);
-  const found = await missing[0]!.find(AbortSignal.timeout(5000));
+  const mcp = await loadMcpExtensions(dir.path, [{ name: 'logbook', url: url + '/large' }]);
+  await mcp.start();
+  expect(mcp.issues()).toEqual([{ name: 'logbook', reason: 'down' }]);
+  await mcp.start();
+  const found = mcp.extensions();
+  await mcp.close();
   expect(found?.find(ext => ext.name === 'mcp.logbook')?.sections?.map(s => s.key)).toEqual(['mcp_discovery_logbook', 'logbook_tag']);
 });
 
 it('leads to Logbook and to a new entry there', async () => {
-  const fetch = logbookNotes({ name: 'logbook', url: 'https://notes.example/mcp' });
+  const fetch = logbookNotes({ name: 'logbook', url: 'https://notes.example/mcp' }, pool.call);
   for (const [path, page] of [['/open', 'https://notes.example/'], ['/new', 'https://notes.example/log/new']]) {
     const response = await fetch(new Request('https://pilot.example/'), path!);
     expect([response.status, response.headers.get('location')]).toEqual([302, page]);

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { compile, obj, str } from '@earendil-works/pi-schema';
 import type { ExtensionFetch } from './extensions.ts';
-import { callMcpTool } from './mcp.ts';
+import type { mcpConnections } from './mcp-connections.ts';
 import type { McpServer } from './mcp-config.ts';
 
 const passage = compile(obj({
@@ -23,12 +23,12 @@ function closeCode(body: string) {
 }
 
 /** Opens Logbook, and saves passages from chats as new entries there, each with a link back to its chat. */
-export function logbookNotes(server: McpServer): ExtensionFetch {
+export function logbookNotes(server: McpServer & { url: string }, callMcpTool: ReturnType<typeof mcpConnections>['call']): ExtensionFetch {
   // Requests for the same passage at the same time make one entry.
   const saves = new Map<string, Promise<string>>();
 
   async function call(tool: string, args: Record<string, unknown>) {
-    const { isError, content } = await callMcpTool(server, tool, args);
+    const { isError, content } = await callMcpTool(server, 'logbook', tool, args);
     const answer = content.find(part => part.type === 'text')?.text ?? '';
     // A single shorter passage from the same message cannot be a match.
     if (isError && tool === 'read' && /^This note ends at line \d+\.$/.test(answer)) return '';
@@ -80,7 +80,7 @@ export function logbookNotes(server: McpServer): ExtensionFetch {
       return reply({ url: await saves.getOrInsertComputed(key, () => save(data.body, chat, data.source.title)) }, 201);
     } catch (error) {
       if (error instanceof SaveError) return reply({ error: error.message }, 502);
-      console.warn(error instanceof Error ? error.message : 'Could not reach Logbook.');
+      console.warn('Logbook did not confirm the save.');
       return reply({ error: 'Logbook did not confirm the save. Check that it is running and that Pilot’s key may write, then try again.' }, 502);
     } finally {
       saves.delete(key);

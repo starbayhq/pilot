@@ -178,15 +178,19 @@ const mockResponse: FauxResponseFactory = (ctx) => {
   return fauxAssistantMessage(finalReply);
 };
 
+let closeMcp: (() => Promise<void>) | undefined;
 async function openRuntime() {
   if (scenario === 'mcp') {
     const { loadConfig } = await import('../packages/server/src/config.ts');
     const { loadMcpExtensions } = await import('../packages/server/src/mcp.ts');
     if (phase === 'start') await writeMcpConfig(dataDir, { docs: { url: process.env.PILOT_TEST_SINK! } });
     const config = await loadConfig(join(dataDir, 'pilot.toml'));
+    const mcp = await loadMcpExtensions(dataDir, config.mcpServers, [], config.mcpFile);
+    closeMcp = mcp.close;
+    await mcp.start();
     return createRuntime({ ...config, maxConcurrentRuns: 1, mockResponse }, async () => ({
       agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
-      extensions: await loadMcpExtensions(config.mcpServers)
+      extensions: mcp.extensions()
     }));
   }
   return createRuntime({
@@ -314,4 +318,5 @@ try {
   }
 } finally {
   await runtime.close();
+  await closeMcp?.();
 }

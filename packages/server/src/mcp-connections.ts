@@ -1,0 +1,271 @@
+import { access, constants, mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  isJsonRpcNotification, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
+  McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, STATELESS_PROTOCOL_VERSION,
+  StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions, type Tool
+} from '@earendil-works/pi-mcp';
+import type { McpIssue } from '@starbayhq/pilot-core/contracts';
+import { redact, type McpServer } from './mcp-config.ts';
+
+// Base64 and JSON around the 5 MiB of pictures and PDFs that Logbook puts in one answer.
+const maxMessageBytes = 8 * 1024 * 1024;
+const idleMs = 10 * 60_000;
+const connectionLimit = 8;
+export type Catalog = { tools: Tool[]; instructions?: string };
+export class CatalogError extends Error {}
+class McpHttpTransport extends StreamableHttpTransport {
+  private cancellation?: Promise<void>;
+
+  override send(message: JsonRpcMessage, options?: McpTransportSendOptions): Promise<void> {
+    const sent = super.send(message, options);
+    if (isJsonRpcNotification(message) && message.method === 'notifications/cancelled') {
+      this.cancellation = sent.catch(() => {});
+    }
+    return sent;
+  }
+
+  async finishCancellation() {
+    if (this.cancellation) await Promise.race([this.cancellation, delay(250, undefined, { ref: false })]);
+  }
+}
+
+function failure(error: unknown): string {
+  if (error instanceof McpInitializeRejectedError) return failure(error.rejection);
+  if (error instanceof McpTimeoutError) return 'request timed out';
+  if (error instanceof McpSessionExpiredError) return 'the session expired (HTTP 404). The next request starts a new session';
+  if (error instanceof McpHttpError) {
+    const status = `(HTTP ${error.status})`;
+    if (error.status === 401 || error.status === 403) return `access denied ${status}. Check the credentials and permissions for this server`;
+    if (error.status === 408) return 'request timed out';
+    if (error.status === 429) return 'too many requests. Try again later';
+    if (error.status >= 500) return `server unavailable ${status}. Check that it is running`;
+    return `request refused ${status}. Check the server address and settings`;
+  }
+  // Pi has no error class for this, and reports it as a protocol error if the server streams its answer.
+  if (error instanceof Error && /^MCP .+ exceeds \d+ bytes$/.test(error.message)) return 'the answer is larger than 8 MiB. Ask for less at once';
+  if (error instanceof McpError && error.code === -32021) return 'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation';
+  if (error instanceof McpError) return error.code === JSON_RPC_ERROR_CODES.invalidParams
+    ? 'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings'
+    : 'the server reported an error. Check its logs for details';
+  if (error instanceof CatalogError) return error.message;
+  return 'could not get a reply from the server. Check that it is running';
+}
+
+/** Whether the server could not answer, such as during its own restart. A refusal or a bad catalog stays until someone changes it. */
+function serverDown(error: unknown): boolean {
+  if (error instanceof McpInitializeRejectedError) return serverDown(error.rejection);
+  if (error instanceof Error && error.message.startsWith("MCP server supports none of this client's protocol versions:")) return false;
+  if (['ENOENT', 'EACCES'].includes((error as NodeJS.ErrnoException)?.code ?? '')) return false;
+  if (error instanceof McpSessionExpiredError) return true;
+  if (error instanceof McpHttpError) return error.status >= 500 || error.status === 408 || error.status === 429;
+  return !(error instanceof McpError) && !(error instanceof CatalogError);
+}
+
+/** Whether the server turned a call down before it did anything. */
+function refused(error: unknown) {
+  if (error instanceof McpHttpError) return [400, 401, 403, 405, 429].includes(error.status);
+  return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
+}
+
+async function programEnvironment(dataDir: string) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LANG|LC_.*|TZ|TMPDIR|SHELL)$/.test(key))) as Record<string, string>;
+  env.HOME ||= homedir();
+  try { await access(env.HOME, constants.W_OK); }
+  catch {
+    env.HOME = join(process.env.CACHE_DIRECTORY || dataDir, 'mcp-home');
+    await mkdir(env.HOME, { recursive: true, mode: 0o700 });
+  }
+  return env;
+}
+
+type Connection = {
+  server: McpServer; chat?: string; client?: McpClient; transport?: StdioTransport | McpHttpTransport;
+  tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; badOutput?: Error;
+  tools?: Tool[]; closing?: Promise<void>;
+};
+type Call = { name: string; args: Record<string, unknown>; readOnly?: boolean };
+
+function explain(error: unknown, connection: Connection, timedOut: boolean) {
+  const { server, transport, badOutput } = connection;
+  if (timedOut || error instanceof McpTimeoutError) {
+    return 'command' in server && !connection.tools
+      ? 'starting the program timed out. The first npx or uvx install can take a while. Check network access or increase timeout'
+      : 'request timed out';
+  }
+  if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
+    : 'the program printed something other than MCP messages on stdout. Send logs to stderr';
+  if (!connection.tools && server.protocol === STATELESS_PROTOCOL_VERSION && (error instanceof McpError
+    ? error.code === JSON_RPC_ERROR_CODES.methodNotFound || error.code === -32022
+    : error instanceof Error && error.message.startsWith("MCP server supports none of this client's protocol versions:"))) {
+    return `the server does not support ${server.protocol}. Set protocol to "auto"`;
+  }
+  if (transport instanceof StdioTransport) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') return 'program or working directory not found. Check the command, PATH and cwd';
+    if (code === 'EACCES') return 'permission denied. Check that Pilot can run this program';
+    if (error instanceof McpConnectionClosedError || code === 'EPIPE') {
+      const tail = redact(server, transport.stderr.trim()).split(/\r?\n/).slice(-4).join('\n').slice(-600);
+      return 'the program exited before replying' + (tail ? ':\n' + tail : '. Check its command and arguments');
+    }
+  }
+  return failure(error);
+}
+
+/** One queue per chat and server. An unclaimed connection belongs to discovery until the first chat takes it. */
+export function mcpConnections(dataDir: string, listed: (server: McpServer, catalog: Catalog) => void,
+  failed: (server: McpServer, issue: McpIssue, message: string) => void) {
+  const connections = new Set<Connection>();
+  const removed = new WeakSet<McpServer>();
+  let environment: Promise<Record<string, string>> | undefined;
+  let closed = false;
+
+  async function disconnect(c: Connection) {
+    if (c.transport instanceof McpHttpTransport) await c.transport.finishCancellation();
+    await (c.closing ?? c.client?.close())?.catch(() => {});
+    c.closing = undefined;
+    c.client = c.transport = c.tools = c.badOutput = undefined;
+  }
+  function retire(c: Connection) {
+    if (!c.stop.signal.aborted) {
+      clearTimeout(c.idle);
+      c.stop.abort();
+      c.tail = c.tail.then(() => disconnect(c)).finally(() => connections.delete(c));
+    }
+    return c.tail;
+  }
+
+  async function open(c: Connection, signal: AbortSignal, timeout: number) {
+    const { server } = c;
+    const client = c.client = new McpClient({ name: 'starbay-pilot', version: '1', protocol: server.protocol, requestTimeoutMs: timeout });
+    if ('command' in server) {
+      const env = await (environment ??= programEnvironment(dataDir));
+      c.transport = new StdioTransport({ command: server.command, args: server.args, cwd: server.cwd, inheritEnv: false,
+        env: { ...env, ...server.env }, maxMessageBytes, maxStderrBytes: 4096 });
+      c.transport.onError(error => {
+        if (c.client !== client || (error as NodeJS.ErrnoException).code === 'EPIPE') return;
+        c.badOutput = error;
+        c.closing ??= client.close();
+      });
+    } else {
+      c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, maxMessageBytes, reconnect: { maxRetries: 0 },
+        fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged
+          ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
+    }
+    client.onNotification('notifications/tools/list_changed', () => {
+      if (c.changed || c.stop.signal.aborted || client !== c.client) return;
+      c.changed = true;
+      void enqueue(c).catch(() => {});
+    });
+    // Pi's connect has no signal. Closing also stops a hung notifications/initialized POST.
+    signal.throwIfAborted();
+    const cancel = () => { c.closing ??= client.close(); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try { await client.connect(c.transport); }
+    finally { signal.removeEventListener('abort', cancel); }
+    if (client.protocolVersion === STATELESS_PROTOCOL_VERSION && client.serverCapabilities?.tools?.listChanged) {
+      void client.listen({ toolsListChanged: true }).then(stream => stream.closed).catch(() => {});
+    }
+  }
+
+  async function request(c: Connection, call?: Call, abort?: AbortSignal) {
+    const { server } = c;
+    if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+    const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
+    const deadline = AbortSignal.timeout(timeout);
+    const signal = AbortSignal.any([c.stop.signal, deadline, ...abort ? [abort] : []]);
+    let sent = false;
+    for (let retry = false; ; retry = true) {
+      try {
+        signal.throwIfAborted();
+        if (c.client?.connectionState === 'closed') await disconnect(c);
+        if (!c.client) await open(c, signal, timeout);
+        const client = c.client!;
+        signal.throwIfAborted();
+        if (!call || !c.tools || c.changed) {
+          c.changed = false;
+          const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
+          if (tools.length > 1024 || Buffer.byteLength(JSON.stringify(tools)) > maxMessageBytes) throw new CatalogError('tool catalog exceeds 1,024 tools or 8 MiB');
+          signal.throwIfAborted();
+          listed(server, { tools, instructions: client.instructions?.slice(0, 4000) });
+          c.tools = tools;
+        }
+        if (!call) return;
+        const tool = c.tools.find(t => t.name === call.name);
+        if (call.readOnly !== undefined && (!tool || call.readOnly && tool.annotations?.readOnlyHint !== true)) {
+          throw new CatalogError('the tool or its permissions changed. Check the current tools before trying again');
+        }
+        signal.throwIfAborted();
+        sent = true;
+        return await client.callTool(call.name, call.args, { signal });
+      } catch (error) {
+        if (error instanceof McpSessionExpiredError && !retry && (!sent || call?.readOnly)) {
+          await disconnect(c);
+          sent = false;
+          continue;
+        }
+        const reason = explain(error, c, deadline.aborted);
+        const uncertain = sent && !call?.readOnly && !refused(error);
+        const message = `MCP mcp.${server.name}: ${reason}.`;
+        if (!sent || !(error instanceof McpError)) {
+          const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
+          if (!signal.aborted || deadline.aborted) failed(server, serverDown(error) && !c.badOutput ? 'down'
+            : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message);
+          await disconnect(c);
+        }
+        if (uncertain) throw new Error(message + ' The action may already have happened. Check before you try again.');
+        if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+        throw new Error(message);
+      }
+    }
+  }
+
+  function enqueue(c: Connection, call?: Call, abort?: AbortSignal) {
+    clearTimeout(c.idle);
+    c.idle = undefined;
+    const result = c.tail.then(() => request(c, call, abort));
+    const done = c.tail = result.then(() => {}, () => {}).then(() => {
+      if (c.tail !== done) return;
+      if (!c.client) { connections.delete(c); return; }
+      connections.delete(c);
+      connections.add(c); // oldest idle first
+      c.idle = setTimeout(() => void retire(c), idleMs).unref();
+    });
+    return result;
+  }
+
+  async function run(server: McpServer, chat?: string, call?: Call, abort?: AbortSignal): Promise<CallToolResult | undefined> {
+    for (;;) {
+      if (closed || abort?.aborted) throw new McpAbortError();
+      if (removed.has(server)) throw new Error('This MCP server was changed or removed.');
+      const current = [...connections].filter(c => c.server === server && !c.stop.signal.aborted);
+      const existing = current.find(c => c.chat === chat) ?? current.find(c => !c.chat);
+      if (existing) {
+        existing.chat = chat;
+        return enqueue(existing, call, abort);
+      }
+      if (connections.size < connectionLimit) {
+        const c = { server, chat, tail: Promise.resolve(), stop: new AbortController() };
+        connections.add(c);
+        return enqueue(c, call, abort);
+      }
+      const idle = [...connections].find(c => c.idle);
+      if (idle) await retire(idle);
+      else await Promise.race(Array.from(connections, c => c.tail));
+    }
+  }
+
+  return {
+    refresh: (server: McpServer) => run(server),
+    call: (server: McpServer, chat: string, name: string, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) =>
+      run(server, chat, { name, args, readOnly }, abort) as Promise<CallToolResult>,
+    archive: (chat: string) => { for (const c of connections) if (c.chat === chat) void retire(c); },
+    remove: (server: McpServer) => { removed.add(server); for (const c of connections) if (c.server === server) void retire(c); },
+    async close() {
+      closed = true;
+      await Promise.all(Array.from(connections, retire));
+    }
+  };
+}

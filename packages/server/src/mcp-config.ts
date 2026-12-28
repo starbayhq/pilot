@@ -57,7 +57,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   if (validated.kind === 'invalid') throw invalid(validated.error);
   const { timeout, protocol } = validated.config;
   if (timeout !== undefined && timeout > 2_147_483.647) throw invalid('timeout exceeds the supported range in seconds.');
-  const options = { name, timeout, protocol, exposure: entry.exposure, approval: entry.approval, offline: entry.offline ? true as const : undefined };
+  const options = { name, timeout, protocol, exposure: entry.exposure, approval: entry.approval, offline: entry.offline ? true : undefined } as const;
   const values: [string, string][] = [];
   const resolved = new Headers();
   for (const [key, value] of Object.entries((validated.kind === 'http' ? validated.config.headers : validated.config.env) ?? {})) {

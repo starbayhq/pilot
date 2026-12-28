@@ -1,4 +1,5 @@
-import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, readFile, stat, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -7,12 +8,29 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
-import { loadMcpExtensions, type MissingServer } from '../packages/server/src/mcp.ts';
-import { awaitMcpServers } from '../packages/server/src/mcp-retry.ts';
+import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
+import { parseMcpServer, type McpServer } from '../packages/server/src/mcp-config.ts';
+import type { HostExtension } from '@starbayhq/pilot-core';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
 import { instructions, modelTool, remoteTool, serveMcp, writeMcpConfig } from './mcp-fixture.ts';
 
-afterEach(() => {
+const cleanup: (() => Promise<void>)[] = [];
+async function open(servers: McpServer[], installed?: HostExtension[]) {
+  const dir = await mkdtempDisposable(join(tmpdir(), 'pilot-tools-'));
+  cleanup.push(dir.remove);
+  const mcp = await loadMcpExtensions(dir.path, servers, installed);
+  cleanup.push(mcp.close);
+  return mcp;
+}
+
+async function discover(servers: McpServer[], installed?: HostExtension[]) {
+  const mcp = await open(servers, installed);
+  await mcp.start();
+  return mcp.extensions();
+}
+
+afterEach(async () => {
+  while (cleanup.length) await cleanup.pop()!();
   vi.unstubAllEnvs();
 });
 
@@ -89,7 +107,7 @@ it.each([
       }
     }, async () => ({
       agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
-      extensions: await loadMcpExtensions(config.mcpServers)
+      extensions: await discover(config.mcpServers)
     }));
     try {
       async function run(prompt: string) {
@@ -121,10 +139,9 @@ it.each([
       const connect = stateless === 'fallback' ? ['initialize', 'server/discover']
         : stateless ? ['server/discover'] : ['initialize', 'notifications/initialized'];
       const list = ['tools/list', 'tools/list'];
-      const call = [...connect, ...(stateless ? list : []), 'tools/call'];
       expect(server.requests.filter(request => request.path === '/mcp?v=1').map(request => request.method))
-        .toEqual([...connect, ...list, ...call, ...call]);
-      expect(server.deletedSessions).toEqual(stateless ? [] : ['fixture-1', 'fixture-2', 'fixture-3']);
+        .toEqual([...connect, ...list, 'tools/call', 'tools/call']);
+      expect(server.deletedSessions).toEqual([]);
     } finally {
       await runtime.close();
     }
@@ -144,7 +161,7 @@ it.each([
   const server = await serveMcp({ annotations });
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', approval } }));
-    const runtime = await createRuntime({ ...config, extensions: await loadMcpExtensions(config.mcpServers),
+    const runtime = await createRuntime({ ...config, extensions: await discover(config.mcpServers),
       mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Finished.')
         : fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'guide\u200b' }), { stopReason: 'toolUse' }) });
     try {
@@ -190,9 +207,9 @@ it('discovers a large catalog once per chat, honors explicit direct exposure and
     const config = await loadConfig(await writeMcpConfig(root.path, {
       docs: { url }, wiki: { url, offline: true }, pinned: { url, exposure: 'direct' }
     }, ['mcp.docs', 'mcp.wiki', 'mcp.pinned']));
-    const extensions = await loadMcpExtensions(config.mcpServers);
+    const extensions = await discover(config.mcpServers);
     const customSearch = { name: 'custom', tools: [{ ...extensions[0].tools![0], name: 'tool_search' }] };
-    const [direct, helper] = await loadMcpExtensions([config.mcpServers[0]], [customSearch]);
+    const [direct, helper] = await discover([config.mcpServers[0]], [customSearch]);
     expect(direct.tools?.[0].deferred).toBeUndefined();
     expect(helper).toBeUndefined();
     const pinned = extensions.find(ext => ext.name === 'mcp.pinned')!.tools![0].name;
@@ -255,10 +272,9 @@ it.each([
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const missing: MissingServer[] = [];
-    const extensions = await loadMcpExtensions(config.mcpServers, [], missing);
-    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }, { online: true, name: 'tool-search' }]);
-    expect(missing).toMatchObject([{ name: 'docs', reason: 'down' }]);
+    const mcp = await open(config.mcpServers);
+    const extensions = mcp.extensions();
+    expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }]);
     const requests: string[][] = [];
     let prompt = '';
     const runtime = await createRuntime({ ...config, extensions, mockResponse: ctx => {
@@ -272,18 +288,18 @@ it.each([
     } });
     try {
       const { id } = await runtime.create({});
+      await mcp.start(runtime.installExtension);
+      expect(mcp.issues()).toEqual([{ name: 'docs', reason: 'down' }]);
       const ask = async (prompt: string) => {
         await runtime.submit(id, prompt, prompt);
         for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') return view;
       };
       await ask('Look up the guide.');
       expect(requests.splice(0)).toEqual([[]]);
-      const before = attempts;
-      const found = awaitMcpServers(missing, runtime.installExtension, AbortSignal.timeout(5000), 5);
-      await vi.waitFor(() => expect(attempts).toBeGreaterThan(before + 3), 5000);
       down = false;
-      await found;
-      expect(missing[0].reason).toBeUndefined();
+      mcp.refresh('docs');
+      await vi.waitFor(() => expect(mcp.issues()).toEqual([]));
+      await vi.waitFor(() => expect(mcp.list()[0].state).toBe('ready'), 5000);
       const view = await ask('Look it up again.');
       expect(view?.messages.filter(msg => msg.role === 'tool').at(-1)).toMatchObject({ name: modelTool, text: 'Documentation: guide' });
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
@@ -291,7 +307,7 @@ it.each([
       if (description) expect(prompt).toContain('The MCP server mcp.docs has more tools.');
       down = true;
       const lost = await ask('Look it up after the server stops.');
-      expect(missing[0].reason).toBeUndefined();
+      expect(mcp.issues()).toEqual([{ name: 'docs', reason: 'down' }]);
       expect(lost?.messages.findLast(msg => msg.role === 'tool')).toMatchObject({
         failed: true, text: expect.stringContaining('Check that it is running.')
       });
@@ -300,8 +316,7 @@ it.each([
       await ask('Look it up without web access.');
       expect(requests).toEqual([[]]);
       expect(prompt).not.toContain('mcp.docs');
-      // Attempts that find the server still down log nothing more.
-      expect(warn.mock.calls).toEqual([['MCP mcp.docs: server unavailable (HTTP 502). Check that it is running.']]);
+      expect(warn.mock.calls[0]).toEqual(['MCP mcp.docs: server unavailable (HTTP 502). Check that it is running.']);
     } finally { await runtime.close(); }
   } finally { await server.close(); }
 });
@@ -314,51 +329,49 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
       docs: { url: server.url + '/mcp' }, offline: { url: server.url + '/offline' }
     }, ['mcp.docs', 'mcp.offline']));
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const missing: MissingServer[] = [];
-    await loadMcpExtensions(config.mcpServers, [], missing);
-    expect(Object.fromEntries(missing.map(({ name, reason }) => [name, reason]))).toEqual({ docs: 'denied', offline: 'down' });
+    const mcp = await open(config.mcpServers);
+    const install = vi.fn();
+    await mcp.start(install);
+    expect(Object.fromEntries(mcp.issues().map(({ name, reason }) => [name, reason]))).toEqual({ docs: 'denied', offline: 'down' });
     expect(warn.mock.calls.flat().sort()).toEqual([
       'MCP mcp.docs: access denied (HTTP 401). Check the credentials and permissions for this server.',
       'MCP mcp.offline: server unavailable (HTTP 503). Check that it is running.'
     ]);
-    const stop = new AbortController();
-    const install = vi.fn();
-    const waiting = awaitMcpServers(missing, install, stop.signal, 5);
     const asked = server.requests.length;
-    await vi.waitFor(() => expect(server.requests.length).toBeGreaterThan(asked + 2), 5000);
-    stop.abort();
-    await waiting;
+    await vi.waitFor(() => expect(server.requests.length).toBeGreaterThan(asked), 12_000);
+    await mcp.close();
     expect(install).not.toHaveBeenCalled();
     expect(server.requests.slice(asked).every(request => request.path === '/offline')).toBe(true);
     expect(warn).toHaveBeenCalledTimes(2);
   } finally { await server.close(); }
-});
+}, 20_000);
 
 it('suggests auto instead of retrying a server that cannot speak the selected protocol', async () => {
   const server = await serveMcp();
   try {
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const missing: MissingServer[] = [];
-    await loadMcpExtensions([
+    const mcp = await open([
       { name: 'legacy', url: server.url + '/legacy', protocol: '2026-07-28' },
       { name: 'unknown', url: server.url + '/mcp', protocol: '2026-07-28' }
-    ], [], missing);
-    expect(missing.map(server => server.reason)).toEqual(['failed', 'failed']);
+    ]);
+    await mcp.start();
+    expect(mcp.issues().map(server => server.reason)).toEqual(['failed', 'failed']);
     expect(warn.mock.calls.flat()).toEqual([expect.stringContaining('auto'), expect.stringContaining('auto')]);
   } finally { await server.close(); }
 });
 
-it('retries discovery but never replays a tool call when the server expires a session', async () => {
+it('opens a fresh session just once after an expired session refuses a read', async () => {
   const server = await serveMcp();
   try {
-    const missing: MissingServer[] = [];
-    const [, calls] = await loadMcpExtensions([
+    const mcp = await open([
       { name: 'list', url: server.url + '/expire/tools/list' },
       { name: 'call', url: server.url + '/expire/tools/call' }
-    ], [], missing);
-    expect(missing).toMatchObject([{ name: 'list', reason: 'down' }]);
+    ]);
+    await mcp.start();
+    const [, calls] = mcp.extensions();
+    expect(mcp.issues()).toMatchObject([{ name: 'list', reason: 'down' }]);
     await expect(calls.tools![0].execute({ topic: 'guide' }, {} as never, {} as never)).rejects.toThrow('the session expired (HTTP 404)');
-    expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(1);
+    expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(2);
   } finally { await server.close(); }
 });
 
@@ -394,7 +407,7 @@ it.each([
   const server = await serveMcp({ content: [{ type: 'text', text: '2 files' }, ...files] });
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp' } }));
-    const [extension] = await loadMcpExtensions(config.mcpServers);
+    const [extension] = await discover(config.mcpServers);
     const api = {
       agent: async () => ({ model: { provider: 'faux', modelId: 'faux-1' } }),
       models: { getModel: () => ({ input: vision ? ['text', 'image'] : ['text'] }) }
@@ -412,7 +425,7 @@ it.each([
   ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
     'request timed out. The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
-    'the server rejected the arguments. If the server has changed its tools, Pilot needs a restart to see them.'],
+    'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings.'],
   ['requires input from the client', { stateless: 'fallback' as const, callError: -32021 }, {},
     'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation.'],
   ['reports an internal failure', { callError: -32603 }, {},
@@ -422,7 +435,7 @@ it.each([
   const server = await serveMcp(fixture);
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', ...settings } }));
-    const [extension] = await loadMcpExtensions(config.mcpServers);
+    const [extension] = await discover(config.mcpServers);
     await expect(extension.tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
   } finally {
     await server.close();
@@ -438,7 +451,7 @@ it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
   const server = await serveMcp({ content: [{ type: 'text', text: 'y'.repeat(48 * 1024) }, pdfBlock('long.pdf', pdf(...pages))] });
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { logbook: { url: server.url + '/mcp' } }, ['mcp.logbook']));
-    const extensions = await loadMcpExtensions(config.mcpServers);
+    const extensions = await discover(config.mcpServers);
     let seen = '';
     const runtime = await createRuntime({ ...config, mockResponse: ctx => {
       const last = ctx.messages.at(-1);
@@ -478,7 +491,7 @@ it.each([['legacy', undefined], ['stateless', 'explicit-only']] as const)('cance
       mockResponse: () => fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'hold' }), { stopReason: 'toolUse' })
     }, async () => ({
       agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
-      extensions: await loadMcpExtensions(config.mcpServers)
+      extensions: await discover(config.mcpServers)
     }));
     try {
       const { id } = await runtime.create({});
@@ -493,7 +506,7 @@ it.each([['legacy', undefined], ['stateless', 'explicit-only']] as const)('cance
         expect((await runtime.get(id)).status).toBe('stopped');
         expect(server.closedCallIds).toEqual([requestId]);
         expect(server.cancelledRequestIds).toEqual(stateless ? [] : [requestId]);
-        expect(server.deletedSessions).toEqual(stateless ? [] : ['fixture-1', 'fixture-2']);
+        expect(server.deletedSessions).toEqual(stateless ? [] : ['fixture-1']);
       }, { timeout: 5000 });
       expect(calls()).toHaveLength(1);
     } finally {
@@ -516,7 +529,13 @@ it('shares the stateless timeout across connection setup and tool execution', as
       docs: { url: server.url + '/mcp', protocol: '2026-07-28', timeout: 1 }
     });
     const config = await loadConfig(path);
-    const extensions = await loadMcpExtensions(config.mcpServers);
+    await mkdir(config.dataDir);
+    const cache = await loadMcpExtensions(config.dataDir, config.mcpServers);
+    await cache.start();
+    await cache.close();
+    const restored = await loadMcpExtensions(config.dataDir, config.mcpServers);
+    cleanup.push(restored.close);
+    const extensions = restored.extensions();
     slow = true;
     const runtime = await createRuntime({
       ...config,
@@ -537,3 +556,121 @@ it('shares the stateless timeout across connection setup and tool execution', as
     await server.close();
   }
 }, 10_000);
+
+const program = (cwd: string, mode = 'normal') => ({
+  command: process.execPath, cwd, args: [fileURLToPath(new URL('./mcp-program.mjs', import.meta.url)), mode, '--key', 'fixture-argument'],
+  env: { KEY: 'fixture-key' }
+});
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); return true; }
+  catch { return false; }
+};
+
+it('shares a program within a chat, refreshes changed tools there and closes it on archive, removal and shutdown', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
+  vi.stubEnv('PILOT_TEST_PRIVATE', 'do-not-inherit');
+  vi.stubEnv('HOME', join(dir.path, 'missing'));
+  vi.stubEnv('CACHE_DIRECTORY', dir.path);
+  const mcp = await loadMcpExtensions(dir.path, []);
+  const installed = vi.fn();
+  await mcp.start(installed);
+  const entry = program(dir.path);
+  const events = () => readFile(join(dir.path, 'events'), 'utf8');
+  try {
+    const starting = await mcp.change('docs', { entry }, true);
+    expect(starting).toMatchObject({ source: 'settings', state: 'starting', kind: 'program', secrets: ['KEY'] });
+    expect(JSON.stringify(starting)).not.toContain('fixture-');
+    await vi.waitFor(() => expect(mcp.list()[0].state).toBe('ready'), 10_000);
+    expect(mcp.list()[0].tools.map(t => t.asks)).toEqual([false, true]);
+    const [read, write] = mcp.extensions()[0].tools!;
+    const call = async (conversationId: number, action: string, tool = read, abortSignal?: AbortSignal) => {
+      const result = await tool.execute({ action }, { conversationId } as never, { abortSignal } as never);
+      return JSON.parse((result.output as { text: string }[])[0].text);
+    };
+    const [a, b, other] = await Promise.all([call(1, 'first'), call(1, 'second'), call(2, 'other')]);
+    expect(a).toMatchObject({ count: 1, key: true, isolated: true, arg: true, home: join(dir.path, 'mcp-home') });
+    expect(b).toMatchObject({ count: 2, pid: a.pid });
+    expect(other.pid).not.toBe(a.pid);
+    expect((await events()).match(/start/g)).toHaveLength(2);
+    await call(1, 'add');
+    await vi.waitFor(() => expect(mcp.list()[0].tools).toHaveLength(3), 5000);
+    expect(installed).toHaveBeenCalledWith(expect.objectContaining({ name: 'mcp.docs', tools: expect.any(Array) }));
+    mcp.archive('2');
+    await vi.waitFor(() => expect(alive(other.pid)).toBe(false), 5000);
+    await expect(call(1, 'die', write)).rejects.toThrow(/exited.*[\s\S]*Lost connection.*[\s\S]*may already have happened/);
+    expect((await events()).match(/die/g)).toHaveLength(1);
+    const reopened = await call(1, 'again');
+    expect(reopened.pid).not.toBe(a.pid);
+    const pending = call(1, 'hold', write);
+    const uncertain = expect(pending).rejects.toThrow('may already have happened');
+    await vi.waitFor(async () => expect(await events()).toContain('hold'));
+    await mcp.change('docs');
+    await uncertain;
+    await vi.waitFor(() => expect(alive(reopened.pid)).toBe(false), 5000);
+    await expect(call(1, 'obsolete', write)).rejects.toThrow();
+    expect(await events()).not.toContain('obsolete');
+    await mcp.change('docs', { entry: program(dir.path, 'large') }, true);
+    await vi.waitFor(() => expect(mcp.list()[0].tools).toHaveLength(302), 10_000);
+    expect(mcp.extensions()[0].tools?.every(t => t.deferred)).toBe(true);
+    expect(mcp.extensions()[1].tools?.[0].name).toBe('tool_search');
+  } finally { await mcp.close(); }
+  for (const line of (await events()).trim().split('\n')) expect(alive(Number(line.split(' ')[0]))).toBe(false);
+  for (const file of ['mcp.json', 'mcp-tools.json']) expect((await stat(join(dir.path, file))).mode & 0o777).toBe(0o600);
+  const restored = await loadMcpExtensions(dir.path, []);
+  expect(restored.extensions()[0].tools).toHaveLength(302);
+  await restored.close();
+}, 35_000);
+
+it('reports missing, noisy, slow and failed programs without printing their secrets', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
+  using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const servers = ['exit', 'bad', 'slow', 'missing'].map(mode => parseMcpServer(mode, {
+    ...program(dir.path, mode), ...mode === 'slow' && { timeout: 0.2 }, ...mode === 'missing' && { command: join(dir.path, 'absent') }
+  }));
+  const mcp = await loadMcpExtensions(dir.path, servers);
+  try {
+    await mcp.start();
+    const result = mcp.list();
+    expect(result.map(v => v.message)).toEqual([
+      expect.stringContaining('Failed to start'), expect.stringContaining('stdout'),
+      expect.stringContaining('first npx or uvx install'), expect.stringContaining('not found')
+    ]);
+    expect(JSON.stringify([warn.mock.calls, result])).not.toContain('fixture-');
+  } finally { await mcp.close(); }
+}, 20_000);
+
+it('restores a parked approval from disk and asks again after a server changes under the same name', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-approval-'));
+  const dataDir = dir.path;
+  const config = parseMcpServer('docs', program(dataDir));
+  const agent = { instructions: 'Test MCP', model: 'faux/faux-1' };
+  const run = (extensions: HostExtension[]) => createRuntime({ dataDir, agent, extensions,
+    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+      : fauxAssistantMessage(fauxToolCall('mcp__docs__write', { action: 'save' }), { stopReason: 'toolUse' }) });
+  const mcp = await loadMcpExtensions(dataDir, [config]);
+  await mcp.start();
+  const runtime = await run(mcp.extensions());
+  const { id } = await runtime.create();
+  try {
+    await runtime.submit(id, 'Save.', 'save');
+    await vi.waitFor(async () => expect((await runtime.get(id)).liveTools[0]?.approval?.park).toBe(1), 5000);
+  } finally { await runtime.close(); await mcp.close(); }
+  const cached = await loadMcpExtensions(dataDir, [config]);
+  const restarted = await run(cached.extensions());
+  const changed = await loadMcpExtensions(dataDir, [parseMcpServer('docs', {
+    ...program(dataDir), env: { KEY: 'another-site' }, approval: 'never'
+  })]);
+  try {
+    const pending = (await restarted.get(id)).liveTools[0].approval!;
+    expect(pending.stale).toBeUndefined();
+    expect(changed.extensions()[0].tools).toBeUndefined();
+    await changed.start(restarted.installExtension);
+    expect((await restarted.get(id)).liveTools[0].approval?.stale).toBe(true);
+    await restarted.approveWorkspace(id, pending.taskId, true, pending.park);
+    await vi.waitFor(async () => expect((await restarted.get(id)).liveTools[0]?.approval?.park).toBe(2), 5000);
+    expect(await readFile(join(dataDir, 'events'), 'utf8')).not.toContain('save');
+    await restarted.approveWorkspace(id, pending.taskId, true, 2);
+    await vi.waitFor(async () => expect((await restarted.get(id)).status).toBe('idle'), 5000);
+    expect((await readFile(join(dataDir, 'events'), 'utf8')).match(/save/g)).toHaveLength(1);
+  } finally { await restarted.close(); await changed.close(); await cached.close(); }
+}, 25_000);
