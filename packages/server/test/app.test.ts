@@ -778,6 +778,8 @@ it('dispatches extension subpaths behind session and origin checks at a custom b
 it.each([
   [new Error('private extension details'), 'Internal server error.'], ['private extension details', 'Internal server error.'],
   [{ secret: 'private extension details' }, 'Internal server error.'],
+  [new AggregateError([Object.assign(new Error('database or disk is full'), { errcode: 13 }), new Error('cannot rollback')]),
+    'The disk of the Pilot server is full. Free some space and try again.'],
   [new Error('private path', { cause: Object.assign(new Error('database or disk is full'), { errcode: 13 }) }), 'The disk of the Pilot server is full. Free some space and try again.']
 ])(
   'contains extension failures in the API error response (%j)', async (failure, error) => {

@@ -97,6 +97,8 @@ function trimConversation<T extends { title?: string; model?: string }>(input: T
 
 /** Node's own code, and SQLite's from any of the databases. */
 function isDiskFull(error: unknown): boolean {
+  // SQLite can roll back automatically, so Pi reports both the failed commit and the failed rollback.
+  if (error instanceof AggregateError && error.errors.some(isDiskFull)) return true;
   const { code, errcode, cause } = (error ?? {}) as { code?: unknown; errcode?: unknown; cause?: unknown };
   return code === 'ENOSPC' || errcode === 13 || (!!cause && isDiskFull(cause));
 }
