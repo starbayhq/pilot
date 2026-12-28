@@ -476,6 +476,11 @@ it('includes the worker stderr in file errors and blames the image only for a mi
   exit(1, "[FATAL tini (7)] exec /usr/bin/timeout failed: No such file or directory\n");
   await expect(call('write', { path: 'a.txt', content: 'a' })).rejects.toThrow(
     /^Project file operation failed with exit code 1: \[FATAL tini \(7\)\] exec \/usr\/bin\/timeout failed: No such file or directory$/);
+  // The time limit, a signal or a lost engine can come after the file was replaced.
+  for (const code of [124, 125, 137]) {
+    exit(code, '');
+    await expect(call('write', { path: 'a.txt', content: 'a' })).rejects.toThrow('The outcome is unknown.');
+  }
 });
 
 it('kills a stopped file operation and removes its container', async () => {

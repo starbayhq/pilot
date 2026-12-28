@@ -11,7 +11,7 @@ import type { ShellExecOptions } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { cloneDefinition, projectShell } from './project-tool-definitions.ts';
 import { withWorkspaceToolTime } from '@starbayhq/pilot-core';
-import { projectCoding } from './project-coding.ts';
+import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
 import { waitForWorker } from './project-worker.ts';
 
@@ -231,10 +231,18 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
 
   async function runWorker(worker: string, path: string, request: object | undefined, timeout: number, ctx: Context) {
     const input = JSON.stringify({ path: posix.relative(workspace, posix.resolve(workspace, path)), ...request });
-    const result = await exclusive(ctx, () => run(['node', '--input-type=module', '-e', worker], timeout, ctx.abortSignal, true,
-      name => send(name, input, (timeout + 3) * 1000, ctx.abortSignal)));
+    let detail = '';
+    const result = await exclusive(ctx, () => run(['node', '--input-type=module', '-e', worker], timeout, ctx.abortSignal, true, async name => {
+      const result = await send(name, input, (timeout + 3) * 1000, ctx.abortSignal);
+      ctx.abortSignal?.throwIfAborted();
+      detail = result.stderr.trim().slice(0, 1000) || 'no error output';
+      // The time limit, a signal or a lost engine can end the worker after it replaced the file.
+      if (changesFile(request) && ([124, 125].includes(result.exitCode) || result.exitCode > 128)) {
+        throw new Error(`Project file operation was interrupted with exit code ${result.exitCode}: ${detail}. The outcome is unknown. Check the file before retrying.`);
+      }
+      return result;
+    }));
     if (result.exitCode === 0) return result;
-    const detail = result.stderr.trim().slice(0, 1000) || 'no error output';
     // GNU timeout exits 127 when it cannot find the program.
     if (result.exitCode === 127 && /\bnode\b/.test(detail)) throw new Error(`The project image cannot run node: ${detail}. Install Node.js in the image.`);
     throw new Error(`Project file operation failed with exit code ${result.exitCode}: ${detail}`);
