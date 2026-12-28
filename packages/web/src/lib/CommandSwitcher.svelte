@@ -163,7 +163,7 @@
   .hints { display:flex; align-items:center; flex:none; gap:1.2rem; padding:.6rem 1rem; border-top:1px solid var(--line); color:var(--muted); font-size:.71rem; }
   .hints span { display:flex; align-items:center; gap:.4rem; }
   @media (pointer:coarse), (max-width:760px) {
-    input { font-size:1rem; }
+    input { font-size:1rem; align-self:stretch; }
     .dialog-close { width:44px; height:44px; }
     .result { min-height:44px; }
     .hints { display:none; }
