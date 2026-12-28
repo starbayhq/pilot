@@ -108,6 +108,7 @@ export interface RuntimeOptions extends ModelRegistryOptions {
   apiModels?: readonly string[];
   agent?: AgentConfig;
   extensions?: readonly HostExtension[];
+  onArchive?(chat: string): void;
   delegationEnabled?: boolean;
   routinesEnabled?: boolean;
   questionsEnabled?: boolean;
@@ -333,6 +334,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, chatHistory.name, naming.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
     for (const name of [questionTool, historyTool]) if (extension.tools?.some(tool => tool.name === name)) throw new Error(name + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
+    for (const tool of registry.snapshot().extension(extension.name)?.tools ?? []) externalScopes.delete(tool.name);
     for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);
     registry.install({
       ...extension,
@@ -390,7 +392,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           // An approval given under a previous workspace never runs here: the call asks again, on a key of its own.
           const undecided = gate !== undefined && approved?.workspaceScope !== gate && (approval !== undefined || autoScope !== gate);
           const routine = undecided ? await approval?.review?.(args as never, api, ctx) : undefined;
-          if (undecided && (routine || !approval?.review)) {
+          if (undecided && (!approval?.onlyOnChange || approved) && (routine || !approval?.review)) {
             // The transcript shows direct calls only. A script's call would wait for a decision that nobody can give.
             if (api.caller !== 'model') throw new Error('The user has to approve this call. Call ' + tool.name + ' directly instead of from a script.');
             // Hours can pass before the decision. The write then refuses to replace a file that has changed.
@@ -993,6 +995,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return { switched: modelChanged, row: await chatSummary(tx, conv.id, meta) };
     }, context);
     if (switched || patch.title !== undefined || patch.archived) titles.cancel(conv.id);
+    if (patch.archived) options.onArchive?.(String(conv.id));
     // A routine created while the chat was being archived is paused too.
     if (patch.archived && !scheduled && await hasRoutines(harness, conv.id)) await conv.commit(pause, context);
     return row;

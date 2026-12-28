@@ -17,6 +17,8 @@ export type GuardedTool = ToolRegistration & {
   approval?: {
     /** What a decision covers, such as one MCP server. A request made under another scope asks again. */
     scope: string;
+    /** Only re-confirm a parked call that came from a different server. */
+    onlyOnChange?: boolean;
     /** What to show with the request, or undefined for a call that needs no approval. Omit to ask for every call. */
     review?(args: never, api: ToolExecutionApi, ctx: Context): Promise<RoutineReview | undefined>;
   };
