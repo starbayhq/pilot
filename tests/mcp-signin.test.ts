@@ -648,6 +648,14 @@ it('limits native forum permissions across registration, refusal, restart, renew
   expect(hash('sha256', server.grants[0].get('code_verifier')!, 'base64url')).toBe(read.params.get('code_challenge'));
   await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
   expect(next.mcp.list()[0].message).toContain('2 of 5 requested permissions');
+  // The forum has replaced the older tokens on approval. A renewal that Pilot refuses must not stay behind there.
+  const renewal = await signIn(read.name);
+  server.granted = 'mcp:profile:read mcp:users:write';
+  await next.callback(new URL((await renewal.json()).url).searchParams.get('state')!, cookie(renewal), 'code=abc' + auth);
+  expect(next.mcp.list()[0].message).toContain('different permissions');
+  expect(server.revoked.splice(0).sort()).toEqual(['private-access-2', 'private-refresh-2']);
+  server.grants.pop();
+  server.granted = 'mcp:profile:read mcp:content:read';
   // Once the first connection is signed in, Connect deliberately makes another.
   const second = await (await next.post('/mcp/discourse', { site, write: true, privateMessages: true })).json();
   expect(second.name).toBe('discourse-2');

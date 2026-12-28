@@ -332,7 +332,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'
         : forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope) ? 'The forum returned different permissions than requested.' : undefined;
       if (replaced || problem) {
-        await revoke({ state: grant, settings }, accounts.get(name)?.active).catch(() => {});
+        // Discourse revokes just the tokens it is given, so this cannot end the grant in use.
+        const keep = forumAccess(server, grant.discovery) ? undefined : accounts.get(name)?.active;
+        await revoke({ state: grant, settings }, keep).catch(() => {});
         if (replaced) throw expired();
         return { name, message: 'Sign-in failed. ' + problem };
       }
