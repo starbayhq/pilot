@@ -45,6 +45,7 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
     if (!source) return; // The reader rejects it locally.
     const chats = cache.getOrInsertComputed(api.registry, () => new Map());
     const parent = await api.commit(tx => delegateParentId(tx, api.conversationId), ctx);
+    const chatId = parent ?? api.conversationId;
     async function history(conversationId: ConversationId) {
       const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, mcp: false, written: new Set(), approved: new Set() }));
       if (chats.size > 8) chats.delete(chats.keys().next().value!);
@@ -60,7 +61,7 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
           const details = message.details;
           if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
               && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
-        } else if (message?.role === 'user' && (!parent || conversationId === parent)) {
+        } else if (message?.role === 'user' && conversationId === chatId) {
           const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
             : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
             : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
@@ -75,7 +76,14 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
     }
     const own = await history(api.conversationId);
     const chat = parent ? await history(parent) : own;
-    if ((own.mcp || chat.mcp) && !chat.written.has(source) && !(offset && own.approved.has(source))) return true as const;
+    if (chat.written.has(source) || offset && own.approved.has(source)) return;
+    if (own.mcp || chat.mcp) return true as const;
+    // A task's answer brings what its MCP tools returned into the chat, and from there into other tasks.
+    for (const { child } of (await api.snapshot(Chat, chatId, ctx))?.delegations ?? []) {
+      if (!(await history(child)).mcp) continue;
+      chat.mcp = true;
+      return true as const;
+    }
   };
 }
 

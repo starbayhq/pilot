@@ -215,7 +215,7 @@ it.each([
   } finally { await server.close(); }
 }, 15_000);
 
-it('asks in YOLO mode before sending a delegated assignment’s address after the parent used MCP', async () => {
+it.each(['parent', 'task'])('asks in YOLO mode before a chat or its task sends an address after the %s used MCP', async user => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
   const server = await serveMcp();
   const url = 'https://docs.example.org/private';
@@ -228,21 +228,29 @@ it('asks in YOLO mode before sending a delegated assignment’s address after th
       mockResponse: ctx => {
         const parent = getCurrentTools(ctx.messages).some(t => t.name === 'delegate');
         const last = ctx.messages.findLast(m => m.role !== 'system');
-        const call = last?.role !== 'toolResult' ? parent ? fauxToolCall(modelTool, { topic: 'guide' }) : fauxToolCall('read_url', { url })
-          : last.toolName === modelTool ? fauxToolCall('delegate', { task: 'Read ' + url }) : undefined;
+        const task = /Task (\d+)/.exec(JSON.stringify(ctx.messages))?.[1] ?? '';
+        const lookup = fauxToolCall(modelTool, { topic: 'guide' }), read = fauxToolCall('read_url', { url });
+        const delegate = fauxToolCall('delegate', { task: 'Read ' + url });
+        const after: Record<string, typeof read> = user === 'parent' ? parent ? { start: lookup, [modelTool]: delegate } : { start: read }
+          : parent ? { start: delegate, delegate: fauxToolCall('wait_delegate', { id: task }), wait_delegate: read } : { start: lookup };
+        const call = after[last?.role === 'toolResult' ? last.toolName : 'start'];
         return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
       } });
     try {
       const { id } = await runtime.create({ yolo: true });
       await runtime.submit(id, 'Check the guide.', 'guide');
-      const worker = await vi.waitUntil(async () => (await runtime.get(id)).delegations?.find(d => d.approvals?.length), 5000);
-      expect((await runtime.get(worker.conversationId)).yolo).toBe(true);
+      const { chat, tool: { name, approval } } = await vi.waitUntil(async () => {
+        const { delegations = [], liveTools } = await runtime.get(id);
+        const [worker] = delegations;
+        const tool = user === 'parent' ? worker?.approvals?.[0] : liveTools.find(t => t.approval);
+        return tool && { chat: user === 'parent' ? worker.conversationId : id, tool };
+      }, 5000);
+      expect((await runtime.get(chat)).yolo).toBe(true);
       expect(server.calls).toHaveLength(1);
-      const { name, approval } = worker.approvals![0];
       expect(name).toBe('read_url');
-      expect(approval.arguments).toContain(url);
-      await runtime.approveWorkspace(worker.conversationId, approval.taskId, false, approval.park);
-      await vi.waitFor(async () => expect((await runtime.get(worker.conversationId)).status).toBe('idle'));
+      expect(approval!.arguments).toContain(url);
+      await runtime.approveWorkspace(chat, approval!.taskId, false, approval!.park);
+      await vi.waitFor(async () => expect((await runtime.get(chat)).status).toBe('idle'));
       expect(reader).not.toHaveBeenCalled();
     } finally { await runtime.close(); }
   } finally { await server.close(); }
