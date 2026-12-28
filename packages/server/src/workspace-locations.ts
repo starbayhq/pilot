@@ -47,7 +47,9 @@ export async function loadWorkspaceLocations(config: Config) {
     prefs = JSON.parse(await readFile(path, 'utf8'));
     if (!valid(prefs)) throw new Error('Invalid saved workspace preferences.');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error('Pilot can’t read workspace-settings.json. Check the file and its permissions or restore it from a backup.', { cause: error });
+    }
     prefs = { enabled: [], defaultLocation: null, revision: 0 };
     await persist(prefs);
   }

@@ -90,6 +90,10 @@ it('applies the saved assistant name on the next turn and in side questions', as
   expect(prompts.at(-1)).toContain('"Luna"');
   await save('  ');
   expect(await ask()).toBe(original);
+  for (const broken of ['{"revision":', '{}']) {
+    await writeFile(join(dir, 'workspace-settings.json'), broken);
+    await expect(reopen()).rejects.toThrow(/workspace-settings\.json.*backup/);
+  }
 });
 
 it('checks OpenCode Go usage only on request and keeps provider failures separate from Pilot sessions', async () => {
