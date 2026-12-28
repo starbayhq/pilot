@@ -427,8 +427,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     },
     discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },
     list: () => [...Array.from(managed.values(), describe), ...discourse.list()],
-    issues: () => [...managed.values()].flatMap(({ server, state }) =>
-      state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),
+    issues: () => [...managed.values()].flatMap(({ server, state, catalog }) =>
+      state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }]
+        : state === 'signin' && catalog ? [{ name: server.name, reason: 'failed' as const, signIn: true as const }] : []),
     unconfined: programs.check,
     refresh(name: string) {
       const m = find(name);

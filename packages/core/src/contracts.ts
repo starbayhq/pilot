@@ -222,7 +222,7 @@ export interface McpServerView {
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {
   assistantName?: string;
-  mcpIssues?: { name: string; reason: McpIssue }[];
+  mcpIssues?: { name: string; reason: McpIssue; signIn?: true }[];
   /** Waiting for a workspace decision, also when a delegated task asked for it. */
   waiting: ConversationSummary[];
   /** A question waits for an answer. */

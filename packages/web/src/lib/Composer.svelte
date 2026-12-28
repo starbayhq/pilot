@@ -249,9 +249,10 @@
 {#if dropping}<p class="drop-hint">Drop files to attach them</p>{/if}
 <div class="dock-inner">
   <div class="mcp-issues" aria-live="polite">
-    {#each workspace.mcpIssues ?? [] as { name, reason } (name + ':' + reason)}
+    {#each workspace.mcpIssues ?? [] as { name, reason, signIn } (name + ':' + reason)}
       <p class="connection-status">{name === 'logbook' ? 'Logbook' : name}
-        {#if reason === 'down'}is unavailable. Pilot keeps trying.
+        {#if signIn}needs you to sign in again.
+        {:else if reason === 'down'}is unavailable. Pilot keeps trying.
         {:else if reason === 'denied'}refused access. Check its key.
         {:else}tools are unavailable.{/if}
         <button type="button" onclick={() => openPanel('mcp')}>Open MCP servers</button></p>

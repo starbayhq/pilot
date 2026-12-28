@@ -69,13 +69,15 @@ const outline = (page: Page) => list(page).locator('h2, .chat-row > a').evaluate
 
 test('shows missing MCP tools until the server recovers, keeping a refusal in view', async ({ page }) => {
   await withBrowserHost({}, async host => {
-    const mcpIssues = [{ name: 'logbook', reason: 'down' }, { name: 'Docs', reason: 'denied' }];
+    const mcpIssues = [{ name: 'logbook', reason: 'down' }, { name: 'Docs', reason: 'denied' },
+      { name: 'discourse', reason: 'failed', signIn: true }];
     await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues } }));
     await openWorkspace(page, host);
     const notices = page.locator('footer [aria-live=polite]');
     const retry = notices.getByText('Logbook is unavailable. Pilot keeps trying.');
     const denied = notices.getByText('Docs refused access. Check its key.');
     await expect(retry).toBeVisible();
+    await expect(notices.getByText('discourse needs you to sign in again.')).toBeVisible();
     await expect(denied).toBeVisible();
     mcpIssues.shift();
     await refresh(page);

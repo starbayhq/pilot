@@ -99,6 +99,7 @@ it('binds the callback to its browser across restart, rotates once across chats 
   const server = issuer();
   const first = await pilot(dir.path);
   await add(first);
+  expect(first.mcp.issues()).toEqual([]);
   const start = await first.post(path + '/sign-in');
   const other = await first.post(path + '/sign-in', {}, await first.login());
   expect(start.headers.get('set-cookie')).toMatch(/HttpOnly.*Secure.*SameSite=Lax/i);
@@ -154,6 +155,7 @@ it('binds the callback to its browser across restart, rotates once across chats 
   server.refused = true;
   await expect(call(1)).rejects.toThrow(/sign in to this server in Settings/);
   expect(mcp.list()[0].state).toBe('signin');
+  expect(mcp.issues()).toEqual([{ name: 'docs', reason: 'failed', signIn: true }]);
   expect(JSON.stringify([mcp.list(), warn.mock.calls])).not.toContain('private-');
   await mcp.change('docs');
   expect(await readFile(file, 'utf8')).toBe('{}');
