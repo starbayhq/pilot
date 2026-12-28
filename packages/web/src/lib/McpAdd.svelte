@@ -66,9 +66,9 @@
         {const program = $derived('command' in draft.entry)}
         <fieldset class="understood">
           <legend>{program ? 'Program' : 'Web server'}</legend>
+          {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           {#if draft.entry.enabled === false}<p>This server will stay turned off.</p>{/if}
           {#if 'command' in draft.entry && draft.entry.cwd}<p>This program can read and change files in <code>{visibleArguments(JSON.stringify(draft.entry.cwd)).arguments}</code>.</p>{/if}
-          {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           <code class="exact">{commandLine(draft)}</code>
           {const own = $derived(JSON.stringify([draft.entry, draft.fields]).match(/\$\{[A-Za-z_]\w*\}/g))}
           {#if own}<p>Pilot fills in {[...new Set(own)].join(', ')} from its own environment. Add it only if this server may have that value.</p>{/if}
