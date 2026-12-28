@@ -169,7 +169,7 @@ A second use of the patch is easy to miss. Before counting busy conversations, P
 
 Pi’s README says an `onYield` continuation starts the run’s turn count over. The patch keeps the count, so when Pilot asks the model to finish an empty reply, that request still counts toward the run’s limit. <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="packages/core/src/turn-budget.ts" />
 
-**Pi AI.** In the OpenAI Responses stream, Pi can finish reading after the completion event once the outstanding output items and tool calls are complete. It can also recover final answer text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.12.0-openai.patch" />
+**Pi AI.** For OpenAI and OpenCode Go, Pi can finish reading a Responses stream after the completion event once all output items and tool calls are complete. If the stream left out the answer or its ending, Pi can recover the missing text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.12.0-openai.patch" />
 
 </DeepDive>
 

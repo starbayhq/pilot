@@ -167,7 +167,8 @@ export const Chat = defineDoc<Metadata>({
 | --- | --- |
 | `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. A manual rename stops automatic titles. <Source file="packages/core/src/index.ts" /> |
 | `archived`, `pinnedAt` | PATCH archives, restores, pins or unpins a chat. <Source file="packages/core/src/index.ts" /> |
-| `interactive` | Tracks interactive input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
+| `interactive` | Tracks up to eight recent input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
+| `request` | Keeps the ID of a routine prompt or Telegram message so Pilot can repeat it after a summary, even if you resume the reply. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
 | `timezone` | Admission saves a supplied zone. Children inherit the parent’s zone per assignment. <Source file="packages/core/src/index.ts" /> |
 | `location`, `project`, `projectScope` | `bindProject()` saves the location and any project ID and scope at creation or switch. Docker has a scope without a project ID. <Source file="packages/core/src/index.ts" /> |
 | `workspaceRevision`, `switchedSinceRun` | Switching advances the revision and blocks Resume until the next admission. Children inherit the run’s revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
