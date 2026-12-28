@@ -125,6 +125,12 @@ The file sits at `packages/web/build/pilot-base-path.txt`. Startup refuses a mis
 
 </DeepDive>
 
+<DeepDive title="When a proxy stalls or refuses an upload">
+
+Each open chat keeps a request running, even when idle. If a Caddy restart stalls, close the Pilot tabs. With several tabs, use HTTP/2 between browser and proxy so the streams can share a connection. If you use nginx, set `client_max_body_size 10m;` in Pilot’s `location` block. Its default of 1 MiB can reject an upload before it reaches Pilot. <Source file="docs/deployment.md" /> <Source file="docs/server.md" />
+
+</DeepDive>
+
 <Callout type="gotcha" title="A healthy loopback URL can still reject writes">
 
 Pilot allows the listener’s host for health checks. A browser write opened at the loopback URL carries a loopback Origin, and the API compares it to the configured public HTTPS origin. The mismatch returns 403, even on a sign-in POST. Open the public URL to sign in and send messages. <Source file="packages/server/src/request-guards.ts" />
@@ -194,11 +200,11 @@ Configure `[extensions.project_shell]` and restart. The default coding and Bash 
 
 On the local rootless setup, the engine runs under the same Linux account as Pilot. The deployment guide starts that account’s systemd user manager with linger, so it can run without an interactive login. Check the engine reports rootless mode, its intended storage directory, and the controllers needed for the container limits. The user manager and engine live outside the Pilot unit. <Source file="docs/deployment.md" />
 
-The unit’s default home protection hides the socket under `/run/user`. The guide’s drop-in switches to `ProtectHome=tmpfs` and binds in the socket alone with `BindReadOnlyPaths`. The leading dash lets Pilot start if the socket is absent. Reload systemd after adding the drop-in, and restart Pilot after Docker recreates its socket so the unit binds the current one. This applies to the Docker location and to Docker commands issued from This machine on the packaged service. <Source file="docs/deployment.md" />
+The unit’s default home protection hides the socket under `/run/user`. The guide’s drop-in switches to `ProtectHome=tmpfs` and binds in the socket alone with `BindReadOnlyPaths`. The leading dash lets Pilot start if the socket is absent. Reload systemd after adding the drop-in. If Docker starts after Pilot or replaces the socket, wait for Docker to be ready and run `sudo systemctl restart pilot`. **Retry connection** can’t mount the new socket. This applies to both the Docker location and Docker commands on This machine. <Source file="docs/deployment.md" />
 
 </DeepDive>
 
-A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart to apply TOML edits or refresh an obsolete socket bind mount. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+A successful health check can coexist with an unavailable workspace. If a configured location fails its startup connection check, it stays selected and **Settings → Workspace** shows **Unavailable** with the reason. Fix the cause and use **Retry connection**. If the first enable attempt fails, fix the cause, select the location again and save. Restart Pilot after TOML changes or a change to the mounted Docker socket. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <DeepDive title="Which external services the host needs to reach">
 
@@ -216,9 +222,28 @@ If a lookup fails, the tool result names the service that could not be reached o
 
 For a UI-only change on a running server, rebuild just the client with the deployed base path, for example `pnpm --filter @starbayhq/pilot-web build --base=/ai/`, then reload the page. Stop Pilot before a full build. A running process can still need files that a rebuild replaces. <Source file="docs/customization.md" /> <Source file="docs/server.md" />
 
-Choose the release tag or revision you intend to run. Stop Pilot before backing up its data directory or replacing the checkout, and wait for the process to exit. Back up `/etc/pilot/` separately with the same private access as the store. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers which files to copy. Keep that backup to restore if you return to the previous release. <Source file="docs/backup.md" /> <Source file="docs/deployment.md" />
+Choose a release. Stop local jobs, then run `sudo systemctl stop pilot`. Stop everything else writing to `/var/lib/pilot`, including Docker if it stores files there. Back up that directory, `/etc/pilot` and the current revision together. [When things go wrong](/handbook/when-things-go-wrong/#copy-the-whole-data-directory-while-pilot-is-stopped) covers projects and other files to save. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
 
-Update the checkout, run `pnpm install --frozen-lockfile` and rebuild both packages with `pnpm build --base=/ai/` for this example. If the unit changed, install it again and reload systemd. Start Pilot against the same data directory, repeat both health checks, and read the version in the journal’s `ready` event. <Source file="docs/deployment.md" /> <Source file="packages/server/src/host.ts" />
+<DeepDive title="Back up the systemd installation and go back to the previous release">
+
+From `/opt/pilot`, run the following as the administrator. The archives contain credentials. Keep the backup private and check that every command succeeded before changing the checkout. <Source file="docs/deployment.md" />
+
+```sh title="docs/deployment.md" source
+umask 077
+backup_dir=$(mktemp -d "$HOME/pilot-backup.XXXXXX") &&
+git rev-parse HEAD >"$backup_dir/revision" &&
+sudo tar -czf - -C /var/lib/pilot . >"$backup_dir/data.tar.gz" &&
+sudo tar -czf - -C /etc/pilot . >"$backup_dir/config.tar.gz" &&
+umask 022
+```
+
+If installation or either build fails, leave Pilot stopped. You may have a new server and an old web client. If you’ve already started the new server, stop it and the other writers before going back. <Source file="docs/deployment.md" />
+
+To go back, run `git checkout "$(cat "$backup_dir/revision")"` in the same shell and repeat the install and build below. If the new server ran, restore both archives too. Opening the store can change its format. Move the current directories aside and extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. Keep the old directories until you’ve checked your chats and reconnected local projects. <Source file="docs/deployment.md" /> <Source file="docs/backup.md" />
+
+</DeepDive>
+
+With Pilot stopped, check out the release, run `pnpm install --frozen-lockfile` and then `pnpm build --base=/ai/`. If the unit changed, reinstall it and reload systemd. Start Docker if needed, then run `sudo systemctl start pilot`. Repeat both health checks and check the version in the journal’s `ready` event. <Source file="docs/deployment.md" /> <Source file="packages/server/src/host.ts" />
 
 Once the service is live, where does your browser’s trust end and a model’s or tool’s authority begin? [The security model](/handbook/the-security-model/) follows that boundary through the installation.
 
