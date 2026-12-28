@@ -24,7 +24,7 @@ export const workspace = {
     ] },
     { id: 'panels', label: 'Screens and dialogs', layer: 'browser', body: 'App loads these components on demand. Each loader remembers its first import.', children: [
       { id: 'access', label: 'Access', body: 'The locked screen. ChatGPTLogin is a separate dialog for connecting the model account.' },
-      { id: 'settings', label: 'Settings', body: 'Account offers sign-out, passkeys and connections to ChatGPT and Telegram when available. Workspace holds Pilot’s workspace controls. Settings hides Skills if the server’s list omits `pilot.skills` and loads the editor when you first open that tab. Extensions holds browser extension switches and registration errors.' },
+      { id: 'settings', label: 'Settings', body: 'Account offers sign-out, passkeys and connections to ChatGPT and Telegram when available. Workspace holds Pilot’s workspace controls. Skills and MCP servers appear for `pilot.skills` and `pilot.mcp`. Each loads on first visit. Extensions holds browser extension switches and registration errors.' },
       { id: 'routines', label: 'Routines', body: 'Manages routines for one chat or lists routines across chats.' }
     ] }
   ]

@@ -79,7 +79,7 @@ export const packages = {
     { id: 'codemode', label: 'Pi Codemode', kind: 'file', layer: 'pi',
       body: 'The host imports `CodemodeSandbox` when Code Mode is enabled and passes it to Pi Durable’s extension.' },
     { id: 'mcp', label: 'Pi MCP', kind: 'file', layer: 'pi',
-      body: 'The host uses `McpClient` to discover a configured service’s tools and call them over HTTP.' }
+      body: 'The host uses `McpClient` to discover and call tools offered by programs and web services.' }
   ]
 };
 
@@ -159,7 +159,7 @@ Local echo is a small way to see the same interface at work. Pi AI offers an in-
 
 **Pi Codemode supplies a sandbox for JavaScript written by the model.** The code can act through tools the host injects into the sandbox. Pilot creates the sandbox and registers Pi Durable’s Code Mode extension when the resolved extension selection includes `codemode`, usually through `extensions.add`. Core includes it in the shared agent’s tools. [Tools and extensions](/handbook/tools-and-extensions/) follows the choices Pilot makes about which tools a model can reach. <Source repo="pi" file="packages/codemode/README.md" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/codemode.ts" />
 
-**Pi MCP talks to services that offer tools.** It speaks the <Term id="mcp">Model Context Protocol</Term> and handles the exchange of requests and replies. Pilot uses the library’s HTTP client to ask a service for its catalog. It turns the answer into tools the shared agent can use. [Connecting tools with MCP](/handbook/mcp-tools/) shows what the model and the service each receive. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp.ts" />
+**Pi MCP talks to services that offer tools.** It speaks the <Term id="mcp">Model Context Protocol</Term> and handles the exchange of requests and replies. Pilot uses `McpClient` to ask for a list of tools. It talks to programs over standard input and output and to web services over Streamable HTTP. [Connecting tools with MCP](/handbook/mcp-tools/) shows what the model and the service each receive. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp-connections.ts" />
 
 <DeepDive title="What the two patches change">
 

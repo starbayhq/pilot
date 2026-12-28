@@ -8,7 +8,7 @@ terms:
     definition: An open HTTP response that carries updates from the server to the browser.
   - id: mcp
     term: Model Context Protocol (MCP)
-    definition: A protocol through which a client such as Pilot can discover the tools a service offers and ask the service to run one with supplied arguments.
+    definition: A way for a client such as Pilot to find out which tools a program or web service offers and ask it to run one.
 ---
 
 export const jobs = {
@@ -111,7 +111,7 @@ The root `package.json` gives `pnpm build` two jobs. Vite bundles the server int
 
 The three packages belong to one pnpm workspace. In `pnpm-workspace.yaml`, the catalog pins all six Pi libraries to the same version. When a manifest says `catalog:`, look there for the number. An entry such as `"hono": "5.0.5"` gives the exact version in the manifest itself. <Source file="pnpm-workspace.yaml" /> <Source file="packages/server/package.json" />
 
-One of those entries, `pi-mcp`, lets the host talk to a service that offers tools. The two use the <Term id="mcp">Model Context Protocol (MCP)</Term>. For example, a documentation service can tell Pilot that it accepts a topic and returns a page. [Connecting tools with MCP](/handbook/mcp-tools/) follows that lookup from a chat. <Source file="packages/server/src/mcp.ts" /> <Source file="tests/mcp-fixture.ts" />
+One of those entries, `pi-mcp`, lets the host talk to a program or web service through the <Term id="mcp">Model Context Protocol (MCP)</Term>. [Connecting tools with MCP](/handbook/mcp-tools/) shows how Pilot can search a Discourse forum for you. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
 The pins let you match what you’re reading to what Pilot imports. When you open an example from Pi, use the version pinned here. A newer example can describe a different interface. The catalog tells you the requested version and `pnpm-lock.yaml` records the resolved dependencies. The recovery tests use the installed harness through the same runtime that the app uses. <Source file="pnpm-lock.yaml" /> <Source file="tests/recovery-worker.ts" />
 
