@@ -1,4 +1,4 @@
-import { openWorkspace, send, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { openWorkspace, refreshSnapshot, send, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -547,15 +547,10 @@ test('shows one card for a delegated task request whether or not its transcript 
     // The parent's delegate slot carries the request, which also appears in the specialist's snapshot.
     parent.liveTools = [];
     parent.delegations = [{ ...delegation, status: 'waiting', approvals: [{ name: 'bash', approval }] }];
-    const streams = new Set<string>();
-    for (const snapshot of [parent, child]) {
-      await page.route('**/conversations/' + snapshot.id + '/events?delta=1', route => {
-        streams.add(snapshot.id);
-        return route.fulfill({
-          contentType: 'text/event-stream', body: 'retry: 100\nevent: snapshot\ndata: ' + JSON.stringify({ version: 1, snapshot }) + '\n\n'
-        });
-      });
-    }
+    await streamSnapshot(page, parent);
+    await streamSnapshot(page, child);
+    let opened = false;
+    page.on('request', request => { if (request.url().endsWith('/conversations/' + child.id + '/events?delta=1')) opened = true; });
     await page.route('**/conversations/' + child.id, route => route.fulfill({ json: child }));
     const decisions: string[] = [];
     await page.route('**/workspace-approvals/*', route => {
@@ -570,7 +565,7 @@ test('shows one card for a delegated task request whether or not its transcript 
     await expect(cards).toContainText('Approve bash in this workspace?');
     await expect(cards).toContainText('The workspace has changed since this request, or is unavailable.');
     await expect(page.getByRole('status').filter({ hasText: /^Check the directory. needs approval for bash\.$/ })).toBeAttached();
-    expect(streams.has(child.id)).toBe(false);
+    expect(opened).toBe(false);
     await toggle.click();
     await expect(page.getByRole('region', { name: 'Check the directory. transcript' }).getByRole('region', { name: 'Workspace approval' })).toBeVisible();
     await expect(cards).toHaveCount(1);
@@ -579,6 +574,7 @@ test('shows one card for a delegated task request whether or not its transcript 
     await expect.poll(() => decisions).toEqual(['98765/workspace-approvals/27 {"allow":true,"park":3}']);
     child.liveTools = [{ name: 'bash', status: 'running', output: '' }];
     parent.delegations = [delegation];
+    await refreshSnapshot(page);
     await expect(cards).toHaveCount(0);
     await expect(toggle).toContainText('· running');
     await expect(page.getByRole('status').filter({ hasText: /needs approval/ })).toHaveCount(0);
