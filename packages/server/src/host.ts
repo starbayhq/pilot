@@ -53,6 +53,7 @@ export async function start(file?: ConfigFile) {
   await access(data, constants.W_OK).catch(() => { throw new Error(`Pilot can’t write to ${data}. Check the permissions of this folder and whether its disk is read-only.`); });
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
   const extensionRoutes = new Map<string, ExtensionFetch>();
+  const missing: MissingServer[] = [];
   await using resources = new AsyncDisposableStack();
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
@@ -88,7 +89,6 @@ export async function start(file?: ConfigFile) {
           throw new Error('Non-MCP extensions cannot use the reserved mcp__ tool prefix when MCP is enabled.');
         }
         const { loadMcpExtensions } = await import('./mcp.ts');
-        const missing: MissingServer[] = [];
         extensions.push(...await loadMcpExtensions(mcpServers, extensions, missing));
         const logbook = mcpServers.find(server => server.name === 'logbook');
         if (logbook) {
@@ -111,7 +111,7 @@ export async function start(file?: ConfigFile) {
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
     void findMissing?.();
-    const options = { ...config, extensionRoutes, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, extensionRoutes, missingMcp: missing, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

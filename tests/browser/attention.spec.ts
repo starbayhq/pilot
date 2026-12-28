@@ -67,6 +67,23 @@ const list = (page: Page) => page.getByRole('navigation', { name: 'Conversations
 const outline = (page: Page) => list(page).locator('h2, .chat-row > a').evaluateAll(items => items.map(item =>
   item.tagName === 'H2' ? '# ' + item.textContent : [...item.querySelectorAll('.nav-title, .nav-mark')].map(part => part.textContent).join(': ')));
 
+test('shows missing MCP tools until the server recovers, keeping a refusal in view', async ({ page }) => {
+  await withBrowserHost({}, async host => {
+    const mcpIssues = [{ name: 'logbook', reason: 'down' }, { name: 'Docs', reason: 'denied' }];
+    await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues } }));
+    await openWorkspace(page, host);
+    const notices = page.locator('footer [aria-live=polite]');
+    const retry = notices.getByText('Logbook is unavailable. Pilot keeps trying.');
+    const denied = notices.getByText('Docs refused access. Check its key, then restart Pilot.');
+    await expect(retry).toBeVisible();
+    await expect(denied).toBeVisible();
+    mcpIssues.shift();
+    await refresh(page);
+    await expect(retry).toHaveCount(0);
+    await expect(denied).toBeVisible();
+  });
+});
+
 test('gathers what happened while the owner was away, and clears it on every device once read', async ({ page, browser, isMobile }) => {
   const release = Promise.withResolvers<void>();
   const mockResponse = async (ctx: Context) => {

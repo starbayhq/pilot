@@ -12,6 +12,7 @@ import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
+import type { MissingServer } from './mcp.ts';
 import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import { mountTelegram, type Telegram } from './telegram-connection.ts';
@@ -102,6 +103,7 @@ function isDiskFull(error: unknown): boolean {
 export function createApp(options: {
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
+  missingMcp?: readonly MissingServer[];
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
   const { runtime, telegram, origin, shutdown, passkeys, basePath = '' } = options;
@@ -183,7 +185,11 @@ export function createApp(options: {
     return c.json(runtime.agent);
   });
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
-  api.get('/conversations/activity', compress(), async c => jsonBody(c, await runtime.activity()));
+  api.get('/conversations/activity', compress(), async c => {
+    const activity = await runtime.activity();
+    const mcpIssues = options.missingMcp?.flatMap(({ name, reason }) => reason ? [{ name, reason }] : []);
+    return jsonBody(c, mcpIssues?.length ? { ...activity, mcpIssues } : activity);
+  });
   api.post('/conversations/read', async c => {
     await runtime.read((await body(c, readChats)).chats);
     return c.json({ ok: true });

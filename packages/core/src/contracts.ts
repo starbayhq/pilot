@@ -184,8 +184,10 @@ export interface ConversationSummary {
   /** No web search, page reading or connected tools in this chat and its delegated tasks, except those that the operator keeps on. */
   offline?: true;
 }
+export type McpIssue = 'down' | 'denied' | 'failed';
 /** Chats that the list marks. A chat can appear in more than one group. */
 export interface ConversationActivity {
+  mcpIssues?: { name: string; reason: McpIssue }[];
   /** Waiting for a workspace decision, also when a delegated task asked for it. */
   waiting: ConversationSummary[];
   /** A question waits for an answer. */

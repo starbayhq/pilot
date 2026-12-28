@@ -246,6 +246,14 @@
   onfocusout={leave}>
 {#if dropping}<p class="drop-hint">Drop files to attach them</p>{/if}
 <div class="dock-inner">
+  <div class="mcp-issues" aria-live="polite">
+    {#each workspace.mcpIssues ?? [] as { name, reason } (name + ':' + reason)}
+      <p class="connection-status">{name === 'logbook' ? 'Logbook' : name}
+        {#if reason === 'down'}is unavailable. Pilot keeps trying.
+        {:else if reason === 'denied'}refused access. Check its key, then restart Pilot.
+        {:else}tools are unavailable. Check Pilot’s log, then restart Pilot.{/if}</p>
+    {/each}
+  </div>
   <div class={{ 'resume-status': current?.resumableRunId && !chatArchived }}>
     {#if selected}
       <p class={['connection-status', { 'visually-hidden': connection === 'Connected' && !responseStatus }]} role="status">

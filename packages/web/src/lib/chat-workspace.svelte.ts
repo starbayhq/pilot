@@ -118,6 +118,7 @@ class PendingSend {
 // its own stream, history requests and transient UI state.
 export class ChatWorkspace {
   rows = $state.raw<ConversationSummary[]>([]);
+  mcpIssues = $state.raw<ConversationActivity['mcpIssues']>();
   byId = $derived(new Map(this.rows.map(row => [row.id, row])));
   // The open chat follows its own stream while connected. Otherwise the next poll takes over.
   #marks = new SvelteMap<string, ChatMark>();
@@ -213,8 +214,9 @@ export class ChatWorkspace {
    * `asked` is when the poll left, by the page's clock, and `before` the chats at that moment. Returns false for one that is
    * out of date and changes nothing.
    */
-  updateActivity({ waiting, asking, running, unread = [] }: ConversationActivity, asked: number, before = this.byId) {
+  updateActivity({ waiting, asking, running, unread = [], mcpIssues }: ConversationActivity, asked: number, before = this.byId) {
     if (asked < this.#confirmedAt) return false;
+    this.mcpIssues = mcpIssues;
     this.#polled = document.hidden || this.active.connection !== 'Connected';
     for (const row of [...running, ...asking, ...waiting, ...unread]) if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
     const marks = new Map<string, ChatMark>();
@@ -321,6 +323,7 @@ export class ChatWorkspace {
     this.#reset();
     this.runtime.invalidate(true);
     this.rows = [];
+    this.mcpIssues = undefined;
     this.#marks.clear();
     this.#listed = [];
     this.#seen.clear();

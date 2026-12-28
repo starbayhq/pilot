@@ -254,7 +254,7 @@ it.each([
     const missing: MissingServer[] = [];
     const extensions = await loadMcpExtensions(config.mcpServers, [], missing);
     expect(extensions).toEqual([{ online: true, name: 'mcp.docs' }, { online: true, name: 'tool-search' }]);
-    expect(missing.map(item => item.name)).toEqual(['mcp.docs']);
+    expect(missing).toMatchObject([{ name: 'docs', reason: 'down' }]);
     const requests: string[][] = [];
     let prompt = '';
     const runtime = await createRuntime({ ...config, extensions, mockResponse: ctx => {
@@ -279,6 +279,7 @@ it.each([
       await vi.waitFor(() => expect(attempts).toBeGreaterThan(before + 3), 5000);
       down = false;
       await found;
+      expect(missing[0].reason).toBeUndefined();
       const view = await ask('Look it up again.');
       expect(view?.messages.filter(msg => msg.role === 'tool').at(-1)).toMatchObject({ name: modelTool, text: 'Documentation: guide' });
       expect(requests[0]).toEqual([description ? 'tool_search' : modelTool]);
@@ -286,6 +287,7 @@ it.each([
       if (description) expect(prompt).toContain('The MCP server mcp.docs has more tools.');
       down = true;
       const lost = await ask('Look it up after the server stops.');
+      expect(missing[0].reason).toBeUndefined();
       expect(lost?.messages.findLast(msg => msg.role === 'tool')).toMatchObject({
         failed: true, text: expect.stringContaining('Check that it is running.')
       });
@@ -310,7 +312,7 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const missing: MissingServer[] = [];
     await loadMcpExtensions(config.mcpServers, [], missing);
-    expect(missing.map(item => item.name)).toEqual(['mcp.offline']);
+    expect(Object.fromEntries(missing.map(({ name, reason }) => [name, reason]))).toEqual({ docs: 'denied', offline: 'down' });
     expect(warn.mock.calls.flat().sort()).toEqual([
       'MCP mcp.docs: access denied (HTTP 401). Check the credentials and permissions for this server.',
       'MCP mcp.offline: server unavailable (HTTP 503). Check that it is running.'
@@ -323,6 +325,7 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
     stop.abort();
     await waiting;
     expect(install).not.toHaveBeenCalled();
+    expect(server.requests.slice(asked).every(request => request.path === '/offline')).toBe(true);
     expect(warn).toHaveBeenCalledTimes(2);
   } finally { await server.close(); }
 });

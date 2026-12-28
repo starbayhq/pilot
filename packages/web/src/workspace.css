@@ -328,6 +328,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   }
 }
 .connection-status { margin:0 0 .5rem; color:var(--muted); font-size:.76rem; }
+.mcp-issues { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; }
 .steering-queue { max-height:15dvh; overflow:auto; }
 .steering-queue > div { display:flex; align-items:center; gap:.25rem; margin:0; }
 .steering-queue > div > span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

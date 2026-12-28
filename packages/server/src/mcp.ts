@@ -12,6 +12,7 @@ import {
 } from '@earendil-works/pi-mcp';
 import { compile, obj } from '@earendil-works/pi-schema';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
+import type { McpIssue } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import type { McpServer } from './mcp-config.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -179,7 +180,7 @@ function instructionSections(server: McpServer, instructions = '') {
     () => `The MCP server ${mcpExtensionPrefix}${server.name} describes its tools like this:\n${text}`)];
 }
 
-async function discover(server: McpServer, allowSearch: boolean, down: Set<McpServer>, abort?: AbortSignal): Promise<HostExtension> {
+async function discover(server: McpServer, allowSearch: boolean, failed: Map<McpServer, McpIssue>, abort?: AbortSignal): Promise<HostExtension> {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
@@ -247,7 +248,9 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
     return extension;
   } catch (error) {
     const isDown = error instanceof ServerError && error.down;
-    if (isDown) down.add(server);
+    let cause = error instanceof ServerError ? error.cause : error;
+    while (cause instanceof McpInitializeRejectedError) cause = cause.rejection;
+    failed.set(server, isDown ? 'down' : cause instanceof McpHttpError && (cause.status === 401 || cause.status === 403) ? 'denied' : 'failed');
     // Later attempts pass a signal. They have nothing new to report while the server stays down.
     if (!abort || !(isDown || abort.aborted)) console.warn(error instanceof Error ? error.message : `MCP ${name}: discovery failed.`);
     // A chat without web access must not hold the name, or it gets the tools once the server answers.
@@ -255,15 +258,14 @@ async function discover(server: McpServer, allowSearch: boolean, down: Set<McpSe
   }
 }
 
-/** A server that was down at start. `find()` asks it again, and returns the extensions to install once it answers. */
-export type MissingServer = { name: string; find(signal: AbortSignal): Promise<HostExtension[] | undefined> };
+/** Only a server that was down gets another try. Clear the reason once its tools are installed. */
+export type MissingServer = { name: string; reason?: McpIssue; find(signal: AbortSignal): Promise<HostExtension[] | undefined> };
 
-/** Adds the servers that were down to `missing`. */
 export async function loadMcpExtensions(servers: readonly McpServer[], installed: readonly HostExtension[] = [],
   missing: MissingServer[] = []): Promise<HostExtension[]> {
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
-  const down = new Set<McpServer>();
-  const extensions = await Promise.all(servers.map(server => discover(server, allowSearch, down)));
+  const failed = new Map<McpServer, McpIssue>();
+  const extensions = await Promise.all(servers.map(server => discover(server, allowSearch, failed)));
   const names = new Set<string>();
   function claimNames(extension: HostExtension) {
     for (const tool of extension.tools ?? []) {
@@ -276,12 +278,12 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
   let searchable = extensions.some(isDeferred);
   // The search itself stays in Pilot. Without a server to keep, a chat without web access has nothing to find.
   const search: HostExtension = { ...createToolSearchExtension(), ...(!servers.some(server => server.offline) && { online: true }) };
-  missing.push(...Array.from(down, server => ({
-    name: mcpExtensionPrefix + server.name,
+  missing.push(...Array.from(failed, ([server, reason]): MissingServer => ({
+    name: server.name, reason,
     async find(signal: AbortSignal) {
-      const stillDown = new Set<McpServer>();
-      const extension = await discover(server, allowSearch, stillDown, signal);
-      if (stillDown.size) return;
+      const retry = new Map<McpServer, McpIssue>();
+      const extension = await discover(server, allowSearch, retry, signal);
+      if (retry.size) { this.reason = retry.get(server); return; }
       claimNames(extension);
       if (!isDeferred(extension)) return [extension];
       if (searchable) return [extension];
@@ -291,6 +293,6 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
   })));
   if (searchable) extensions.push(search);
   // A reply that has started gets new tools only under a name that it had from the start.
-  else if (allowSearch && down.size) extensions.push({ ...search, tools: undefined });
+  else if (allowSearch && missing.some(server => server.reason === 'down')) extensions.push({ ...search, tools: undefined });
   return extensions;
 }
