@@ -698,6 +698,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
     const refused = await request('GET', route(ids[0], 'preview'), undefined, headers);
     expect(refused.status).toBe(403);
     expect(refused.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(refused.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
     expect(refused.headers.has('Content-Security-Policy')).toBe(false);
   }
   expect((await app.request(prefix + route(ids[0], 'preview'), { headers: frame })).status).toBe(401);

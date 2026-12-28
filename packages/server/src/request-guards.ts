@@ -9,6 +9,7 @@ export function hostGuard(origin: string, localOrigin = origin) {
   return defineMiddleware(async (c, next) => {
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Frame-Options', 'DENY');
+    c.header('Cross-Origin-Opener-Policy', 'same-origin'); // A site that opened Pilot can't move its tab later.
     c.header('Referrer-Policy', 'no-referrer');
     if (!allowedHosts.has(new URL(c.req.url).host)) return c.json({ error: 'Unrecognized host. Open the URL in Pilot’s startup log.' }, 403);
     await next();
