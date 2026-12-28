@@ -52,7 +52,7 @@ diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
 -                policy.enabled &&
 -                attempt <= policy.maxRetries;
 +            const delay = providerRetryDelay(policy, attempt, message, transport.retryAfterMs);
-+            const retry = delay !== undefined;
++            const retry = delay !== undefined && !policy.preventsReplay?.({ type: "error", reason: "error", error: { ...message, content: [] } }); // Nobody has seen a partial summary.
              const from = runtime.now();
 -            const until = retry ? from + retryDelayMs(policy, attempt) : 0;
 +            const until = retry ? from + delay : 0;
@@ -349,7 +349,7 @@ diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
      maxAgentDelayMs?: number;
  };
 +type GenerationRetryPolicy = ConversationRetryPolicy & {
-+    /** Once true for an event, a live generation error ends the attempt without reissuing it. Host restarts use the durable budget separately. */
++    /** Veto a replay on any generation event or on a summary's error, without its text. Host restarts use the durable budget separately. */
 +    preventsReplay?: (event: AssistantMessageEvent) => boolean;
 +};
  /** Automatic compaction thresholds (spec §8.7); manual compaction ignores `enabled`. */

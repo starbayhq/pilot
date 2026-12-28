@@ -832,10 +832,11 @@ it.each(['blocking', 'background', 'overflow'])('shows %s compaction, its backof
       overflow = false;
       return fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'Prompt is too long: ' + secret });
     }
-    if (++attempts === 1) return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '429: ' + secret });
+    if (++attempts === 1) return fauxAssistantMessage('Half a summary', { stopReason: 'error', errorMessage: '429: ' + secret });
     if (attempts === 2) {
       await release.promise;
-      return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: ' + secret });
+      // A gateway can say "Provider returned error" even for a permanent rejection.
+      return fauxAssistantMessage('', { stopReason: 'error', errorMessage: '401: Provider returned error: ' + secret });
     }
     return fauxAssistantMessage('Saved summary.');
   } });
@@ -851,8 +852,8 @@ it.each(['blocking', 'background', 'overflow'])('shows %s compaction, its backof
     expect(active.lastCompactionFailure).toBeUndefined();
     expect((await runtime.get(id)).compactions).toEqual(active.compactions);
     release.resolve();
-    const ended = await until(runtime, id, 'failed compaction', s => s.lastCompactionFailure && s.status !== 'running' ? s : undefined);
-    expect(ended.compactions).toBeUndefined();
+    const ended = await until(runtime, id, 'finished compaction', s => !s.compactions && s.status !== 'running' ? s : undefined);
+    expect(attempts).toBe(2);
     expect(ended.lastCompactionFailure).toEqual({ taskId: schedule.taskId, trigger, reason: 'authentication' });
     expect(ended.status).toBe(blocking ? 'failed' : 'idle');
     expect(ended.error).toBe(blocking ? 'model error' : undefined);
