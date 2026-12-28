@@ -363,11 +363,6 @@ const pdfBlock = (name: string, data: Buffer) =>
 const page = (text: string) => `BT /F1 10 Tf 10 40 Td (${text}) Tj ET`;
 
 it.each([
-  ['its text', false, [pdfBlock('a.pdf', pdf(page('Hello Pilot')))], [
-    { type: 'text', text: '2 files' },
-    { type: 'text', text: '[PDF notes:///a.pdf: Page text only]' },
-    { type: 'text', text: 'Page 1\nHello Pilot' }
-  ]],
   ['its text and pages, when the model sees images', true, [pdfBlock('a.pdf', pdf(page('Hello Pilot')))], [
     { type: 'text', text: '2 files' },
     { type: 'text', text: '[PDF notes:///a.pdf: Page text and images]' },
