@@ -344,6 +344,9 @@
         {#if !selected}{@render workspacePicker()}{/if}
         <div class="extension-actions">{@render children()}</div>
         <div class="send-controls">
+          {#if current?.contextWindow}
+            <ContextMeter window={current.contextWindow} model={current.model} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
+          {/if}
           {#if running}
             {#key current?.responseId}
               <button class="send stop" type="button" aria-label="Stop response"
@@ -351,9 +354,6 @@
                 <Icon name="stop" /> <span>Stop<span class="stop-detail">{' response'}</span></span>
               </button>
             {/key}
-          {/if}
-          {#if current?.contextWindow}
-            <ContextMeter window={current.contextWindow} model={current.model} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
           {/if}
           {#if schedule && prompt && !running && !busy && !loadingFiles && !slashPrefix.test(prompt)}
             <button class="send schedule" type="button" title={schedule.label} aria-label={schedule.label}

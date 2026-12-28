@@ -92,6 +92,8 @@
 <style>
   .actions { display:flex; justify-content:flex-end; align-items:center; gap:.125rem;
     color:var(--muted); font-size:.72rem; margin-top:.125rem; }
+  /* The icon lines up with the message, and the rest of its button reaches into the page margin. */
+  :global(article) > .actions { margin-inline:-.375rem; }
   .assistant { justify-content:flex-start; }
   .actions button { display:inline-flex; align-items:center; justify-content:center; min-height:28px; min-width:28px;
     padding:0 .25rem; border:0; background:transparent; }
@@ -104,5 +106,8 @@
     .full-time { inset:auto; bottom:calc(anchor(top) + .2rem); right:anchor(right); margin:0; position-try-fallbacks:flip-block; }
     .assistant .full-time { right:auto; left:anchor(left); }
   }
-  @media (pointer:coarse), (max-width:760px) { .actions button { min-width:44px; min-height:44px; } }
+  @media (pointer:coarse), (max-width:760px) {
+    .actions button { min-width:44px; min-height:44px; }
+    :global(article) > .actions { margin-inline:-.75rem; }
+  }
 </style>
