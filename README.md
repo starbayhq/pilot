@@ -156,7 +156,7 @@ The core stays small, and extensions do the rest:
 
 Put Pilot on a Linux server with Caddy and systemd, and it is there from
 every device you own. It can also live at a path such as
-`https://home.example.com/ai/`, next to your other sites.
+`https://home.example.com/ai/`. Only share that origin with sites you trust.
 [Deployment guide →](docs/deployment.md)
 
 On Android, open that address in your browser and choose **Install** from
