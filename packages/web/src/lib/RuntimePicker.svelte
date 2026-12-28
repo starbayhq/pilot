@@ -325,6 +325,7 @@
   .project-hint { margin:3px 0 9px; color:var(--muted); font-size:.72rem; }
   .runtime-panel select:hover:enabled { border-color:var(--muted); }
   .runtime-panel select:disabled { color:var(--muted); cursor:default; }
+  @container (max-width:42rem) { .runtime-chip:has(.yolo):has(.offline) .effort { display:none; } }
   @container (max-width:40rem) { .effort span { display:none; } }
   @container (max-width:32rem) { .effort, .secondary { display:none; } }
   @media (pointer:coarse), (max-width:760px) {

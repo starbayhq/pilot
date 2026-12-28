@@ -298,6 +298,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   .controls:has(.stop,.schedule,.yolo,.offline) { flex-wrap:wrap; }
   /* Reserve room for the model and approval mode before wrapping the actions as a group. */
   .controls:has(.stop,.schedule,.yolo,.offline) .runtime-chip { flex:1 1 8rem; max-width:max-content; }
+  .controls .runtime-chip:has(.yolo):has(.offline) { flex-basis:12rem; }
   .send-controls:has(.stop,.schedule) { max-width:100%; justify-content:end; flex-wrap:wrap; }
   /* Beside the buttons there is no room for its hint, so the hint lines up with the message box. */
   .send-controls:has(.stop) .meter { position:static; }
