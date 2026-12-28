@@ -1,0 +1,211 @@
+import { hash, randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { McpAuthRequiredError, type AuthProvider, type McpFetch } from '@earendil-works/pi-mcp';
+import {
+  completeMcpSignIn, createMcpAuthProvider, discoverAuthorizationServerMetadata, discoverProtectedResourceMetadata,
+  MemoryOAuthStateStore, selectResource,
+  OAuthRegistrationError, startMcpSignIn, stepUpScope, type McpAuthProvider, type McpOAuthState,
+  type McpSignInRedirect, type OAuthChallenge
+} from '@earendil-works/pi-mcp/oauth';
+import { RuntimeError } from '@starbayhq/pilot-core';
+import type { McpServer } from './mcp-config.ts';
+import { signInFetch, signInUrl } from './mcp-signin.ts';
+import { readPrivateFile, replacePrivateFile } from './private-file.ts';
+
+type Settings = { clientId?: string; clientSecret?: string; authorizationServer?: string };
+type Grant = { state: McpOAuthState; settings: Settings };
+type Attempt = Grant & { authorization: McpSignInRedirect; expires: number; browser: string };
+type Account = {
+  id: string; active?: Grant; pending?: Attempt[]; challenge?: OAuthChallenge; provider?: McpAuthProvider;
+};
+const clientName = 'Starbay Pilot';
+const limit = 8 * 1024 * 1024;
+const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP servers.');
+
+// The owner can name a separate authorization server. Discovery alone cannot authorize a new destination.
+function requests(serverUrl: string, settings: Settings): McpFetch {
+  const resource = signInUrl(serverUrl).origin;
+  const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
+  return async (input, init) => {
+    const url = signInUrl(input);
+    if (url.origin !== issuer && (init?.method === 'POST' || url.origin !== resource)) {
+      throw new TypeError('Unexpected authorization server.');
+    }
+    return signInFetch(url, init);
+  };
+}
+
+// Pilot holds the data directory lock. All chats share Pi's one refresh per server.
+const withRefreshLock = <T>(fn: () => Promise<T>) => fn();
+
+export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string }>) {
+  const path = join(data, 'mcp-oauth.json');
+  const saved = await readPrivateFile(path, limit).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  const accounts = new Map<string, Account>(saved ? Object.entries(JSON.parse(saved)) : []);
+  let saving = Promise.resolve();
+  function save() {
+    const write = saving.then(async () => {
+      const entries = Array.from(accounts, ([name, { id, active, pending }]) => [name, { id, active, pending }]);
+      const contents = JSON.stringify(Object.fromEntries(entries));
+      if (Buffer.byteLength(contents) > limit) throw new RuntimeError(400, 'MCP sign-in storage is full.');
+      await replacePrivateFile(path, contents);
+    });
+    saving = write.catch(() => {});
+    return write;
+  }
+  async function prune() {
+    let changed = false;
+    for (const [name, account] of accounts) {
+      if (managed.get(name)?.id !== account.id) changed = accounts.delete(name);
+      else if (account.pending?.some(p => p.expires <= Date.now())) {
+        account.pending = account.pending.filter(p => p.expires > Date.now());
+        changed = true;
+      }
+    }
+    if (changed) await save();
+  }
+
+  function accountFor(server: McpServer) {
+    const current = managed.get(server.name);
+    if (current?.server !== server || current.state === 'off') throw expired();
+    let account = accounts.get(server.name);
+    if (!account) accounts.set(server.name, account = { id: current.id });
+    return account;
+  }
+
+  function provider(server: McpServer): AuthProvider | undefined {
+    if (!('url' in server) || new Headers(server.headers).has('authorization')) return;
+    const account = accountFor(server);
+    const { active } = account;
+    const serverUrl = server.url;
+    const fetch: McpFetch = (...args) => requests(serverUrl, active?.settings ?? {})(...args);
+    const pi = account.provider ??= createMcpAuthProvider({
+      serverUrl, clientName, fetch, settings: () => active?.settings ?? {},
+      store: {
+        withRefreshLock, load: () => active?.state,
+        async save(state) {
+          if (active && active === account.active && accounts.get(server.name) === account) {
+            active.state = state;
+            await save();
+          }
+        }
+      },
+      onChallenge: challenge => { account.challenge = challenge; }
+    });
+    return {
+      token: pi.token,
+      async onUnauthorized(context) {
+        const header = context.response.headers.get('www-authenticate');
+        if (!active && !/^\s*Bearer\b/i.test(header ?? '')) {
+          // A bare 401 can advertise OAuth at the well-known path, or just need a static key.
+          const metadata = !header && await discoverProtectedResourceMetadata(serverUrl, { fetch }).catch(() => undefined);
+          if (!metadata) throw new McpAuthRequiredError(context.response);
+        }
+        await pi.onUnauthorized!({ ...context, fetch });
+      }
+    };
+  }
+
+  async function start(name: string, redirectUrl: string, input: Settings) {
+    const server = managed.get(name)?.server;
+    if (!server || !('url' in server) || new Headers(server.headers).has('authorization')) {
+      throw new RuntimeError(400, 'Choose a web server without an Authorization header.');
+    }
+    if (input.clientSecret && !input.clientId) throw new RuntimeError(400, 'Enter the client ID too.');
+    const account = accountFor(server);
+    const { active, challenge } = account;
+    const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
+    const serverUrl = server.url;
+    const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
+    const resourceMetadataUrl = challenge?.resourceMetadataUrl;
+    if (resourceMetadataUrl) signInUrl(resourceMetadataUrl, signInUrl(serverUrl).origin);
+    const fetch = requests(serverUrl, settings);
+    // Pi also supports old servers without metadata. For automatic sign-in require both documents
+    // and check their destinations before registration, even when the endpoint is only used later.
+    const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).then(async resourceMetadata => {
+      selectResource(serverUrl, resourceMetadata);
+      const authorizationServerUrl = resourceMetadata.authorization_servers?.find(url => new URL(url).origin === issuer);
+      if (!authorizationServerUrl) throw new RuntimeError(400, 'Enter the address of the authorization server this service uses.');
+      signInUrl(authorizationServerUrl, issuer);
+      const metadata = await discoverAuthorizationServerMetadata(authorizationServerUrl, { fetch });
+      if (!metadata) throw new Error();
+      signInUrl(metadata.authorization_endpoint, issuer);
+      signInUrl(metadata.token_endpoint, issuer);
+      if (metadata.registration_endpoint) signInUrl(metadata.registration_endpoint, issuer);
+      return { authorizationServerUrl, resourceMetadata, authorizationServerMetadata: metadata };
+    }).catch(error => {
+      if (error instanceof RuntimeError) throw error;
+      throw new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
+    });
+    const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
+    // Each sign-in gets its own verifier. Keep an existing registration only at its original issuer.
+    const clientInformation = active && settings === active.settings && active.state.discovery?.authorizationServerUrl === discovery.authorizationServerUrl
+      ? active.state.clientInformation : undefined;
+    store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
+    if (!settings.clientId && !clientInformation && !discovery.authorizationServerMetadata.registration_endpoint) return { clientRequired: true, redirectUrl };
+    const scope = challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope) : undefined;
+    const authorization = await startMcpSignIn({
+      serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge, fetch
+    }).catch(error => {
+      if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
+      throw new RuntimeError(400, 'Could not register Pilot for sign-in. Check the server’s client and PKCE requirements.');
+    });
+    if (!authorization) return { clientRequired: true, redirectUrl };
+    if (authorization.kind !== 'redirect' || accountFor(server) !== account) throw expired();
+    const url = signInUrl(authorization.authorizationUrl, issuer);
+    const state = store.load()!;
+    if ([...server.redactions ?? [], settings.clientSecret, state.clientInformation?.client_secret]
+      .some(value => value && (url.href.includes(value) || [...url.searchParams.values()].some(part => part.includes(value))))) {
+      throw new RuntimeError(400, 'The sign-in address contains private credentials.');
+    }
+    const cookie = randomBytes(32).toString('hex');
+    const attempt = { state, settings, authorization, browser: hash('sha256', cookie), expires: Date.now() + 600_000 };
+    account.pending = [...(account.pending ?? []).filter(p => p.expires > Date.now()).slice(-7), attempt];
+    await save();
+    return { url: url.href, cookie, state: authorization.state };
+  }
+
+  async function complete(redirectUrl: string, params: URLSearchParams, cookie?: string) {
+    const state = params.get('state');
+    for (const [name, account] of accounts) {
+      const attempt = account.pending?.find(p => p.authorization.state === state);
+      if (!attempt) continue;
+      const { authorization, settings } = attempt;
+      const server = managed.get(name)?.server;
+      if (!cookie || hash('sha256', cookie) !== attempt.browser || attempt.expires <= Date.now() ||
+        authorization.redirectUrl !== redirectUrl || !server || !('url' in server) || accountFor(server) !== account) throw expired();
+      account.pending = account.pending!.filter(p => p !== attempt);
+      await save(); // Consume the callback before sending the code, even across a restart.
+      const code = params.get('code');
+      if (params.has('error') && !code) return;
+      if (!code || params.has('error') || ['code', 'state', 'iss'].some(key => params.getAll(key).length > 1)) throw expired();
+      const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
+      store.save(attempt.state);
+      await completeMcpSignIn({
+        serverUrl: server.url, clientName, redirectUrl, authorization, settings, store, fetch: requests(server.url, settings),
+        response: { state: authorization.state, code, iss: params.get('iss') ?? undefined }
+      }).catch(() => { throw new RuntimeError(400, 'Sign-in failed. Check your client details and try again in Settings → MCP servers.'); });
+      if (accountFor(server) !== account) throw expired();
+      const grant = store.load()!;
+      if (grant.tokens?.token_type.toLowerCase() !== 'bearer') throw new RuntimeError(400, 'The server did not issue a bearer token.');
+      delete grant.codeVerifier;
+      delete grant.oauthState;
+      accounts.set(name, { id: account.id, active: { state: grant, settings } });
+      await save();
+      return name;
+    }
+    throw expired();
+  }
+
+  return {
+    start, complete, provider, prune, connected: (name: string) => !!accounts.get(name)?.active,
+    async remove(name: string) {
+      const account = accounts.get(name);
+      if (accounts.delete(name) && (account?.active || account?.pending)) await save();
+    },
+    async close() {
+      await Promise.all(Array.from(accounts.values(), a => a.provider?.settled()));
+      await saving;
+    }
+  };
+}

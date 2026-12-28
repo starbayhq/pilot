@@ -125,6 +125,19 @@ export function createApp(options: {
 
   app.use('*', hostGuard(origin, options.localOrigin));
   routes.get('/healthz', c => c.json({ ok: true }));
+  // An OAuth redirect arrives without the Strict workspace cookie. Only the one-time, browser-bound state can finish it.
+  const callback = basePath + '/api/v1/mcp/callback';
+  const callbackUrl = origin + callback;
+  const signInCookie = { ...cookieOptions, path: callback, sameSite: 'Lax' as const };
+  if (mcp) routes.get('/api/v1/mcp/callback', async c => {
+    c.header('Cache-Control', 'no-store');
+    const state = c.req.query('state');
+    if (c.req.method !== 'GET' || !state || !/^[a-f0-9]{64}$/.test(state)) return c.json({ error: 'Invalid sign-in.' }, 400);
+    const key = 'pilot_mcp_' + state;
+    await mcp.callback(callbackUrl, new URL(c.req.url).searchParams, getCookie(c, key));
+    deleteCookie(c, key, signInCookie);
+    return c.redirect(origin + basePath + '/?settings=mcp', 303);
+  });
   routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
   const confirm = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
@@ -163,6 +176,17 @@ export function createApp(options: {
       const patch = await body(c, change);
       if (patch.entry || patch.approval || patch.offline) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
+    });
+    const client = compileRequest(obj({
+      clientId: opt(boundedText(1, 2048, true)), clientSecret: opt(boundedText(1, 4096)), authorizationServer: opt(boundedText(1, 2048))
+    }));
+    servers.post('/:name/sign-in', async c => {
+      const input = c.req.header('Content-Type') ? await body(c, client) : {};
+      confirm?.(c, 'mcp');
+      const result = await mcp.signIn(c.req.param('name'), callbackUrl, input);
+      if (!result.url) return c.json(result);
+      setCookie(c, 'pilot_mcp_' + result.state, result.cookie, { ...signInCookie, maxAge: 600 });
+      return c.json({ url: result.url });
     });
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
     servers.delete('/:name', async c => {

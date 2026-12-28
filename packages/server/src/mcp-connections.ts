@@ -8,6 +8,8 @@ import {
   McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, STATELESS_PROTOCOL_VERSION,
   StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpTransportSendOptions, type Tool
 } from '@earendil-works/pi-mcp';
+import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
+import type { mcpOAuth } from './mcp-oauth.ts';
 import type { McpIssue } from '@starbayhq/pilot-core/contracts';
 import { redact, type McpServer } from './mcp-config.ts';
 
@@ -119,7 +121,7 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
 
 /** One queue per chat and server. An unclaimed connection belongs to discovery until the first chat takes it. */
 export function mcpConnections(dataDir: string, listed: (server: McpServer, catalog: Catalog) => void,
-  failed: (server: McpServer, issue: McpIssue, message: string) => void) {
+  failed: (server: McpServer, issue: McpIssue | 'signin', message: string) => void, oauth?: Awaited<ReturnType<typeof mcpOAuth>>) {
   const connections = new Set<Connection>();
   const removed = new WeakSet<McpServer>();
   let environment: Promise<Record<string, string>> | undefined;
@@ -153,7 +155,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         c.closing ??= client.close();
       });
     } else {
-      c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, maxMessageBytes, reconnect: { maxRetries: 0 },
+      c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, authProvider: oauth?.provider(server), maxMessageBytes, reconnect: { maxRetries: 0 },
         fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged
           ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
     }
@@ -210,12 +212,14 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           sent = false;
           continue;
         }
-        const reason = explain(error, c, deadline.aborted);
-        const uncertain = sent && !call?.readOnly && !refused(error);
+        const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
+        const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
+          denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);
+        const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted);
+        const uncertain = sent && !signIn && !call?.readOnly && !refused(error);
         const message = `MCP mcp.${server.name}: ${reason}.`;
         if (!sent || !(error instanceof McpError)) {
-          const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
-          if (!signal.aborted || deadline.aborted) failed(server, serverDown(error) && !c.badOutput ? 'down'
+          if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
             : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message);
           await disconnect(c);
         }
@@ -271,7 +275,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       return (await Promise.race([run(server, chat, call, abort), waiting.promise]))!;
     },
     archive: (chat: string) => { for (const c of connections) if (c.chat === chat) void retire(c); },
-    remove: (server: McpServer) => { removed.add(server); for (const c of connections) if (c.server === server) void retire(c); },
+    reset(server: McpServer) { for (const c of connections) if (c.server === server) void retire(c); },
+    remove(server: McpServer) { removed.add(server); this.reset(server); },
     async close() {
       closed = true;
       await Promise.all(Array.from(connections, retire));

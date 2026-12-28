@@ -13,6 +13,7 @@ import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/co
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { parseMcpServer, record, redact, type McpServer } from './mcp-config.ts';
 import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
+import { mcpOAuth } from './mcp-oauth.ts';
 import { logbookNotes } from './logbook.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
@@ -176,7 +177,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   let closed = false;
   let changes = Promise.resolve();
   let saving = Promise.resolve();
-  const pool = mcpConnections(data, listed, failed);
+  const oauth = await mcpOAuth(data, managed);
+  const pool = mcpConnections(data, listed, failed, oauth);
 
   function save() {
     saving = saving.then(async () => {
@@ -220,7 +222,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     m.backoff = m.message = undefined;
     m.state = 'ready';
   }
-  function failed(server: McpServer, issue: McpIssue, message: string) {
+  function failed(server: McpServer, issue: McpIssue | 'signin', message: string) {
     const m = managed.get(server.name);
     if (!m || m.server !== server || closed) return;
     // Never put a program's stderr in the log.
@@ -265,6 +267,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   }
   for (const server of servers) restore(prepare(server));
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseMcpServer(name, entry), entry as Entry));
+  await oauth.prune();
 
   function find(name: string) {
     const m = managed.get(name);
@@ -300,6 +303,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       set(name, next);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
+      if (old && old.id !== next?.id) await oauth.remove(name);
       if (next) {
         void refresh(next);
         return view(next);
@@ -331,6 +335,17 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       void refresh(m);
       return view(m);
     },
+    signIn: oauth.start,
+    async callback(...args: Parameters<typeof oauth.complete>) {
+      const name = await oauth.complete(...args);
+      if (name) {
+        const m = find(name);
+        pool.reset(m.server);
+        m.state = 'starting';
+        m.message = undefined;
+        void refresh(m);
+      }
+    },
     change, archive: pool.archive,
     get logbook() { return logbook; },
     enabled: () => [...managed.values()].flatMap(m => m.state === 'off' ? [] : [m.extension.name]),
@@ -339,6 +354,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       for (const m of managed.values()) clearTimeout(m.retry);
       await changes;
       await pool.close();
+      await oauth.close();
       await saving;
     }
   };
