@@ -73,7 +73,7 @@ Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a
 
 Eclipse Notes (`eclipse`) is also enabled by default. Its HTTP API serves one notebook to all signed-in clients on the instance. It adds no model tools. Put `"eclipse"` in `extensions.disabled` and restart to disable the API. Reload the browser to hide Notes while keeping Eclipse’s welcome screen and palettes. Disabling Eclipse in **Settings → Extensions** affects only that browser. Both settings preserve `<storage.data_dir>/extensions/eclipse/notes.sqlite`.
 
-A strict `extensions.enabled` allowlist replaces the defaults and grants only the capabilities it names. Set `enabled = []` to disable all host extensions. You cannot combine `enabled` with `add` or `disabled`, even if a list is empty. At startup, Pilot warns that a strict allowlist does not inherit future defaults.
+A strict `extensions.enabled` allowlist replaces the defaults and grants only the capabilities it names. Set `enabled = []` to disable all host extensions. Include `pilot.mcp` only if signed-in users may add [MCP servers](#mcp-tools), and with them programs, in Settings. You cannot combine `enabled` with `add` or `disabled`, even if a list is empty. At startup, Pilot warns that a strict allowlist does not inherit future defaults.
 
 To switch to `add` and `disabled`, compare your allowlist with the [host extension table](architecture.md#host-extensions). In the same edit, remove `enabled`, put the non-default extensions you want in `add` and list every default you want to exclude in `disabled`. Keep `enabled` if you want to approve each new capability explicitly.
 
@@ -230,7 +230,7 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Review the command before you add it. Pilot starts programs as its own system user, with access to that user’s files and network. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
 
 ### Connect a Discourse forum
 

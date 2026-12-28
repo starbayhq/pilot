@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { HostExtension, PilotRuntime, RuntimeOptions } from '@starbayhq/pilot-core';
 import { hostedSearchExtensionName, questionExtensionName } from '@starbayhq/pilot-core/contracts';
-import { otherChatsExtensionName, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
+import { mcpSettingsName, otherChatsExtensionName, projectCodingName, projectReadExtensionName, projectShellName, publicWebExtensionName, skillsExtensionName } from './extension-names.ts';
 import type { ExtensionFetch } from './extensions.ts';
 
 export type RuntimeFlag = Extract<keyof RuntimeOptions, `${string}Enabled`>;
@@ -24,6 +24,7 @@ export const builtins: readonly Builtin[] = [
   { name: publicWebExtensionName, open: async () => ({ extension: (await import('./public-web.ts')).publicWebExtension }) },
   { name: skillsExtensionName, open: async ({ dataDir }) => (await import('./skills.ts')).openSkills(dataDir) },
   { name: otherChatsExtensionName, open: async ({ started }) => ({ extension: (await import('./other-chats.ts')).createOtherChats(started) }) },
+  { name: mcpSettingsName },
   { name: projectReadExtensionName, optIn: true, async open({ codingRoot, dataDir }) {
     return { extension: await (await import('./coding.ts')).createProjectReadExtension(codingRoot!, dataDir) };
   } },

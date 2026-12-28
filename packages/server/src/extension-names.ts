@@ -7,3 +7,5 @@ export const mcpToolPrefix = 'mcp__';
 export const logbookExtensionName = 'mcp.logbook';
 export const skillsExtensionName = 'pilot.skills';
 export const otherChatsExtensionName = 'pilot.other-chats';
+/** Lets Settings add MCP servers, and with them programs. */
+export const mcpSettingsName = 'pilot.mcp';

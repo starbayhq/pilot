@@ -175,12 +175,12 @@ async function read(path: string, limit: number) {
 }
 
 /** Restore declarations under the store lock. Only start talking to servers after the registry is available. */
-export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string) {
+export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true) {
   const path = join(data, 'mcp.json');
   const cache = join(data, 'mcp-tools.json');
   // An existing operator file here must never turn unselected entries into active Settings servers.
   const reserved = ownerFile && (ownerFile === path || await realpath(ownerFile).catch(() => undefined) === path);
-  const settings = reserved ? undefined : await read(path, settingsLimit);
+  const settings = reserved || !editable ? undefined : await read(path, settingsLimit);
   if (settings !== undefined && !record(settings?.mcpServers)) throw new Error('Expected mcpServers in the private mcp.json file.');
   const saved = await read(cache, cacheLimit).catch(() => { console.warn('MCP: could not read saved tools. Refreshing them.'); });
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
@@ -292,6 +292,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: AbortSignal) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
+      if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
       if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');

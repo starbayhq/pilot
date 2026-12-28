@@ -699,6 +699,7 @@ While holding the store lock, [the host](../packages/server/src/host.ts) loads c
 | `pilot.public-web` | server | `read_url` through Jina Reader and `search_public_web` through Exa | Yes, keyless | Pilot |
 | `pilot.skills` | server | `read_skill`, replay-safe, reads visible text files inside the folder of one skill. Settings edits the skills over HTTP. | Yes | Pilot, once a skill is saved |
 | `pilot.other-chats` | server | `search_chats`, replay-safe, returns up to five other chats with the messages around the match. [Each call waits for the user](#project-tools-and-shells). It leaves out chats with web access off. | Yes | Pilot |
+| `pilot.mcp` | server | The tools of [MCP servers added in Settings](server.md#mcp-tools), replay-unsafe. Without it, Pilot ignores its `mcp.json` and offers only the operator’s selected servers. | Yes | Pilot, once a server is added |
 | `pilot.workspace` | core | `workspace_list`, `workspace_search`, and `workspace_read`, replay-safe | No, requires `extensions.workspace_root` | Pilot when enabled |
 | [`codemode`](../packages/server/src/codemode.ts) | server | `codemode` runs scripts in a sandbox with a two-minute limit | No | Pilot when enabled |
 

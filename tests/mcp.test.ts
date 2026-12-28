@@ -649,6 +649,10 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   const restored = await loadMcpExtensions(dir.path, []);
   expect(restored.extensions()[0].tools).toHaveLength(302);
   await restored.close();
+  const locked = await loadMcpExtensions(dir.path, [], [], undefined, false);
+  expect(locked.extensions()).toEqual([]);
+  await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
+  await locked.close();
 }, 35_000);
 
 it('reports missing, noisy, slow and failed programs without printing their secrets', async () => {

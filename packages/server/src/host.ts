@@ -14,6 +14,7 @@ import { loadAccessToken } from './auth.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
+import { mcpSettingsName } from './extension-names.ts';
 import { loadMcpExtensions, type McpServers } from './mcp.ts';
 import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
@@ -82,7 +83,7 @@ export async function start(file?: ConfigFile) {
         extensions.push(feature.extension);
       }
       workspaceApproval ??= await openLocations();
-      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile);
+      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile, config.enabledExtensions.includes(mcpSettingsName));
       resources.defer(mcp.close);
       extensions.push(...mcp.extensions());
       // Unfinished and overdue work starts after this function. What can stop the start has to do so before.
