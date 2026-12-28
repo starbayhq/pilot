@@ -9,6 +9,7 @@ import {
 } from '@earendil-works/pi-mcp/oauth';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import { redact, type McpServer } from './mcp-config.ts';
+import { RateLimit } from './mcp-connections.ts';
 import { discourseDiscovery, discourseScope } from './mcp-discourse.ts';
 import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
@@ -17,7 +18,8 @@ type Settings = { clientId?: string; clientSecret?: string; authorizationServer?
 type Grant = { state: McpOAuthState; settings: Settings };
 type Attempt = Grant & { authorization: McpSignInRedirect; expires: number; browser: string };
 type Account = {
-  id: string; active?: Grant; pending?: Attempt[]; challenge?: OAuthChallenge; provider?: McpAuthProvider; outage?: boolean;
+  id: string; active?: Grant; pending?: Attempt[]; challenge?: OAuthChallenge; provider?: McpAuthProvider;
+  outage?: boolean | RateLimit; retryAt?: number;
 };
 const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
@@ -141,9 +143,20 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const account = accountFor(server);
     const { active } = account;
     const serverUrl = server.url;
+    // Pi can retry a failed early refresh on a 401. All chats must respect the same wait.
+    function checkRetry() {
+      const left = (account.retryAt ?? 0) - Date.now();
+      if (left > 0) throw new RateLimit(String(Math.ceil(left / 1000)));
+    }
     const fetch: McpFetch = async (...args) => {
+      checkRetry();
       const res = await requests(serverUrl, active?.settings ?? {}).fetch(...args).catch(error => { account.outage = true; throw error; });
-      account.outage = res.status === 429 || res.status >= 500;
+      account.outage = res.status >= 500;
+      if (res.status === 429) {
+        const limit = account.outage = new RateLimit(res.headers.get('retry-after'));
+        if (Number.isFinite(limit.seconds)) account.retryAt = Date.now() + limit.seconds * 1000;
+        throw limit;
+      }
       return res;
     };
     const pi = account.provider ??= createMcpAuthProvider({
@@ -170,6 +183,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         if (accounts.get(server.name) !== account) throw expired();
         const token = await pi.token();
         if (active) {
+          if (active.state.tokensExpireAt !== undefined && active.state.tokensExpireAt <= Date.now()) checkRetry();
           if (!token) throw new McpOAuthAuthorizationRequiredError();
           server.credentials = [token, active.state.tokens?.refresh_token, active.state.tokens?.id_token, active.state.clientInformation?.client_secret,
             active.settings.clientSecret].filter((value): value is string => !!value);
@@ -184,9 +198,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
           const metadata = !header && await discoverProtectedResourceMetadata(serverUrl, { fetch }).catch(() => undefined);
           if (!metadata) throw new McpAuthRequiredError(context.response);
         }
+        checkRetry();
         account.outage = false;
         await pi.onUnauthorized!({ ...context, fetch }).catch(error => {
           // The saved grant still works once the sign-in server is back, so try again later instead of asking the owner.
+          if (account.outage instanceof RateLimit) throw account.outage;
           throw account.outage && active?.state.tokens?.refresh_token ? new McpHttpError(503, 'The sign-in server is not available.') : error;
         });
       }

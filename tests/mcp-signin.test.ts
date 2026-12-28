@@ -519,6 +519,7 @@ function nativeForum() {
         return new Response(null);
       }
       if (url !== oauth + 'token' || params.get('resource') !== resource || !params.get('client_id')) return bad('invalid_grant');
+      if (server.busy && params.has('refresh_token')) return new Response(null, { status: 429, headers: { 'Retry-After': '40' } });
       if (params.get('grant_type') === 'refresh_token' && params.get('refresh_token') !== 'private-refresh-' + server.grants.length) return bad('invalid_grant');
       server.grants.push(params);
       await server.holdGrant;
@@ -641,14 +642,27 @@ it('limits native forum permissions across registration, refusal, restart, renew
   expect(restarted.get('scope')).not.toContain('chat:write');
   const call = (conversationId: number) => next.mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
   server.valid = '';
+  server.busy = true;
+  await expect(call(1)).rejects.toThrow(/40 seconds/);
+  server.busy = false;
+  using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 40_000);
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1']);
   expect(server.grants[1].get('scope')).toBeNull();
-  using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000);
+  _now.mockReturnValue(Date.now() + 3_600_000);
   // An owner who stayed on the forum too long comes back without the ten-minute cookie.
   const expired = await next.callback(restarted.get('state')!, '', 'code=late' + auth, true);
   expect(expired.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
   expect(next.mcp.list()[1]).toMatchObject({ state: 'signin', message: expect.stringContaining('expired') });
+  server.valid = '';
+  server.busy = true;
+  const before = server.requests.length;
+  await expect(call(1)).rejects.toThrow(/40 seconds/);
+  server.busy = false;
+  _now.mockReturnValue(Date.now() + 37_000);
+  await expect(call(2)).rejects.toThrow(/3 seconds/);
+  expect(server.requests.slice(before).filter(url => url.endsWith('/token'))).toHaveLength(1);
+  _now.mockReturnValue(Date.now() + 3000);
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1', 'private-refresh-2']);
   server.denied = true;

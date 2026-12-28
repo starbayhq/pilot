@@ -19,7 +19,7 @@ const connectionLimit = 8;
 export type Catalog = { tools: Tool[]; instructions?: string; resources?: true };
 export class CatalogError extends Error {}
 class ToolChanged extends Error {}
-class RateLimit extends McpHttpError {
+export class RateLimit extends McpHttpError {
   readonly seconds: number;
   constructor(value: string | null) {
     const wait = value && /^\d+$/.test(value) ? Number(value)
