@@ -66,6 +66,7 @@ function failure(error: unknown): string {
   }
   // Pi has no error class for this, and reports it as a protocol error if the server streams its answer.
   if (error instanceof Error && /^MCP .+ exceeds \d+ bytes$/.test(error.message)) return 'the answer is larger than 8 MiB. Ask for less at once';
+  if (error instanceof McpError && error.code === -32021) return 'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation';
   if (error instanceof McpError) return error.code === JSON_RPC_ERROR_CODES.invalidParams
     ? 'the server rejected the arguments. If the server has changed its tools, Pilot needs a restart to see them'
     : 'the server reported an error. Check its logs for details';

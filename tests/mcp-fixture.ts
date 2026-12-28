@@ -152,7 +152,8 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
           return;
         }
-        if (callError) return reply({ error: { code: callError, message: 'Refused' } });
+        // A missing client feature is the one refusal with a status of its own.
+        if (callError) return reply({ error: { code: callError, message: 'Refused' } }, callError === -32021 ? { status: 400 } : undefined);
         const isError = call.name !== remoteTool || call.arguments.topic === 'missing';
         const message = isError ? 'No matching documentation page.' : 'Documentation: ' + call.arguments.topic;
         return reply({ result: { isError, content: content ?? [{ type: 'text', text: message }] } }, { sse: true });

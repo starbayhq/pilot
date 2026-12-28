@@ -414,6 +414,8 @@ it.each([
     'request timed out. The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
     'the server rejected the arguments. If the server has changed its tools, Pilot needs a restart to see them.'],
+  ['requires input from the client', { stateless: 'fallback' as const, callError: -32021 }, {},
+    'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation.'],
   ['reports an internal failure', { callError: -32603 }, {},
     'the server reported an error. Check its logs for details.']
 ])('says what to do when an MCP answer %s', async (_label, fixture, settings, message) => {
