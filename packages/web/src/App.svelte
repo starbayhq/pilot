@@ -76,7 +76,7 @@
   let composer = $state<ReturnType<typeof Composer>>();
   let title = $state<string>();
   let titleInput = $state<HTMLInputElement>();
-  let heading = $state<HTMLHeadingElement>();
+  let heading = $state<HTMLElement>();
   let sidebar = $state<ReturnType<typeof Sidebar>>();
   let menuButton = $state<HTMLButtonElement>(null!);
 
@@ -255,15 +255,22 @@
     await tick();
     focusChat(row.archived, fromDrawer || touch.matches);
   }
-  function restoreHistory() {
+  async function restoreHistory() {
     if (stage !== 'ready') return;
     const previous = selected;
+    const popover = document.querySelector<HTMLElement>(':popover-open');
+    const closing = popover || drawer || document.querySelector('dialog[open]');
     // The runtime picker would otherwise stay open and start editing the next chat.
-    document.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+    popover?.hidePopover();
     workspace.restore();
     // The same textarea survives Back and Forward. Keep the keyboard closed in the next chat.
     if (touch.matches && previous !== selected && document.activeElement instanceof HTMLTextAreaElement) {
       document.activeElement.blur();
+    }
+    // A link focuses its message. A saved reading position only scrolls.
+    if (closing && (!active.jump || (active.jump !== 'approval' && active.jump.top !== undefined))) {
+      await tick();
+      heading?.focus({ preventScroll: true });
     }
   }
   function searchMessages(query: string) {
@@ -373,7 +380,7 @@
       </header>
       {#key active}
         <ConversationThread bind:this={thread} {workspace} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
-          <div data-pilot-region="welcome" class="welcome">
+          <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />
           </div>
