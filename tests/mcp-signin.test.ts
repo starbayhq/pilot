@@ -53,8 +53,9 @@ function issuer(register = true) {
     const url = String(input);
     requests.push(url);
     const headers = new Headers(init?.headers);
-    if (url === remote + '/resource') return Response.json({ resource: remote + '/mcp', authorization_servers: [metadata.issuer] });
-    if (url.startsWith(remote + '/.well-known/oauth-protected-resource')) return new Response(null, { status: 404 });
+    if (url === remote + '/resource' || url.startsWith(remote + '/.well-known/oauth-protected-resource')) return server.challenge
+      ? Response.json({ resource: remote + '/mcp', authorization_servers: [metadata.issuer], scopes_supported: ['read', 'write'] })
+      : new Response(null, { status: 404 });
     const issuer = new URL(metadata.issuer);
     if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
@@ -115,7 +116,10 @@ it('binds the callback to its browser across restart, rotates once across chats 
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(await readFile(file, 'utf8')).not.toContain('codeVerifier');
   await next.mcp.close();
-  const { mcp } = await pilot(dir.path);
+  const last = await pilot(dir.path);
+  const { mcp } = last;
+  // Nobody asked for more access since, so a new sign-in does not ask the owner for it either.
+  expect(new URL((await (await last.post(path + '/sign-in')).json()).url).searchParams.get('scope')).toBe('read');
   const call = (conversationId: number) => mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
   server.valid = '';
   await Promise.all([call(1), call(2)]);

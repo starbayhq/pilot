@@ -12,7 +12,7 @@ import { redact, type McpServer } from './mcp-config.ts';
 import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
-type Settings = { clientId?: string; clientSecret?: string; authorizationServer?: string };
+type Settings = { clientId?: string; clientSecret?: string; authorizationServer?: string; scope?: string };
 type Grant = { state: McpOAuthState; settings: Settings };
 type Attempt = Grant & { authorization: McpSignInRedirect; expires: number; browser: string };
 type Account = {
@@ -180,7 +180,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       ? active.state.clientInformation : undefined;
     store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
     if (!settings.clientId && !clientInformation && !discovery.authorizationServerMetadata.registration_endpoint) return { clientRequired: true, redirectUrl };
-    const scope = challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope) : undefined;
+    const scope = challenge?.error === 'insufficient_scope' ? stepUpScope(active?.state.tokens?.scope, challenge.scope)
+      : active?.settings.scope; // Without a challenge, Pi would ask for every scope the server knows.
     const authorization = await startMcpSignIn({
       serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge, fetch
     }).catch(error => {
@@ -230,7 +231,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (grant.tokens?.token_type.toLowerCase() !== 'bearer') return { name, message: 'Sign-in failed. The server did not issue a bearer token.' };
       delete grant.codeVerifier;
       delete grant.oauthState;
-      accounts.set(name, { id: account.id, active: { state: grant, settings } });
+      accounts.set(name, { id: account.id, active: { state: grant, settings: { ...settings, scope: authorization.scope } } });
       await save();
       return { name };
     }
