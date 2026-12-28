@@ -166,6 +166,7 @@ localTest('returns the output of a command whose detached process keeps its outp
   onTestFinished(() => { process.kill(pid, 'SIGKILL'); });
   expect(pid).toBeGreaterThan(1);
   expect((await runtime.get(id)).status).toBe('idle');
+  expect(await run(id, 'bash', { command: 'kill -KILL $$' }, { failed: true })).toContain('exited with code 137');
 }, 30_000);
 
 localTest('refuses an approved write when its file changed or appeared while the request waited, also across a restart', async () => {

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:fs';
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { userInfo } from 'node:os';
+import { constants as os, userInfo } from 'node:os';
 import { resolve, relative, isAbsolute } from 'node:path';
 
 async function run(request) {
@@ -115,10 +115,10 @@ async function run(request) {
   process.once('SIGTERM', cancel);
   const timeout = setTimeout(() => { expired = true; cancel(); }, request.timeout * 1000);
   try {
-    const [code] = await once(child, 'exit');
+    const [code, signal] = await once(child, 'exit');
     if (expired) console.error(`Development command timed out after ${request.timeout} second${request.timeout === 1 ? '' : 's'}.`);
     // OpenSSH reports a lost connection as 255. A command's own 255 travels as 250, which programs hardly use.
-    process.exitCode = expired ? 124 : code === 255 && request.ssh ? 250 : code ?? 1;
+    process.exitCode = expired ? 124 : code === 255 && request.ssh ? 250 : code ?? 128 + os.signals[signal];
   } finally {
     clearTimeout(timeout);
     cancel(); // Background services belong to Docker or the user's service manager.
