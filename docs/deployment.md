@@ -198,7 +198,7 @@ When you want a repository, ask Pilot to clone the repository URL into a folder 
 
 To deploy a release, run `git fetch --tags` in the checkout, choose a published `vMAJOR.MINOR.PATCH` tag, and read its release notes with `git show --no-patch <tag>`. Use that tag as the revision in the update procedure below. After restarting, the `ready` event in `journalctl -u pilot` reports the server version. [Versioning](../CONTRIBUTING.md#versioning)
 
-Stop local jobs, run `sudo systemctl stop pilot` and stop any other writers, including a rootless Docker engine that stores files under `/var/lib/pilot`. Keep Pilot stopped through the backup and build. The service account owns the private store, so use these commands from `/opt/pilot` instead of the local backup example. Keep the backup private and check that every command succeeds before updating. [What else to back up](backup.md)
+Stop local jobs, run `sudo systemctl stop pilot` and stop any other writers, including a rootless Docker engine that stores files under `/var/lib/pilot`. Keep Pilot stopped through the backup and build. The service account owns the private store, so use these commands from `/opt/pilot` instead of the local backup example. The commands below omit MCP programs’ files in `/var/cache/pilot/mcp-home/`. [Save any you need separately](backup.md#what-the-archive-holds). Keep the backup private and check that every command succeeds before updating.
 
 ```sh
 umask 077
@@ -211,6 +211,6 @@ umask 022
 
 Check out the intended revision in `/opt/pilot`, run `pnpm install --frozen-lockfile` and `pnpm build --base=/ai/`. If either fails, leave Pilot stopped. A failed web build can leave the new server alongside the old web client. To go back, run `git checkout "$(cat "$backup_dir/revision")"` and repeat both commands.
 
-If the new server has already started, stop it and the other writers before going back. Restore the matching backup too, since opening the store can change its format. Move the current store and configuration aside first. Extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. The unit hides home directories. Keep the originals until you have checked your chats and [reconnected local projects](backup.md).
+If the new server has already started, stop it and the other writers before going back. Restore the matching backup too, since opening the store can change its format. Move the current store and configuration aside first. Extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. The unit hides home directories. Keep the originals until you have checked your chats, [MCP connections and local projects](backup.md#restore-a-trusted-backup).
 
 Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Restart any required Docker engine, run `sudo systemctl start pilot` and repeat both health checks. Keep a single Pilot process on the store.

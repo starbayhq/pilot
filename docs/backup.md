@@ -1,6 +1,6 @@
 # Back up and restore a local Pilot store
 
-Before stopping Pilot, copy any unsent text you need on another machine or at a new address. Drafts stay in the browser tab and are absent from the backup.
+Copy any drafts you need on another machine or at a new address. They stay in the browser tab. For the supplied systemd unit, use the [deployment commands](deployment.md#update-and-back-up).
 
 Stop local background jobs and other programs writing to the data directory. Jobs can outlive Pilot. Stop the host with Ctrl+C or SIGTERM and wait for it to exit (up to 28 seconds). Keep it stopped throughout the backup. SQLite can store committed data in sidecar files.
 
@@ -8,24 +8,44 @@ From the project root, the following backs up the default data directory to a ne
 
 ```sh
 umask 077
-mkdir -p "$HOME/pilot-backups"
-backup_dir=$(mktemp -d "$HOME/pilot-backups/store.XXXXXX")
-tar -czf "$backup_dir/data.tar.gz" -C ./data .
+mkdir -p "$HOME/pilot-backups" &&
+  backup_dir=$(mktemp -d "$HOME/pilot-backups/store.XXXXXX") &&
+  tar -czf "$backup_dir/data.tar.gz" -C ./data .
 ```
 
-The archive contains conversations, original uploads, any access token and passkey store, any saved ChatGPT refresh credential, the token of a Telegram bot connected in Settings, the keys and sign-ins of MCP servers, local projects under `projects/`, skills under `skills/`, workspace settings, and host extension data under `extensions/`. It includes MCP programs’ `mcp-home/` folders only when they live in the data directory. With the systemd unit they live in `$CACHE_DIRECTORY` instead. Back up any files you need there separately. Keep the archive private. Save the matching config, any file named by `mcp.config`, the agent instruction file, workspace files, Docker volumes and databases separately as needed, and provision any provider credentials through your usual secret store. Record the Pilot commit (`git rev-parse HEAD`) with the backup.
+## What the archive holds
 
-For an SSH workspace, back up `projects_root` and any separately mapped project directories on the development machine. Include uncommitted source, Compose files and the data in each application's Docker volumes or databases. Use database dumps or stop the relevant writers for a consistent copy. Stopping Pilot closes its connection while detached services can keep writing on the development machine. Keep the dedicated SSH identity and verified host key with the private deployment configuration. After a restore, open a new chat if the machine or project directory identity changed. [Persistent development accounts](deployment.md#use-a-persistent-development-account)
+Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records, ChatGPT credentials and Telegram bot token.
 
-Restore into a new private directory. Use only backups from a trusted source.
+| MCP files in the data directory | What they hold |
+| --- | --- |
+| `mcp.json` | Servers added in Settings, including any keys you entered directly. |
+| `mcp-oauth.json` | Pending sign-ins, OAuth client details (including secrets), access tokens and refresh tokens. Forums with their own MCP server use this file. |
+| `mcp-discourse-*.json` | One profile per Discourse program connection, with the forum address, client ID and user API key. |
+| `mcp-tools.json` | Cached tool definitions and server instructions. Pilot refreshes them at startup. |
+| `mcp-home/` | Programs’ files, which can include keys. If `CACHE_DIRECTORY` is set, save its `mcp-home/` separately. The supplied unit puts it in `/var/cache/pilot/mcp-home/`. |
+
+Record the Pilot revision (`git rev-parse HEAD`). Save the matching config, the separate file named by `mcp.config`, agent instructions and any external workspace files. Supply environment variables again on the new host, including keys referenced as `${NAME}`.
+
+For SSH, save `projects_root` and separately mapped directories, including uncommitted work and Compose files. Keep the SSH identity and verified host key with your private config. Back up Docker volumes and databases separately. Detached services can keep writing after Pilot stops, so stop them or use database dumps. [Persistent development accounts](deployment.md#use-a-persistent-development-account)
+
+## Restore a trusted backup
+
+Keep the original host stopped. Set `backup_dir` to the directory holding the archive and extract it into a new private directory.
 
 ```sh
-restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX")
-tar -xzf "$backup_dir/data.tar.gz" -C "$restore_dir"
+restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
+  tar -xzf "${backup_dir:?Set backup_dir to the backup directory}/data.tar.gz" -C "$restore_dir"
 ```
 
-Stop the original host and account for outstanding external actions before enabling their extensions. Point `storage.data_dir` in a copy of your configuration to the restored directory, keeping paths to the agent instruction file and extension configuration valid. Overdue routines and Telegram can restart before you sign in. Start the host with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` (write `pnpm dev` instead of `pnpm start` if that is how you run Pilot), sign in and open a known conversation to check its history and settings. Use the restored token in token mode or a passkey enrolled at the configured hostname in passkey mode. In-memory browser sessions expire on restart. [Passkey recovery and hostname changes](server.md#sign-in-with-a-passkey)
+Point `storage.data_dir` in a copy of the config to the restored directory. Check paths to instructions, extensions and programs. Pilot finds its Discourse profiles by filename in the restored directory. Leave their `--profile` arguments alone.
 
-Pilot ties chats and routines to the exact folder of a local project, and a restored folder is a new one. To go on working in such a chat, finish or stop its reply, click the workspace name and switch to **No workspace**, then back to **This machine** and the same project. The chat's approvals are manual again after that, and it can no longer resume an interrupted reply, so send a new message. Delete the routines that work in such a project and create them again. Look for one-time routines there that were due in the meantime.
+**Before starting Pilot**, check which commands and connections the backup enables and which actions already happened. MCP programs, Telegram and overdue routines can start before you sign in. An old backup can also bring back an old workspace token or a passkey you removed. [Passkey recovery and hostname changes](server.md#sign-in-with-a-passkey)
+
+Start the matching build with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` (or use `pnpm dev` for development). Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments.
+
+**Check Settings → MCP servers.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list. You may need to reconnect ChatGPT too.
+
+A restored local project has a new folder identity. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again and you can no longer resume an interrupted reply. Send a new message. Check for missed one-offs and recreate the project’s routines. For SSH, start a new chat if the machine or project identity changed.
 
 At startup Pilot resumes unfinished runs except expired runs and OpenCode Go replies and summaries interrupted by the restart. For those, choose **Resume response** or **Try again** in the chat. The 20-minute default (`runtime.run_timeout_ms`) includes downtime. Pending approvals stay open and pause the clock. Bash commands and Git clones have their own timeouts. Keep the original directory until you have verified the restore.
