@@ -178,7 +178,7 @@ The approvals for hidden files and service logs let you keep the secrets in them
   <Compare id="project-exposure" title="What project tools can reach" {...projectExposure} />
 </Figure>
 
-**Host project files.** The read-only project tools limit access to `coding_root` and exclude Pilot storage. The reader rejects symlinks, hidden names other than `.gitignore` and files with several hard links. These checks assume the directory layout is controlled by the operator. Anything readable within the allowed area can reach the model. <Source file="packages/server/src/coding-environment.ts" /> <Source file="packages/server/src/project-search.mjs" />
+**Host project files.** The read-only project tools limit access to `coding_root` and exclude Pilot storage. The reader refuses to open symlinks, hidden names other than `.gitignore` and files with several hard links. A directory listing can still show hard-linked names. <Source file="packages/server/src/project-search.mjs" /> These checks assume the directory layout is controlled by the operator. Anything readable within the allowed area can reach the model. <Source file="packages/server/src/coding-environment.ts" /> <Source file="packages/server/src/project-search.mjs" />
 
 **Workspace files.** The separate `pilot.workspace` extension reads text files of at most 16 KiB from one visible folder. Pilot refuses your home directory itself and any folder that overlaps the data directory. The checks assume trusted parent directories, so keep untrusted local writers out of the folder and keep secrets outside it. [Three ways to reach a project](/handbook/three-ways-to-reach-a-project/) explains how the host grants read access. <Source file="packages/core/src/workspace.ts" />
 
