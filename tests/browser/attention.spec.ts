@@ -67,7 +67,7 @@ const list = (page: Page) => page.getByRole('navigation', { name: 'Conversations
 const outline = (page: Page) => list(page).locator('h2, .chat-row > a').evaluateAll(items => items.map(item =>
   item.tagName === 'H2' ? '# ' + item.textContent : [...item.querySelectorAll('.nav-title, .nav-mark')].map(part => part.textContent).join(': ')));
 
-test('shows missing MCP tools until the server recovers, keeping a refusal in view', async ({ page }) => {
+test('shows missing MCP tools until the server recovers, keeping a refusal in view', async ({ page, isMobile }) => {
   await withBrowserHost({}, async host => {
     const mcpIssues = [{ name: 'logbook', reason: 'down' }, { name: 'Docs', reason: 'denied' },
       { name: 'discourse', reason: 'failed', signIn: true }];
@@ -83,6 +83,12 @@ test('shows missing MCP tools until the server recovers, keeping a refusal in vi
     await refresh(page);
     await expect(retry).toHaveCount(0);
     await expect(denied).toBeVisible();
+    // This host has file servers but no pilot.mcp tab in Settings.
+    await expect(notices.getByRole('button', { name: 'Open MCP servers' })).toHaveCount(0);
+    await openList(page, isMobile);
+    await page.getByRole('button', { name: 'Open quick switcher' }).click();
+    await page.getByRole('combobox').fill('mcp');
+    await expect(page.getByRole('option', { name: 'Add an MCP server' })).toHaveCount(0);
   });
 });
 

@@ -18,13 +18,14 @@
   import RuntimePicker from './RuntimePicker.svelte';
   import TelegramOffer from './TelegramOffer.svelte';
 
-  let { workspace, actions, scrollToLatest, openPanel, openProvider, openTelegram, workspacePicker, children }: {
+  let { workspace, actions, scrollToLatest, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
     openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
     openProvider: () => void;
     openTelegram: () => void;
+    mcpEnabled: boolean;
     workspacePicker: Snippet;
     children: Snippet;
   } = $props();
@@ -255,7 +256,7 @@
         {:else if reason === 'down'}is unavailable. Pilot keeps trying.
         {:else if reason === 'denied'}refused access. Check its key.
         {:else}tools are unavailable.{/if}
-        <button type="button" onclick={() => openPanel('mcp')}>Open MCP servers</button></p>
+        {#if mcpEnabled}<button type="button" onclick={() => openPanel('mcp')}>Open MCP servers</button>{/if}</p>
     {/each}
   </div>
   <div class={{ 'resume-status': current?.resumableRunId && !chatArchived }}>

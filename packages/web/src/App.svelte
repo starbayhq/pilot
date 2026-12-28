@@ -106,7 +106,6 @@
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
     { label: 'Telegram', run: openTelegram },
-    { label: 'Add an MCP server', run: () => { panel = 'mcp-add'; } },
     { label: 'Rename conversation', command: '/rename', available: hasConversation && !busy && title === undefined, run: startRename },
     { label: chatArchived ? 'Restore conversation' : 'Archive conversation', command: '/archive',
       available: hasConversation && !busy && !running, run: () => workspace.change({ archived: !chatArchived }) },
@@ -133,10 +132,18 @@
       }
     };
   });
-  let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
-    label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
-    run: () => runAction(() => entry.run(uiContext))
-  }))]);
+  $effect(() => {
+    if (panel === 'switcher' || workspace.mcpIssues?.length) extensions.ensureHost();
+  });
+  const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
+  let actions: Action[] = $derived([
+    ...builtInActions,
+    { label: 'Add an MCP server', available: mcpEnabled, run: () => { panel = 'mcp-add'; } },
+    ...uiRegistry.commands.map(entry => ({
+      label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
+      run: () => runAction(() => entry.run(uiContext))
+    }))
+  ]);
   async function runAction(run: Action['run']) {
     const owner = active;
     try { await run(); }
@@ -405,7 +412,7 @@
           </div>
         </ConversationThread>
       {/key}
-      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram}
+      <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram} {mcpEnabled}
         scrollToLatest={() => thread?.scrollToLatest()} openPanel={name => panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
       </Composer>
