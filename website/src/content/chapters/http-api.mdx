@@ -154,14 +154,14 @@ The snapshot carries generation backoff in `retry:{attempt,from,at,reason}`. The
 
 | Route and contract |
 | --- |
-| `GET /conversations/:id/events` <br /> **Session** Required <br /> **Input** No body. Optional `delta=1` or `compact=1` <br /> **Returns** `text/event-stream` with `X-Accel-Buffering: no`, `Cache-Control: no-store, no-transform` and `Vary: Accept-Encoding`. If the request accepts deflate, the response has `Content-Encoding: deflate`. <br /> **Errors** 404 unknown chat before streaming. A watch failure after headers can produce `resync`. |
+| `GET /conversations/:id/events` <br /> **Session** Required <br /> **Input** No body. Optional `delta=1` or `compact=1` <br /> **Returns** `text/event-stream` with `X-Accel-Buffering: no`, `Cache-Control: no-store, no-transform` and `Vary: Accept-Encoding`. If the request accepts deflate, the response has `Content-Encoding: deflate`. <br /> **Errors** Before streaming, 404 for an unknown chat or 503 if shutdown interrupts the watch. A watch failure after headers can produce `resync`. |
 | `HEAD /conversations/:id/events` <br /> **Session** Required <br /> **Returns** Stream headers without the encoding, no body or watch <br /> **Errors** 404 unknown chat |
 
 The first `snapshot` event carries `{version,snapshot}`. Each later `snapshot` replaces the view. For snapshots, updates and deltas, `version` is 2 if the resulting view has `pendingQuestion` and 1 otherwise. With deflate, only the first event is compressed. Compact mode can send `update` with the same envelope but without `messages`. Keep the last full message window for those updates. <Source file="packages/server/src/conversation-events.ts" />
 
 Delta mode takes precedence. After the first snapshot, a `delta` event carries `{version,revision,edits}` only when the view changes. Revisions start at one and increase per delta on that connection. Edits are `["set",path,value]`, `["delete",path]` or `["slice",path,start,end,tail]`. A path is an array of keys or indexes. A slice keeps the half-open range from `start` to `end` and appends the string or array `tail`. <Source file="packages/server/src/conversation-events.ts" />
 
-After `resync` with `{version:1}`, reopen the stream for a full snapshot. Every eight seconds the stream sends a `ping` with `{}` in delta mode or a heartbeat comment otherwise. Disconnect, session revocation or expiry, and host shutdown end the watch. See [Live streams](/handbook/live-streams/) for the client’s rules. <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/contracts.ts" />
+After `resync` with `{version:1}`, reopen the stream for a full snapshot. Every eight seconds the stream sends a `ping` with `{}` in delta mode or a heartbeat comment otherwise. Disconnect, session revocation or expiry, and host shutdown end the watch. See [Live streams](/handbook/live-streams/) for the client’s rules. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/conversation-events.ts" /> <Source file="packages/core/src/contracts.ts" />
 
 ## Uploads
 
