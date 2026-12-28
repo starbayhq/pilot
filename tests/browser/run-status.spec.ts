@@ -148,7 +148,7 @@ test('sends after the reply by button or Alt+Enter and lets another tab remove a
   });
 });
 
-test('marks an interrupted answer after a follow-up and reload', async ({ page }) => {
+test('marks an interrupted answer after a follow-up and reload', { tag: '@desktop' }, async ({ page }) => {
   let attempt = 0;
   await withBrowserHost({ mockResponse: () => ++attempt === 1
     ? fauxAssistantMessage('First words', { stopReason: 'error', errorMessage: 'Prompt is too long' })
@@ -167,7 +167,7 @@ test('marks an interrupted answer after a follow-up and reload', async ({ page }
   });
 });
 
-test('offers another try when a request fails before any text and names an empty reply', async ({ page }) => {
+test('offers another try when a request fails before any text and names an empty reply', { tag: '@desktop' }, async ({ page }) => {
   let replies = 0;
   await withBrowserHost({ mockResponse: () => ++replies === 1
     ? fauxAssistantMessage('', { stopReason: 'error', errorMessage: '429: private-provider-diagnostic' })
@@ -220,7 +220,7 @@ test('shows steering that a failed reply did not read and sends it with Resume',
   });
 });
 
-test('labels calls skipped at the model output limit after a reload', async ({ page }) => {
+test('labels calls skipped at the model output limit after a reload', { tag: '@desktop' }, async ({ page }) => {
   let runs = 0, replies = 0;
   const check = defineExtension({ name: 'test.check', tools: [defineTool({
     name: 'check', description: 'Check the result.', parameters: obj({}),
@@ -310,7 +310,7 @@ for (const mode of ['blocking', 'background']) {
   });
 }
 
-test('shows the scheduled provider retry and clears it while the next attempt is running', async ({ page }) => {
+test('shows the scheduled provider retry and clears it while the next attempt is running', { tag: '@desktop' }, async ({ page }) => {
   const fail = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   let calls = 0;

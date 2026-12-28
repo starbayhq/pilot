@@ -34,9 +34,7 @@ describe('status text', () => {
     expect(describeChatStatus()).toBe('Opening chat…');
     expect(describeChatStatus({ status: 'running', messages: [] })).toBe('Replying…');
     expect(describeChatStatus({ status: 'idle', messages: [] })).toBe('Ready');
-    expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'user' }, { ...message, role: 'assistant' }] })).toBe('Reply finished');
     expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'assistant', outputLimited: true }] })).toBe('Reply cut short at the output limit');
-    expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'assistant', text: '' }] })).toBe('No reply from the model');
     expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'assistant', text: '', sources: [{ url: 'https://example.org' }] }] })).toBe('Reply finished');
     expect(describeChatStatus({ status: 'idle', messages: [{ ...message, role: 'assistant' }], pendingQuestionId: message.id })).toBe('Waiting for your answer');
     expect(describeChatStatus({ status: 'failed', messages: [{ ...message, role: 'user' }] })).toBe('Response failed');

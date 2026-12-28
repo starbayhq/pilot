@@ -426,7 +426,7 @@ test('takes a routine that could not start as read while another reply is still 
   });
 });
 
-test('still asks a question that many failed routines have pushed out of the chat’s last page', async ({ page }) => {
+test('still asks a question that many failed routines have pushed out of the chat’s last page', { tag: '@desktop' }, async ({ page }) => {
   const { machine, options } = sshMachine();
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
