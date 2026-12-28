@@ -258,6 +258,8 @@
   function restoreHistory() {
     if (stage !== 'ready') return;
     const previous = selected;
+    // The runtime picker would otherwise stay open and start editing the next chat.
+    document.querySelector<HTMLElement>(':popover-open')?.hidePopover();
     workspace.restore();
     // The same textarea survives Back and Forward. Keep the keyboard closed in the next chat.
     if (touch.matches && previous !== selected && document.activeElement instanceof HTMLTextAreaElement) {

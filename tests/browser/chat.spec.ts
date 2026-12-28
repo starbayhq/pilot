@@ -1196,7 +1196,9 @@ test('opens a shared chat after sign-in and restores chat and archive views thro
   await page.goBack();
   await expect(page.getByRole('heading', {name:shared.title})).toBeVisible();
   await expect(page).toHaveURL(url);
+  await page.getByRole('button', {name:/^Runtime settings/}).click();
   await page.goForward();
+  await expect(page.getByRole('dialog', {name:'Runtime settings'})).toBeHidden();
   await expect(page.getByRole('heading', {name:recent.title})).toBeVisible();
   await expect(page).toHaveURL(recentUrl);
 
