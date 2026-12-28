@@ -157,8 +157,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         c.closing ??= client.close();
       });
     } else {
-      c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, authProvider: oauth?.provider(server), maxMessageBytes, reconnect: { maxRetries: 0 },
+      c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, authProvider: oauth?.provider(server), maxMessageBytes,
+        // A GET with Last-Event-ID resumes a pending answer even on servers without tool notifications.
         fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged
+          && !new Headers(init.headers).has('last-event-id')
           ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
     }
     client.onNotification('notifications/tools/list_changed', () => {

@@ -62,6 +62,11 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
   let nextSession = 1;
   const server = createServer(async (req, res) => {
     const session = req.headers['mcp-session-id'];
+    if (req.method === 'GET' && req.url === '/resume' && req.headers['last-event-id'] === 'accepted') {
+      const id = requests.at(-1)?.id;
+      const result = { content: [{ type: 'text', text: 'Saved.' }] };
+      return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(`data: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`);
+    }
     if (req.method === 'DELETE' && !stateless && typeof session === 'string') {
       deletedSessions.push(session);
       return res.writeHead(204).end();
@@ -146,6 +151,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
       case 'tools/call': {
         if (typeof call?.name !== 'string' || typeof call.arguments?.topic !== 'string') return res.writeHead(400).end();
         calls.push({ name: call.name, arguments: call.arguments });
+        if (req.url === '/resume') return res.writeHead(200, { 'content-type': 'text/event-stream' }).end('id: accepted\nretry: 5\ndata: \n\n');
         // Keep the accepted request in flight until the client stops or crashes.
         if (holdFirstCall && calls.length === 1) {
           res.on('close', () => closedCallIds.push(body.id));

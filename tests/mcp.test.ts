@@ -360,6 +360,15 @@ it('suggests auto instead of retrying a server that cannot speak the selected pr
   } finally { await server.close(); }
 });
 
+it('resumes a closed response stream without sending the write again', async () => {
+  const server = await serveMcp({ annotations: {} });
+  cleanup.push(server.close);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/resume' }]);
+  await expect(extension.tools![0].execute({ topic: 'save' }, {} as never, {} as never))
+    .resolves.toMatchObject({ output: [{ type: 'text', text: 'Saved.' }] });
+  expect(server.calls).toHaveLength(1);
+});
+
 it('opens a fresh session just once after an expired session refuses a read', async () => {
   const server = await serveMcp();
   try {
