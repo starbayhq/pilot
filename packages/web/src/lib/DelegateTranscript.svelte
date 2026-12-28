@@ -4,6 +4,7 @@
   import { Transcript } from './transcript.svelte';
   import { setConversationResync, watchConversation } from './watch-conversation';
   import { getUnauthorizedHandler, request } from './api';
+  import { describeRunError } from './status-text';
   import TranscriptView from './TranscriptView.svelte';
 
   let { id, name, live, failure }: {
@@ -70,7 +71,10 @@
     <button type="button" onclick={loadEarlier} disabled={paging}>Load earlier messages</button>
   {/if}
   <TranscriptView {transcript} assistantName={name} userName="Delegated task" waitingFor={live ? name : null} connected={live && !error}/>
-  {#if failure}<div class="error">{failure}</div>{/if}
+  {#if failure}<div class="error">{failure}</div>
+  {:else if !live && transcript.snapshot?.error}
+    <div class="error">{describeRunError(transcript.snapshot.error, transcript.snapshot.failureReason)}</div>
+  {/if}
 </section>
 
 <style>
