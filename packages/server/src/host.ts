@@ -14,8 +14,7 @@ import { loadAccessToken } from './auth.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
-import { logbookExtensionName, mcpToolPrefix } from './extension-names.ts';
-import type { MissingServer } from './mcp.ts';
+import { loadMcpExtensions, type McpServers } from './mcp.ts';
 import { chatExtensions, loadExtensionModules, type ExtensionFetch } from './extensions.ts';
 import { loadWorkspaceLocations } from './workspace-locations.ts';
 import { openPasskeyStore, type PasskeyStore } from './passkey-store.ts';
@@ -28,7 +27,7 @@ const stopMs = 28_000;
 
 export async function start(file?: ConfigFile) {
   process.umask(0o077);
-  const { mcpServers, routineChannel, dmUserId, ...config } = await loadConfig(file);
+  const { mcpServers, mcpFile, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
   const shutdown = new AbortController();
   const telegram = createTelegram(dmUserId, id => config.origin + base + 'chats/' + id, shutdown.signal);
@@ -53,15 +52,14 @@ export async function start(file?: ConfigFile) {
   await access(data, constants.W_OK).catch(() => { throw new Error(`Pilot can’t write to ${data}. Check the permissions of this folder and whether its disk is read-only.`); });
   if (contains(web, data)) throw new Error('Set storage.data_dir outside the web build.');
   const extensionRoutes = new Map<string, ExtensionFetch>();
-  const missing: MissingServer[] = [];
+  let mcp: McpServers | undefined;
   await using resources = new AsyncDisposableStack();
   let app: ReturnType<typeof createApp> | undefined;
   let passkeys: PasskeyStore | undefined;
   let token: string | undefined;
   let draining: Promise<void> | undefined;
-  let findMissing: (() => Promise<void>) | undefined;
   try {
-    const opening: Promise<PilotRuntime> = createRuntime({ ...config, dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger }, async () => {
+    const opening: Promise<PilotRuntime> = createRuntime({ ...config, onArchive: chat => mcp?.archive(chat), dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger }, async () => {
       await telegram.load(data);
       const agent = await loadAgent(config.agentInstructions);
       const modules = await loadExtensionModules(config.extensionModules, data);
@@ -84,22 +82,9 @@ export async function start(file?: ConfigFile) {
         extensions.push(feature.extension);
       }
       workspaceApproval ??= await openLocations();
-      if (mcpServers.length) {
-        if (extensions.some(extension => extension.tools?.some(tool => tool.name.startsWith(mcpToolPrefix)))) {
-          throw new Error('Non-MCP extensions cannot use the reserved mcp__ tool prefix when MCP is enabled.');
-        }
-        const { loadMcpExtensions } = await import('./mcp.ts');
-        extensions.push(...await loadMcpExtensions(mcpServers, extensions, missing));
-        const logbook = mcpServers.find(server => server.name === 'logbook');
-        if (logbook) {
-          const { logbookNotes } = await import('./logbook.ts');
-          extensionRoutes.set(logbookExtensionName, logbookNotes(logbook));
-        }
-        if (missing.length) {
-          const { awaitMcpServers } = await import('./mcp-retry.ts');
-          findMissing = () => awaitMcpServers(missing, runtime.installExtension, shutdown.signal);
-        }
-      }
+      mcp = await loadMcpExtensions(data, mcpServers, [...extensions], mcpFile);
+      resources.defer(mcp.close);
+      extensions.push(...mcp.extensions());
       // Unfinished and overdue work starts after this function. What can stop the start has to do so before.
       if (config.authMode === 'passkey') passkeys = await openPasskeyStore(data, config.origin, recovery);
       else token = await loadAccessToken(data);
@@ -110,8 +95,8 @@ export async function start(file?: ConfigFile) {
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
-    void findMissing?.();
-    const options = { ...config, extensionRoutes, missingMcp: missing, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    void mcp?.start(runtime.installExtension);
+    const options = { ...config, extensionRoutes, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');

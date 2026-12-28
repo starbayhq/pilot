@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { createApp } from '../src/app.ts';
+import { loadMcpExtensions, type McpServers } from '../src/mcp.ts';
 import { loadConfig } from '../src/config.ts';
 import { openPasskeyStore, type PasskeyStore } from '../src/passkey-store.ts';
 import { createTelegram, type Telegram } from '../src/telegram-connection.ts';
@@ -32,10 +33,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function setup(telegram?: Telegram) {
+async function setup(telegram?: Telegram, mcp?: McpServers) {
   runtime = await createRuntime({ dataDir: dir });
   store = await openPasskeyStore(dir, origin);
-  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram });
+  const app = createApp({ runtime, origin, dataDir: dir, passkeys: store, telegram, mcp });
   const code = (await readFile(join(dir, 'passkeys/setup-code'), 'utf8')).trim();
   const post = (path: string, data: unknown, cookie = '', from = origin) => app.request(origin + '/api/v1' + path, {
     method: 'POST', body: JSON.stringify(data),
@@ -170,4 +171,24 @@ it('requires a fresh passkey confirmation for each Telegram connection', async (
   expect((await connect(confirmed)).status).toBe(202);
   expect((await connect(confirmed)).status).toBe(403);
   expect(start).toHaveBeenCalledOnce();
+});
+
+it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {
+  const mcp = await loadMcpExtensions(dir, []);
+  try {
+    const { post } = await setup(undefined, mcp);
+    const assertion = mockAssertion();
+    const cookie = (res: Response) => res.headers.get('Set-Cookie')!.split(';')[0];
+    const login = await post('/session/passkey/options', {});
+    const session = cookie(await post('/session/passkey/verify', assertion, cookie(login)));
+    const add = (cookies: string) => post('/mcp/servers', { name: 'docs', entry: { command: 'unused', enabled: false } }, cookies);
+    expect((await add(session)).status).toBe(403);
+    for (const purpose of ['telegram', 'mcp']) {
+      const options = await post('/passkeys/change/options', { [purpose]: true }, session);
+      const verified = await post('/passkeys/change/verify', assertion, session + '; ' + cookie(options));
+      const confirmed = session + '; ' + cookie(verified);
+      expect((await add(confirmed)).status).toBe(purpose === 'mcp' ? 201 : 403);
+      expect((await add(confirmed)).status).toBe(403);
+    }
+  } finally { await mcp.close(); }
 });

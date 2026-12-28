@@ -30,7 +30,7 @@ vi.mock('../src/codemode.ts', () => ({ openCodemode: () => ({ extension: { name:
 vi.mock('../src/workspace-locations.ts', () => ({ loadWorkspaceLocations: async () => ({
   extensions: [{ name: 'pilot.bash' }], workspaceApproval: { scope: 'workspace-locations', extensions: ['pilot.bash'] }
 }) }));
-vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => [{ name: 'mcp.docs' }] }));
+vi.mock('../src/mcp.ts', () => ({ loadMcpExtensions: async () => ({ extensions: () => [{ name: 'mcp.docs' }], close() {}, start() {} }) }));
 vi.mock('../src/app.ts', () => ({ createApp: () => ({ fetch: vi.fn(), closeProviderLogin: vi.fn() }) }));
 
 afterEach(() => {

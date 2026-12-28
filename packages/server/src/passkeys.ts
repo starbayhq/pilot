@@ -17,7 +17,7 @@ const maxVerifications = 8;
 const id = str({ format: 'base64url', minLength: 1, maxLength: 4096 });
 const name = boundedText(1, 80, true);
 const enroll = compileRequest(obj({ code: str({ pattern: '^[\\w-]{43}$' }), name }));
-const changeFields = union([obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) })]);
+const changeFields = union([obj({ name }), obj({ remove: id }), obj({ telegram: lit(true) }), obj({ mcp: lit(true) })]);
 const changeRequest = compileRequest(changeFields);
 const encoded = str({ format: 'base64url', minLength: 1 });
 const credential = {
@@ -43,7 +43,7 @@ type Purpose =
   | { kind: 'sign-in' }
   | { kind: 'enroll'; grant: Grant; name: string }
   | { kind: 'change'; owner: AbortSignal; change: Static<typeof changeFields> }
-  | { kind: 'telegram'; owner: AbortSignal; confirmedKey: string }
+  | { kind: 'telegram' | 'mcp'; owner: AbortSignal; confirmedKey: string }
   | { kind: 'add'; owner: AbortSignal; confirmedKey: string; name: string };
 type Flow = Purpose & { challenge: string; expires: number; epoch: number };
 
@@ -198,8 +198,8 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     const flow = take(c);
     if (flow.kind !== 'change') expired();
     const confirmedKey = await verifyAssertion(c, flow, response);
-    if ('telegram' in flow.change) {
-      begin(c, { kind: 'telegram', owner: flow.owner, confirmedKey }, flow.challenge);
+    if ('telegram' in flow.change || 'mcp' in flow.change) {
+      begin(c, { kind: 'telegram' in flow.change ? 'telegram' : 'mcp', owner: flow.owner, confirmedKey }, flow.challenge);
       return c.json({ ok: true });
     }
     if ('remove' in flow.change) {
@@ -255,7 +255,7 @@ export function mountPasskeys(api: Hono, store: PasskeyStore, auth: ReturnType<t
     if (store.count() <= 1) throw new HTTPException(409, { message: 'Add a backup passkey before removing this one.' });
   }
 
-  return function confirmTelegram(c: Context) {
-    if (take(c).kind !== 'telegram') expired();
+  return function confirm(c: Context, purpose: 'telegram' | 'mcp' = 'telegram') {
+    if (take(c).kind !== purpose) expired();
   };
 }

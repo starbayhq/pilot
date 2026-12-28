@@ -131,8 +131,9 @@ export async function loadConfig(file?: string | ConfigFile) {
     }
   }
   const mcpNames = parsed.mcp ? [...enabled].filter(name => name.startsWith(mcpExtensionPrefix)) : [];
-  const mcpServers: McpServer[] = parsed.mcp && mcpNames.length
-    ? await (await import('./mcp-config.ts')).loadMcpConfig(resolve(root, parsed.mcp.config.trim()),
+  const mcpFile = parsed.mcp && resolve(root, parsed.mcp.config.trim());
+  const mcpServers: McpServer[] = mcpFile && mcpNames.length
+    ? await (await import('./mcp-config.ts')).loadMcpConfig(mcpFile,
       mcpNames.map(name => name.slice(mcpExtensionPrefix.length)))
     : [];
   const enabledMcp = new Set(mcpServers.map(server => mcpExtensionPrefix + server.name));
@@ -165,7 +166,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
-    enabledExtensions: [...enabled], extensionModules, mcpServers, ...flags,
+    enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',
       ssh_config: dev.ssh_config && resolve(root, dev.ssh_config) } : undefined,

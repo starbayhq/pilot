@@ -12,7 +12,8 @@ import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
-import type { MissingServer } from './mcp.ts';
+import type { McpServers } from './mcp.ts';
+import { logbookExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import { mountTelegram, type Telegram } from './telegram-connection.ts';
@@ -106,10 +107,10 @@ function isDiskFull(error: unknown): boolean {
 export function createApp(options: {
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
-  missingMcp?: readonly MissingServer[];
+  mcp?: McpServers;
   runtime: PilotRuntime; telegram?: Telegram; dataDir: string; origin: string; localOrigin?: string; webRoot?: string; basePath?: string; shutdown?: AbortSignal;
 } & ({ token: string; passkeys?: never } | { passkeys: PasskeyStore; token?: never })) {
-  const { runtime, telegram, origin, shutdown, passkeys, basePath = '' } = options;
+  const { runtime, telegram, mcp, origin, shutdown, passkeys, basePath = '' } = options;
   const app = new Hono();
   const routes = app.basePath(basePath || '/');
   const uploads = createUploads(options.dataDir);
@@ -126,7 +127,7 @@ export function createApp(options: {
   routes.get('/healthz', c => c.json({ ok: true }));
   routes.use('/api/*', apiGuard({ origin, basePath, passkeyAuth: !!passkeys, session }));
   const api = routes.basePath('/api/v1');
-  const confirmTelegram = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
+  const confirm = passkeys && mountPasskeys(api, passkeys, auth, session, cookieOptions);
   if (!passkeys) {
     api.get('/access', c => c.json({ mode: 'token' }));
     api.post('/session', async c => {
@@ -144,7 +145,31 @@ export function createApp(options: {
   });
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
   mountProviderLogin(api, login, session);
-  if (telegram) mountTelegram(api, telegram, session, confirmTelegram);
+  if (telegram) mountTelegram(api, telegram, session, confirm);
+  if (mcp) {
+    const entry = obj({}, { open: true });
+    const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
+    const change = compileRequest({ ...obj({
+      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry)
+    }), minProperties: 1 });
+    const servers = api.basePath('/mcp/servers');
+    servers.get('/', compress(), c => jsonBody(c, { servers: mcp.list() }));
+    servers.post('/', async c => {
+      const { name, entry } = await body(c, add);
+      confirm?.(c, 'mcp');
+      return c.json((await mcp.change(name, { entry }, true))!, 201);
+    });
+    servers.patch('/:name', async c => {
+      const patch = await body(c, change);
+      confirm?.(c, 'mcp');
+      return c.json((await mcp.change(c.req.param('name'), patch))!);
+    });
+    servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
+    servers.delete('/:name', async c => {
+      await mcp.change(c.req.param('name'));
+      return c.json({ ok: true });
+    });
+  }
   api.post('/uploads', async c => {
     const info = await uploads.save(c.req.header('X-Filename'), c.req.header('Content-Type'), Buffer.from(await c.req.arrayBuffer()));
     return c.json(info, 201);
@@ -161,10 +186,13 @@ export function createApp(options: {
   const enabledExtensions = options.enabledExtensions ?? Array.from(options.extensionRoutes?.keys() ?? []);
   api.get('/extensions', c => {
     const unavailable = runtime.unavailableWorkspaceExtensions;
-    return c.json(enabledExtensions.filter(name => !unavailable?.includes(name)));
+    const enabled = enabledExtensions.filter(name => !unavailable?.includes(name));
+    if (mcp) enabled.push(...mcp.enabled().filter(name => !enabled.includes(name)));
+    return c.json(enabled);
   });
   api.all('/extensions/:name/*', async c => {
-    const handler = options.extensionRoutes?.get(c.req.param('name'));
+    const name = c.req.param('name');
+    const handler = options.extensionRoutes?.get(name) ?? (name === logbookExtensionName ? mcp?.logbook : undefined);
     if (!handler) return c.json({ error: 'Extension is disabled.' }, 404);
     const path = c.req.path.slice(basePath.length).replace(/^\/api\/v1\/extensions\/[^/]+/, '');
     const request = new Request(c.req.raw);
@@ -194,7 +222,7 @@ export function createApp(options: {
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
   api.get('/conversations/activity', compress(), async c => {
     const activity = await runtime.activity();
-    const mcpIssues = options.missingMcp?.flatMap(({ name, reason }) => reason ? [{ name, reason }] : []);
+    const mcpIssues = mcp?.issues();
     return jsonBody(c, mcpIssues?.length ? { ...activity, mcpIssues } : activity);
   });
   api.post('/conversations/read', async c => {

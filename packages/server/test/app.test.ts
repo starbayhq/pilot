@@ -1240,3 +1240,42 @@ it('validates sidebar pins, returns optional summaries and sends live pin and un
     expect(cleared.createdAt).toBe(createdAt);
   } finally { await reader.cancel(); }
 });
+
+it('manages private MCP entries live, keeps file servers read-only and never returns their credentials', async () => {
+  const { loadMcpExtensions } = await import('../src/mcp.ts');
+  const { parseMcpServer } = await import('../src/mcp-config.ts');
+  const { serveMcp } = await import('../../../tests/mcp-fixture.ts');
+  const server = await serveMcp();
+  const url = server.url + '/mcp';
+  const mcp = await loadMcpExtensions(dir, [parseMcpServer('docs', { url: url + '?key=secret-query', headers: { Authorization: 'Bearer secret-key' } })]);
+  try {
+    await mcp.start(runtime.installExtension);
+    app = createApp({ dataDir: dir, runtime, origin, token, mcp });
+    cookie = await signIn(app);
+    const path = '/mcp/servers';
+    const entry = { url, headers: { 'X-Key': 'secret-header' } };
+    expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
+    expect((await request('PATCH', path + '/docs', { enabled: false })).status).toBe(409);
+    expect((await request('DELETE', path + '/docs')).status).toBe(409);
+    expect((await request('POST', path, { name: 'bad', entry: { ...entry, command: 'echo' } })).status).toBe(400);
+    const replies = await Promise.all([1, 2].map(() => request('POST', path, { name: 'news', entry })));
+    expect(replies.map(r => r.status).sort()).toEqual([201, 409]);
+    expect(await replies.find(r => r.status === 201)!.json()).toMatchObject({ name: 'news', state: 'starting', secrets: ['X-Key'] });
+    await vi.waitFor(() => expect(mcp.list()[1].state).toBe('ready'), 5000);
+    const text = await (await request('GET', path)).text();
+    expect(text).not.toContain('secret-');
+    expect(JSON.parse(text).servers).toMatchObject([
+      { name: 'docs', kind: 'web', source: 'file', secrets: ['Authorization'] },
+      { name: 'news', source: 'settings', tools: [{ name: 'lookup-page', asks: false }] }
+    ]);
+    const news = path + '/news';
+    expect(await (await request('PATCH', news, { approval: 'never', offline: true })).json()).toMatchObject({ approval: 'never', offline: true });
+    expect(await (await request('PATCH', news, { enabled: false, approval: null })).json()).toMatchObject({ state: 'off' });
+    expect((await request('POST', news + '/refresh')).status).toBe(409);
+    expect(await (await request('PATCH', news, { enabled: true })).json()).toMatchObject({ state: 'starting' });
+    expect((await request('POST', news + '/refresh')).status).toBe(200);
+    expect((await request('DELETE', news)).status).toBe(200);
+    expect((await request('DELETE', news)).status).toBe(404);
+    expect(mcp.list().map(s => s.name)).toEqual(['docs']);
+  } finally { await mcp.close(); await server.close(); }
+}, 20_000);
