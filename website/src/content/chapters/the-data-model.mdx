@@ -134,8 +134,8 @@ Pi creates `pi.generation` tasks for model responses and `pi.tool` tasks for the
 
 | Record | Writer and reader |
 | --- | --- |
-| `pi.agent` | Pilot applies shared instructions, model changes, and thinking levels through Pi’s `configure()`. Admission reads `model` and can refresh instructions and extension names. `maxTurns` caps the run. Above 1, it includes a turn for the final answer. <Source file="packages/core/src/turn-budget.ts" /> <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
-| `pi.live` | Pi maintains `run`, `generation.message`, `tools`, and `runFailure` for the projection. Core checks `run` during admission and settings changes. Pilot sets approval details through Pi’s `details()` API and clears them when it reads the decision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `pi.agent` | `configure()` sets instructions, model and thinking level. Admission reads `model` and refreshes instructions and extensions. Above 1, `maxTurns` includes the final answer. <Source file="packages/core/src/turn-budget.ts" /> <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
+| `pi.live` | Pi tracks `run`, `generation.message`, `tools` and `runFailure`. Core checks `run` for admission and settings changes. `details()` records approval requests until Core reads the decision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
 | `pi.usage` | Pi tallies usage by provider/model and by tool name, including failed attempts and compaction. Pilot reports child usage separately. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/core/src/session-info.ts" /> |
 | Transcript entries | Pi records inputs, replies and results as `pi.user`, `pi.assistant` and `pi.tool-result`. `pi.system` updates instructions or tools, `pi.compaction` stores summaries and `pi.reset` resets context. <Source repo="pi" file="packages/durable/README.md" /> |
 
@@ -167,8 +167,8 @@ export const Chat = defineDoc<Metadata>({
 | --- | --- |
 | `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. A manual rename stops automatic titles. <Source file="packages/core/src/index.ts" /> |
 | `archived`, `pinnedAt` | PATCH archives, restores, pins or unpins a chat. <Source file="packages/core/src/index.ts" /> |
-| `interactive` | Tracks up to eight recent input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
-| `request` | Keeps the ID of a routine prompt or Telegram message so Pilot can repeat it after a summary, even if you resume the reply. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
+| `interactive` | Up to eight input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
+| `request` | Routine or Telegram input ID for restoring the request after summaries and Resume. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
 | `timezone` | Admission saves a supplied zone. Children inherit the parent’s zone per assignment. <Source file="packages/core/src/index.ts" /> |
 | `location`, `project`, `projectScope` | `bindProject()` saves the location and any project ID and scope at creation or switch. Docker has a scope without a project ID. <Source file="packages/core/src/index.ts" /> |
 | `workspaceRevision`, `switchedSinceRun` | Switching advances the revision and blocks Resume until the next admission. Children inherit the run’s revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
@@ -181,8 +181,8 @@ export const Chat = defineDoc<Metadata>({
 | `replyGraceMs` | Admission sets a finishing window. Expiry uses it once if text is streaming and the window has time left. Recovery skips it. <Source file="packages/core/src/index.ts" /> |
 | `delegations`, `published` | Parents track children and assignments. Workers retain artifact references for their supervisor. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/chat.ts" /> |
 | `steers` | Corrections and follow-ups wait here. A failure, timeout or restart during an OpenCode Go reply or its blocking summary keeps unsent text for Resume. Stop discards it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/view.ts" /> |
-| `retrySummary` | Names a failed summary worth repeating because the model or thinking level changed. <Source file="packages/core/src/index.ts" /> |
-| `startFailure` | Points to the newest `pilot.routine-failure` entry and the last other entry before it. <Source file="packages/core/src/unread.ts" /> |
+| `retrySummary` | Failed summary to retry after a model or thinking change. <Source file="packages/core/src/index.ts" /> |
+| `startFailure` | The latest `pilot.routine-failure` and preceding entry of another kind. <Source file="packages/core/src/unread.ts" /> |
 | `question` | The entry of an open question that a routine or Telegram prompt has followed. <Source file="packages/core/src/questions.ts" /> |
 | `closeoutRun` | Marks the generation reserved for a text reply. Admission clears it. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `delegationWait` | `wait_delegate` reserves `{tasks: [{task, until}], start, until}` on the parent. On wake it clears its reservation and adds elapsed time up to `until` to the deadline. Admission clears old reservations. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" /> |
@@ -219,7 +219,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.published-artifact` | Task document | Both tools commit the entry with its pointer. `publishProjectFile()` checks the pointer before reading the file, so replay can succeed after deletion. <Source file="packages/core/src/web-artifacts.ts" /> |
 | `pilot.chat-creation` | Keyed session document | Saves inputs, resolved location and YOLO default, then the conversation ID. <Source file="packages/core/src/index.ts" /> |
 | `pilot.pin-clock` | Session document | Orders pinned chats. <Source file="packages/core/src/index.ts" /> |
-| `pilot.unread-results` | Session document | Each chat keeps up to 50 replies and failed prompts together, plus up to 50 failed starts. Pilot keeps up to 100 chats whose runs have settled. Chats without failures leave first. A chat still waiting for a result stays outside that limit. <Source file="packages/core/src/unread.ts" /> |
+| `pilot.unread-results` | Session document | Up to 50 replies and failed prompts combined, plus 50 failed starts per chat. Only chats whose runs have settled count toward the 100-chat limit. Failures take priority. <Source file="packages/core/src/unread.ts" /> |
 | `pilot.owner-alerts` | Session document | Who gets Telegram alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
 | `pilot.open-questions` | Session document | Chats that asked a question. A chat leaves the list once it moves on. <Source file="packages/core/src/questions.ts" /> |
 | `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID. The supervisor removes it when the assignment ends, also on failure or abort. <Source file="packages/core/src/workers.ts" /> |
@@ -305,7 +305,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 | `location`, `project`, `workspaceRevision`, `workspaceUnavailable`, `yolo`, `offline` | Zero revision is omitted. `workspaceStatus()` flags selected locations without a matching binding. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" /> |
 | `messages`, `before` | Projected committed transcript window and the entry immediately before it, when present. <Source file="packages/core/src/view.ts" /> <Source repo="pi" file="packages/durable/README.md" /> |
 | `status`, `runId`, `responseId`, `error`, `failureReason`, `steering` | Running, idle, stopped or failed. An interactive run can have queued guidance. <Source file="packages/core/src/view.ts" /> |
-| `resumableRunId`, `unanswered`, `undelivered` | `unanswered` means the failed run left no text or tool result, so the button says **Try again**. `undelivered` lists messages the model missed. Resume skips items with `earlier:true`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/contracts.ts" /> |
+| `resumableRunId`, `unanswered`, `undelivered` | `unanswered` means no text or tool result. The button says **Try again**. Resume skips `undelivered` items marked `earlier:true`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/contracts.ts" /> |
 | `pendingQuestionId`, `pendingQuestion` | A question can wait in an idle chat. The second field carries it when later routine failures pushed it out of `messages`. <Source file="packages/core/src/view.ts" /> |
 | `retry`, `compactions`, `lastCompactionFailure` | Scheduled generation retry, active summary tasks and the most recent summary failure. The [API reference](/handbook/http-api/#the-event-stream) lists their fields. <Source file="packages/core/src/contracts.ts" /> |
 | `partial`, `liveSearches`, `liveTools`, `delegations` | Reply text, searches, tool slots and child tasks with their assignment IDs, approvals and artifacts. <Source file="packages/core/src/contracts.ts" /> |

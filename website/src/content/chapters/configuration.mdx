@@ -113,15 +113,15 @@ An *origin* is the scheme, hostname, and port at the start of a browser address.
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/host.ts" />
 
-For both chats and workers, [the core runtime](/handbook/the-core-runtime/) saves the last turn for the answer when the cap is above 1. A cap of 20 leaves up to 19 <Term id="tool-round">tool rounds</Term>. A cap of 1 still allows tools. [Workers](/handbook/workers/) follows the separate assignment budget. <Source file="packages/core/src/turn-budget.ts" />
+Above 1, [the runtime](/handbook/the-core-runtime/) reserves the last turn for the answer, including for [workers](/handbook/workers/). A cap of 20 leaves up to 19 <Term id="tool-round">tool rounds</Term>. A cap of 1 still allows tools. <Source file="packages/core/src/turn-budget.ts" />
 
 | Key in `[runtime]` | Type | Default | Accepted values and effect |
 | --- | --- | --- | --- |
 | `max_concurrent_runs` | Integer | 2 | 1–16. Counts top-level chats with a live run. Queued input alone, approval waits and sleeping `wait_delegate` calls take no slot. The same setting caps active delegated tasks in a separate pool. |
-| `max_turns` | Integer | 50 with enabled workspace capabilities, 20 otherwise | 1–100 turns. An explicit value replaces both defaults. A direct Core caller can supply a lower `AgentConfig.maxTurns`. |
+| `max_turns` | Integer | 50 with enabled workspace capabilities, 20 otherwise | 1–100 turns. Overrides both defaults. |
 | `run_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms. Each top-level run starts with this much time. Approval waits and bounded workspace commands have separate timing. A live reply can get one finishing window of up to 90 seconds. |
-| `worker_max_turns` | Integer | 100 | 1–500 turns per assignment. A direct Core caller can lower the cap with `AgentConfig.maxTurns`. |
-| `worker_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms. Worker assignment time budget, with separate timing for approvals and bounded workspace commands. |
+| `worker_max_turns` | Integer | 100 | 1–500 turns per assignment. |
+| `worker_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms per assignment. Approvals and bounded workspace commands use separate timers. |
 | `openai_model` | Nonblank string | Unset | Pi AI OpenAI catalog ID. Requires `OPENAI_API_KEY` and takes the place of the ChatGPT connection. |
 | `deepseek_model` | Nonblank string | Unset | Pi AI DeepSeek catalog ID such as `deepseek-flash`. Requires `DEEPSEEK_API_KEY`. Can be used alongside either OpenAI mode. |
 | `api_models` | Array of strings | Unset | Unique `provider/model` IDs, up to 160 characters each, without whitespace. Lists the extra models available in **Runtime**. |
@@ -145,7 +145,7 @@ New chats prefer a connected ChatGPT account, then configured OpenAI and DeepSee
 
 If your `config.toml` still sets `run_timeout_ms = 120000`, each reply starts with two minutes. To use the 20-minute default, comment out that line and restart Pilot. The next message or **Resume response** uses the new limit, even in an existing chat. A run recovered at startup keeps its saved deadline. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
-New top-level chats use the current turn limit. Existing chats keep the cap saved in `pi.agent`. Admission refreshes instructions and tools without replacing that cap. Each delegated assignment, including `continue_delegate`, applies the current worker cap and starts a fresh worker deadline. The server’s plain Markdown instruction file cannot override these limits. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/agent.ts" />
+New top-level chats use the current turn limit. Existing chats keep the cap saved in `pi.agent`. Admission refreshes instructions and tools without replacing that cap. Each delegated assignment, including `continue_delegate`, applies the current worker cap and starts a fresh worker deadline. A direct Core caller can lower either turn cap with `AgentConfig.maxTurns`. The server’s Markdown instruction file cannot. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/agent.ts" />
 
 </DeepDive>
 
