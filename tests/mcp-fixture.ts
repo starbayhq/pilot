@@ -44,7 +44,7 @@ interface Request {
   };
 }
 
-export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, callError, annotations = { readOnlyHint: true } }: {
+export async function serveMcp({ authorization, holdFirstCall = false, stateless, responseDelay, description = 'Look up a documentation page.', content, callError, annotations = { readOnlyHint: true }, schema = { type: 'string' } }: {
   authorization?: string;
   holdFirstCall?: boolean;
   stateless?: 'fallback' | 'explicit-only';
@@ -53,6 +53,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
   content?: object[];
   callError?: number | 'input_required';
   annotations?: object;
+  schema?: object;
 } = {}) {
   const requests: { id?: Request['id']; path?: string; method: string; authorization?: string; language?: string | string[] }[] = [];
   const calls: ToolCall[] = [];
@@ -144,7 +145,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           annotations,
           inputSchema: {
             type: 'object',
-            properties: { topic: { type: 'string', ...(stateless && { 'x-mcp-header': 'Topic' }) } },
+            properties: { topic: { ...schema, ...(stateless && { 'x-mcp-header': 'Topic' }) } },
             required: ['topic']
           }
         }] } });

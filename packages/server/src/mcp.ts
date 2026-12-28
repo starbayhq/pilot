@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import { hook, section, ToolTask } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
@@ -48,6 +50,17 @@ function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Prom
   return read;
 }
 
+// The server wrote the schema. Nested choices or a bad pattern can take hours to check, and Pi checks on the main thread,
+// again after a restart. Try it with a time limit first, and leave every other complaint to Pi.
+function checkInTime(name: string, parameters: object, args: unknown) {
+  const check = () => { validateToolArguments({ name, description: '', parameters }, { type: 'toolCall', id: '', name, arguments: args as never }); };
+  try { runInNewContext('check()', { check }, { timeout: 500 }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Error('The MCP server describes these arguments in a way that takes too long to check.');
+  }
+  return args as Record<string, unknown>;
+}
+
 // What a server says about using its tools, such as how to link to what they return.
 function instructionSections(server: McpServer, instructions = '') {
   const text = instructions.trim().slice(0, 4000);
@@ -79,7 +92,7 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
     if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
-      parameters: input, callers: ['model'], replay: 'unsafe',
+      parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
       approval: { scope, onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },

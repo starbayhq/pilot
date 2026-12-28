@@ -726,6 +726,17 @@ it('evicts the longest idle session, then releases the others after ten idle min
   } finally { vi.useRealTimers(); await mcp.close(); await server.close(); }
 }, 15_000);
 
+it('gives up on arguments that a server’s schema makes too slow to check', async () => {
+  const server = await serveMcp({ schema: { type: 'string', pattern: '^(a+)+$' } });
+  try {
+    const [{ tools }] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+    const prepare = (topic: string) => tools![0].prepareArguments!({ topic });
+    expect(prepare('aaa')).toEqual({ topic: 'aaa' });
+    expect(prepare('b')).toEqual({ topic: 'b' });
+    expect(() => prepare('a'.repeat(40) + '!')).toThrow('too long to check');
+  } finally { await server.close(); }
+});
+
 it.each(['pages', 'changes', 'pings'])('bounds a web server that never stops sending %s', async mode => {
   let lists = 0, unread = 0;
   const server = createServer(async (req, res: ServerResponse) => {
