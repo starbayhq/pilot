@@ -96,7 +96,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       throw error;
     });
     const change = changesFile(request.file);
-    const unknown = request.operation === 'bash' || change ? ' The outcome is unknown. Check the project before retrying.' : '';
+    const unknown = change || ['bash', 'background'].includes(request.operation) ? ' The outcome is unknown. Check the project before retrying.' : '';
     // Another call can find the machine gone while this one still waits for its result.
     const gone = !local && lifecycle.signal?.aborted;
     if (!gone) signal?.throwIfAborted();
