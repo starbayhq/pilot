@@ -272,8 +272,11 @@ export function snapshot(
     ...(searches?.length && { liveSearches: searches }),
     liveTools: live.tools?.map(tool => {
       const request = approvalRequest(meta, tool);
+      const details = tool.status === 'running' && tool.details;
+      const progress = details && typeof details === 'object' && 'mcpProgress' in details && details.mcpProgress;
       return {
-        callId: tool.callId, name: tool.name, status: tool.status, output: tool.name === readArtifactTool ? '' : tool.output ?? '',
+        callId: tool.callId, name: tool.name, status: tool.status,
+        output: tool.name === readArtifactTool ? '' : typeof progress === 'string' ? progress : tool.output ?? '',
         ...(request && { approval: request })
       };
     }) ?? [],

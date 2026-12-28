@@ -160,6 +160,14 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
         if (req.url === '/resume') return res.writeHead(200, { 'content-type': 'text/event-stream' }).end('id: accepted\nretry: 5\ndata: \n\n');
         // Keep the accepted request in flight until the client stops or crashes.
         if (holdFirstCall && calls.length === 1) {
+          if (call.arguments.topic === 'progress') {
+            const progressToken = body.params?._meta?.progressToken;
+            let progress = 0;
+            const timer = setInterval(() => res.write('data: ' + JSON.stringify({
+              jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: ++progress }
+            }) + '\n\n'), 40);
+            res.on('close', () => clearInterval(timer));
+          }
           res.on('close', () => closedCallIds.push(body.id));
           res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
           return;

@@ -273,7 +273,7 @@ Pilot asks before each tool call unless the server declares `readOnlyHint: true`
 
 Pilot reads a resource without asking only if the server listed its address or a matching template on this chat’s current connection, and refuses other addresses.
 
-Chats have separate connections. Pilot closes them on archive, after ten idle minutes, or when it needs the oldest idle slot for another of its eight connections. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection.
+Chats have separate connections. Pilot closes them on archive, after ten idle minutes, or when it needs the oldest idle slot for another of its eight connections. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first, without shortening a longer timeout.
 
 Pilot restores saved tools at startup and refreshes them in the background and on change notifications. If a server goes down, its tools stay listed and Pilot retries discovery after five seconds, backing off to five minutes. Use **Refresh** in Settings after fixing a problem. Pilot lists up to 1,024 tools and 8 MiB per server. Above 64 tools or from 24 KiB of definitions, the model finds them with `tool_search`. Set `"exposure": "direct"` to offer them all immediately. A custom search extension also keeps them direct.
 

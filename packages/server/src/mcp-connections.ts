@@ -6,12 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   isJsonRpcNotification, isJsonRpcResponse, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
   McpHttpError, McpInitializeRejectedError, McpSessionExpiredError, McpTimeoutError, MCP_OUTPUT_MAX_BYTES, STATELESS_PROTOCOL_VERSION,
-  StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type Tool
+  StdioTransport, StreamableHttpTransport, type CallToolResult, type JsonRpcMessage, type McpRequestOptions, type McpTransportSendOptions, type ProgressNotification, type Tool
 } from '@earendil-works/pi-mcp';
 import { McpOAuthAuthorizationRequiredError, OAuthError } from '@earendil-works/pi-mcp/oauth';
 import { discourseProgram } from './mcp-discourse.ts';
 import type { mcpOAuth } from './mcp-oauth.ts';
-import type { McpIssue } from '@starbayhq/pilot-core/contracts';
+import { graphemeSlice, type McpIssue } from '@starbayhq/pilot-core/contracts';
 import { record, redact, type McpServer } from './mcp-config.ts';
 
 // Base64 and JSON around the 5 MiB of pictures and PDFs that Logbook puts in one answer.
@@ -124,7 +124,7 @@ type Connection = {
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
-type Call = { name?: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean };
+type Call = { name?: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean; progress?: (text: string) => void };
 
 type ResourceList = { pages: string[]; uris: Set<string>; templates: string[] };
 
@@ -152,6 +152,7 @@ function explain(error: unknown, connection: Connection, timedOut: boolean) {
       ? 'starting the program timed out. The first npx or uvx install can take a while. Check network access or increase timeout'
       : 'request timed out. Check the server or increase its "timeout" setting (in seconds)';
   }
+  if (badOutput instanceof CatalogError) return badOutput.message;
   if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
     : 'the program printed something other than MCP messages on stdout. Send logs to stderr';
   if (!connection.tools && 'url' in server && error instanceof McpHttpError && [404, 405, 410].includes(error.status)
@@ -218,6 +219,17 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           && !new Headers(init.headers).has('last-event-id')
           ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
     }
+    // Bound all progress, including unsolicited notifications with no matching call.
+    let nextSecond = 0, updates = 0, bytes = 0;
+    client.onNotification('notifications/progress', params => {
+      const now = performance.now();
+      if (now >= nextSecond) { nextSecond = now + 1000; updates = bytes = 0; }
+      if (record(params) && typeof params.message === 'string') bytes += Buffer.byteLength(params.message);
+      if (++updates > 1024 || bytes > maxMessageBytes) {
+        c.badOutput = new CatalogError('too many progress updates');
+        c.closing ??= client.close();
+      }
+    });
     client.onNotification('notifications/tools/list_changed', () => {
       if (c.changed || c.stop.signal.aborted || client !== c.client) return;
       c.changed = true;
@@ -279,8 +291,26 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
-    const deadline = AbortSignal.timeout(timeout);
+    // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.
+    const expired = new AbortController(), deadline = expired.signal;
+    using timers = new DisposableStack();
+    const idle = timers.adopt(setTimeout(() => expired.abort(), timeout).unref(), clearTimeout);
+    const report = call?.progress;
+    const limit = Math.max(timeout, Math.min(10 * timeout, 600_000)), end = performance.now() + limit;
+    if (report) timers.adopt(setTimeout(() => expired.abort(), limit).unref(), clearTimeout);
     const signal = AbortSignal.any([c.stop.signal, deadline, ...abort ? [abort] : []]);
+    let nextUpdate = 0;
+    const onProgress = report && (({ progress, total, message }: ProgressNotification) => {
+      if (signal.aborted || !Number.isFinite(progress)) return;
+      const now = performance.now();
+      if (now >= end) return expired.abort();
+      idle.refresh();
+      if (now < nextUpdate) return;
+      nextUpdate = now + 500;
+      const amount = Number.isFinite(total) ? progress + '/' + total : String(progress);
+      const text = typeof message === 'string' && message.length <= 4096 && redact(server, message).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+      report(text ? graphemeSlice(amount + ' · ' + text, 0, 140) : amount);
+    });
     let sent = false;
     for (let retry = false; ; retry = true) {
       try {
@@ -307,14 +337,15 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         signal.throwIfAborted();
         sent = true;
         let result: CallToolResult;
-        if (call.name !== undefined) result = await client.callTool(call.name, call.args, { signal });
+        const options = { signal, onProgress, timeoutMs: Infinity }; // The shared deadline already covers this request.
+        if (call.name !== undefined) result = await client.callTool(call.name, call.args, options);
         else if (typeof call.args.uri === 'string') {
           const uri = call.args.uri;
           const list = await c.resources;
           if (!list || !c.resources || !list.uris.has(uri) && !list.templates.some(template => matchesTemplate(uri, template))) {
             return { isError: true, content: [{ type: 'text', text: 'Unknown resource. List resources without a URI, then use a listed address or template.' }] };
           }
-          const { contents } = await client.readResource(uri, { signal });
+          const { contents } = await client.readResource(uri, options);
           result = { content: contents.map(resource => ({ type: 'resource', resource })) };
         } else {
           const page = Number(call.args.page ?? 1);
@@ -390,8 +421,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   return {
     refresh: (server: McpServer) => run(server),
-    async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) {
-      const call: Call = { name, args, readOnly };
+    async call(server: McpServer, chat: string, name: string | undefined, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal, progress?: Call['progress']) {
+      const call: Call = { name, args, readOnly, progress };
       // Stop can arrive while another call owns the connection, or while all eight slots are busy.
       const waiting = Promise.withResolvers<never>();
       using _cancel = abort && addAbortListener(abort, () => { if (!call.started) waiting.reject(new McpAbortError()); });

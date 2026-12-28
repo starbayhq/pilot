@@ -106,7 +106,8 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
-        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, readOnly, ctx.abortSignal);
+        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, readOnly,
+          ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await toMcpModelContent(server.name, rest);

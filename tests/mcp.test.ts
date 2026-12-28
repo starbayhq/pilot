@@ -557,6 +557,19 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
   }
 }, 15_000);
 
+it('ends even an HTTP call that keeps reporting progress', async () => {
+  const server = await serveMcp({ holdFirstCall: true });
+  const mcp = await open([{ name: 'docs', url: server.url, timeout: 0.3 }]);
+  const details = vi.fn(async () => {});
+  try {
+    await mcp.start();
+    const call = mcp.extensions()[0].tools![0].execute({ topic: 'progress' }, { details } as never, {} as never);
+    await expect(call).rejects.toThrow('request timed out');
+    expect(details.mock.calls.length).toBeGreaterThan(1);
+    expect(details.mock.calls.length).toBeLessThanOrEqual(6);
+  } finally { await mcp.close(); await server.close(); }
+}, 8000);
+
 it('shares the stateless timeout across connection setup and tool execution', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   let slow = false;
@@ -663,6 +676,43 @@ it('reads a listed resource URI without approval and leaves the tool out of offl
     await vi.waitFor(async () => expect((await runtime.get(offline.id)).messages.at(-1)?.text).toBe('Offline.'));
   } finally { await runtime.close(); }
 }, 10_000);
+
+it('disconnects a server flooding the connection with progress updates', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
+  const [ext] = await discover([parseMcpServer('docs', program(dir.path))]);
+  const details = vi.fn(async () => {});
+  await expect(ext.tools![0].execute({ action: 'flood' }, { details } as never, {} as never)).rejects.toThrow('too many progress');
+  expect(details).toHaveBeenCalledOnce();
+});
+
+it('replaces live progress on every device, extending the idle timeout without copying progress into the answer', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-progress-'));
+  const extensions = await discover([parseMcpServer('docs', { ...program(dir.path), timeout: 1.4 })]);
+  const runtime = await createRuntime({ dataDir: dir.path, agent: { instructions: 'Test', model: 'faux/faux-1' }, extensions,
+    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+      : fauxAssistantMessage(fauxToolCall('mcp__docs__read', { action: 'progress' }), { stopReason: 'toolUse' }) });
+  try {
+    const { id } = await runtime.create();
+    await runtime.submit(id, 'Start.', 'progress');
+    const seen = new Set<string>();
+    for await (const view of runtime.watch(id, AbortSignal.timeout(7000))) {
+      const output = view.liveTools[0]?.output;
+      if (output) {
+        seen.add(output);
+        if (seen.size === 1) expect((await runtime.get(id)).liveTools[0]?.output).toBe(output);
+      }
+      if (view.status === 'running') continue;
+      expect(view.liveTools).toEqual([]);
+      const answer = view.messages.find(m => m.role === 'tool')!;
+      expect(answer.failed, answer.text).toBe(false);
+      expect(answer.text).not.toContain('Reading');
+      break;
+    }
+    expect([...seen]).toEqual([expect.stringContaining('1/3 · Reading •••'), '2/3', '3/3']);
+    expect([...seen][0]).not.toMatch(/[\n\u202E]|fixture-key/);
+    expect([...seen][0].length).toBeLessThanOrEqual(140);
+  } finally { await runtime.close(); }
+}, 12_000);
 
 it('shares a program within a chat, refreshes changed tools there and closes it on archive, removal and shutdown', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
