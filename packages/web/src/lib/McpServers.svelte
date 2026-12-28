@@ -62,7 +62,7 @@
     view = next;
     opened = { [name]: true };
     address = forum;
-    feedback = name ? { role: 'status', text: 'Added ' + name + '. Every chat can use its tools from the next message.' } : undefined;
+    feedback = name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, every chat can use its tools from the next message.' } : undefined;
     if (next === 'list') await load();
     await tick();
     section.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
