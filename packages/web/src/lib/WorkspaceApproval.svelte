@@ -138,7 +138,7 @@
     {:else}
       {#each fields as { name, block, text }}
         {#if block}
-          <h3>{name}</h3>
+          <h3 class="exact">{name}</h3>
           <pre class="exact">{#if name === 'command'}{#each text.split('\n') as line}<span class="exact">{line + '\n'}</span>{/each}{:else}{text}{/if}</pre>
         {:else}<code class="exact">{name}: {text}</code>{/if}
       {:else}<pre class={{ exact: !routine }} dir={routine ? 'auto' : undefined}>{text}</pre>{/each}
@@ -163,7 +163,7 @@
   section { display:grid; gap:.6rem; min-width:0; padding:.75rem; border:1px solid var(--line); border-inline-start:3px solid var(--pilot-accent); border-radius:var(--radius); }
   .request { display:grid; grid-template-columns:minmax(0,1fr); gap:.45rem; overflow-wrap:anywhere; max-height:min(26rem,50dvh); overflow:auto; font-size:.8rem; }
   pre { margin:0; }
-  pre, code { white-space:break-spaces; overflow-wrap:anywhere; }
+  h3, pre, code { white-space:break-spaces; overflow-wrap:anywhere; }
   .request pre { overflow:visible; padding:.7rem; line-height:1.6; counter-reset:line; }
   details pre { max-height:15rem; overflow:auto; }
   /* Numbers tell a new line, which can run a command of its own, from a long one that wraps. */

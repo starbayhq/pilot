@@ -280,7 +280,8 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
     snapshot.liveTools = [
       { name: 'bash', status: 'sleeping', output: '', approval: { taskId: '7', park: 1, arguments: JSON.stringify({ command }, null, 2) } },
       { name: 'edit', status: 'sleeping', output: '', approval: { taskId: '8', park: 1, arguments: JSON.stringify({ path: 'א > ב.js', edits }, null, 2) } },
-      { name: 'create_routine', status: 'sleeping', output: '', approval: { taskId: '9', park: 1, arguments: '{}', external: true, routine } }
+      { name: 'create_routine', status: 'sleeping', output: '', approval: { taskId: '9', park: 1, arguments: '{}', external: true, routine } },
+      { name: 'mcp__mail__send', status: 'sleeping', output: '', approval: { taskId: '10', park: 1, external: true, arguments: JSON.stringify({ 'א  > ב': 'one\ntwo' }) } }
     ];
     await streamSnapshot(page, snapshot);
     await page.goto(host.url + 'chats/' + snapshot.id);
@@ -301,8 +302,11 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
     });
     const plain = (text: string) => text.replace(/\s/g, '');
     const cards = page.getByRole('region', { name: 'Workspace approval' });
-    await expect(cards).toHaveCount(3);
-    const [bash, edit, prompt] = await cards.all();
+    await expect(cards).toHaveCount(4);
+    const [bash, edit, prompt, mail] = await cards.all();
+    const field = mail.locator('.request h3');
+    expect(await seen(field)).toBe('"א>ב"');
+    expect(await field.innerText()).toBe('"א  > ב"');
     expect(await seen(bash.locator('.request pre'))).toBe(plain(command));
     await bash.getByText('Original request').click();
     expect(await seen(bash.locator('details pre'))).toBe(plain(JSON.stringify({ command }, null, 2)));
