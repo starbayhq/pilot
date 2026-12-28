@@ -1278,5 +1278,10 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
     expect((await request('DELETE', news)).status).toBe(200);
     expect((await request('DELETE', news)).status).toBe(404);
     expect(mcp.list().map(s => s.name)).toEqual(['docs']);
+    const extensions = () => request('GET', '/extensions').then(r => r.json());
+    await mcp.change('logbook', { entry }, true);
+    expect(await extensions()).toContain('mcp.logbook');
+    await mcp.change('logbook', { entry: { command: 'unused-test-mcp-command' } });
+    expect(await extensions()).not.toContain('mcp.logbook');
   } finally { await mcp.close(); await server.close(); }
 }, 20_000);

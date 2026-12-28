@@ -105,7 +105,7 @@ function offered(catalog: Catalog) {
 
 function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
   const name = mcpExtensionPrefix + server.name;
-  const logbook = name === logbookExtensionName;
+  const logbook = name === logbookExtensionName && 'url' in server;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   const remoteNames = new Set<string>();
   const direct = new Set<string>();

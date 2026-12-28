@@ -239,9 +239,11 @@ export function createApp(options: {
   const enabledExtensions = options.enabledExtensions ?? Array.from(options.extensionRoutes?.keys() ?? []);
   api.get('/extensions', c => {
     const unavailable = runtime.unavailableWorkspaceExtensions;
-    const enabled = enabledExtensions.filter(name => !unavailable?.includes(name));
-    if (mcp) enabled.push(...mcp.enabled().filter(name => !enabled.includes(name)));
-    return c.json(enabled);
+    const enabled = new Set(enabledExtensions.filter(name => !unavailable?.includes(name)));
+    for (const name of mcp?.enabled() ?? []) enabled.add(name);
+    // Eclipse replaces Notes only when the host can open and save to Logbook.
+    if (mcp && !mcp.logbook && !options.extensionRoutes?.has(logbookExtensionName)) enabled.delete(logbookExtensionName);
+    return c.json([...enabled]);
   });
   api.all('/extensions/:name/*', async c => {
     const name = c.req.param('name');
