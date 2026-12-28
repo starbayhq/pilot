@@ -136,14 +136,13 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       store: {
         withRefreshLock, load: () => active?.state,
         async save(state) {
-          if (active && active === account.active) {
-            if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || forumAccess(server) && !withinScope(state, active.state.tokens?.scope ?? active.settings.scope))) {
-              delete state.tokens;
-              delete state.tokensExpireAt;
-            }
-            active.state = state;
-            if (accounts.get(server.name) === account) await save();
+          if (!active) return;
+          if (state.tokens && (state.tokens.token_type.toLowerCase() !== 'bearer' || forumAccess(server) && !withinScope(state, active.state.tokens?.scope ?? active.settings.scope))) {
+            delete state.tokens;
+            delete state.tokensExpireAt;
           }
+          active.state = state;
+          if (accounts.get(server.name) === account) await save();
         }
       },
       onChallenge: challenge => {

@@ -106,7 +106,6 @@ function offered(catalog: Catalog) {
 function extension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: Connections['call']): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName && 'url' in server;
-  const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   const remoteNames = new Set<string>();
   const direct = new Set<string>();
   const writes = new Set<string>();
@@ -178,7 +177,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       }
     }
   })] : [];
-  return { ...bare, sections, tools, hooks };
+  return { name, ...(!server.offline && { online: true }), sections, tools, hooks };
 }
 
 type Entry = Record<string, unknown>;
@@ -225,7 +224,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     throw new Error(`Move ${ownerFile} outside the data directory and update mcp.config. Pilot uses this path for its own MCP files.`);
   }
   const reserved = ownerPaths.includes(path);
-  const settings = reserved || !editable ? undefined : await read(path, settingsLimit);
+  const useSettings = editable && !reserved;
+  const settings = useSettings ? await read(path, settingsLimit) : undefined;
   if (settings !== undefined && !record(settings?.mcpServers)) throw new Error('Expected mcpServers in the private mcp.json file.');
   const saved = await read(cache, cacheLimit).catch(() => { console.warn('MCP: could not read saved tools. Refreshing them.'); });
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
@@ -334,7 +334,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   }
   for (const server of servers) restore(prepare(server));
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
-  await oauth.prune(editable && !reserved);
+  await oauth.prune(useSettings);
 
   function find(name: string) {
     const m = managed.get(name);

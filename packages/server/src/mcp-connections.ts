@@ -433,8 +433,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const result = c.tail.then(() => request(c, call, abort));
     const done = c.tail = result.then(() => {}, () => {}).then(() => {
       if (c.tail !== done) return;
-      if (!c.client) { connections.delete(c); return; }
       connections.delete(c);
+      if (!c.client) return;
       connections.add(c); // oldest idle first
       c.idle = setTimeout(() => void retire(c), idleMs).unref();
     });
