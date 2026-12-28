@@ -137,11 +137,11 @@
     });
   }
 
-  async function loadLater({ currentTarget: button }: MouseEvent & { currentTarget: HTMLButtonElement }) {
+  async function loadLater({ currentTarget: button, detail }: MouseEvent & { currentTarget: HTMLButtonElement }) {
     const gap = button.parentElement!;
     // A trailing tool may be replaced by a group as this page joins the previous one.
     const flow = gap.parentElement!;
-    const index = button.matches(':focus-visible') ? Array.prototype.indexOf.call(flow.children, gap) : -1;
+    const index = detail === 0 ? Array.prototype.indexOf.call(flow.children, gap) : -1;
     const top = transcript.scrollTop;
     const following = owner.follow;
     await loadHistory('gap', signal => chat.readExcerpt(selected, signal));
@@ -149,7 +149,9 @@
     if (lifetime.signal.aborted || owner.jump) return;
     // A send or a jump to Latest can resume following while this page loads.
     if (!following && owner.follow) return scrollToLatest();
-    if (index < 0 || transcript.scrollTop !== top || document.activeElement !== document.body) return;
+    // Disabling the button during the request does not always move focus to the body.
+    const active = document.activeElement;
+    if (index < 0 || transcript.scrollTop !== top || (active !== document.body && active !== button)) return;
     const first = flow.children[index] ?? flow.lastElementChild;
     if (first instanceof HTMLElement && first !== gap) {
       first.tabIndex = -1;
