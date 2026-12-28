@@ -229,6 +229,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           sent = false;
           continue;
         }
+        // Pi throws a plain Error for input_required without a handler. Keep the server available.
+        if (error instanceof Error && error.message.startsWith('MCP server asked for input this client does not provide:')) {
+          error = new McpError(-32021, error.message);
+        }
         const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
         const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
           denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);

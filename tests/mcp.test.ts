@@ -437,6 +437,8 @@ it.each([
     'the server rejected the arguments. If the server has changed its tools, refresh its tools in Settings.'],
   ['requires input from the client', { stateless: 'fallback' as const, callError: -32021 }, {},
     'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation.'],
+  ['asks for a form', { stateless: 'fallback' as const, callError: 'input_required' as const }, {},
+    'the server needs a client feature that Pilot does not have, such as sampling, roots or elicitation.'],
   ['reports an internal failure', { callError: -32603 }, {},
     'the server reported an error. Check its logs for details.']
 ])('says what to do when an MCP answer %s', async (_label, fixture, settings, message) => {
@@ -444,8 +446,10 @@ it.each([
   const server = await serveMcp(fixture);
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', ...settings } }));
-    const [extension] = await discover(config.mcpServers);
-    await expect(extension.tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
+    const mcp = await open(config.mcpServers);
+    await mcp.start();
+    await expect(mcp.extensions()[0].tools![0].execute({ topic: 'x' }, {} as never, {} as never)).rejects.toHaveProperty('message', 'MCP mcp.docs: ' + message);
+    if ('callError' in fixture) expect(mcp.issues()).toEqual([]);
   } finally {
     await server.close();
   }

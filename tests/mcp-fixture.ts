@@ -51,7 +51,7 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
   responseDelay?: (method: string) => number;
   description?: string;
   content?: object[];
-  callError?: number;
+  callError?: number | 'input_required';
   annotations?: object;
 } = {}) {
   const requests: { id?: Request['id']; path?: string; method: string; authorization?: string; language?: string | string[] }[] = [];
@@ -158,6 +158,9 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
           res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
           return;
         }
+        if (callError === 'input_required') return reply({ result: {
+          resultType: 'input_required', inputRequests: { form: { method: 'elicitation/create', params: {} } }
+        } });
         // A missing client feature is the one refusal with a status of its own.
         if (callError) return reply({ error: { code: callError, message: 'Refused' } }, callError === -32021 ? { status: 400 } : undefined);
         const isError = call.name !== remoteTool || call.arguments.topic === 'missing';
