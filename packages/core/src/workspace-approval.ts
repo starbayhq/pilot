@@ -67,8 +67,12 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
             : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
           // Quoted lines come from others: a forwarded message, or a passage of a reply.
           if (typeof text === 'string') for (const [, link] of text.replace(/^>.*/gm, '').matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
-            const address = normalize(link.replace(/[)\]']?[.,!]?$/, ''));
-            if (address) seen.written.add(address);
+            // Punctuation at the end can belong to the address or to the sentence.
+            const shortest = link.search(/[)\]'.,!?:;]{0,4}$/);
+            for (let end = link.length; end >= shortest; end--) {
+              const address = normalize(link.slice(0, end));
+              if (address) seen.written.add(address);
+            }
           }
         }
         seen.through = entry.id;
