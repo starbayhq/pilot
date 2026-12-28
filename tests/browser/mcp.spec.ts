@@ -243,7 +243,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true, privateMessages: false });
   approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
-  await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready,');
+  await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready, chats with web access');
 });
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
