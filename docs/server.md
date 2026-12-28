@@ -246,17 +246,21 @@ On macOS and older Linux systems, a program can read everything that Pilot can, 
 
 ### Connect a Discourse forum
 
-1. Open **Settings → MCP servers → Discourse forum** and enter the forum address.
-2. Leave **Let Pilot write posts** off for read-only access. Turn it on if you want Pilot to post for you. Pilot asks before each change by default.
-3. Choose **Connect**, then open the forum link. Sign in there, enter the short code if asked and approve Pilot.
-4. Return to Pilot. On older forums, paste the encrypted answer the forum shows you. In passkey mode, confirm each step that asks for your passkey.
-5. Wait for `discourse` to say **Ready**. The first install can take a minute. Add another forum the same way and it gets its own name, such as `discourse-2`.
+Open **Settings → MCP servers → Discourse forum**, enter the forum address or a topic link and choose **Connect**. Sign in on the forum and approve access. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. If sign-in stops, choose **Sign in** beside the server. If the forum requires a client ID, an admin can register Pilot’s callback address at `/admin/config/mcp/clients/new` on the forum.
 
-Pilot runs `npx -y @discourse/mcp@0.4.1` with the forum address and a private profile. To update it, or if npm no longer has this version, stop Pilot, change `0.4.1` in that entry’s `args` in the data directory’s `mcp.json` to another version from [its npm page](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions) and start Pilot. The sign-in stays. Leave the other arguments in their order. Keep keys out of command arguments, which other users on the host can see. **Remove** deletes the profile and asks the forum to revoke the key. If the forum doesn’t confirm, revoke it in your forum preferences.
+- **Read only** is the default. It includes topics, posts, profiles, groups, drafts, private messages, chat, calendars and documentation indexes.
+- **Let Pilot write posts** also allows posts, drafts, private messages, chat, reactions, marking solutions and voting.
+- **Let Pilot manage the forum** adds administrative access, including moderation, users, groups, settings, categories, themes, webhooks, reports, source code and Data Explorer.
+
+The forum grants only the permissions it offers to your account. Pilot asks before changes by default. To change permissions, remove the connection and add it again.
+
+If the forum’s own MCP server is off or unavailable on an older version, Pilot uses `npx -y @discourse/mcp@0.4.1` with a private profile. Approve the short code or paste the encrypted answer the forum shows you. The program requests a read key, plus write access if selected. It doesn’t request admin access. An admin can enable the built-in server at `/admin/config/mcp/settings`. **Remove** deletes the profile and asks the forum to revoke the key. If the forum doesn’t confirm, revoke it in your forum preferences.
+
+To update the program, or if npm no longer has this version, stop Pilot and change only `0.4.1` in the entry’s `args` in the data directory’s `mcp.json` to a [published version](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions). Keep the arguments in order and keys out of them. Restart Pilot to use the new version with the same sign-in.
 
 ### Sign in to a web server
 
-When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again.
+When a server says **Sign-in needed**, choose **Sign in** and open its link in the same browser within ten minutes. Approve access there to return to Settings. Pilot renews access for you. If the server refuses, sign in again. **Remove** deletes the saved credentials and requests revocation when the service offers it on the sign-in host. If Pilot can’t confirm revocation, revoke access in your account settings on the service.
 
 Use HTTPS, or HTTP on localhost. If the service uses another host for sign-in, Pilot names it and waits until you enter it yourself. Check it with the service first: the server you added gets the access you approve there. Pilot refuses a service that spreads its sign-in over several hosts. Use an access token in an `Authorization` header if it offers one. If the service needs you to register a client, copy Pilot’s callback address into the registration, then give Pilot the client ID and any required secret. Behind a tunnel, set `server.origin` to the public address. Pilot includes the build’s base path in the callback.
 
@@ -517,9 +521,9 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
 | POST | `/mcp/servers/:name/sign-in` | Start OAuth with an empty request or optional `clientId`, `clientSecret` and `authorizationServer`. Returns `{url}` or `{clientRequired:true,redirectUrl}`. A 400 response may include a separate sign-in origin in `authorizationServer`. Send it back only after the owner confirms it. Each sign-in POST requires a fresh MCP confirmation in passkey mode. |
 | GET | `/mcp/callback` | Finish OAuth with the one-time state and the initiating browser’s callback cookie, then return to Settings. |
-| POST | `/mcp/discourse` | Start with `{site,write}`. Returns `{name,url,code}` or `{name,url,paste:true}`. Poll `/mcp/servers` for the result. |
+| POST | `/mcp/discourse` | Send `{site,write,admin?}`. Admin requires write. Open `{name,url,redirect:true}` in the same browser. For `{name,clientRequired:true,redirectUrl,hint}`, continue with the server’s sign-in route. For `{name,url,code,hint}` or `{name,url,paste:true,hint}`, poll `/mcp/servers`. |
 | POST | `/mcp/discourse/:name` | Send an older forum’s encrypted answer as `{payload}`. |
-| DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials, or cancel a pending forum sign-in. A 502 on revocation means the profile was removed locally but the forum didn’t confirm. |
+| DELETE | `/mcp/servers/:name` | Remove a server and its saved credentials, or cancel a pending forum sign-in. A 502 on revocation means Pilot removed the credentials locally but the service didn’t confirm. |
 | GET | `/telegram` | Telegram connection and the current session’s pending setup without its link |
 | POST | `/telegram/connection` | Check a bot with `{token}` and start a setup. Only this response includes the one-time link in `attempt.url`. In passkey mode, send the same session and ceremony cookies within two minutes of confirming Telegram above. Poll `/telegram` until it is connected |
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
