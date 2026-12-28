@@ -280,7 +280,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       save();
     }
     clearTimeout(m.retry);
-    m.backoff = m.message = undefined;
+    m.backoff = undefined;
+    m.message = oauth.forumNotice(server);
     m.state = 'ready';
   }
   function failed(server: McpServer, issue: McpIssue | 'signin', message: string, retryMs = 0) {

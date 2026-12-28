@@ -313,6 +313,14 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
 
   return {
     start, complete, provider, prune, forumAccess, connected: (name: string) => !!accounts.get(name)?.active,
+    forumNotice(server: McpServer) {
+      const grant = accounts.get(server.name)?.active;
+      if (!grant?.settings.scope || !grant.state.tokens?.scope || !forumAccess(server)) return;
+      const requested = grant.settings.scope.split(' ');
+      const granted = new Set(grant.state.tokens.scope.split(/\s+/));
+      const count = requested.filter(scope => granted.has(scope)).length;
+      if (count < requested.length) return `The forum granted ${count} of ${requested.length} requested permissions. Ask a forum admin to check MCP access for your group if a tool is missing.`;
+    },
     async remove(name: string) {
       const account = accounts.get(name);
       if (!account) return;

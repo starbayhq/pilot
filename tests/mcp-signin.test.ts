@@ -577,6 +577,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
   expect(result.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
   expect(hash('sha256', server.grants[0].get('code_verifier')!, 'base64url')).toBe(read.params.get('code_challenge'));
   await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
+  expect(next.mcp.list()[0].message).toContain('2 of 8 requested permissions');
   const call = (conversationId: number) => next.mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
   server.valid = '';
   await Promise.all([call(1), call(2)]);
