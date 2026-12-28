@@ -267,7 +267,7 @@ Settings saves entries in `mcp.json` in the private data directory. To manage se
 }
 ```
 
-Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Set `cwd` for a working directory. Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
+Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. Under systemd, their `HOME` is `mcp-home` in the unit’s cache directory. Set `cwd` for a working directory. Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
 Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. Trust the server’s annotations only if you trust the server. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
 

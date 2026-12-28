@@ -587,12 +587,14 @@ const alive = (pid: number) => {
 it('shares a program within a chat, refreshes changed tools there and closes it on archive, removal and shutdown', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-program-'));
   vi.stubEnv('PILOT_TEST_PRIVATE', 'do-not-inherit');
-  vi.stubEnv('HOME', join(dir.path, 'missing'));
+  // As under systemd: the home holds Pilot's data, and PATH has no npx.
+  vi.stubEnv('HOME', dir.path);
+  vi.stubEnv('PATH', join(dir.path, 'missing'));
   vi.stubEnv('CACHE_DIRECTORY', dir.path);
   const mcp = await loadMcpExtensions(dir.path, []);
   const installed = vi.fn();
   await mcp.start(installed);
-  const entry = program(dir.path);
+  const entry = { ...program(dir.path), command: 'node' };
   const events = () => readFile(join(dir.path, 'events'), 'utf8');
   try {
     const starting = await mcp.change('docs', { entry }, true);

@@ -1,7 +1,7 @@
 import { addAbortListener } from 'node:events';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   isJsonRpcNotification, JSON_RPC_ERROR_CODES, McpAbortError, McpClient, McpConnectionClosedError, McpError,
@@ -78,10 +78,13 @@ function refused(error: unknown) {
 
 async function programEnvironment(dataDir: string) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LANG|LC_.*|TZ|TMPDIR|SHELL)$/.test(key))) as Record<string, string>;
+  // npx sits beside the real node. PATH may only have a link to node, as under systemd.
+  env.PATH = [env.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter);
   env.HOME ||= homedir();
-  try { await access(env.HOME, constants.W_OK); }
-  catch {
-    env.HOME = join(process.env.CACHE_DIRECTORY || dataDir, 'mcp-home');
+  // The home of a service can be the folder with its chats and keys, and downloads would end up in its backups.
+  const cache = process.env.CACHE_DIRECTORY;
+  if (cache || !await access(env.HOME, constants.W_OK).then(() => true, () => false)) {
+    env.HOME = join(cache || dataDir, 'mcp-home');
     await mkdir(env.HOME, { recursive: true, mode: 0o700 });
   }
   return env;
