@@ -221,7 +221,7 @@ it('tells the same about a failed reply when failures have pushed a part of it o
 it('keeps the size of the context after a summary, however many routines fail', async () => {
   const opened = vi.spyOn(Harness, 'open');
   const { runtime, machine } = await workspace({ mockResponse: ({ messages }) => fauxAssistantMessage(
-    getCurrentSystemPrompt(messages).includes('context summarization assistant') ? 'Short.' : 'A long answer. '.repeat(40)) });
+    getCurrentSystemPrompt(messages).includes('context summarization assistant') ? 'Short.' : 'The first train leaves at 8 in the morning.') });
   const harness: Harness = await opened.mock.results.at(-1)!.value;
   opened.mockRestore();
   const { id } = await runtime.create({ location: 'local' });

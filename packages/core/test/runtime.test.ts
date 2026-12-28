@@ -3919,6 +3919,9 @@ it('delivers the final routine answer after a tool hands the input to another ge
 });
 
 it('defers scheduled work at the global run limit and uses the chat’s workspace approval gate on dispatch', async () => {
+  const clock = manualClock();
+  using _now = vi.spyOn(Date, 'now').mockImplementation(clock.now);
+  using timers = vi.spyOn(routineSchedule, 'wallClockTimer').mockImplementation(clock.setTimer);
   const { extension, agent, calls, workspaceApproval } = workspaceTool();
   const routineNotifier = recordingNotifier();
   const runtime = await open({ extensions: [extension], agent: agent, workspaceApproval, mockResponse: runScript, maxConcurrentRuns: 1, routineNotifier });
@@ -3927,10 +3930,15 @@ it('defers scheduled work at the global run limit and uses the chat’s workspac
   await runtime.submit(first.id, 'slow', 'occupy-slot');
   await vi.waitFor(() => expect(calls).toContain('slow'));
   await runtime.routines.create(target.id, { name: 'Check files', prompt: 'check', schedule: onceIn(250) });
-  await delay(500);
+  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 250));
+  timers.mockClear();
+  await clock.advance(250);
+  // Wait for the scheduler to defer the run before freeing the slot.
+  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms > 0 && ms <= 9000));
   expect((await runtime.get(target.id)).messages).toEqual([]);
   await runtime.stop(first.id);
-  await vi.waitFor(async () => expect((await runtime.get(target.id)).liveTools[0]?.approval).toBeDefined(), { timeout: 9000 });
+  await clock.advance(9000);
+  await vi.waitFor(async () => expect((await runtime.get(target.id)).liveTools[0]?.approval).toBeDefined());
   expect(calls).toEqual(['slow']);
   expect(await runtime.routines.list(target.id)).toMatchObject([{ lastRun: { status: 'waiting' } }]);
   expect(await runtime.routines.listAll()).toMatchObject([{ conversationId: target.id, routines: [{ lastRun: { status: 'waiting' } }] }]);
