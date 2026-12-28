@@ -34,6 +34,7 @@ export function createUploads(dataDir: string) {
 
   async function save(encodedName: string | undefined, declaredType: string | undefined, bytes: Buffer) {
     const name = uploadName(encodedName);
+    if (!bytes.length) throw new RuntimeError(415, `${name} is empty.`);
     if (bytes.length > uploadLimit) throw new RuntimeError(413, 'Attachments must be 10 MiB or smaller.');
     const mimeType = contentType(bytes);
     if (!mimeType || mimeType !== declaredType?.split(';')[0].trim().toLowerCase()) {
