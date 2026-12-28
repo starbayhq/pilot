@@ -405,7 +405,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
         if (sent && oauth?.forumAccess(server)) {
           if (denied instanceof McpHttpError && denied.status === 403) {
-            throw new Error('This tool needs a permission the forum did not grant. To change permissions, connect the forum again in Settings → MCP servers.');
+            throw new Error('This tool needs a permission the forum did not grant. To change permissions, choose Change access beside the server in Settings → MCP servers.');
           }
           if (denied instanceof McpError && denied.code === -32001) throw new Error('Your account does not have permission to do that on the forum.');
         }

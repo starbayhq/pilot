@@ -695,7 +695,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await expect(call(1)).rejects.toThrow(/permission/i);
   server.denied = false;
   server.challenge = 'mcp:moderation:write mcp:private-messages:read';
-  await expect(call(1)).rejects.toThrow(/permission.*connect/i);
+  await expect(call(1)).rejects.toThrow(/permission.*Change access/);
   expect(new URL((await (await signIn(read.name)).json()).url).searchParams.get('scope')).toBe(read.params.get('scope'));
   expect(server.registrations).toHaveLength(7);
   expect((await next.remove(read.name)).status).toBe(200);
