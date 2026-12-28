@@ -492,7 +492,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel);
   settings({ thinkingLevel: agent.thinkingLevel });
   const restartLimit = 3;
-  const harness = await Harness.open(await openNodeSqliteStorage(databasePath), {
+  const storage = await openNodeSqliteStorage(databasePath).catch(cause => {
+    throw new Error(`Pilot can’t open durable.sqlite (${cause.message}). Check its permissions or restore a complete backup.`, { cause });
+  });
+  const harness = await Harness.open(storage, {
     models: providers.models, identity: clientIdentity, registry, setTimer: wallClockTimer,
     // Pi never runs a faulted task again, such as a routine alarm. Log it and a task's own error report, without user content.
     onReport: report => {

@@ -426,6 +426,9 @@ it('opens an independent quiesced copy and preserves receipts, settings and hist
     expect(await restored.submit(id, 'example', 'backup-request')).toEqual(receipt);
     expect(await loadAccessToken(restore)).toBe((await readFile(join(dataDir, 'access-token'), 'utf8')).trim());
   } finally { await restored.close(); }
+
+  await writeFile(join(restore, 'durable.sqlite'), Buffer.alloc(4096, 1));
+  await expect(createRuntime({ dataDir: restore })).rejects.toThrow(/durable\.sqlite \(file is not a database\)/);
 });
 
 it('acquires the store lease before running module setup and releases it after failed setup', async () => {
