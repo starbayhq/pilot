@@ -11,6 +11,7 @@ export function hostGuard(origin: string, localOrigin = origin) {
     c.header('X-Frame-Options', 'DENY');
     c.header('Cross-Origin-Opener-Policy', 'same-origin'); // A site that opened Pilot can't move its tab later.
     c.header('Referrer-Policy', 'no-referrer');
+    c.header('X-DNS-Prefetch-Control', 'off'); // A host name in a link can carry private text.
     if (!allowedHosts.has(new URL(c.req.url).host)) return c.json({ error: 'Unrecognized host. Open the URL in Pilot’s startup log.' }, 403);
     await next();
   });

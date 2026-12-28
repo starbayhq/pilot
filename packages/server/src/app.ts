@@ -323,7 +323,6 @@ export function createApp(options: {
     const { html } = await runtime.webArtifact(c.req.param('id'), c.req.param('artifactId'));
     c.header('Content-Security-Policy', artifactPreviewPolicy);
     c.header('X-Frame-Options', 'SAMEORIGIN');
-    c.header('X-DNS-Prefetch-Control', 'off');
     return c.html(html);
   });
   chat.get('/artifacts/:artifactId/download', async c => {

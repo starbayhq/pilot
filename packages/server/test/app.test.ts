@@ -160,6 +160,8 @@ it.each(['', '/ai'])('serves chat deep links and caches assets at base path %j',
     expect(page.status).toBe(200);
     expect(page.headers.get('Content-Type')).toContain('text/html');
     expect(page.headers.get('Cache-Control')).toBe('no-cache');
+    // Over HTTP a browser would look up the host of every link in an answer, and a host name can carry text.
+    expect(page.headers.get('X-DNS-Prefetch-Control')).toBe('off');
     expect(await page.text()).toBe('<title>Pilot</title>');
   }
   const bundle = await host.request(baseUrl + '/assets/index-B53QdsUw.js');
