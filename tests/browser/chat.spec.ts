@@ -1304,7 +1304,7 @@ test('reads a live delegated transcript from one stream and checks the session w
   expired = true;
   await toggle.click();
   await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Your session ended. Any unsent text is kept in this tab.');
+  await expect(page.getByRole('alert')).toHaveText('Your session ended. Unsent messages are kept in this tab.');
   expect(requests.filter(url => url === path)).toHaveLength(1);
 });
 
@@ -3047,7 +3047,7 @@ test('only a current session info request can lock the workspace', async ({page,
   await message.fill('/session');
   await message.press('Enter');
   await expect(page.getByLabel('Access token')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Your session ended. Any unsent text is kept in this tab.');
+  await expect(page.getByRole('alert')).toHaveText('Your session ended. Unsent messages are kept in this tab.');
 });
 
 test('a session that ends by itself keeps drafts for the same tab and Sign out clears them', async ({page,harness,message,isMobile}) => {

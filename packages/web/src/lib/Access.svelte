@@ -51,7 +51,7 @@
   <div class="mast"><Mark size={48} /><div><strong>Starbay Pilot</strong><small>Your AI agent. Always on board.</small></div></div>
   <div class="unlock">
     <h1>Open your workspace</h1>
-    {#if expired}<p role="alert">Your session ended. Any unsent text is kept in this tab.</p>{/if}
+    {#if expired}<p role="alert">Your session ended. Unsent messages are kept in this tab.</p>{/if}
     {#await options}
       <p role="status">Loading sign-in options…</p>
     {:then access}
