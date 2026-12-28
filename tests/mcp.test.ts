@@ -618,6 +618,7 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
     expect(await events()).not.toContain('obsolete');
     await mcp.change('docs', { entry: program(dir.path, 'large') }, true);
     await vi.waitFor(() => expect(mcp.list()[0].tools).toHaveLength(302), 10_000);
+    expect(new Set(mcp.list()[0].tools.map(t => t.name)).size).toBe(302);
     expect(mcp.extensions()[0].tools?.every(t => t.deferred)).toBe(true);
     expect(mcp.extensions()[1].tools?.[0].name).toBe('tool_search');
   } finally { await mcp.close(); }

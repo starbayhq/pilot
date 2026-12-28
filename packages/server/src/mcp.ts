@@ -142,7 +142,7 @@ function view({ server, entry, state, message, catalog }: Managed): McpServerVie
     target: redact(server, target), state, message, approval: server.approval, offline: server.offline,
     ...(secrets.length && { secrets }),
     tools: (catalog?.tools ?? []).map(({ name, title, description, annotations }) => ({
-      name: redact(server, name), title: safe(title ?? annotations?.title), description: safe(description),
+      name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
       asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
     }))
   };

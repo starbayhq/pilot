@@ -25,8 +25,9 @@ const sensitive = /(?:key|token|secret|password|passwd|authorization|credential|
 const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|eyJ|xox[baprs]-)/;
 const mask = '•••';
 
-export function redact(server: McpServer, text: string) {
+export function redact(server: McpServer, text: string, identifier = false) {
   for (const secret of server.redactions ?? []) text = text.replaceAll(secret, mask);
+  if (identifier) return text;
   return text.replace(/(https?:\/\/)(?:[^/\s@]+@)?([^?\s#]+)[?#]\S+/gi, '$1$2?•••')
     .replace(/\b(Bearer|Basic)\s+\S+/gi, '$1 •••')
     .replace(/((?:key|token|secret|password|passwd|authorization|cookie|signature)\b["']?\s*[:=]\s*).*/gi, '$1•••')

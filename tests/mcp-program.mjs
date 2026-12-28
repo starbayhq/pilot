@@ -19,7 +19,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     serverInfo: { name: 'test', version: '1' }, instructions: 'Test program.'
   });
   if (method === 'tools/list') reply({ tools: Array.from({ length: 2 + extra }, (_, index) => ({
-    name: index === 0 ? 'read' : index === 1 ? 'write' : 'extra_' + index,
+    name: index === 0 ? 'read' : index === 1 ? 'write' : 'discourse_extra_category_upload_info_' + index,
     annotations: { readOnlyHint: index !== 1 },
     inputSchema: { type: 'object', properties: { action: { type: 'string' } } }
   })) });
