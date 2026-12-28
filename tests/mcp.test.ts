@@ -426,6 +426,32 @@ it('explains a failed certificate check without showing the network error', asyn
   await expect(mcp.discourse.start('forum.example', false)).rejects.toThrow('TLS certificate');
 });
 
+it('keeps a tool with a field name that Anthropic refuses out of requests to its models only', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
+  for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'test-key');
+  const server = await serveMcp({ schema: { type: 'object', properties: { $filter: { type: 'string' } } } });
+  const extensions = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+  const bodies: string[] = [];
+  using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    bodies.push(await new Request(input, init).text());
+    return Response.json({ error: { type: 'invalid_request_error', message: 'Stop here.' } }, { status: 400 });
+  });
+  const models = ['anthropic/claude-sonnet-4-6', 'openrouter/openai/gpt-5.4'];
+  const runtime = await createRuntime({ dataDir: dir.path, agent: { model: models[0], instructions: '' }, apiModels: models, extensions });
+  try {
+    for (const model of models) {
+      const { id } = await runtime.create({ model });
+      await runtime.submit(id, 'Look up the guide.', model);
+      await expect.poll(async () => (await runtime.get(id)).status).toBe('failed');
+    }
+    expect(bodies.map(body => body.includes('"' + modelTool + '"'))).toEqual([false, true]);
+    expect(bodies[0]).toContain('"tools":');
+  } finally {
+    await runtime.close();
+    await server.close();
+  }
+});
+
 it('suggests a compatible protocol or URL instead of retrying a refused connection', async () => {
   const server = await serveMcp();
   cleanup.push(server.close);

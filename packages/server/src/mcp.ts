@@ -7,10 +7,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
-import { hook, section, ToolTask } from '@earendil-works/pi-durable';
+import { GenerationTask, hook, section, ToolTask, type HookRegistration } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
-  createMcpToolName, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
+  createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
 import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
@@ -172,7 +172,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
   }
   // Stop replaces execute's error with Pi's abort diagnostic. A call still waiting for approval never ran.
-  const hooks = writes.size ? [hook(ToolTask, {
+  const hooks: HookRegistration[] = writes.size ? [hook(ToolTask, {
     afterTool(call, result) {
       if (!writes.has(call.name) || record(result.details) && 'workspaceScope' in result.details) return;
       if (result.diagnostics?.some(d => d.code === 'aborted')) {
@@ -180,6 +180,17 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       }
     }
   })] : [];
+  // One field named like `$filter` makes Anthropic refuse every request of the chat, so its models don't get that tool.
+  const refused = new Set(tools.filter(tool => !isMcpInputSchemaDeclarable(tool.parameters)).map(tool => tool.name));
+  if (refused.size) hooks.push(hook(GenerationTask, {
+    async beforeRequest({ messages }, api, ctx) {
+      const { model } = await api.agent(ctx);
+      if (!model || api.models.getModel(model.provider, model.modelId)?.api !== 'anthropic-messages') return;
+      const kept = (tool: { name: string }) => !refused.has(tool.name);
+      return { messages: messages.map(msg => msg.role !== 'system' ? msg
+        : { ...msg, toolsAdded: msg.toolsAdded?.filter(kept), toolsRemoved: msg.toolsRemoved?.filter(kept) }) };
+    }
+  }));
   return { name, ...(!server.offline && { online: true }), sections, tools, hooks };
 }
 
