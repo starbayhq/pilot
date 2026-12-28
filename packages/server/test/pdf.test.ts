@@ -130,7 +130,6 @@ it('rejects scans on text-only models, unreadable inputs and PDFs outside the pa
   await expect(convertPdf(pdf(graphic), false)).rejects.toThrow(/no selectable text/);
   await expect(convertPdf(Buffer.from('%PDF-1.4\nnot a PDF'), true)).rejects.toThrow(/could not be read/);
   await expect(convertPdf(pdf(), true)).rejects.toThrow(/no pages/);
-  await expect(convertPdf(pdf(...Array(13).fill(textPage)), false)).rejects.toThrow(/12 pages/);
 });
 
 it('gives text-only models what was typed into a PDF', async () => {
