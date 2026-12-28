@@ -25,6 +25,7 @@
   const few = 8;
 
   let servers = $state.raw<McpServerView[]>();
+  let unconfined = $state<boolean>();
   // svelte-ignore state_referenced_locally
   let view = $state<'list' | 'add' | 'discourse'>(adding ? 'add' : 'list');
   let busy = $state(false);
@@ -39,7 +40,7 @@
   async function load() {
     clearTimeout(timer);
     try {
-      ({ servers } = await api<{ servers: McpServerView[] }>('mcp/servers'));
+      ({ servers, unconfined } = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers'));
       // A first install can take a minute.
       if (servers.some(server => server.state === 'starting')) timer = setTimeout(load, 2000);
     } catch (e) {
@@ -92,7 +93,7 @@
   <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse forum' : 'MCP servers'}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse)}
-    <Form {address} servers={servers ?? []} {passkeyMode} reload={load} bind:dirty
+    <Form {address} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot more tools, such as your forum, your notes or your tickets. Every chat can use them.</p>
@@ -122,7 +123,7 @@
             {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode}/>{/if}
             <h4>{forum ? 'Forum' : server.kind === 'program' ? 'Program on Pilot’s machine' : 'Web address'}</h4>
             <code>{server.target}</code>
-            <!-- feat/mcp-confine: one sentence here for a program that Pilot could not keep away from its own files. -->
+            {#if server.unconfined}<p>On this system it can read everything that Pilot can, such as your chats and keys.</p>{/if}
             {#if server.secrets?.length}<p>Pilot keeps {server.secrets.join(', ')} for it and never shows {server.secrets.length === 1 ? 'it' : 'them'} again.</p>{/if}
             {#if own}
               <label class="option">

@@ -39,7 +39,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'This MCP server name is already taken.' } });
       const web = 'url' in body.entry;
       servers.push({ name: body.name, source: 'settings', kind: web ? 'web' : 'program', state: 'starting', tools: [],
-        target: web ? body.entry.url : [body.entry.command, ...body.entry.args].join(' '), secrets: Object.keys(body.entry.env ?? body.entry.headers ?? {}) });
+        target: web ? body.entry.url : [body.entry.command, ...body.entry.args].join(' '), unconfined: web ? undefined : true, secrets: Object.keys(body.entry.env ?? body.entry.headers ?? {}) });
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
       const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
@@ -66,7 +66,7 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       Object.assign(server!, rest, enabled !== undefined && { state: enabled ? 'starting' : 'off' },
         approval !== undefined && { approval: approval ?? undefined });
     }
-    return route.fulfill({ json: { servers } });
+    return route.fulfill({ json: { servers, unconfined: true } });
   });
   return { servers, sent, approve };
 }
@@ -102,6 +102,8 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText('This JSON is not complete.')).toBeVisible();
   await paste.fill('API_KEY=<your key> npx -y @example/notes-mcp@latest --site https://notes.example');
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('Pilot will run this program on the machine where Pilot runs.');
+  // As on macOS, where Pilot can't lock a program away.
+  await expect(settings.getByRole('group', { name: 'Program' })).toContainText('it can read everything that Pilot can');
   await expect(settings.getByLabel('Name')).toHaveValue('notes');
   // The README's example is a hint, and the field stays empty until the owner has given the real value.
   await expect(settings.getByLabel('API_KEY')).toHaveAttribute('placeholder', '<your key>');
@@ -122,6 +124,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(notes).toContainText('A first start can take a minute');
   await expect(notes.locator('summary')).toContainText('Ready · 11 tools · 2 ask first');
   await expect(notes).toContainText('Pilot keeps API_KEY for it and never shows it again.');
+  await expect(notes).toContainText('it can read everything that Pilot can');
   await expect(notes.getByRole('listitem')).toHaveCount(8);
   await notes.getByRole('button', { name: 'Show all 11 tools' }).click();
   await expect(notes.getByRole('listitem').last()).toContainText('discourse_create_post' + 'asks first');

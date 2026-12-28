@@ -511,7 +511,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
-| GET | `/mcp/servers` | List server targets, status and tools without credentials. `unconfined: true` marks a program that can read everything Pilot can. |
+| GET | `/mcp/servers` | List server targets, status and tools without credentials. `unconfined: true`, on the answer and on each program, means that programs can read everything Pilot can. |
 | POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |

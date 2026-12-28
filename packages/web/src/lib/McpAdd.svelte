@@ -4,8 +4,9 @@
   import { finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
 
-  let { servers, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
     servers: McpServerView[];
+    unconfined?: boolean;
     passkeyMode: boolean;
     reload: () => Promise<void>;
     done: (name: string) => void;
@@ -66,8 +67,7 @@
           <legend>{program ? 'Program' : 'Web server'}</legend>
           {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
           <code>{'command' in draft.entry ? [draft.entry.command, ...draft.entry.args].join(' ') : draft.entry.url}</code>
-          {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.</p>{/if}
-          <!-- feat/mcp-confine: one sentence here when Pilot cannot keep programs away from its own files on this machine. -->
+          {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
           <label>Name
             <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
               autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">

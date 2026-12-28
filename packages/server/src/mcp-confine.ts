@@ -120,12 +120,19 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
     }
   }
 
+  const locked = () => lock ??= prepare().then(found => {
+    unconfined = !found;
+    if (!found) console.warn('MCP: this system cannot lock programs away, so they can read everything that Pilot can. See docs/server.md#what-a-program-can-reach.');
+    return found;
+  }, error => { lock = undefined; throw error; });
+
   const home = ({ name, command, args }: Program) =>
     join(homes, name + '-' + createHash('sha256').update(JSON.stringify([command, args])).digest('hex').slice(0, 12));
 
   return {
-    /** Whether programs run with all of Pilot's rights, because this system cannot confine them. */
+    /** Whether programs run with all of Pilot's rights, because this system cannot confine them. Known after `check()` or a start. */
     get unconfined() { return unconfined; },
+    check: () => locked().then(() => unconfined, () => false), // After any other failure programs don't start.
     /** `profile`: the one file of Pilot's own that this program may read. */
     async start(server: Program, { args = server.args ?? [], profile }: { args?: string[]; profile?: string } = {}) {
       const dir = home(server);
@@ -137,11 +144,7 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
       env.TMPDIR = join(dir, 'tmp');
       Object.assign(env, server.env);
       await mkdir(join(dir, 'tmp'), { recursive: true, mode: 0o700 });
-      const wrap = await (lock ??= prepare().then(found => {
-        unconfined = !found;
-        if (!found) console.warn('MCP: this system cannot lock programs away, so they can read everything that Pilot can. See docs/server.md#what-a-program-can-reach.');
-        return found;
-      }, error => { lock = undefined; throw error; }));
+      const wrap = await locked();
       if (!wrap) return { command: server.command, args, cwd, env };
       const file = locate(server.command, env.PATH, cwd);
       const [command, ...options] = wrap([

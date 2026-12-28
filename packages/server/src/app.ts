@@ -166,7 +166,10 @@ export function createApp(options: {
       enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry)
     }), minProperties: 1 });
     const servers = api.basePath('/mcp/servers');
-    servers.get('/', compress(), c => jsonBody(c, { servers: mcp.list() }));
+    servers.get('/', compress(), async c => {
+      const unconfined = await mcp.unconfined();
+      return jsonBody(c, { servers: mcp.list(), ...unconfined && { unconfined } });
+    });
     servers.post('/', async c => {
       const { name, entry } = await body(c, add);
       confirm?.(c, 'mcp');

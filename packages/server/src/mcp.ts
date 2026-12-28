@@ -379,6 +379,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     list: () => [...Array.from(managed.values(), m => view(m, programs.unconfined)), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),
+    unconfined: programs.check,
     refresh(name: string) {
       const m = find(name);
       if (m.state === 'off') throw new RuntimeError(409, 'Enable this server first.');

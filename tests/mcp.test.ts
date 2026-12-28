@@ -756,6 +756,7 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   const mcp = await loadMcpExtensions(data, []);
   const installed = vi.fn();
   await mcp.start(installed);
+  expect(await mcp.unconfined()).toBe(true); // Settings asks before there is a program.
   const entry = { ...program(work), command: 'node' };
   const events = () => readFile(join(work, 'events'), 'utf8');
   try {
