@@ -3227,6 +3227,8 @@ test('/login opens provider setup without submitting a chat message', { tag: '@l
   const secondAccount = saved.getByRole('radio', { name:'Connection 2 alice@example.org' });
   const forget = dialog.getByRole('button', { name:'Forget connection' });
   await expect(firstAccount).toBeChecked();
+  // The accounts stay disabled while the disconnection finishes.
+  await expect(firstAccount).toBeEnabled();
   await firstAccount.press('ArrowDown');
   await expect(secondAccount).toBeChecked();
   await dialog.getByRole('button',{name:'Continue with ChatGPT'}).click();
