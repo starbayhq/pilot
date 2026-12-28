@@ -68,7 +68,12 @@ h1,h2,p { margin:0; }
 }
 .chat-search input::placeholder,.composer textarea::placeholder,.workspace-dialog ::placeholder { color:var(--muted); opacity:1; }
 .sidebar-switcher { flex:none; padding-inline:.6rem; font-size:.7rem; white-space:nowrap; }
-.sidebar-switcher kbd { font:inherit; }
+.sidebar-switcher kbd { display:none; font:inherit; }
+.sidebar-switcher svg { display:block; margin:auto; }
+@media (pointer:fine) {
+  .sidebar-switcher kbd { display:inline; }
+  .sidebar-switcher svg { display:none; }
+}
 .list-heading {
   padding:.3rem .5rem .45rem;
   color:var(--muted); font-size:.69rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase;

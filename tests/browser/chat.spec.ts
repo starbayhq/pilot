@@ -2540,6 +2540,7 @@ test('sidebar search filters chats in the current view and survives opening the 
   await expect(rows).toHaveText(['Release plan']);
   await expect(rows).toHaveAttribute('href', new URL(harness.url + '/chats/' + plan.id).pathname);
   const switcher = page.getByRole('button', {name:'Open quick switcher'});
+  await expect(switcher.locator('kbd')).toBeVisible({visible:!isMobile});
   await switcher.click();
   const dialog = page.getByRole('dialog', {name:'Quick switcher'});
   await expect(dialog.getByRole('combobox')).toBeFocused();
