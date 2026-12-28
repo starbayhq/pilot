@@ -121,7 +121,7 @@ Once a chat or one of its delegated tasks uses an MCP tool or searches your othe
 
 ### Keep a chat off the web
 
-For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), by selecting **Keep in chats without web access** in Settings or setting `"offline": true` in its MCP file entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat. Pilot does not find it from other chats.
+In **Runtime**, set **Web access** to **Off in this chat**. This turns off web search, page reading and repository clones. It also removes [MCP tools](server.md#mcp-tools) by default. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), by selecting **Keep in chats without web access** in Settings or setting `"offline": true` in its MCP file entry. **Web off** appears beside the model. The chat’s routines and delegated tasks follow this setting. Pilot excludes this chat from searches made by the model in other chats.
 
 To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
 
@@ -129,12 +129,12 @@ Some things stay as they are. The provider of your model still receives the chat
 
 ## MCP servers
 
-Open **Settings → MCP servers**. A connection is shared across chats with web access, including their routines and delegated tasks. The service gets the arguments the model sends. The model provider gets the results. The cost in **Session stats** excludes any fees the service charges.
+Open **Settings → MCP servers**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Session stats** excludes the service’s own fees.
 
 - Choose **Discourse forum**, paste a topic link and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
 - **Add a server** accepts a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. Check what Pilot will [run on its machine](server.md#what-a-program-can-reach) or contact. Fill in missing values and choose **Add server**. If a web server says **Sign-in needed**, expand it, choose **Sign in** and follow the link in the same browser.
 
-Once the server says **Ready**, expand it to see which tools ask first. Try one in your next message. **Turn off** keeps the setup for later. To change a connected forum’s permissions, choose **Change access**. Pilot removes the connection first, even if you cancel the new sign-in.
+Expand a **Ready** server to see which tools ask first. For servers added here, **Turn off** keeps the setup. On a connected forum, **Change access** removes the connection first, even if you cancel the new sign-in.
 
 ## Project access
 
