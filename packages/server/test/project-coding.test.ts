@@ -279,7 +279,8 @@ it('counts overlapping exact occurrences and distinguishes typography when check
   await writeFile(join(root, path), 'banana\nQ1–2025\nQ1-2025\n');
   const call = await tools();
   const edit = (oldText: string) => call('edit', { path, edits: [{ oldText, newText: 'done' }] });
-  await expect(edit('ana')).rejects.toThrow('unique');
+  await expect(edit('ana')).rejects.toThrow(/unique.*matches on line 1/);
+  await expect(edit('Q1')).rejects.toThrow(/unique.*lines 2 and 3/);
   await edit('Q1-2025');
   expect(await readFile(join(root, path), 'utf8')).toBe('banana\nQ1–2025\ndone\n');
 });
@@ -307,7 +308,7 @@ it('rejects intersecting spans and replacements that would only match after anot
   const call = await tools();
   const edit = (oldText: string) => call('edit', { path, edits: [{ oldText: 'cde', newText: 'xyz' }, { oldText, newText: '' }] });
   await expect(edit('abc')).rejects.toThrow('overlap');
-  await expect(edit('xyz')).rejects.toThrow('edits[1]');
+  await expect(edit('xyz')).rejects.toThrow(/edits\[1\].*original file/);
   expect(creates()).toHaveLength(2);
   expect(await readFile(join(root, path), 'utf8')).toBe('abcde');
 });

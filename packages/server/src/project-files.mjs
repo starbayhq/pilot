@@ -69,6 +69,11 @@ function editFile(bytes, edits) {
     return crlf ? value.replace(/(?<!\r)\n/g, '\r\n') : value.replaceAll('\r\n', '\n');
   };
   const start = original.startsWith('\uFEFF') ? 1 : 0;
+  function lineAt(content, at) {
+    let line = 1;
+    for (let j = 0; j < at; j++) if (content[j] === '\n') line++;
+    return line;
+  }
   const matches = edits.map(({ oldText, newText }, i) => {
     const text = literal(oldText);
     if (!text) throw new Error('edits['+i+'].oldText must not be empty.');
@@ -79,12 +84,16 @@ function editFile(bytes, edits) {
       const want = key(text);
       const content = want.trim() ? key(original) : '';
       const at = content ? content.indexOf(want) : -1;
-      let line = 1;
-      for (let j = 0; j < at; j++) if (content[j] === '\n') line++;
+      const line = lineAt(content, at);
       const hint = at < 0 ? '' : ' Possible match at line ' + line + '.';
-      throw new Error('No changes made. edits['+i+'].oldText must match exactly including whitespace.' + hint + ' Read the file and retry.');
+      throw new Error('No changes made. edits['+i+'].oldText must match the original file exactly, including whitespace.' + hint + ' Read the file and retry.');
     }
-    if (original.indexOf(text, index + 1) !== -1) throw new Error('edits['+i+'].oldText must be unique. Include more context.');
+    const second = original.indexOf(text, index + 1);
+    if (second !== -1) {
+      const firstLine = lineAt(original, index), secondLine = lineAt(original, second);
+      const where = firstLine === secondLine ? 'line ' + firstLine : 'lines ' + firstLine + ' and ' + secondLine;
+      throw new Error('edits['+i+'].oldText must be unique. First two matches on ' + where + '. Include more context.');
+    }
     return { index, end: index + text.length, replacement: literal(newText) };
   });
   let cursor = 0, result = '';
