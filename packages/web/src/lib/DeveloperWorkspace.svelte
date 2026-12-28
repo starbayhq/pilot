@@ -117,7 +117,7 @@
         Start new chats in YOLO mode
       </label>
       <p id="default-yolo-description" class="metadata">Automatically approve file edits, shell commands and reads of hidden files in new chats with workspace access.</p>
-      <button type="button" disabled={!dirty && !retry} onclick={() => sync('PUT')}>{busy ? 'Checking…' : !dirty && retry ? 'Retry connection' : 'Save changes'}</button>
+      <button type="button" class="primary" disabled={!dirty && !retry} onclick={() => sync('PUT')}>{busy ? 'Checking…' : !dirty && retry ? 'Retry connection' : 'Save changes'}</button>
     </fieldset>
   {:else if busy}<p role="status">Loading workspace settings…</p>
   {:else}<button type="button" onclick={() => sync()}>Retry workspace settings</button>{/if}

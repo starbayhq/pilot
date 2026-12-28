@@ -268,7 +268,7 @@
       </p>
     {/if}
     {#if current?.resumableRunId && !chatArchived}
-      <button type="button" disabled={controlsDisabled || !activeModel} onclick={resume}>{resumeLabel(current.unanswered)}</button>
+      <button type="button" class="primary" disabled={controlsDisabled || !activeModel} onclick={resume}>{resumeLabel(current.unanswered)}</button>
     {/if}
   </div>
   {#if running}<TelegramOffer {runtime} connect={openTelegram}/>{/if}

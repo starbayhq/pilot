@@ -73,8 +73,8 @@
         <textarea id="skill-text" bind:value={draft.text} required rows="8" aria-describedby="skill-hint"
           placeholder={'Use this for my weekly review.\n\n1. Go through what I finished this week.\n2. …'}></textarea>
         <div class="actions">
-          <button class="primary">Save skill</button>
           <button type="button" onclick={() => { if (confirmDiscard(dirty)) { void show(); void sync(); } }}>Cancel</button>
+          <button class="primary">Save skill</button>
           {#if draft.base !== undefined}
             <button type="button" class="delete" onclick={() => {
               if (window.confirm('Delete this skill and any other files in its folder?')) void sync('DELETE');
