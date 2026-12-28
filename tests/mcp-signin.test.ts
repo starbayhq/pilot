@@ -135,8 +135,14 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   const host = await pilot(dir.path, 'http://localhost:1969');
   await add(host);
   const start = (data?: unknown) => host.post(path + '/sign-in', data);
+  const approve = async (response: Response) =>
+    (await host.callback(new URL((await response.json()).url).searchParams.get('state')!, cookie(response))).status;
   expect(await (await start()).json()).toEqual({ clientRequired: true, redirectUrl: host.root + '/mcp/callback' });
   const client = { clientId: 'mine', clientSecret: 'private-client' };
+  server.refused = true;
+  expect(await approve(await start(client))).toBe(303);
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('Sign-in failed') });
+  server.refused = false;
   const response = await start(client);
   const url = new URL((await response.json()).url);
   expect(url.searchParams.get('client_id')).toBe('mine');

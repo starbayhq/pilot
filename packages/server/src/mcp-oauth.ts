@@ -207,13 +207,15 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       if (!code || params.has('error') || ['code', 'state', 'iss'].some(key => params.getAll(key).length > 1)) throw expired();
       const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
       store.save(attempt.state);
-      await completeMcpSignIn({
+      // The code is spent, so a failure belongs in Settings beside the server, not on a bare page.
+      const signedIn = await completeMcpSignIn({
         serverUrl: server.url, clientName, redirectUrl, authorization, settings, store, fetch: requests(server.url, settings),
         response: { state: authorization.state, code, iss: params.get('iss') ?? undefined }
-      }).catch(() => { throw new RuntimeError(400, 'Sign-in failed. Check your client details and try again in Settings → MCP servers.'); });
+      }).then(() => true, () => false);
+      if (!signedIn) return { name, message: 'Sign-in failed. Check your client details and try again.' };
       if (accountFor(server) !== account) throw expired();
       const grant = store.load()!;
-      if (grant.tokens?.token_type.toLowerCase() !== 'bearer') throw new RuntimeError(400, 'The server did not issue a bearer token.');
+      if (grant.tokens?.token_type.toLowerCase() !== 'bearer') return { name, message: 'Sign-in failed. The server did not issue a bearer token.' };
       delete grant.codeVerifier;
       delete grant.oauthState;
       accounts.set(name, { id: account.id, active: { state: grant, settings } });
