@@ -147,6 +147,13 @@
     if (stage === 'ready') await runAction(() => item.run());
   }
 
+  async function dismissPanel() {
+    panel = null;
+    // The opener can disappear, e.g. Schedule message in the collapsed phone composer.
+    await tick();
+    if (document.activeElement === document.body) heading?.focus({ preventScroll: true });
+  }
+
   function closePanels(changed: boolean) {
     if (changed) title = undefined;
     drawer = false;
@@ -304,7 +311,7 @@
   }
 </script>
 
-{#snippet dialogLoadError(close: () => void = () => panel = null)}
+{#snippet dialogLoadError(close: () => void = dismissPanel)}
   <dialog class="workspace-dialog" aria-label="Loading failed" {@attach dialog => dialog.showModal()} onclose={close}>
     <p role="alert">Could not load this panel. Reload the page to try again.</p>
     <form method="dialog"><button>Close</button></form>
@@ -403,18 +410,18 @@
         {extensions} unsavedDrafts={drafts.unsaved.size > 0}
         reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
-        {logout} {openProvider} {openTelegram} {renameAssistant} close={() => panel = null}/>
+        {logout} {openProvider} {openTelegram} {renameAssistant} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'switcher'}
     <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)} {searchMessages}
-      searchExtensions={query => extensions.search(query, uiContext)} {shortcut} select={launch} close={() => panel = null}/>
+      searchExtensions={query => extensions.search(query, uiContext)} {shortcut} select={launch} close={dismissPanel}/>
   {:else if panel === 'session'}
     {#await loadSessionDetails() then SessionDetails}
-      <SessionDetails id={selected} window={current?.contextWindow} {model} close={() => panel = null}/>
+      <SessionDetails id={selected} window={current?.contextWindow} {model} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'side' && selected}
     {#await loadSideQuestion() then SideQuestion}
-      <SideQuestion id={selected} {model} close={() => panel = null}/>
+      <SideQuestion id={selected} {model} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'all-routines' || ((panel === 'routines' || panel === 'schedule') && selected)}
     {#key panel}
@@ -425,7 +432,7 @@
           manageChat={group => openChatRoutines({ id: group.conversationId, archived: group.archived })}
           openChat={openRoutineRun}
           draft={panel === 'schedule' ? draft : undefined} serviceChecks={!!agent?.routineServiceChecks} scheduled={clearScheduledDraft}
-          close={() => panel = null}/>
+          close={dismissPanel}/>
       {:catch}{@render dialogLoadError()}{/await}
     {/key}
   {/if}
