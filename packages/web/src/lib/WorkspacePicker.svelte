@@ -113,8 +113,10 @@
     {/if}
     <footer>
       <button type="button" class="manage" onclick={() => { dialog.close(); manage(); }}>Manage workspaces</button>
-      <button type="button" onclick={() => dialog.close()}>Cancel</button>
-      <button type="button" class="primary" disabled={blocked} onclick={confirm}>{existing ? 'Switch workspace' : 'Use workspace'}</button>
+      <div>
+        <button type="button" onclick={() => dialog.close()}>Cancel</button>
+        <button type="button" class="primary" disabled={blocked} onclick={confirm}>{existing ? 'Switch workspace' : 'Use workspace'}</button>
+      </div>
     </footer>
   {/if}
 </dialog>
@@ -146,7 +148,7 @@
     .workspace-chip.empty > :is(span,svg:last-child) { display:none; }
   }
   dialog { padding:1.1rem 1.1rem max(1.1rem, var(--dialog-bottom, 0px)); overflow-wrap:anywhere; font-size:.84rem; }
-  header,footer { display:flex; gap:.5rem; align-items:center; }
+  header,footer,footer div { display:flex; gap:.5rem; align-items:center; }
   header { justify-content:space-between; }
   h2 { font-size:1rem; }
   .close { display:grid; place-items:center; width:max(2rem,var(--composer-control)); aspect-ratio:1; padding:0; }
@@ -159,10 +161,8 @@
   .project-field { display:grid; gap:.25rem; font-weight:600; }
   .project-field input, select { width:100%; min-height:var(--composer-control); padding:.5rem; color:inherit; background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); font-size:1rem; }
   .notice { margin-top:.8rem; color:var(--pilot-foreground); }
-  footer { margin-top:1rem; flex-wrap:wrap; justify-content:flex-end; }
+  footer { margin-top:1rem; }
+  footer,footer div { flex-wrap:wrap; justify-content:flex-end; }
   footer button { font-size:.8rem; min-height:max(2.25rem,var(--composer-control)); }
   .manage { margin-right:auto; border:0; padding-inline:0; background:transparent; color:var(--accent-text); }
-  @media (max-width:480px) {
-    .manage { flex-basis:100%; text-align:left; }
-  }
 </style>
