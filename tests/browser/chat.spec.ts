@@ -1851,7 +1851,7 @@ test('shows live search actions and restores the saved steps and sources on relo
     calls: [{id:'local', name:'read_file', arguments:'{}'}],
     sources:[
       {url:'https://example.org/docs', title:'Pi docs'}, {url:'javascript:void(0)', title:'Invalid source'},
-      {url:'https://name@example.org/', title:'Credentialed source'}, {url:'https://example.org/docs#usage'}
+      {url:'https://name@example.org/', title:'Credentialed source'}, {url:'https://example.org/docs#usage', title:'www.example.net'}
     ]
   });
   await expect(page.getByText('Here are the docs.')).toBeVisible();
@@ -1867,6 +1867,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await activity.getByText('+1 query').click();
   await expect(activity.getByText('pi-durable examples', {exact:true})).toBeVisible();
   await expect(page.getByRole('link', {name:'Pi docs'})).toHaveAttribute('href', 'https://example.org/docs');
+  await expect(page.getByRole('link', {name:'www.example.net → example.org'})).toBeVisible();
   await expect(page.getByText('Invalid source')).toHaveCount(0);
   await expect(page.getByText('Credentialed source')).toHaveCount(0);
   const copied = await captureClipboard(page);

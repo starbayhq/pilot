@@ -2,6 +2,7 @@
   import createDOMPurify, { type Config } from 'dompurify';
   import { Marked, type MarkedToken, type Token, type Tokens } from 'marked';
   import { paths } from './Icon.svelte';
+  import { linkTargetHint } from './link-target';
   const parser = new Marked({ breaks: true, renderer: {
     checkbox: ({ checked }) => checked ? '☑ ' : '☐ ',
     image(token) {
@@ -157,7 +158,9 @@
   function renderMarkdown(tokens: Token[], bars: Iterator<Element, undefined>, collected?: Element[]) {
     const content = purifier.sanitize(parser.parser(tokens), policy) ?? document.createDocumentFragment();
     for (const link of content.querySelectorAll('a[href]')) {
-      if (!link.textContent.trim()) link.textContent = link.getAttribute('href')!;
+      const href = link.getAttribute('href')!;
+      if (!link.textContent.trim()) link.textContent = href;
+      else link.append(linkTargetHint(link.textContent, href));
       link.setAttribute('target', '_blank');
       link.setAttribute('rel', 'noopener noreferrer');
     }

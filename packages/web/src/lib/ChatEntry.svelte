@@ -24,6 +24,7 @@
   import SentMessage from './SentMessage.svelte';
   import WebArtifact from './WebArtifact.svelte';
   import { chatTime } from './dates';
+  import { linkTargetHint } from './link-target';
 
   let { msg, anchor, assistantName, userName }: {
     msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; assistantName: string; userName: string;
@@ -68,7 +69,7 @@
         <div class="sources">
           <strong>Sources</strong>
           <ul>{#each sources as source}
-            <li><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a></li>
+            <li><a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}{source.title && linkTargetHint(source.title, source.url)}</a></li>
           {/each}</ul>
         </div>
       {/if}
