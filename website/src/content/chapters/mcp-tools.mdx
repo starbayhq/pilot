@@ -25,7 +25,7 @@ Open **Settings → MCP servers → Discourse forum**. Paste the forum address o
 | **Let Pilot write posts** | Write posts, drafts, private messages and chat messages. React, vote and mark solutions. |
 | **Let Pilot manage the forum** | With writing on, also moderate, manage members and change settings, among other admin tasks. This choice needs the forum’s own MCP server. |
 
-Choose **Connect**. If Pilot offers to run a program, read the warning below before you approve. Otherwise, choose **Continue to** your forum. Sign in there, check the account and permissions, and choose **Authorize**. The forum decides which rights your account can grant. Back in Settings, look for **Ready** beside `discourse`. Try the question above with a [model that can use tools](/handbook/agent-and-models/). <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
+Choose **Connect**. If Pilot offers to run a program, read the warning below before you approve. Otherwise, choose **Continue to** your forum. Sign in there, check the account and permissions, and choose **Authorize**. The forum decides which rights your account can grant. Back in Settings, look for **Ready** below `discourse`. Next to it is the access you asked for, such as **Read only**. Try the question above with a [model that can use tools](/handbook/agent-and-models/). <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
 Pilot asks before posting by default, unless the forum says the tool only reads. Expand the server to see which tools ask first. Choose **Remove** there to disconnect, then reconnect if you want different permissions. <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -43,7 +43,7 @@ Without it, Pilot runs `@discourse/mcp` on Pilot’s machine. With writing on, *
 
 ## Paste a server from a README
 
-In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
+In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. A `claude mcp add` or `codex mcp add` line works too. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
 A command runs on Pilot’s machine. Check the publisher and use an exact package version. Check any reference such as `${API_KEY}` too. Pilot fills it in from its own environment, so the server could get a private key. <Source file="packages/server/src/mcp-config.ts" />
 
