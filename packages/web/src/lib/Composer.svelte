@@ -22,7 +22,7 @@
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
-    openPanel: (name: 'session' | 'workspace-settings') => void;
+    openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
     openProvider: () => void;
     openTelegram: () => void;
     workspacePicker: Snippet;
@@ -252,8 +252,9 @@
     {#each workspace.mcpIssues ?? [] as { name, reason } (name + ':' + reason)}
       <p class="connection-status">{name === 'logbook' ? 'Logbook' : name}
         {#if reason === 'down'}is unavailable. Pilot keeps trying.
-        {:else if reason === 'denied'}refused access. Check its key, then restart Pilot.
-        {:else}tools are unavailable. Check Pilot’s log, then restart Pilot.{/if}</p>
+        {:else if reason === 'denied'}refused access. Check its key.
+        {:else}tools are unavailable.{/if}
+        <button type="button" onclick={() => openPanel('mcp')}>Open MCP servers</button></p>
     {/each}
   </div>
   <div class={{ 'resume-status': current?.resumableRunId && !chatArchived }}>

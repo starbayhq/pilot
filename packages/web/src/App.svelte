@@ -32,7 +32,7 @@
 
   let showLogin = $state(false);
   let showTelegram = $state(false);
-  let panel = $state<'settings' | 'workspace-settings' | 'session' | 'side' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
+  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'session' | 'side' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
@@ -106,6 +106,7 @@
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
     { label: 'Telegram', run: openTelegram },
+    { label: 'Add an MCP server', run: () => { panel = 'mcp-add'; } },
     { label: 'Rename conversation', command: '/rename', available: hasConversation && !busy && title === undefined, run: startRename },
     { label: chatArchived ? 'Restore conversation' : 'Archive conversation', command: '/archive',
       available: hasConversation && !busy && !running, run: () => workspace.change({ archived: !chatArchived }) },
@@ -405,9 +406,9 @@
     </main>
     <p class="visually-hidden" role="status">{approvalNotice}</p>
   </div>
-  {#if panel === 'settings' || panel === 'workspace-settings'}
+  {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
-      <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : 'Account'}
+      <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
         {extensions} unsavedDrafts={drafts.unsaved.size > 0}
         reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}

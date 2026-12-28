@@ -5,7 +5,7 @@ import { api, ApiError, Unreachable } from './api';
 
 export type AccessMode = { mode: 'token' } | { mode: 'passkey'; setup: boolean; recovery: boolean };
 
-export async function confirmPasskey(change: { name: string } | { remove: string } | { telegram: true }, current: () => boolean) {
+export async function confirmPasskey(change: { name: string } | { remove: string } | { telegram: true } | { mcp: true }, current: () => boolean) {
   const optionsJSON = await api<PublicKeyCredentialRequestOptionsJSON>('passkeys/change/options', 'POST', change);
   if (!current()) return;
   const response = await startAuthentication({ optionsJSON });

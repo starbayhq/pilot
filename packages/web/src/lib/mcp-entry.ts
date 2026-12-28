@@ -122,7 +122,8 @@ export function readMcpInput(input: string): McpDraft[] | string {
 
 /** The entry to send, with the fields filled in. */
 export function finishMcpEntry({ entry, fields }: McpDraft): McpEntry {
-  const result = structuredClone(entry) as Record<string, Record<string | number, string>>;
-  for (const { list, key, value, prefix } of fields) result[list][key] = value.startsWith(prefix) ? value : prefix + value;
-  return result as unknown as McpEntry;
+  const result: McpEntry = structuredClone(entry);
+  const lists = result as { [list in McpField['list']]?: Record<string | number, string> };
+  for (const { list, key, value, prefix } of fields) lists[list]![key] = value.startsWith(prefix) ? value : prefix + value;
+  return result;
 }

@@ -11,10 +11,11 @@
   import Passkeys from './Passkeys.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
 
-  const tabs = ['Account', 'Workspace', 'Skills', 'Extensions'] as const;
+  const tabs = ['Account', 'Workspace', 'Skills', 'MCP', 'Extensions'] as const;
   type Section = typeof tabs[number];
-  let { initialSection, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
-    initialSection: 'Account' | 'Workspace';
+  let { initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
+    initialSection: 'Account' | 'Workspace' | 'MCP';
+    addMcp: boolean;
     extensions: ReturnType<typeof createExtensions>;
     unsavedDrafts: boolean;
     reattachFiles: boolean;
@@ -36,7 +37,9 @@
   let sections = $derived(tabs.filter(tab => tab !== 'Skills' || (extensions.host?.includes('pilot.skills') ?? true)));
   let active: Section = $derived(initialSection);
   let visited = $state<Partial<Record<Section, true>>>({});
-  let dirty = $state(false);
+  let workspaceDirty = $state(false);
+  let mcpDirty = $state(false);
+  let dirty = $derived(workspaceDirty || mcpDirty);
   let signingOut = $state(false);
   let signOutError = $state('');
   let extensionError = $state('');
@@ -106,7 +109,7 @@
       {#each sections as section, index (section)}
         <button type="button" role="tab" id={'settings-tab-' + section} aria-controls={'settings-panel-' + section}
           aria-selected={active === section} tabindex={active === section ? 0 : -1}
-          onclick={() => select(section)} onkeydown={event => navigate(event, index)}>{section}</button>
+          onclick={() => select(section)} onkeydown={event => navigate(event, index)}>{section === 'MCP' ? 'MCP servers' : section}</button>
       {/each}
     </div>
     {#each sections as section (section)}
@@ -166,11 +169,15 @@
             {#if extensionError}<p class="error" role="alert">{extensionError}</p>{/if}
           </section>
         {:else if section === 'Workspace' && visited.Workspace}
-          <DeveloperWorkspace changed={workspaceChanged} bind:dirty/>
+          <DeveloperWorkspace changed={workspaceChanged} bind:dirty={workspaceDirty}/>
         {:else if section === 'Skills' && visited.Skills}
           {#await import('./Skills.svelte') then { default: Skills }}
             <Skills/>
           {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
+        {:else if section === 'MCP' && visited.MCP}
+          {#await import('./McpServers.svelte') then { default: McpServers }}
+            <McpServers adding={addMcp} {passkeyMode} bind:dirty={mcpDirty}/>
+          {:catch}<p role="alert" class="error">Could not load MCP servers. Reload the page to try again.</p>{/await}
         {/if}
       </div>
     {/each}
