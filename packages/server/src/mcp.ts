@@ -295,8 +295,7 @@ export async function loadMcpExtensions(servers: readonly McpServer[], installed
       const extension = await discover(server, allowSearch, retry, signal);
       if (retry.size) { this.reason = retry.get(server); return; }
       claimNames(extension);
-      if (!isDeferred(extension)) return [extension];
-      if (searchable) return [extension];
+      if (searchable || !isDeferred(extension)) return [extension];
       searchable = true;
       return [search, extension];
     }
