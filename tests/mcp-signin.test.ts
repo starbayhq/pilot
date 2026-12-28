@@ -80,7 +80,7 @@ function issuer(register = true) {
 }
 
 async function add(host: Awaited<ReturnType<typeof pilot>>) {
-  expect((await host.post('/mcp/servers', { name: 'docs', entry: { url: remote + '/mcp' } })).status).toBe(201);
+  expect((await host.post('/mcp/servers', { name: 'docs', entry: { url: remote + '/mcp', headers: { 'X-Version': '1' } } })).status).toBe(201);
   await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('signin'));
 }
 

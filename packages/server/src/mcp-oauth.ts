@@ -179,8 +179,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     if (authorization.kind !== 'redirect' || accountFor(server) !== account) throw expired();
     const url = signInUrl(authorization.authorizationUrl, issuer);
     const state = store.load()!;
+    // Short values such as ?v=1 are settings, not credentials, and occur in any address by chance.
     if ([...server.redactions ?? [], ...server.credentials ?? [], settings.clientSecret, state.clientInformation?.client_secret]
-      .some(value => value && (url.href.includes(value) || [...url.searchParams.values()].some(part => part.includes(value))))) {
+      .some(value => value && value.length > 7 && (url.href.includes(value) || [...url.searchParams.values()].some(part => part.includes(value))))) {
       throw new RuntimeError(400, 'The sign-in address contains private credentials.');
     }
     const cookie = randomBytes(32).toString('hex');
