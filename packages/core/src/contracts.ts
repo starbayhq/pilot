@@ -264,7 +264,7 @@ export interface WorkspaceApprovalRequest {
   arguments: string;
   /** The arguments contained characters that were escaped for display. */
   hiddenCharacters?: true;
-  /** Requested under a previous workspace, grant or MCP server. Deny ends it; approving asks again under the current one. */
+  /** Requested under an earlier workspace, grant or tool scope. Approve checks the current rules and may run the call. */
   stale?: true;
 }
 export type WebArtifactRef = {
