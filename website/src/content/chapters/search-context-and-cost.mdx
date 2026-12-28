@@ -27,7 +27,7 @@ export const searchTrip = {
     { from: 'core', to: 'saved', label: 'Check entry IDs', title: 'Core checks which chats have new entries', body: 'On later searches Pilot can check just the chats touched by recent commits.' },
     { from: 'saved', to: 'core', kind: 'reply', label: 'Read new entries', title: 'Core reads the missing entries in small pages', body: 'A chat the index has never seen needs a full pass. For an indexed chat, core picks up after the newest entry it already checked.' },
     { from: 'core', to: 'index', label: 'Index text', title: 'Only the selected message text enters the index', body: 'Attached text files count. Extracted PDF input stays out of the index.' },
-    { from: 'core', to: 'index', label: 'Match prefixes', title: 'The index ranks matching messages', body: 'Each distinct query word becomes a prefix. Core keeps the best matching row per chat and places title substring matches first.' },
+    { from: 'core', to: 'index', label: 'Match words', title: 'The index ranks matching messages', body: 'The index looks for word prefixes or a quoted phrase. Core keeps the best matching row per chat and places title substring matches first.' },
     { from: 'host', to: 'tab', kind: 'reply', label: 'Return chats', title: 'The sidebar displays one result per chat', body: 'Hono returns the results from core. A text hit comes with an excerpt and a message ID. Open it to jump to the matching message.' }
   ]
 };
@@ -69,6 +69,8 @@ You remember asking about a train connection, but the chat title was something l
 
 Type a few remembered words into **Search chats**. The browser waits for a short pause, then sends the query to `GET /api/v1/conversations/search` with the current view, recent or archived. Core searches the chats in that view. Title matches come first, including titles whose matching text never occurs in the conversation. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/transcript-search.ts" />
 
+To find an exact phrase, put the whole search in double quotes, as in `"train connection"`. Pilot can do the same when it searches your other chats. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/server/src/other-chats.ts" />
+
 Open a hit with an excerpt and Pilot takes you to the matching message. If it sits far back in a long chat, the browser loads a page around it. Choose **Load messages in between** to read forward or **Latest message** to jump to the end. A title-only hit opens the chat at the end. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 The first line of your message or the name of your first attachment gives a new web chat its initial title. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Pilot skips question turns and replies cut short at the output limit. Local echo and OpenCode Go skip automatic titles altogether. Rename the chat to keep your own title, even if a suggestion is on its way. <Source file="packages/web/src/lib/message-delivery.ts" /> <Source file="packages/core/src/index.ts" />
@@ -99,16 +101,21 @@ Try a word from the body of a saved conversation whose title leaves it out. Shor
 
 <DeepDive title="How core turns a query into one ranked hit per chat">
 
-Core trims the query and accepts 1 to 256 UTF-16 code units. It lowercases the whole query for a substring match on titles. For message text it extracts distinct runs of Unicode letters, numbers, and marks. A query such as “train connection?” becomes `"train"* OR "connection"*`. Punctuation never enters the FTS expression as syntax, and a message can match either prefix. The index uses the Porter stemmer with SQLite’s Unicode tokenizer. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
+Core trims the query and accepts 1 to 256 UTF-16 code units. `searchPhrase()` recognizes straight or curly double quotes. Core leaves out the outer quotes when it looks for a substring in titles, ignoring case. In messages, a phrase keeps the words together in order, including repetitions. Otherwise, core extracts distinct runs of Unicode letters, numbers and marks. A query such as `train connection?` becomes `"train"* OR "connection"*`, so a message can match either prefix. The index uses the Porter stemmer with SQLite’s Unicode tokenizer. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/transcript-search.ts" />
 
 ```ts title="packages/core/src/transcript-search.ts" source
-const words = /[^\p{ASCII}]/u.test(query)
+const phrase = searchPhrase(query);
+const needle = (phrase ?? query).toLowerCase();
+// …
+const words = phrase ? [...new Set([phrase, needle])] : /[^\p{ASCII}]/u.test(query)
   ? terms.all((query + ' ' + needle).replace(/[^\p{L}\p{N}\p{M}]+/gu, ' '))
       .map(row => row.token)
   : [...new Set(needle.match(/[a-z0-9]+/g))];
 if (words.length && chats.size) {
   // …
-  const expression = words.map(word => `"${word}"*`).join(' OR ');
+  const expression = words.map(word => phrase
+    ? '"' + String(word).replaceAll('\0', ' ').replaceAll('"', '""') + '"'
+    : `"${word}"*`).join(' OR ');
 ```
 
 Core keeps the best FTS5 rank in each chat, taking the higher row ID on a tie. It orders these winners by rank, then higher chat ID. Only winners need excerpts. An excerpt is at most 240 UTF-16 code units, including ellipses. Literal title matches lead the combined list, which stops at 50 chats. <Source file="packages/core/src/transcript-search.ts" />
@@ -121,7 +128,7 @@ For a `pilot.resume` entry, `indexEntry()` indexes what you see in the transcrip
 
 ## Pilot can search your other chats
 
-Ask something like “What did we decide about the backup in the other chat?” and the model can call `search_chats`, which uses the sidebar’s index. A card first shows you the words, and any of them can match. Pilot searches only after you allow it, each time and [also with YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). A web page that misleads the model therefore can’t have your chats read unseen. <Source file="packages/server/src/other-chats.ts" />
+Ask something like “What did we decide about the backup in the other chat?” and the model can call `search_chats`, which uses the sidebar’s index. A card shows you the words or phrase Pilot wants to find. Pilot searches only after you allow it, each time and [also with YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). A web page that misleads the model therefore can’t have your chats read unseen. <Source file="packages/server/src/other-chats.ts" />
 
 The model gets up to five other chats. It sees the matching message and, when available, the messages before and after it. A title match alone returns up to the last two messages. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
 
