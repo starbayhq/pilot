@@ -146,7 +146,10 @@
     if (!canSend) return;
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
-    await restoreFocus(await workspace.send(followUp), trigger);
+    const owner = await workspace.send(followUp);
+    await restoreFocus(owner, trigger);
+    // On touch screens the composer can collapse and expand again before a resize is observed.
+    if (owner === active && owner.follow) scrollToLatest();
   }
 
   async function runControl(request: () => Promise<unknown>, outstanding: () => boolean) {
