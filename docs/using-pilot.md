@@ -117,7 +117,7 @@ Hosted search (`pilot.web-search`) is enabled by default, including when you con
 
 Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
-To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
+To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. The server list shows the access you requested beside the status. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
 
 ### Keep a chat off the web
 

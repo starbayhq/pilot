@@ -22,6 +22,7 @@
     failed: { icon: 'alert', label: 'Could not start' },
     off: { icon: 'minus', label: 'Turned off' }
   };
+  const access = { read: 'Read only', write: 'Write posts', admin: 'Manage the forum' };
   const few = 8;
 
   let servers = $state.raw<McpServerView[]>();
@@ -112,7 +113,8 @@
           <summary>
             <span class="mark"><Icon name={states[state].icon}/></span>
             <span class="title"><strong>{name}</strong>
-              <span>{[forum && state === 'failed' ? 'Sign-in failed' : states[state].label, ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
+              <span>{[forum && state === 'failed' ? 'Sign-in failed' : states[state].label,
+                ...server.discourse ? [access[server.discourse]] : [], ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
                 (asking || 'none') + (asking === 1 ? ' asks first' : ' ask first')] : [], ...server.source === 'file' ? ['from Pilot’s configuration'] : []].join(' · ')}</span>
             </span>
             <span class="caret"><Icon name="chevron"/></span>

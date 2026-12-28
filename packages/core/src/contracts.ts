@@ -207,6 +207,8 @@ export interface McpServerView {
   /** The URL, or the command with its arguments. Secret values are masked. */
   target: string;
   state: McpState;
+  /** Access requested for a Discourse forum. The forum can grant less. */
+  discourse?: 'read' | 'write' | 'admin';
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];

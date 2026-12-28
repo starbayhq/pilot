@@ -187,14 +187,14 @@ type Managed = {
 };
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
-function view({ server, entry, state, message, catalog }: Managed, unconfined?: boolean): McpServerView {
+function view({ server, entry, state, message, catalog }: Managed, unconfined: boolean, discourse: McpServer['discourse']): McpServerView {
   const program = 'command' in server;
   const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
   const secrets = Object.keys((program ? server.env : server.headers) ?? {});
   const safe = (value: unknown) => typeof value === 'string' ? redact(server, value) : undefined;
   return {
     name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
-    target: redact(server, target), state, message, approval: server.approval, offline: server.offline,
+    target: redact(server, target), state, message, discourse, approval: server.approval, offline: server.offline,
     ...(secrets.length && { secrets }), ...(program && unconfined && { unconfined }),
     tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
       name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
@@ -355,6 +355,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
   }
 
+  function describe(m: Managed) {
+    return view(m, programs.unconfined, oauth.forumAccess(m.server) ?? discourse.access(m.server));
+  }
   function find(name: string) {
     const m = managed.get(name);
     if (!m) throw new RuntimeError(404, 'MCP server not found.');
@@ -403,7 +406,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
         // Even if revocation failed, a queued add must not reuse a home that is still being deleted.
         await retiring;
       }
-      if (next) return view(next, programs.unconfined);
+      if (next) return describe(next);
     });
     changes = write.then(() => {}, () => {});
     return write;
@@ -422,7 +425,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       return Promise.all([...managed.values()].map(refresh));
     },
     discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },
-    list: () => [...Array.from(managed.values(), m => view(m, programs.unconfined)), ...discourse.list()],
+    list: () => [...Array.from(managed.values(), describe), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),
     unconfined: programs.check,
@@ -432,7 +435,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       m.state = 'starting';
       m.message = undefined;
       void refresh(m);
-      return view(m, programs.unconfined);
+      return describe(m);
     },
     signIn: oauth.start,
     async callback(...args: Parameters<typeof oauth.complete>) {

@@ -306,7 +306,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   const start = await begin(false, 'forum.example/community/t/a-topic/12?u=sam');
   expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri, hint: expect.stringContaining(site + '/admin/config/mcp/settings') });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });
-  expect(host.mcp.list()[0].state).toBe('signin');
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', discourse: 'read' });
   expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
   server.approved = true;
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready' }), 5000);
@@ -341,6 +341,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   await rm(args[5]);
   const restored = await pilot(backup.path);
   await vi.waitFor(() => expect(restored.mcp.list().map(m => m.state)).toEqual(['ready', 'ready']), 5000);
+  expect(restored.mcp.list().map(m => m.discourse)).toEqual(['read', 'write']);
   const profile = (entry: { args: string[] }) => join(backup.path, basename(entry.args[5]));
   expect((await restored.remove(start.name)).status).toBe(200);
   await expect(stat(profile(entries.discourse))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -560,7 +561,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
     return { name: data.name, params, response };
   };
   const lost = await start(true, true);
-  expect(host.mcp.list()[0]).toMatchObject({ name: 'discourse', state: 'signin', kind: 'web', target: site + '/mcp' });
+  expect(host.mcp.list()[0]).toMatchObject({ name: 'discourse', state: 'signin', kind: 'web', target: site + '/mcp', discourse: 'admin' });
   const write = await start(true);
   expect(write.name).toBe(lost.name);
   const auth = '&iss=' + encodeURIComponent(site);
@@ -587,6 +588,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
   // Once the first connection is signed in, Connect deliberately makes another.
   const second = await (await next.post('/mcp/discourse', { site, write: true })).json();
   expect(second.name).toBe('discourse-2');
+  expect(next.mcp.list().map(m => m.discourse)).toEqual(['read', 'write']);
   const restarted = new URL(second.url).searchParams;
   expect(restarted.get('scope')).toContain('mcp:content:write');
   expect(restarted.get('scope')).not.toContain('chat:write');
@@ -675,6 +677,7 @@ it('uses read access and negotiates the older protocol when a forum is added as 
   server.granted = params.get('scope')!;
   await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
   await vi.waitFor(() => expect(host.mcp.list()[0]?.state).toBe('ready'));
+  expect(host.mcp.list()[0].discourse).toBe('read');
   expect(server.methods.slice(-3)).toEqual(['initialize', 'notifications/initialized', 'tools/list']);
 });
 

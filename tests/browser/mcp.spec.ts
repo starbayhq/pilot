@@ -44,14 +44,15 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
       const name = servers.some(item => item.name === 'discourse') ? 'discourse-2' : 'discourse';
+      const discourse = body.admin ? 'admin' : body.write ? 'write' : 'read';
       if (body.site.includes('new') || body.site.includes('manual')) {
-        servers.push({ name, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
+        servers.push({ name, discourse, source: 'settings', kind: 'web', state: 'signin', tools: [], target: body.site + '/mcp' });
         if (body.site.includes('manual')) return route.fulfill({ json: { name, clientRequired: true,
           redirectUrl: new URL(request.url()).origin + '/api/v1/mcp/callback',
           hint: 'Ask a forum admin to create a client at ' + body.site + '/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.' } });
         return route.fulfill({ json: { name, url: body.site + '/oauth2/mcp/authorize?state=1&scope=mcp:users:write', redirect: true } });
       }
-      servers.push({ name, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
+      servers.push({ name, discourse, source: 'settings', kind: 'program', state: 'signin', message: 'Waiting for approval on the forum.', tools: [], target: body.site });
       const hint = 'An admin can turn on the forum’s own MCP server at ' + body.site + '/admin/config/mcp/settings.';
       return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint }
         : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X', hint } });
@@ -186,7 +187,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://forum.example.com/admin/config/mcp/settings');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true });
   approve('discourse');
-  await expect(row('discourse').locator('summary')).toContainText('Ready · 11 tools');
+  await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready,');
 });
 
@@ -216,7 +217,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await page.reload();
   await open(page);
   const forum = settings.locator('details');
-  await expect(forum.locator('summary')).toContainText('Sign-in needed');
+  await expect(forum.locator('summary')).toContainText('Sign-in needed · Read only');
   await forum.locator('summary').click();
   await expect(forum).toContainText('Waiting for approval on the forum.');
   await expect(forum.getByRole('button', { name: 'Read again' })).toHaveCount(0);
@@ -244,7 +245,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await again.click();
   await answer.fill(' encrypted ');
   await finish.click();
-  await expect(forum.locator('summary')).toContainText('Ready · 11 tools');
+  await expect(forum.locator('summary')).toContainText('Ready · Read only · 11 tools');
   expect(sent.at(-1)).toEqual({ method: 'POST', path: 'discourse/discourse', body: { payload: 'encrypted' } });
 
   // The forum did not confirm that it revoked the key. Pilot has removed the server and says where to finish.
@@ -272,12 +273,12 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
   Object.assign(servers[0], { message: 'Sign-in was declined. Start again to grant access.' });
   await leave.click();
-  await expect(forum.locator('summary')).toContainText('Sign-in needed');
+  await expect(forum.locator('summary')).toContainText('Sign-in needed · Manage the forum');
   await expect(forum.getByText(/Sign-in was declined/)).toBeVisible();
   await expect(forum.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   Object.assign(servers[0], { state: 'ready', message: undefined, tools: discourseTools });
   await forum.getByRole('button', { name: 'Read again' }).click();
-  await expect(forum.locator('summary')).toContainText('Ready · 11 tools');
+  await expect(forum.locator('summary')).toContainText('Ready · Manage the forum · 11 tools');
   page.once('dialog', dialog => dialog.accept());
   await forum.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s access in your account settings there.');

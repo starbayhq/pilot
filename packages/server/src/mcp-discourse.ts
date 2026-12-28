@@ -253,13 +253,16 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
   }
 
   return {
+    access(server: McpServer): McpServer['discourse'] {
+      if ('command' in server && profile(data, server)) return server.args?.includes('--allow_writes') ? 'write' : 'read';
+    },
     start, cancel, has: (name: string) => pending.has(name),
     async paste(name: string, payload: string) {
       try { await finish(name, payload); }
       catch (error) { if (!pending.get(name)?.device) cancel(name); throw error; }
     },
     list: (): McpServerView[] => Array.from(pending, ([name, p]) => ({
-      name, source: 'settings', kind: 'program', target: p.site, state: p.message ? 'failed' : 'signin',
+      name, source: 'settings', kind: 'program', target: p.site, discourse: p.write ? 'write' : 'read', state: p.message ? 'failed' : 'signin',
       message: p.message ?? 'Waiting for approval on the forum.', tools: []
     })),
     close() { for (const name of pending.keys()) cancel(name); }
