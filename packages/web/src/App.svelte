@@ -316,7 +316,11 @@
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
       <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
         disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(task => task.status === 'running' || task.status === 'waiting' || task.status === 'stopping')}
-        apply={workspace.chooseWorkspace} manage={() => panel = 'workspace-settings'} refresh={() => void runtime.refreshAgent()}/>
+        apply={(location, project) => {
+          // Switching workspaces replaces the button that opened the dialog.
+          heading?.focus({ preventScroll: true });
+          workspace.chooseWorkspace(location, project);
+        }} manage={() => panel = 'workspace-settings'} refresh={() => void runtime.refreshAgent()}/>
     {/key}
   {/if}
 {/snippet}
