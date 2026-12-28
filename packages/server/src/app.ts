@@ -195,9 +195,9 @@ export function createApp(options: {
       const { site, write, admin } = await body(c, forum);
       confirm?.(c, 'mcp');
       const result = await mcp.discourse.start(site, write, admin);
-      if (!result.discovery) return c.json(result);
+      if (!('discovery' in result)) return c.json(result);
       const started = await mcp.signIn(result.name, callbackUrl, {}, result.discovery).catch(async error => {
-        await mcp.change(result.name); // The owner starts over, so nothing may stay behind with the rights of this attempt.
+        await result.discard();
         throw error;
       });
       return signIn(c, started, result.name);

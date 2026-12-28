@@ -246,7 +246,7 @@ On macOS and older Linux systems, a program can read everything that Pilot can, 
 
 ### Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server.
+Open **Settings → MCP servers → Discourse forum**, paste a topic link or the forum address and choose **Connect**. Check the address on the **Continue to** link and follow it. Sign in on the forum and review the permissions before you choose **Authorize**. You’ll return to Settings, where the server appears as `discourse`, then `discourse-2` for a second connection. Once it says **Ready**, you can use it in chat. If sign-in stops, choose **Sign in** beside the server. Choosing **Connect** again for the same forum reuses an unfinished connection with the permissions you now choose. A signed-in connection stays as it is.
 
 If Pilot asks for a client ID, a forum admin can open `/admin/config/mcp/clients/new` and choose **Custom → Set up**. Enter a name and an ID, paste the exact callback address Pilot shows into **Redirect URIs**, then choose **Add client**. Enter that same ID in Pilot.
 

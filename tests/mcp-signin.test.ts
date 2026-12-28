@@ -311,7 +311,10 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   server.approved = true;
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready' }), 5000);
   server.legacy = true;
+  const lost = await begin(false);
   const other = await begin(true);
+  expect(other.name).toBe(lost.name);
+  expect(host.mcp.list()).toHaveLength(2);
   expect(other).toMatchObject({ name: 'discourse-2', paste: true });
   const params = Object.fromEntries(new URL(other.url).searchParams);
   expect(params.scopes).toBe('read,write');
@@ -441,7 +444,8 @@ function nativeForum() {
   const scopes = [...reads, ...writes, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
   const server = {
     scopes, resource, issuer: site, register: true, busy: false, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
-    revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
+    revoked: [] as string[], granted: '', holdGrant: undefined as Promise<void> | undefined,
+    challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
     tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false, denied: false
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -477,6 +481,7 @@ function nativeForum() {
       if (url !== oauth + 'token' || params.get('resource') !== resource || !params.get('client_id')) return bad('invalid_grant');
       if (params.get('grant_type') === 'refresh_token' && params.get('refresh_token') !== 'private-refresh-' + server.grants.length) return bad('invalid_grant');
       server.grants.push(params);
+      await server.holdGrant;
       server.valid = 'private-access-' + server.grants.length;
       return Response.json({ access_token: server.valid, refresh_token: 'private-refresh-' + server.grants.length,
         token_type: 'Bearer', expires_in: 3600, scope: server.granted });
@@ -554,30 +559,37 @@ it('limits native forum permissions across registration, refusal, restart, renew
       code_challenge_method: 'S256', client_id: 'mcp-dcr-client', response_type: 'code' });
     return { name: data.name, params, response };
   };
-  const read = await start(false);
+  const lost = await start(true, true);
   expect(host.mcp.list()[0]).toMatchObject({ name: 'discourse', state: 'signin', kind: 'web', target: site + '/mcp' });
   const write = await start(true);
-  expect(write.name).toBe('discourse-2');
+  expect(write.name).toBe(lost.name);
   const auth = '&iss=' + encodeURIComponent(site);
+  expect((await host.callback(lost.params.get('state')!, cookie(lost.response), 'code=old' + auth)).status).toBe(400);
   await host.callback(write.params.get('state')!, cookie(write.response), 'error=access_denied' + auth);
-  expect(host.mcp.list()[1]).toMatchObject({ state: 'signin', message: expect.stringContaining('declined') });
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('declined') });
   server.scopes = server.scopes.filter(s => s !== 'chat:write');
   const full = await start(true, true);
-  expect(full.name).toBe('discourse-3');
+  expect(full.name).toBe('discourse');
   await host.callback(full.params.get('state')!, cookie(full.response), 'code=abc&iss=https://other.example');
-  expect(host.mcp.list()[2]).toMatchObject({ state: 'signin', message: expect.stringContaining('failed') });
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('failed') });
+  const read = await start(false);
+  expect(host.mcp.list()).toHaveLength(1);
   expect(server.grants).toHaveLength(0);
   await host.mcp.close();
   const next = await pilot(dir.path);
   const signIn = (name: string) => next.post('/mcp/servers/' + name + '/sign-in');
-  const restarted = new URL((await (await signIn(write.name)).json()).url).searchParams;
-  expect(restarted.get('scope')).not.toContain('chat:write');
   server.granted = 'mcp:profile:read mcp:content:read';
   const result = await next.callback(read.params.get('state')!, cookie(read.response), 'code=abc' + auth);
   expect(result.headers.get('location')).toBe(publicOrigin + '/ai/?settings=mcp');
   expect(hash('sha256', server.grants[0].get('code_verifier')!, 'base64url')).toBe(read.params.get('code_challenge'));
   await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
   expect(next.mcp.list()[0].message).toContain('2 of 8 requested permissions');
+  // Once the first connection is signed in, Connect deliberately makes another.
+  const second = await (await next.post('/mcp/discourse', { site, write: true })).json();
+  expect(second.name).toBe('discourse-2');
+  const restarted = new URL(second.url).searchParams;
+  expect(restarted.get('scope')).toContain('mcp:content:write');
+  expect(restarted.get('scope')).not.toContain('chat:write');
   const call = (conversationId: number) => next.mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
   server.valid = '';
   await Promise.all([call(1), call(2)]);
@@ -596,7 +608,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
   server.challenge = 'mcp:moderation:write';
   await expect(call(1)).rejects.toThrow(/permission.*connect/i);
   expect(new URL((await (await signIn(read.name)).json()).url).searchParams.get('scope')).toBe(read.params.get('scope'));
-  expect(server.registrations).toHaveLength(4);
+  expect(server.registrations).toHaveLength(5);
   expect((await next.remove(read.name)).status).toBe(200);
   expect(server.revoked.sort()).toEqual(['private-access-3', 'private-refresh-3']);
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
@@ -634,6 +646,18 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('different permissions') });
   expect(server.revoked).toHaveLength(2);
+  // A callback already exchanging its code when Connect replaces the attempt must revoke the late grant.
+  const late = await host.post('/mcp/servers/discourse/sign-in', { clientId: 'mine' });
+  const release = Promise.withResolvers<void>();
+  server.holdGrant = release.promise;
+  server.granted = 'mcp:profile:read';
+  const callback = host.callback(new URL((await late.json()).url).searchParams.get('state')!, cookie(late), 'code=late&iss=' + site);
+  await vi.waitFor(() => expect(server.grants).toHaveLength(2));
+  const retry = await host.post('/mcp/discourse', { site, write: true });
+  release.resolve();
+  expect((await retry.json()).name).toBe('discourse');
+  expect((await callback).status).toBe(400);
+  expect(server.revoked.slice(2).sort()).toEqual(['private-access-2', 'private-refresh-2']);
   expect(server.methods).toEqual([]);
   expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).not.toContain('private-access-');
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);

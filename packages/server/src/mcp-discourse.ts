@@ -136,7 +136,7 @@ async function revoke(path: string) {
   } finally { await rm(path, { force: true }); }
 }
 
-export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>) {
+export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal?: AbortSignal) => Promise<{ name: string; discard(): Promise<unknown> }>) {
   const pending = new Map<string, Pending>();
 
   function nextName() {
@@ -187,6 +187,7 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
         if (!(error instanceof RuntimeError && error.status === 502)) throw error;
         return { status: 'authorization_pending' };
       });
+      if (signal.aborted) return;
       if (answer?.status === 'authorized' && typeof answer.payload === 'string') return finish(name, answer.payload, true);
       if (answer?.status === 'access_denied') throw new RuntimeError(400, 'The forum sign-in was declined.');
       if (answer?.status === 'expired_token') throw expired();
@@ -204,9 +205,8 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
     const site = base.origin + base.pathname.replace(/\/(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|login)(?:\/.*)?$/, '').replace(/\/+$/, '');
     const discovery = await discourseDiscovery(site);
     if (discovery) {
-      const name = nextName();
-      await add(name, { url: site + '/mcp', protocol: STATELESS_PROTOCOL_VERSION, discourse: admin ? 'admin' : write ? 'write' : 'read' });
-      return { name, discovery };
+      const attempt = await add(nextName(), { url: site + '/mcp', protocol: STATELESS_PROTOCOL_VERSION, discourse: admin ? 'admin' : write ? 'write' : 'read' });
+      return { ...attempt, discovery };
     }
     const head = await forum(site, 'new', { method: 'HEAD' });
     const advertised = head.headers.get('auth-api-device-code')?.toLowerCase();
@@ -233,7 +233,9 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
       lifetime = Math.min(lifetime, reply.expires_in * 1000);
       interval = reply.interval * 1000;
     }
-    const name = nextName();
+    const previous = [...pending].find(([, p]) => p.site === site && (p.key || p.message));
+    if (previous) cancel(previous[0]);
+    const name = previous?.[0] ?? nextName();
     const fail = (error: unknown) => {
       if (p.stop.signal.aborted) return;
       clearTimeout(p.timer);

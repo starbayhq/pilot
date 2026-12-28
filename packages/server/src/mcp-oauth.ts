@@ -294,7 +294,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       }).then(() => true, () => false);
       if (!signedIn) return { name, message: 'Sign-in failed. Check your client details and try again.' };
       const grant = store.load()!;
-      const replaced = accountFor(server) !== account;
+      const replaced = managed.get(name)?.server !== server || accounts.get(name) !== account;
       const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'
         : forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope) ? 'The forum returned different permissions than requested.' : undefined;
       if (replaced || problem) {

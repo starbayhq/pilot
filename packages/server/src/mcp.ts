@@ -239,7 +239,16 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   const oauth = await mcpOAuth(data, managed);
   const programs = mcpPrograms(data, own);
   const pool = mcpConnections(data, listed, failed, oauth, programs);
-  const discourse = discourseSignIn(data, name => managed.has(name), (name, entry, signal) => change(name, { entry }, true, signal));
+  const discourse = discourseSignIn(data, name => managed.has(name), async (name, entry, signal) => {
+    const retry = entry.discourse ? [...managed.values()].find(m =>
+      m.entry?.discourse && m.entry.url === entry.url && !oauth.connected(m.server.name)) : undefined;
+    if (retry) name = retry.server.name;
+    // A callback or a later Connect may win while the file is being written or the client is registering.
+    const unsigned = (attempt: Managed) => () => managed.get(name) === attempt && !oauth.connected(name);
+    await change(name, { entry }, !retry, signal ? () => !signal.aborted : retry && unsigned(retry));
+    const attempt = find(name);
+    return { name, discard: () => change(name, undefined, false, unsigned(attempt)) };
+  });
 
   function save() {
     saving = saving.then(async () => {
@@ -354,7 +363,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function checkEditable() {
     if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
   }
-  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: AbortSignal) {
+  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
       checkEditable();
@@ -376,7 +385,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       else entries.delete(name);
       const contents = JSON.stringify({ mcpServers: Object.fromEntries(entries) }, null, 2) + '\n';
       if (Buffer.byteLength(contents) > settingsLimit) throw new RuntimeError(400, 'The MCP configuration exceeds 2 MiB.');
-      if (!await replacePrivateFile(path, contents, () => !forum?.aborted)) {
+      if (!await replacePrivateFile(path, contents, forum)) {
         throw new RuntimeError(409, 'Forum sign-in cancelled.');
       }
       clearTimeout(old?.retry);
