@@ -108,6 +108,10 @@ Exa’s keyless endpoint requires a direct IPv4 connection. IPv6 and proxies can
 
 The server listens on IPv4 or IPv6 loopback. For a public HTTPS URL, use a reverse proxy and set `server.origin` to the exact HTTPS origin. Run `pnpm build --base=/ai/` to mount the UI and API under `/ai/`, and have the proxy preserve that path. Forwarded identity and protocol headers have no role in application authentication. [Linux deployment with Caddy and systemd](deployment.md)
 
+Enable HTTP/2 between the browser and the proxy if you open several chats in separate tabs. Each tab keeps an event stream open. With HTTP/1.1, six open chats can use all of Chrome’s connections to the site and leave other tabs waiting.
+
+nginx limits request bodies to 1 MiB by default. Add `client_max_body_size 10m;` to the `location` that proxies Pilot so you can upload files up to Pilot’s 10 MiB limit.
+
 For access over a tailnet, keep the loopback listener, restrict access through your tailnet policy and run Tailscale Serve on the same host. For the default port and a root build, the proxy target is `tailscale serve --bg http://127.0.0.1:1969`. Set `server.origin` to the exact HTTPS origin from Serve and restart Pilot before signing in there. [Tailscale Serve reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
 
 ### API models
