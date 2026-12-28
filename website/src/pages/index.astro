@@ -90,7 +90,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
         <div class="words">
           <h2>Make it yours</h2>
           <p>This extension gives Pilot a clock. The description tells the model what the tool does. The function returns the current time in UTC.</p>
-          <p>When you <a href={pagePath('mcp-tools')}>connect a Discourse forum</a>, Pilot asks the forum’s own server for read-only access by default. It leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key always includes them.</p>
+          <p>When you <a href={pagePath('mcp-tools')}>connect a Discourse forum</a>, Pilot asks the forum’s own server for read-only access by default. It leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything your account can.</p>
           <p>You can also <a href={pagePath('mcp-tools') + '#paste-a-server-from-a-readme'}>connect another MCP server</a>, add <a href={pagePath('extending-the-ui')}>a theme, a button or a panel</a>, or replace the whole interface.</p>
         </div>
         <Code code={clock} lang="js" meta='title="examples/tools/clock.mjs" source' />

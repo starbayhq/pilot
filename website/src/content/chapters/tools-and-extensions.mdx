@@ -277,7 +277,7 @@ When it selects hosted search, `hostedSearchPayload()` removes `search_public_we
 
 `read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends it to `https://r.jina.ai/` and sends a GET. It returns the normalized URL and up to 24,000 code units of page content. `nextOffset` says where to read on. <Source file="packages/server/src/public-web.ts" />
 
-For delegated tasks, `pageReview()` counts MCP calls in the task and its parent. It checks your messages in the parent. Approval covers one call and later parts of that page in the same conversation. Reading from the start asks again. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
+`pageReview()` counts MCP calls in a chat and all its delegated tasks. Only addresses in your own messages in the main chat count as yours. Forwarded messages and quoted lines don’t. A routine’s prompt does. Approval covers one call and later parts of that page in the same conversation. Reading from the start asks again. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
 
 Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
 

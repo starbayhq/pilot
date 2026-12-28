@@ -32,7 +32,7 @@ Back in Settings, look for **Ready** under `discourse`. Beside it you’ll see t
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
-Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key includes private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. To continue, open the forum and approve access. Enter the short code if asked, or paste the encrypted answer into Pilot and choose **Finish**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
+Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. To continue, open the forum and approve access. Enter the short code if asked, or paste the encrypted answer into Pilot and choose **Finish**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
 To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If you can’t sign in or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
@@ -196,7 +196,7 @@ What if a specialist needs the forum too? [Delegation](/handbook/delegation/) fo
 
 <Recap>
 
-- Pilot leaves private messages, drafts and chat out by default on a forum’s own server. The program’s key always includes them.
+- Pilot leaves private messages, drafts and chat out by default on a forum’s own server. The program’s key can read everything your account can.
 - The server decides which tools only read. Your model provider gets what Pilot reads for you.
 - After an interrupted change, check the service before trying again.
 

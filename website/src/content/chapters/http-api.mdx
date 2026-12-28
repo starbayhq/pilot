@@ -230,7 +230,7 @@ A **server** has `name`, `source` (`settings` or `file`), `kind` (`program` or `
 
 | Route and contract |
 | --- |
-| `GET /mcp/servers` <br /> **Returns** `{servers,unconfined?}`. When `unconfined:true`, programs can read everything Pilot can. Each program carries the warning too. For a forum, `discourse` gives the requested access (`read`, `write` or `admin`). `privateMessages` records the choice for the forum’s own server. The Discourse program’s key always includes private messages, drafts and chat. |
+| `GET /mcp/servers` <br /> **Returns** `{servers,unconfined?}`. When `unconfined:true`, programs can read everything Pilot can. Each program carries the warning too. For a forum, `discourse` gives the requested access (`read`, `write` or `admin`). `privateMessages` records the choice for the forum’s own server. The Discourse program’s key can read everything your account can. |
 | `POST /mcp/servers` <br /> **Body** `{name,entry}`. Use 1–128 ASCII letters, digits, underscores or hyphens for the name. Supply one [server entry](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot) with `url` or `command`. <br /> **Returns** 201 server <br /> **Errors** 400 invalid entry, 409 name taken |
 | `PATCH /mcp/servers/:name` <br /> **Body** At least one of `enabled` or `offline` (booleans), `approval` (`"never"` or `null` to restore the default), or a replacement `entry` <br /> **Returns** Updated server |
 | `POST /mcp/servers/:name/refresh` <br /> **Returns** Server while the tool list refreshes in the background <br /> **Errors** 409 server turned off |
