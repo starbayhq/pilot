@@ -98,7 +98,9 @@ it('delivers immutable workspace files, including an applicable Git patch, throu
     await runtime.submit(id, 'Publish these files.', 'publish');
     for await (const state of runtime.watch(id, AbortSignal.timeout(8000))) {
       if (state.status === 'running') continue;
-      expect(state.messages.filter(msg => msg.name === 'publish_file').map(msg => msg.failed)).toEqual([false, true, true, true, true, true, false]);
+      const results = state.messages.filter(msg => msg.name === 'publish_file');
+      expect(results.map(msg => msg.failed)).toEqual([false, true, true, true, true, true, false]);
+      expect(results[5].text).toContain('smaller');
       const files = state.messages.flatMap(msg => msg.artifact ?? []);
       expect(files.map(ref => [ref.kind, ref.title])).toEqual([['file', filename], ['file', 'real.bin']]);
       await rm(join(root, filename));

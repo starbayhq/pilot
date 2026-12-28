@@ -129,7 +129,7 @@ async function read(target) {
   try {
     const info = await file.stat();
     requireRegularFile(info);
-    if (info.size > limit) throw new Error('This file exceeds the 512 KiB file-tool limit. Use bash to read a range.');
+    if (info.size > limit) throw new Error('This file exceeds the 512 KiB file-tool limit. Use bash to work with it or publish a smaller file.');
     const bytes = Buffer.alloc(info.size + 1);
     const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
     if (bytesRead !== info.size || !unchanged(info, await file.stat())) throw new Error('Project file changed during the read.');
