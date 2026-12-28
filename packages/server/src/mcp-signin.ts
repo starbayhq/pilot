@@ -15,6 +15,10 @@ export async function signInFetch(url: URL, init: RequestInit = {}) {
   const signal = init.signal ? AbortSignal.any([timeout, init.signal]) : timeout;
   for (let redirects = 0; ; redirects++) {
     const res = await fetch(url, { ...init, signal, redirect: 'manual' });
+    if ((res.status === 403 || res.status === 503) && /^text\/html\b/i.test(res.headers.get('content-type') ?? '')) {
+      await res.body?.cancel();
+      throw new RuntimeError(502, `The server sent a web page instead of sign-in data (HTTP ${res.status}). Ask its admin whether a browser check is blocking Pilot.`);
+    }
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       await res.body?.cancel();
       const location = res.headers.get('location');

@@ -31,18 +31,21 @@ export function discourseScope(level: NonNullable<McpServer['discourse']>, info:
   return scopes.join(' ');
 }
 
+function unreachable(error: unknown): never {
+  if (error instanceof RuntimeError) throw error;
+  throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
+}
+
 // Discourse puts both documents below the forum's base path, even when it is not the origin.
 export async function discourseDiscovery(site: string) {
   const resourceMetadataUrl = signInUrl(site + '/.well-known/oauth-protected-resource/mcp');
-  const response = await signInFetch(resourceMetadataUrl, { headers: { Accept: 'application/json' } }).catch(() => {
-    throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
-  });
+  const response = await signInFetch(resourceMetadataUrl, { headers: { Accept: 'application/json' } }).catch(unreachable);
   if (response.status === 404) return;
   if (!response.ok) throw new RuntimeError(502, `Could not check the forum’s MCP server (HTTP ${response.status}). Try again later.`);
   const info = await discoverOAuthServerInfo(site + '/mcp', {
     resourceMetadataUrl, authorizationServerMetadataUrl: signInUrl(site + '/.well-known/oauth-authorization-server'),
     fetch: async (input, init) => String(input) === resourceMetadataUrl.href ? response : signInFetch(signInUrl(input, resourceMetadataUrl.origin), init)
-  }).catch(() => { throw invalid(); });
+  }).catch(error => { throw error instanceof RuntimeError ? error : invalid(); });
   const { resourceMetadata: resource, authorizationServerMetadata: auth } = info;
   if (resource?.resource !== site + '/mcp' || !resource.authorization_servers?.includes(site) || auth?.issuer !== site ||
     auth.authorization_endpoint !== site + '/oauth2/mcp/authorize' || auth.token_endpoint !== site + '/oauth2/mcp/token' ||
@@ -60,9 +63,7 @@ type Pending = {
 };
 
 async function forum(site: string, path: string, init: RequestInit) {
-  const response = await signInFetch(signInUrl(site + '/user-api-key/' + path), init).catch(() => {
-    throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
-  });
+  const response = await signInFetch(signInUrl(site + '/user-api-key/' + path), init).catch(unreachable);
   const { status } = response;
   if (status === 429 || status >= 500) throw new RuntimeError(502, `The forum is not available right now (HTTP ${status}). Try again later.`);
   if (!response.ok) throw new RuntimeError(400, `The forum refused the request (HTTP ${status}). Check that it allows user API keys.`);

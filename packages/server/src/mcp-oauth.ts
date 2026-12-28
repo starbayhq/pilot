@@ -262,6 +262,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const authorization = await startMcpSignIn({
       serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge: level ? undefined : challenge, fetch
     }).catch(error => {
+      if (error instanceof RuntimeError) throw error;
       if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait a while and try again.');
       if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
       throw new RuntimeError(400, 'Could not register Pilot for sign-in. Check the server’s client and PKCE requirements.');
@@ -299,11 +300,11 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
       store.save(attempt.state);
       // The code is spent, so a failure belongs in Settings beside the server, not on a bare page.
-      const signedIn = await completeMcpSignIn({
+      const failure = await completeMcpSignIn({
         serverUrl: server.url, clientName, redirectUrl, authorization, settings, store, fetch: requests(server.url, settings).fetch,
         response: { state: authorization.state, code, iss: params.get('iss') ?? undefined }
-      }).then(() => true, () => false);
-      if (!signedIn) return { name, message: 'Sign-in failed. Check your client details and try again.' };
+      }).then(() => undefined, error => error instanceof RuntimeError ? error.message : 'Sign-in failed. Check your client details and try again.');
+      if (failure) return { name, message: failure };
       const grant = store.load()!;
       const replaced = managed.get(name)?.server !== server || accounts.get(name) !== account;
       const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'

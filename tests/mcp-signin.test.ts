@@ -480,7 +480,7 @@ function nativeForum() {
   const metadata = site + '/.well-known/oauth-protected-resource/mcp';
   const scopes = [...reads, ...writes, ...privateReads, ...privateWrites, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
   const server = {
-    scopes, resource, issuer: site, register: true, busy: false, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
+    scopes, resource, issuer: site, register: true, busy: false, blocked: '', grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', holdGrant: undefined as Promise<void> | undefined,
     challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
     tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false, denied: false
@@ -489,6 +489,9 @@ function nativeForum() {
     const url = String(input);
     const headers = new Headers(init?.headers);
     server.requests.push(url);
+    if (server.blocked && url.endsWith(server.blocked)) return new Response('<title>Just a moment…</title>', {
+      status: server.blocked === 'register' ? 403 : 503, headers: { 'Content-Type': 'text/html; charset=UTF-8' }
+    });
     if (url === metadata) return Response.json({ resource: server.resource, authorization_servers: [server.issuer],
       scopes_supported: server.scopes, bearer_methods_supported: ['header'] });
     if (url.startsWith(new URL(site).origin + '/.well-known/')) return new Response(null, { status: 404 });
@@ -675,6 +678,18 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   server.scopes = ['mcp:content:read'];
   expect((await begin()).status).toBe(400);
   server.scopes = ['mcp:profile:read'];
+  for (const path of ['oauth-protected-resource/mcp', 'oauth-authorization-server', 'register']) {
+    server.blocked = path;
+    expect((await (await begin()).json()).error).toMatch(/browser check/);
+  }
+  server.blocked = '';
+  const blocked = await begin();
+  const state = new URL((await blocked.json()).url).searchParams.get('state')!;
+  server.blocked = 'token';
+  await host.callback(state, cookie(blocked), 'code=abc&iss=' + site);
+  expect(host.mcp.list()[0].message).toMatch(/browser check/);
+  await host.remove('discourse');
+  server.blocked = '';
   server.busy = true;
   expect((await begin()).status).toBe(429);
   expect(host.mcp.list()).toEqual([]);
