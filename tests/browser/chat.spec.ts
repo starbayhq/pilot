@@ -1420,6 +1420,10 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
   const [snapshot] = await seedChats(page.request, harness, ['Review a change']);
   snapshot.status = 'running';
   snapshot.model = 'provider/a-long-model-name';
+  snapshot.thinkingLevel = 'xhigh';
+  await page.route('**/api/v1/models', route => route.fulfill({json:[
+    {id:snapshot.model, name:'A long model name', provider:'provider', reasoning:true, thinkingLevels:['xhigh']}
+  ]}));
   snapshot.location = 'ssh';
   snapshot.project = 'pilot-scratch';
   snapshot.yolo = true;
@@ -1428,7 +1432,12 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
   await page.route('**/api/v1/conversations', route => route.fulfill({json:[snapshot]}));
   await openSnapshot(page, harness, snapshot);
   const stop = page.getByRole('button', {name:'Stop response', exact:true});
+  const chip = page.locator('.runtime-chip');
   if (isMobile) {
+    await page.setViewportSize({width:673, height:841});
+    await expect(stop).toBeVisible();
+    expect((await chip.locator('.model').boundingBox())!.width).toBeGreaterThan(44);
+    expect(await chip.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.setViewportSize({width:320, height:640});
     await expect(stop).toBeInViewport({ratio:1});
     expect((await stop.boundingBox())!.y).toBeCloseTo((await message.boundingBox())!.y, 0);
@@ -1436,7 +1445,6 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
     await expect(message).toBeFocused();
   }
   await message.fill('Use bullets.');
-  const chip = page.locator('.runtime-chip');
   await expect(chip.locator('.yolo')).toBeVisible();
   const workspace = page.locator('.workspace-chip');
   await expect(workspace).toHaveAccessibleName('Workspace, SSH machine · pilot-scratch');
