@@ -72,6 +72,8 @@ export type InteractiveRun = {
 export type Metadata = WorkspacePin & {
   /** Only interactive runs accept guidance from the web composer. */
   interactive?: false | InteractiveRun;
+  /** The routine prompt or Telegram message that an automated run answers, also after Resume. */
+  request?: SubmissionId;
   /** An earlier workspace for a scheduled run, retained for recovery and resume. Never inherits YOLO. */
   routineWorkspace?: WorkspacePin;
   switchedSinceRun?: true;

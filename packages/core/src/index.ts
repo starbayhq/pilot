@@ -1104,7 +1104,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const meta = await tx.doc(Chat, conversationId);
       if (!meta.deadline) return; // A direct Pi input can predate the first Pilot run.
       const live = await tx.doc(LiveDoc, conversationId);
-      if (meta.steers?.length) beginFollowUp(meta, live.run);
+      beginFollowUp(meta, live.run);
       // Project commands are replay-unsafe. Return unused time before checking the recovered deadline.
       if (recovering) finishToolTime(meta, clock.now());
       const deadline = meta.deadline + (meta.toolTime?.limitMs ?? 0) + (meta.delegationWait ? meta.delegationWait.until - meta.delegationWait.start : 0);
@@ -1317,8 +1317,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         delete continued.asked;
         if (!resume || (first && continued.questionInputs?.includes(first))) continued.questionInputs = [id];
         else delete continued.questionInputs;
-      } else if (!manual) meta.interactive = false;
-      else {
+      } else if (!manual) {
+        meta.interactive = false;
+        if (!resume) meta.request = id;
+      } else {
         meta.interactive = { inputs: [id], ...(allowQuestions === true && questionsEnabled && { questionInputs: [id] }) };
         if (isAttachmentInput(draft.entry) && draft.entry.data.attachments.length) {
           meta.interactive.attachment = attachmentInstruction(id, draft.entry.data);

@@ -270,19 +270,30 @@ it('replies to a DM queued behind a retained Pi follow-up', async () => {
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ messageId: 2, text: 'New answer', link: expect.objectContaining({ conversationId: id }) }, expect.anything()));
 });
 
-it.each(['Telegram', 'routine', 'web'])('preserves the origin of a %s reply across Resume', async origin => {
+it.each(['Telegram', 'routine', 'web'])('preserves the origin and request of a %s reply across Resume and compaction', async origin => {
+  using opened = vi.spyOn(Harness, 'open');
+  const requests: string[][] = [];
   const runtime = await open({
     directMessenger: { destination: 'telegram:dm:123:321', send: async () => {} },
-    mockResponse: vi.fn().mockReturnValueOnce(fauxAssistantMessage('Partial', { stopReason: 'length' }))
-      .mockReturnValue(fauxAssistantMessage('Continuing '.repeat(500)))
+    mockResponse: ({ messages }) => {
+      if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) return fauxAssistantMessage('Draft saved.');
+      requests.push(messages.filter(m => m.role === 'user').map(inputText));
+      return requests.length === 1 ? fauxAssistantMessage('Partial', { stopReason: 'length' }) : fauxAssistantMessage('Continuing '.repeat(500));
+    }
   });
   if (origin === 'Telegram') await runtime.receiveDirectMessage(1, 'Report');
   const { id } = origin === 'Telegram' ? (await runtime.list())[0] : await runtime.create();
   if (origin === 'routine') await runtime.routines.create(id, { name: 'Report', prompt: 'Report', schedule: onceIn(250) });
   if (origin === 'web') await runtime.submit(id, 'Report', 'report');
   const cut = await until(runtime, id, 'cut-off reply', state => state.resumableRunId);
+  const harness: Harness = await opened.mock.results[0].value;
+  await harness.commit(tx => configure(tx, Number(id) as ConversationId, {
+    compaction: { keepRecentTokens: 1, reserveTokens: 128000, backgroundTokens: 0 }
+  }), BACKGROUND_CONTEXT);
   const resumed = await runtime.resume(id, cut);
   const active = await until(runtime, id, 'resumed reply', state => state.partial ? state : undefined);
+  expect(requests[1][0]).toContain('Draft saved.');
+  expect(requests[1].join('\n').split('Report')).toHaveLength(2);
   expect(active.steering?.inputId).toBe(origin === 'web' ? resumed.id : undefined);
   await runtime.stop(id);
 });

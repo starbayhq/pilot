@@ -142,9 +142,9 @@ export function rememberInputs(active: InteractiveRun, placed: SubmissionId[], s
 
 // Restore only complete, recent user instructions from the active run. Pi may
 // summarize them away while keeping the corresponding assistant/tool round.
-async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, { steers, closeoutRun, interactive }: Metadata) {
-  // A routine, a Telegram message and a delegated task take no guidance. The run itself has their one request.
-  const active: InteractiveRun = interactive || { inputs: [] };
+async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, { steers, closeoutRun, interactive, request }: Metadata) {
+  // A routine, a Telegram message and a delegated task take no guidance. A delegated task has no Resume, so its run has the request.
+  const active: InteractiveRun = interactive || (request ? { inputs: [request], continuationId: run.inputs[0] } : { inputs: [] });
   const reference = (entry: EntryId) => '\n\n[A message too long to repeat. '
     + (closeoutRun === run.taskId ? 'Rely on the summary.]' : `Read it with chat_history, entry ${entry}, before you go on.]`);
   if (active.asked && active.questionRun !== run.inputs[0]) delete active.asked;
