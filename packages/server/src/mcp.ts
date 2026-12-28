@@ -342,14 +342,13 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     },
     signIn: oauth.start,
     async callback(...args: Parameters<typeof oauth.complete>) {
-      const name = await oauth.complete(...args);
-      if (name) {
-        const m = find(name);
-        pool.reset(m.server);
-        m.state = 'starting';
-        m.message = undefined;
-        void refresh(m);
-      }
+      const { name, message } = await oauth.complete(...args);
+      const m = find(name);
+      m.message = message;
+      if (message || m.state === 'off') return;
+      pool.reset(m.server);
+      m.state = 'starting';
+      void refresh(m);
     },
     change, archive: pool.archive,
     get logbook() { return logbook; },

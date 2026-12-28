@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { McpAuthRequiredError, type AuthProvider, type McpFetch } from '@earendil-works/pi-mcp';
 import {
   completeMcpSignIn, createMcpAuthProvider, discoverAuthorizationServerMetadata, discoverProtectedResourceMetadata,
-  MemoryOAuthStateStore, selectResource,
-  OAuthRegistrationError, startMcpSignIn, stepUpScope, type McpAuthProvider, type McpOAuthState,
+  McpOAuthAuthorizationRequiredError, MemoryOAuthStateStore, OAuthRegistrationError, selectResource,
+  startMcpSignIn, stepUpScope, type McpAuthProvider, type McpOAuthState,
   type McpSignInRedirect, type OAuthChallenge
 } from '@earendil-works/pi-mcp/oauth';
 import { RuntimeError } from '@starbayhq/pilot-core';
@@ -41,11 +41,14 @@ const withRefreshLock = <T>(fn: () => Promise<T>) => fn();
 export async function mcpOAuth(data: string, managed: Map<string, { id: string; server: McpServer; state: string }>) {
   const path = join(data, 'mcp-oauth.json');
   const saved = await readPrivateFile(path, limit).catch(error => { if (error.code !== 'ENOENT') throw error; });
-  const accounts = new Map<string, Account>(saved ? Object.entries(JSON.parse(saved)) : []);
+  let accounts: Map<string, Account>;
+  try { accounts = new Map(saved ? Object.entries(JSON.parse(saved)) : []); }
+  catch { throw new Error('Invalid JSON in mcp-oauth.json.'); }
   let saving = Promise.resolve();
   function save() {
     const write = saving.then(async () => {
-      const entries = Array.from(accounts, ([name, { id, active, pending }]) => [name, { id, active, pending }]);
+      const entries = [...accounts].flatMap(([name, { id, active, pending }]) =>
+        active || pending?.length ? [[name, { id, active, pending }]] : []);
       const contents = JSON.stringify(Object.fromEntries(entries));
       if (Buffer.byteLength(contents) > limit) throw new RuntimeError(400, 'MCP sign-in storage is full.');
       await replacePrivateFile(path, contents);
@@ -85,6 +88,10 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         withRefreshLock, load: () => active?.state,
         async save(state) {
           if (active && active === account.active && accounts.get(server.name) === account) {
+            if (state.tokens && state.tokens.token_type.toLowerCase() !== 'bearer') {
+              delete state.tokens;
+              delete state.tokensExpireAt;
+            }
             active.state = state;
             await save();
           }
@@ -96,7 +103,8 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       async token() {
         const token = await pi.token();
         if (active) {
-          server.credentials = [token, active.state.tokens?.refresh_token, active.state.clientInformation?.client_secret,
+          if (!token) throw new McpOAuthAuthorizationRequiredError();
+          server.credentials = [token, active.state.tokens?.refresh_token, active.state.tokens?.id_token, active.state.clientInformation?.client_secret,
             active.settings.clientSecret].filter((value): value is string => !!value);
         }
         return token;
@@ -130,8 +138,10 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     // Pi also supports old servers without metadata. For automatic sign-in require both documents
     // and check their destinations before registration, even when the endpoint is only used later.
     const discovery = await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).then(async resourceMetadata => {
+      signInUrl(resourceMetadata.resource, signInUrl(serverUrl).origin);
       selectResource(serverUrl, resourceMetadata);
-      const authorizationServerUrl = resourceMetadata.authorization_servers?.find(url => new URL(url).origin === issuer);
+      if (!resourceMetadata.authorization_servers?.length) throw new Error();
+      const authorizationServerUrl = resourceMetadata.authorization_servers.find(url => new URL(url).origin === issuer);
       if (!authorizationServerUrl) throw new RuntimeError(400, 'Enter the address of the authorization server this service uses.');
       signInUrl(authorizationServerUrl, issuer);
       const metadata = await discoverAuthorizationServerMetadata(authorizationServerUrl, { fetch });
@@ -161,7 +171,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     if (authorization.kind !== 'redirect' || accountFor(server) !== account) throw expired();
     const url = signInUrl(authorization.authorizationUrl, issuer);
     const state = store.load()!;
-    if ([...server.redactions ?? [], settings.clientSecret, state.clientInformation?.client_secret]
+    if ([...server.redactions ?? [], ...server.credentials ?? [], settings.clientSecret, state.clientInformation?.client_secret]
       .some(value => value && (url.href.includes(value) || [...url.searchParams.values()].some(part => part.includes(value))))) {
       throw new RuntimeError(400, 'The sign-in address contains private credentials.');
     }
@@ -184,7 +194,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       account.pending = account.pending!.filter(p => p !== attempt);
       await save(); // Consume the callback before sending the code, even across a restart.
       const code = params.get('code');
-      if (params.has('error') && !code) return;
+      if (params.has('error') && !code) return { name, message: 'Sign-in was declined. Start again to grant access.' };
       if (!code || params.has('error') || ['code', 'state', 'iss'].some(key => params.getAll(key).length > 1)) throw expired();
       const store = Object.assign(new MemoryOAuthStateStore(), { withRefreshLock });
       store.save(attempt.state);
@@ -199,7 +209,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       delete grant.oauthState;
       accounts.set(name, { id: account.id, active: { state: grant, settings } });
       await save();
-      return name;
+      return { name };
     }
     throw expired();
   }

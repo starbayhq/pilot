@@ -47,7 +47,7 @@ function issuer(register = true) {
   };
   const grants: URLSearchParams[] = [];
   const requests: string[] = [];
-  const server = { metadata, grants, requests, valid: '', refused: false, challenge: remote + '/resource', echoed: '' };
+  const server = { metadata, grants, requests, valid: '', refused: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '' };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
@@ -60,7 +60,7 @@ function issuer(register = true) {
       grants.push(params);
       if (server.refused) return Response.json({ error: 'invalid_grant', error_description: 'private-refresh' }, { status: 400 });
       server.valid = 'private-access-' + grants.length;
-      return Response.json({ access_token: server.valid, refresh_token: 'private-refresh-' + grants.length, token_type: 'Bearer', expires_in: 3600 });
+      return Response.json({ access_token: server.valid, refresh_token: 'private-refresh-' + grants.length, token_type: server.tokenType, expires_in: 3600 });
     }
     if (url !== remote + '/mcp') throw new Error('Unexpected destination');
     if (!server.valid || headers.get('Authorization') !== 'Bearer ' + server.valid) return new Response(null, { status: 401,
@@ -141,6 +141,10 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   expect(url.href).not.toContain(client.clientSecret);
   expect((await host.callback(url.searchParams.get('state')!, cookie(response))).status).toBe(303);
   await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
+  // A refresh must not silently change bearer authentication to another token scheme.
+  server.tokenType = 'DPoP';
+  server.valid = '';
+  await expect(host.mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow(/sign in/);
   await host.mcp.change('docs');
   server.challenge = 'http://127.0.0.1:4444/metadata';
   await add(host);
