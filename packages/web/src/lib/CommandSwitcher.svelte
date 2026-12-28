@@ -104,7 +104,7 @@
   oncancel={event => { event.preventDefault(); if (!composing) dismiss(); }}>
   <div class="search">
     <Icon name="search"/>
-    <input type="text" role="combobox" aria-label="Search chats, actions and commands"
+    <input type="text" role="combobox" dir="auto" aria-label="Search chats, actions and commands"
       aria-expanded="true" aria-autocomplete="list" aria-controls={id + '-list'}
       aria-activedescendant={active ? optionId(active) : undefined} placeholder="Find a chat or action…"
       autocomplete="off" autocapitalize="off" spellcheck="false" value={query}
@@ -121,7 +121,7 @@
             aria-selected={active?.id === item.id} onpointermove={event => { if (event.pointerType === 'mouse') highlighted = item.id; }}
             onclick={() => choose(item)}>
             <Icon name={icons[item.group]}/>
-            <span class="label">{item.label}</span>
+            <span class="label" dir="auto">{item.label}</span>
             {#if item.createdAt !== undefined && repeated.has(item)}
               <span class="detail timed">{item.detail} <bdi>{chatClock.format(item.createdAt)}</bdi></span>
             {:else if item.detail}<span class={['detail', { chat: item.group === 'Chats' }]}>{item.detail}</span>{/if}

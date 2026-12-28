@@ -188,7 +188,7 @@
   onclose={event => { if (event.currentTarget.isConnected && !event.currentTarget.open) close(); }}>
   <div class="heading"><span class="heading-icon"><Icon name="calendar"/></span><div class="heading-text">
     <h2 id="routines-title" tabindex="-1" bind:this={heading}>{!editor ? (id ? 'Routines' : 'All routines') : editor.initial ? 'Edit routine' : editor.draft ? 'Schedule message' : 'New routine'}</h2>
-    {#if id}<p class="chat-title" title={title}>{title}</p>{/if}
+    {#if id}<p class="chat-title" dir="auto" title={title}>{title}</p>{/if}
   </div>
     <button class="dialog-close" aria-label="Close routines" onclick={() => { if (confirmDiscard(!!editor && dirty)) { dialog.close(); close(); } }}><Icon name="close"/></button>
   </div>
@@ -228,14 +228,14 @@
           {#if !id}
             <button class="group-title" title={group.title} aria-label={'Manage routines in ' + group.title + (group.archived ? ' (archived)' : '')}
               onclick={() => manageChat(group)}>
-              <Icon name="chats"/><span>{group.title}</span>{#if group.archived}<small>Archived</small>{/if}<Icon name="chevron"/>
+              <Icon name="chats"/><span dir="auto">{group.title}</span>{#if group.archived}<small>Archived</small>{/if}<Icon name="chevron"/>
             </button>
           {/if}
           <ul>
             {#each group.routines as item (item.id)}
               {const labelId = $derived('routine-' + group.conversationId + '-' + item.id)}
               <li data-routine={item.id}>
-                <div class="routine-title"><h3 id={labelId}>{item.name}</h3>
+                <div class="routine-title"><h3 id={labelId} dir="auto">{item.name}</h3>
                   {#if item.state === 'paused'}
                     <span class="state">Paused</span>
                   {:else if item.state === 'finished' && item.lastRun?.status !== 'running' && item.lastRun?.status !== 'waiting'}

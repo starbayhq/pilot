@@ -379,11 +379,11 @@
         </button>
         {#if title !== undefined}
           <form class="rename" onsubmit={(e) => { e.preventDefault(); void finishRename(true); }}>
-            <input aria-label="Conversation title" maxlength="160" required bind:this={titleInput} bind:value={title} readonly={busy}/>
+            <input aria-label="Conversation title" dir="auto" maxlength="160" required bind:this={titleInput} bind:value={title} readonly={busy}/>
             <button disabled={busy || !title?.trim()}>Save</button><button type="button" disabled={busy} onclick={() => finishRename()}>Cancel</button>
           </form>
         {:else if selected}
-          <h1 tabindex="-1" bind:this={heading} title={currentTitle === undefined ? undefined : currentTitle + ' · Double-click to rename'}
+          <h1 tabindex="-1" dir="auto" bind:this={heading} title={currentTitle === undefined ? undefined : currentTitle + ' · Double-click to rename'}
             ondblclick={startRename}>{currentTitle ?? 'Opening conversation…'}</h1>
           {@render workspacePicker()}
         {/if}

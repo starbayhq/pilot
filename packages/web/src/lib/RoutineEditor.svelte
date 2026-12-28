@@ -139,8 +139,8 @@
 
 <form onsubmit={event => { event.preventDefault(); if (!busy && canSave) void save({ name, prompt, schedule, ...(condition && { condition }) }); }}>
   <fieldset disabled={busy}>
-    <label>Name<input bind:this={nameInput} required maxlength="160" bind:value={name} placeholder="Morning system report"/></label>
-    <label>Prompt<textarea rows="3" required bind:value={prompt} placeholder="What should Pilot do?"
+    <label>Name<input bind:this={nameInput} dir="auto" required maxlength="160" bind:value={name} placeholder="Morning system report"/></label>
+    <label>Prompt<textarea rows="3" dir="auto" required bind:value={prompt} placeholder="What should Pilot do?"
       onpaste={event => guard.reject(event)} ondrop={event => guard.reject(event)}
       aria-invalid={!!tooLong} aria-describedby={tooLong ? 'routine-prompt-limit' : undefined}></textarea></label>
     <PromptGuard bind:this={guard}/>

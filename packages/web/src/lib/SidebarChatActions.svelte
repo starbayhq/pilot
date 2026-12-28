@@ -89,7 +89,7 @@
   {#if open && editing}
     <form onsubmit={event => { event.preventDefault(); if (!busy && trimmedTitle) void apply({title:trimmedTitle}); }}>
       <label>Conversation title
-        <input bind:this={titleInput} bind:value={title} required maxlength="160" readonly={busy} />
+        <input bind:this={titleInput} bind:value={title} dir="auto" required maxlength="160" readonly={busy} />
       </label>
       <div class="form-actions">
         <button type="button" onclick={dismiss} disabled={busy}>Cancel</button>

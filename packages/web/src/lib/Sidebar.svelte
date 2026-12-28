@@ -237,7 +237,7 @@
     onclick={() => openPanel('all-routines')}><Icon name="calendar"/> Routines</button>
   <div class="chat-search">
     <label for="chat-search"><Icon name="search" /></label>
-    <input id="chat-search" type="search" aria-label="Search chats" title="Search titles and messages"
+    <input id="chat-search" type="search" dir="auto" aria-label="Search chats" title="Search titles and messages"
       placeholder="Search chats" maxlength={searchQueryLimit} bind:value={workspace.search}
       onkeydown={event => {
         if (event.key === 'Escape' && workspace.search && !event.isComposing && event.keyCode !== 229) {
@@ -265,7 +265,7 @@
         <a href={chatPath(row.id) + hash} title={created ? row.title + '\n' + created.full : row.title} aria-current={row.id === selected ? 'page' : undefined}
           aria-disabled={busy || undefined} tabindex={busy ? -1 : undefined} onclick={event => openChatLink(event, row, hash)}>
           <span class="nav-heading">
-            <span class="nav-title">{row.title}</span>
+            <span class="nav-title" dir="auto">{row.title}</span>
             {#if mark === 'running'}<span class="nav-running" role="img" aria-label="Running" title="Running"></span>{/if}
             {#if created}
               <time class="nav-time" datetime={new Date(row.createdAt).toISOString()} title={created.full}
@@ -275,7 +275,7 @@
           {#if mark && mark !== 'running'}
             <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'new' && unread && unread.replies > 1 ? unread.replies + ' new replies' : markLabels[mark]}</span>
           {/if}
-          {#if row.snippet}<span class="nav-snippet">{row.snippet}</span>{/if}
+          {#if row.snippet}<span class="nav-snippet" dir="auto">{row.snippet}</span>{/if}
         </a>
         <SidebarChatActions row={chatQuery && row.id === selected && current ? workspace.byId.get(row.id) ?? row : row}
           {busy} created={created?.full} running={row.id === selected && running}
