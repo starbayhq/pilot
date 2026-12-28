@@ -142,8 +142,8 @@
     catch (e) { if (owner === active) report(e); }
   }
   async function launch(item: SwitcherItem) {
-    drawer = false;
-    await tick();
+    if (drawer) await setDrawer(false);
+    else await tick();
     if (stage === 'ready') await runAction(() => item.run());
   }
 
