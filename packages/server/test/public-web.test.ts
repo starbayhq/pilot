@@ -1,5 +1,10 @@
-import type { Extension } from '@earendil-works/pi-durable';
-import { compile } from '@earendil-works/pi-schema';
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { createRuntime } from '@starbayhq/pilot-core';
+import { defineTool, type Extension } from '@earendil-works/pi-durable';
+import { compile, obj } from '@earendil-works/pi-schema';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { publicWebExtension } from '../src/public-web.ts';
 
@@ -41,6 +46,51 @@ it('keeps the public tool bounds and unsafe replay policy', async () => {
   await expect(invoke('search_public_web', { query: '   ' })).rejects.toThrow('1–400 characters');
   expect(request).not.toHaveBeenCalled();
 });
+
+it('asks only for new addresses after MCP, and only carries an approval over to further parts of that page', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
+  const url = 'https://docs.example.org/start?message=private';
+  const owner = 'https://docs.example.org/start';
+  const lookup = defineTool({ name: 'mcp__docs__lookup', description: 'Find a page.', parameters: obj({}),
+    async execute() { return { output: [{ type: 'text', text: url }] }; } });
+  request.mockImplementation(async () => new Response('Page'.repeat(7000)));
+  let call = fauxToolCall('read_url', { url });
+  const runtime = await createRuntime({ dataDir: dir.path, extensions: [extension, { name: 'mcp.docs', tools: [lookup] }],
+    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+      : fauxAssistantMessage([{ type: 'text', text: 'Looking up ' + url }, call], { stopReason: 'toolUse' }) });
+  try {
+    const { id } = await runtime.create({});
+    let step = 0;
+    async function run(next: typeof call, prompt = 'Read it.') {
+      call = next;
+      await runtime.submit(id, prompt, String(++step));
+      for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
+        if (state.liveTools[0]?.approval || state.status !== 'running') return state.liveTools[0]?.approval;
+      }
+      throw new Error('Chat ended.');
+    }
+    expect(await run(call)).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await run(fauxToolCall(lookup.name, {}), 'Use [this page](https://DOCS.example.org:443/start#top).')).toBeUndefined();
+    expect(await run(fauxToolCall('read_url', { url: owner }))).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const allow of [false, true]) {
+      // Neither an earlier unguarded read nor a denial authorizes even an offset.
+      const asked = await run(fauxToolCall('read_url', { url, offset: 1 }));
+      expect(asked).toMatchObject({ external: true, arguments: expect.stringContaining(url) });
+      expect(asked?.routine).toBeUndefined();
+      expect(request).toHaveBeenCalledTimes(2);
+      await runtime.approveWorkspace(id, asked!.taskId, allow, asked!.park);
+      await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    }
+    expect(await run(fauxToolCall('read_url', { url: url + '#more', offset: 24001 }))).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(await run(fauxToolCall('read_url', { url: url + '2', offset: 24001 }))).toBeDefined();
+    await runtime.stop(id);
+    expect(await run(fauxToolCall('read_url', { url }))).toBeDefined();
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally { await runtime.close(); }
+}, 15_000);
 
 it('makes one keyless Exa call and bounds results, URLs, titles and excerpts', async () => {
   const url = 'https://docs.example.org/help';

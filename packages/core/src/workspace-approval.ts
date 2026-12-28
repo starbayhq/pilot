@@ -2,10 +2,12 @@ import { posix } from 'node:path';
 import { createContextKey, type Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import {
-  LiveDoc, defineSignal, type ConversationId, type Extension, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
+  LiveDoc, UserEntry, defineSignal, type ConversationId, type EntryId, type Extension, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
 } from '@earendil-works/pi-durable';
 import { bool, obj } from '@earendil-works/pi-schema';
-import { Chat } from './chat.ts';
+import { Chat, delegateParentId } from './chat.ts';
+import { AttachmentMessage, ResumeMessage, RoutineMessage, readPages } from './view.ts';
+import { QuestionAnswer } from './questions.ts';
 import type { RoutineReview } from './contracts.ts';
 
 export const WorkspaceDecision = defineSignal({
@@ -21,8 +23,8 @@ export type GuardedTool = ToolRegistration & {
     serverUrl?: string;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
-    /** What to show with the request, or undefined for a call that needs no approval. Omit to ask for every call. */
-    review?(args: never, api: ToolExecutionApi, ctx: Context): Promise<RoutineReview | undefined>;
+    /** Return true to ask, a routine to ask with a preview, or undefined to run. Omit to ask for every call. */
+    review?(args: never, api: ToolExecutionApi, ctx: Context): Promise<RoutineReview | true | undefined>;
   };
 } & Online;
 /** Marks what sends the model's words to another service. A chat without web access goes without it. */
@@ -31,6 +33,50 @@ export type HostExtension = Extension & Online & {
   /** Whether chats get it with their next message. Omit for always. */
   available?(): boolean;
 };
+
+// Immutable entries survive summaries. Index only on a page read, once per entry and registry, in small batches
+// because a single entry can include an entire attachment. Conversation IDs are local to a runtime.
+type PageHistory = { through: number; mcp: boolean; written: Set<string>; approved: Set<string> };
+export function pageReview(prefix: string, normalize: (url: string) => string | undefined) {
+  const cache = new WeakMap<ToolExecutionApi['registry'], Map<ConversationId, PageHistory>>();
+  return async ({ url, offset }: { url: string; offset?: number }, api: ToolExecutionApi, ctx: Context) => {
+    const source = normalize(url);
+    if (!source) return; // The reader rejects it locally.
+    const chats = cache.getOrInsertComputed(api.registry, () => new Map());
+    const parent = await api.commit(tx => delegateParentId(tx, api.conversationId), ctx);
+    async function history(conversationId: ConversationId) {
+      const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, mcp: false, written: new Set(), approved: new Set() }));
+      if (chats.size > 8) chats.delete(chats.keys().next().value!);
+      // Check live slots first so a call that finishes during the scan cannot fall between the two reads.
+      const live = (await api.snapshot(LiveDoc, conversationId, ctx))?.tools;
+      if (live?.some(slot => slot.taskId && !slot.unoffered && slot.name.startsWith(prefix))) seen.mcp = true;
+      const minEntryId = (seen.through + 1) as EntryId;
+      const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
+      for await (const entries of pages) for (const entry of entries) {
+        const message = entry.model?.[0];
+        if (message?.role === 'toolResult') {
+          if (message.toolName.startsWith(prefix)) seen.mcp = true;
+          const details = message.details;
+          if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
+              && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
+        } else if (message?.role === 'user' && (!parent || conversationId === parent)) {
+          const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
+            : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
+            : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
+          if (typeof text === 'string') for (const [, link] of text.matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
+            const address = normalize(link.replace(/[)\]']?[.,!]?$/, ''));
+            if (address) seen.written.add(address);
+          }
+        }
+        seen.through = entry.id;
+      }
+      return seen;
+    }
+    const own = await history(api.conversationId);
+    const chat = parent ? await history(parent) : own;
+    if ((own.mcp || chat.mcp) && !chat.written.has(source) && !(offset && own.approved.has(source))) return true as const;
+  };
+}
 
 /** The state of the file that a write replaces, as it was when the user was asked. */
 export const requestedFile = createContextKey<JsonValue>('pilot.requested-file');

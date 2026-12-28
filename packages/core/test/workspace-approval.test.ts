@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { approvalDetails, approvalKey, approvalPark } from '../src/workspace-approval.ts';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { CompactionEntry, UserEntry, type ToolExecutionApi, type Tx } from '@earendil-works/pi-durable';
+import { AttachmentMessage, RoutineMessage } from '../src/view.ts';
+import { approvalDetails, approvalKey, approvalPark, pageReview } from '../src/workspace-approval.ts';
 import { visibleArguments } from '../src/contracts.ts';
 
 const escape = (...units: number[]) => units.map(unit => '\\' + 'u' + unit.toString(16).padStart(4, '0')).join('');
@@ -86,4 +89,20 @@ it('accepts only the exact numbered key for the saved workspace and park', () =>
   for (const key of ['a', 'a#2', 'b#3', 'a#', 'a#0', 'a#03', 'a#1.5', 'a#-1', 'ab#1', 'a#99999999999999999999']) {
     expect(approvalPark(checkpoint, key)).toBeUndefined();
   }
+});
+
+it('checks live MCP calls and indexes only owner text across summaries, once per entry', async () => {
+  const url = 'https://docs.example.org/';
+  const user = (id: number, kind: string, content: string, data?: object) => ({ id, kind, model: [{ role: 'user', content: url + content }], data });
+  const entries = [user(1, UserEntry.kind, 'before'), user(2, CompactionEntry.kind, 'summary'),
+    user(3, AttachmentMessage.kind, 'file', { text: url + 'caption' }), user(4, RoutineMessage.kind, 'routine')];
+  const scanEntries = vi.fn(({ minEntryId }: { minEntryId: number }) => ({ items: entries.filter(entry => entry.id >= minEntryId) }));
+  const tx = { conversation: () => ({}), scanEntries } as unknown as Tx;
+  const api = { registry: {}, conversationId: 1, commit: (change: (tx: Tx) => unknown) => change(tx),
+    snapshot: () => ({ tools: [{ name: 'mcp__forum__read', taskId: 2, status: 'running' }] }) } as unknown as ToolExecutionApi;
+  const review = pageReview('mcp__', address => address);
+  for (const path of ['before', 'caption', 'routine', 'summary', 'file', 'before?q=x']) {
+    expect(await review({ url: url + path }, api, BACKGROUND_CONTEXT)).toBe(['before', 'caption', 'routine'].includes(path) ? undefined : true);
+  }
+  expect(scanEntries.mock.calls.map(([args]) => args.minEntryId)).toEqual([1, 5, 5, 5, 5, 5]);
 });

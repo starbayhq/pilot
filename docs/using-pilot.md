@@ -117,11 +117,13 @@ Hosted search (`pilot.web-search`) is enabled by default, including when you con
 
 Public URL reading and fallback search (`pilot.public-web`) are also enabled by default. Pilot offers Exa search only when hosted search is disabled or unavailable for that request. The model can call Jina Reader as a last resort if it still needs the contents of a public page. Both services work without API keys. A strict `extensions.enabled` list grants only the capabilities it names. Pilot can use either web extension in a Docker chat while its shell stays offline. [Configure web access](server.md#configuration)
 
+Once a chat has used an MCP tool, Pilot asks before sending a page address to Jina Reader unless you wrote it in the chat. This includes routines and delegated tasks, even in YOLO mode. You only need to approve the first part of a long page. Searches through your model provider or Exa and read-only MCP tools can still send private text without asking.
+
 To [connect a Discourse forum](server.md#connect-a-discourse-forum), open **Settings → MCP servers → Discourse forum** and paste a topic link. Read-only access is the default. The server list shows the access you requested beside the status. Once the server says **Ready**, try asking “What are the latest topics on my forum?”
 
 ### Keep a chat off the web
 
-Searches, page addresses and the arguments of connected tools go to other services, and Pilot sends most of them without asking. For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), by selecting **Keep in chats without web access** in Settings or setting `"offline": true` in its MCP file entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat. Pilot does not find it from other chats.
+For private work, open **Runtime** and set **Web access** to **Off in this chat**. The chat then has no web search, page reading, [MCP tools](server.md#mcp-tools) or repository clones. You can keep a server that you run yourself, such as [Logbook](server.md#connect-logbook), by selecting **Keep in chats without web access** in Settings or setting `"offline": true` in its MCP file entry. A **Web off** mark beside the model shows it. Delegated tasks and the chat’s routines follow the chat. Pilot does not find it from other chats.
 
 To protect a project, choose **Turn off for new chats in** that project below the setting. It applies on all your devices, and to a chat that you switch to the project. Existing chats keep their setting. Change it between replies, when no delegated task is running.
 

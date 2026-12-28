@@ -12,6 +12,7 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
+import { publicWebExtension } from '../packages/server/src/public-web.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
@@ -210,6 +211,39 @@ it.each([
       } else expect(asked).toBeUndefined();
       await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
       expect(server.calls).toEqual([{ name: remoteTool, arguments: { topic: 'guide\u200b' } }]);
+    } finally { await runtime.close(); }
+  } finally { await server.close(); }
+}, 15_000);
+
+it('asks in YOLO mode before sending a delegated assignment’s address after the parent used MCP', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
+  const server = await serveMcp();
+  const url = 'https://docs.example.org/private';
+  const connect = globalThis.fetch, reader = vi.fn(async () => new Response('Page'));
+  using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((...args) =>
+    String(args[0]).startsWith('https://r.jina.ai/') ? reader() : connect(...args));
+  try {
+    const runtime = await createRuntime({ dataDir: dir.path, workspaceApproval: { scope: 'test', extensions: ['work'] },
+      extensions: [{ name: 'work' }, publicWebExtension, ...await discover([{ name: 'docs', url: server.url }])],
+      mockResponse: ctx => {
+        const parent = getCurrentTools(ctx.messages).some(t => t.name === 'delegate');
+        const last = ctx.messages.findLast(m => m.role !== 'system');
+        const call = last?.role !== 'toolResult' ? parent ? fauxToolCall(modelTool, { topic: 'guide' }) : fauxToolCall('read_url', { url })
+          : last.toolName === modelTool ? fauxToolCall('delegate', { task: 'Read ' + url }) : undefined;
+        return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
+      } });
+    try {
+      const { id } = await runtime.create({ yolo: true });
+      await runtime.submit(id, 'Check the guide.', 'guide');
+      const worker = await vi.waitUntil(async () => (await runtime.get(id)).delegations?.find(d => d.approvals?.length), 5000);
+      expect((await runtime.get(worker.conversationId)).yolo).toBe(true);
+      expect(server.calls).toHaveLength(1);
+      const { name, approval } = worker.approvals![0];
+      expect(name).toBe('read_url');
+      expect(approval.arguments).toContain(url);
+      await runtime.approveWorkspace(worker.conversationId, approval.taskId, false, approval.park);
+      await vi.waitFor(async () => expect((await runtime.get(worker.conversationId)).status).toBe('idle'));
+      expect(reader).not.toHaveBeenCalled();
     } finally { await runtime.close(); }
   } finally { await server.close(); }
 }, 15_000);

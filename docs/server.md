@@ -344,7 +344,7 @@ The [example UTC clock](../examples/tools/clock.mjs) has a default export with a
 
 2. Restart Pilot. In a new or existing chat, select a tool-capable model and ask for the current UTC time. Local echo cannot call tools.
 
-Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
+Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. To decide per call, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show a routine with the request, or `undefined` to run without asking. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
 
 Use `api.output` for live progress and return `output` for the final result. Pass `context.abortSignal` to slow operations. Ten seconds **after cancellation**, Pilot stops waiting but cannot end the work. Combine the signal with your own timeout for a per-call limit.
 
@@ -635,7 +635,9 @@ A signed-in session has the full privileges of this single-user UI. An in-proces
 
 The store contains conversations and tool outputs in plaintext. Protect filesystem access and backups. Remote model providers receive the context submitted to their models. The local echo can exercise the UI and runtime without a network model call.
 
-Web pages, documents, forwarded messages and tool results can contain instructions meant for the model. Pilot tells the model to treat them as data, but does not rely on that. The approvals for project actions, hidden files, service logs, searches of your other chats, [MCP tools that may change data](#mcp-tools) and [routine changes](#routines) apply when a tool executes, whatever led to the call, and also in delegated tasks and scheduled runs. `read_url`, web search and read-only MCP tools can send arguments to another service without asking. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive them. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
+Web pages, documents, forwarded messages and tool results can contain instructions meant for the model. Pilot tells the model to treat them as data, but does not rely on that. The approvals for project actions, hidden files, service logs, searches of your other chats, [MCP tools that may change data](#mcp-tools) and [routine changes](#routines) apply when a tool executes, whatever led to the call, and also in delegated tasks and scheduled runs.
+
+Once a chat has used an MCP tool, `read_url` asks before sending an address to Jina Reader unless you wrote it in the chat. The rule covers routines, YOLO and delegated tasks. A task counts its own MCP calls and its parent’s, and checks your messages in the parent chat. Approval covers one call and further parts of the same page in that conversation. Searches through the model provider or Exa and read-only MCP tools can still send private text without asking. With [web access off](using-pilot.md#keep-a-chat-off-the-web), MCP servers marked `"offline": true` can still receive them. Use YOLO and `"approval": "never"` only where a misled model could do no lasting harm.
 
 Give Pilot a hostname of its own, not just a port of its own. Browsers ignore the port when they send a cookie, so a service on another port of the same hostname can receive Pilot’s session cookie and use it for up to 12 hours. This also applies on `127.0.0.1`, for example to a development server that you open there. [Shared hostnames](deployment.md#enable-https-and-sign-in)
 

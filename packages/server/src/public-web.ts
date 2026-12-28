@@ -4,9 +4,9 @@ import { text } from 'node:stream/consumers';
 import { SseDecoder } from '@earendil-works/pi-ai/utils/sse';
 import { defineTool, section } from '@earendil-works/pi-durable';
 import { arr, bool, compile, int, obj, oneOf, opt, str } from '@earendil-works/pi-schema';
-import type { HostExtension } from '@starbayhq/pilot-core';
+import { pageReview, type GuardedTool, type HostExtension } from '@starbayhq/pilot-core';
 import { publicWebSearchTool } from '@starbayhq/pilot-core/contracts';
-import { publicWebExtensionName } from './extension-names.ts';
+import { mcpToolPrefix, publicWebExtensionName } from './extension-names.ts';
 import { boundedJsonToolResult } from './extensions.ts';
 
 const maxQueryLength = 400;
@@ -152,6 +152,8 @@ function exaSearchResults(reply: ReturnType<typeof parseExaReply>) {
   });
 }
 
+const approval: GuardedTool['approval'] = { scope: publicWebExtensionName, review: pageReview(mcpToolPrefix, publicUrl) };
+
 export const publicWebExtension: HostExtension = {
   online: true, name: publicWebExtensionName,
   sections: [section('public_web', () => 'Prefer built-in web search and opening pages directly. Use read_url only as a last resort for missing page content. A supplied link alone does not require a fetch.')],
@@ -179,12 +181,12 @@ export const publicWebExtension: HostExtension = {
           ? { results } : { results: results.slice(0, end), truncated: true });
       }
     }),
-    defineTool({
+    Object.assign(defineTool({
       name: 'read_url',
       description: 'Send a public HTTPS URL to Jina Reader only when results and built-in tools lack content. Returns URL and untrusted Markdown, with nextOffset if the page goes on. Pass that as offset for the next part.',
       parameters: obj({ url: str({ minLength: 1, maxLength: maxUrlLength }), offset: opt(int({ minimum: 0 })) }),
       replay: 'unsafe',
-      async execute({ url, offset = 0 }, _api, ctx) {
+      async execute({ url, offset = 0 }, api, ctx) {
         const source = publicUrl(url);
         if (!source) throw new Error('Supply a public HTTPS URL with a DNS name and no embedded credentials.');
         const { body, contentType } = await publicWebRequest('Jina Reader', 'https://r.jina.ai/' + source, {
@@ -194,12 +196,13 @@ export const publicWebExtension: HostExtension = {
         if ((contentType && contentType !== 'text/plain' && contentType !== 'text/markdown') || !content.trim()) {
           throw new Error('Jina Reader could not extract this public page.');
         }
+        if (api.wake?.reason === 'signal') await api.details({ approvedUrl: source }, ctx);
         const rest = content.slice(offset);
         return boundedJsonToolResult(Math.min(rest.length, maxPageChars), end => {
           const part = prefixOf(rest, end);
           return { url: source, content: part, ...(part.length < rest.length && { nextOffset: offset + part.length }) };
         });
       }
-    })
+    }), { approval })
   ]
 };

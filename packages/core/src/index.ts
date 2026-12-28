@@ -59,7 +59,7 @@ export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
-export { requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
+export { pageReview, requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
@@ -391,8 +391,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (bound && location && location !== 'none') toolContext = withContextValue(executionLocation, location, toolContext);
           // An approval given under a previous workspace never runs here: the call asks again, on a key of its own.
           const undecided = gate !== undefined && approved?.workspaceScope !== gate && (approval !== undefined || autoScope !== gate);
-          const routine = undecided ? await approval?.review?.(args as never, api, ctx) : undefined;
-          if (undecided && (!approval?.onlyOnChange || approved) && (routine || !approval?.review)) {
+          const review = undecided ? await approval?.review?.(args as never, api, ctx) : undefined;
+          if (undecided && (!approval?.onlyOnChange || approved) && (review || !approval?.review)) {
             // The transcript shows direct calls only. A script's call would wait for a decision that nobody can give.
             if (api.caller !== 'model') throw new Error('The user has to approve this call. Call ' + tool.name + ' directly instead of from a script.');
             // Hours can pass before the decision. The write then refuses to replace a file that has changed.
@@ -401,7 +401,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             // The details name the park, so a decision applies only to the request that the user saw.
             const park = (approved?.parks ?? 0) + 1;
             await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
-              ...(approval && { external: true }), ...(approval?.serverUrl && { serverUrl: approval.serverUrl }), ...(routine && { routine }) }, ctx);
+              ...(approval && { external: true }), ...(approval?.serverUrl && { serverUrl: approval.serverUrl }), ...(review && review !== true && { routine: review }) }, ctx);
             return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }

@@ -115,6 +115,8 @@
         {:else}sends this prompt on that schedule:{/if}
       {/if}
     </p>
+  {:else if approval.external && name === 'read_url'}
+    <p class="note">Since this chat used an MCP server, check for private text before Pilot sends this address to Jina Reader.</p>
   {:else if approval.external}
     {#if approval.serverUrl}<p><code class="exact">{approval.serverUrl}</code></p>{/if}
     <p class="note">

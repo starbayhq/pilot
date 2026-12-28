@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-import { openWorkspace } from './actions.ts';
+import type { ConversationSnapshot, McpServerView } from '@starbayhq/pilot-core/contracts';
+import { openWorkspace, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -79,6 +79,22 @@ export async function standIn(page: Page, servers: McpServerView[] = [], settle:
 }
 
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
+
+test('shows the full address and explains the approval for a page read after MCP use', async ({ page, harness }) => {
+  await openWorkspace(page, harness);
+  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Forum guide' } });
+  const snapshot: ConversationSnapshot = await created.json();
+  const url = 'https://docs.example.org/help/guide?search=private+text&lang=en';
+  snapshot.status = 'running';
+  snapshot.liveTools = [{ name: 'read_url', status: 'sleeping', output: '',
+    approval: { taskId: '7', park: 1, external: true, arguments: JSON.stringify({ url }) } }];
+  await streamSnapshot(page, snapshot);
+  await page.goto(harness.url + '/chats/' + snapshot.id);
+  const card = page.getByRole('region', { name: 'Workspace approval' });
+  await expect(card).toContainText('this chat used an MCP server');
+  await expect(card).toContainText('private text before Pilot sends this address to Jina Reader');
+  await expect(card.locator('.request')).toHaveText('url: "' + url + '"');
+});
 
 test('returns to Notes as soon as Logbook is turned off', async ({ page, harness }) => {
   await standIn(page, [{ name: 'logbook', source: 'settings', kind: 'web', target: 'https://notes.example/mcp', state: 'ready', tools: [] }]);
@@ -266,7 +282,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await settings.getByRole('button', { name: 'Discourse forum' }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).toContainText('drafts, private messages, chat');
-  await expect(settings).toContainText('Web searches and read-only tools can send private text to other services without asking.');
+  await expect(settings).toContainText('Searches through your model provider or Exa and read-only MCP tools can send private text without asking.');
   await expect(settings.getByLabel('Let Pilot write posts')).toHaveAccessibleDescription(/private messages and chat, react, vote and mark solutions/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toHaveAccessibleDescription(/moderate.*webhooks and site settings.*Data Explorer/);
   await expect(settings.getByLabel('Let Pilot manage the forum')).toBeDisabled();
