@@ -197,17 +197,22 @@ export interface ConversationSummary {
   offline?: true;
 }
 export type McpIssue = 'down' | 'denied' | 'failed';
-export type McpState = 'starting' | 'ready' | McpIssue | 'signin' | 'off';
+export type McpState = 'starting' | 'ready' | 'down' | 'denied' | 'signin' | 'failed' | 'off';
+/** A server on the MCP page of Settings. Secrets never leave the server. */
 export interface McpServerView {
   name: string;
+  /** Settings can change its own servers. Those from the owner's file are shown only. */
   source: 'settings' | 'file';
   kind: 'program' | 'web';
+  /** The URL, or the command with its arguments. Secret values are masked. */
   target: string;
   state: McpState;
+  /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
   approval?: 'never';
   offline?: boolean;
+  /** Names of env entries and headers, never values. */
   secrets?: string[];
 }
 /** Chats that the list marks. A chat can appear in more than one group. */
