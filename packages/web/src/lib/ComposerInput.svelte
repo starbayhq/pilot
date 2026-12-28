@@ -16,7 +16,7 @@
     invalid: boolean;
     update: (draft: Draft) => void;
     commands: { command: string; label: string; run: () => void }[];
-    send: () => void;
+    send: (followUp?: true) => void;
     busy: boolean;
     archived: boolean;
     steering: boolean;
@@ -77,7 +77,7 @@
       if (touch.matches && !modified && !first) return;
       event.preventDefault();
       if (event.repeat || filesDisabled) return;
-      if (!first || modified) send();
+      if (!first || modified) send(steering && event.altKey ? true : undefined);
       else if (active) active.run();
       else showSuggestions = false;
       return;

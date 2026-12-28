@@ -215,7 +215,7 @@ async function prepareFiles(drafts: Drafts, id: string, draft: Draft, onUpload: 
 }
 
 export async function postMessage(drafts: Drafts, id: string, draft: Draft, options: {
-  expectedModel: string; offline?: boolean; workspaceRevision?: number; steerId?: string;
+  expectedModel: string; offline?: boolean; workspaceRevision?: number; steerId?: string; followUp?: true;
   onUpload: OnUpload; onEditedRetry: () => void;
   /** False once the user has cancelled the send or the session has ended. Uploads can finish after that. */
   waiting?: () => boolean;
@@ -230,7 +230,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     if (drafts.get(id) !== draft || !waiting()) return;
     // Keep the original target and timezone for an unconfirmed send, even after a reload.
     let attempt = draft.attempt?.digest === digest ? draft.attempt
-      : { digest, requestId: crypto.randomUUID(), expectedModel, workspaceRevision, timezone: browserTimezone(), steerId };
+      : { digest, requestId: crypto.randomUUID(), expectedModel, workspaceRevision, timezone: browserTimezone(), steerId, followUp: options.followUp };
     if (offline) attempt.offline = true;
     if (attempt.rejected) {
       attempt = { ...attempt, rejected: undefined, timezone: browserTimezone() };
@@ -243,7 +243,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     // Without a known revision, admit a fresh managed send only before the first switch.
     const revision = attempt.workspaceRevision ?? (workspaceRevision === undefined ? undefined : 0);
     const body = { ...message, allowQuestions: true, expectedModel: attempt.expectedModel, offline: attempt.offline, workspaceRevision: revision,
-      requestId: attempt.requestId, timezone: attempt.timezone, steerId: attempt.steerId };
+      requestId: attempt.requestId, timezone: attempt.timezone, steerId: attempt.steerId, followUp: attempt.followUp };
     // Admission can process four PDFs sequentially, up to 20 seconds each.
     const timeout = files?.count ? sendTimeout + files.count * 20_000 : textTimeout;
     const receipt = await sendRequest(timeout, 'Send timed out. Check this chat before retrying.',

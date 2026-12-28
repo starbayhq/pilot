@@ -139,15 +139,14 @@
     await tick();
     if (owner === active && (document.activeElement === document.body || document.activeElement === trigger)) focus();
   }
-  async function send(event?: SubmitEvent) {
-    event?.preventDefault();
+  async function send(followUp?: true) {
     if (loadingFiles || busy) return;
     const action = !attachments.length && actions.find(item => item.command === prompt);
-    if (action) return executeCommand(action);
+    if (action && !followUp) return executeCommand(action);
     if (!canSend) return;
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
-    await restoreFocus(await workspace.send(), trigger);
+    await restoreFocus(await workspace.send(followUp), trigger);
   }
 
   async function runControl(request: () => Promise<unknown>, outstanding: () => boolean) {
@@ -227,9 +226,9 @@
   }
 </script>
 
-{#snippet steer(id: string, text: string, label: 'Queued' | 'Not delivered' | 'Not delivered earlier')}
+{#snippet steer(id: string, text: string, label: 'Queued' | 'After this reply' | 'Not delivered' | 'Not delivered earlier')}
   {const textId = $derived('steer-' + id)}
-  {const queued = $derived(label === 'Queued')}
+  {const queued = $derived(label === 'Queued' || label === 'After this reply')}
   {const removeLabel = $derived(queued ? 'Remove queued message' : 'Remove undelivered message')}
   <div class="connection-status">
     <span id={textId} title={text} dir="auto">{label} · {text}</span>
@@ -302,7 +301,7 @@
   {#if invalidProject}<p role="status" class="error">Choose a valid project name in runtime settings.</p>{/if}
   {#if steering?.queued.length}
     <div class="steering-queue" role="status">
-      {#each steering.queued as { id, text } (id)}{@render steer(id, text, 'Queued')}{/each}
+      {#each steering.queued as { id, text, followUp } (id)}{@render steer(id, text, followUp ? 'After this reply' : 'Queued')}{/each}
     </div>
     <p class="connection-status" id="stop-queue">Stopping discards queued messages.</p>
   {/if}
@@ -327,7 +326,7 @@
       {/key}
     {/if}
     <form class={['message-form', { collapsed: selected && !editing && !chatArchived && !attachments.length && !loadingFiles && !busy }]}
-      onsubmit={send} onpointerdowncapture={startPress} onclickcapture={guardPress}>
+      onsubmit={event => { event.preventDefault(); void send(); }} onpointerdowncapture={startPress} onclickcapture={guardPress}>
       <ComposerInput bind:element={composer} invalid={!!tooLong} draft={pending?.preview ? { text: '', attachments: [] } : draft}
         update={next => {
           // The error may be about the file that this removes.
@@ -359,6 +358,10 @@
           {/if}
           {#key current?.responseId}
             {#if steering}
+              {#if prompt && !attachments.length}
+                <button class="send schedule" type="button" title="Send after this reply (Alt+Enter)" aria-label="Send after this reply"
+                  aria-keyshortcuts="Alt+Enter" disabled={!canSend} onclick={() => send(true)}><Icon name="followUp"/></button>
+              {/if}
               <button class="primary send steer" title="Queue for the next step" disabled={!canSend}>Steer</button>
             {:else}<button class="primary send" aria-label="Send" title="Send" disabled={!canSend}><Icon name="send" /></button>{/if}
           {/key}

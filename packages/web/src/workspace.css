@@ -299,6 +299,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
   /* Reserve room for the model and approval mode before wrapping the actions as a group. */
   .controls:has(.stop,.schedule,.yolo,.offline) .runtime-chip { flex:1 1 8rem; max-width:max-content; }
   .send-controls:has(.stop,.schedule) { max-width:100%; justify-content:end; flex-wrap:wrap; }
+  .send-controls:has(.stop):has(.schedule) .meter .trigger { width:var(--composer-control); justify-content:center; padding:0; }
+  .send-controls:has(.stop):has(.schedule) .context-label { display:none; }
 }
 .extension-actions:empty { display:none; }
 .send-controls { margin-inline-start:auto; flex:none; }

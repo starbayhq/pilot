@@ -549,7 +549,7 @@ export class ChatWorkspace {
 
   // A send survives Back/Forward. Keep its draft locked by id, moving the lock
   // from the new-chat draft to the server id before starting the message POST.
-  async send() {
+  async send(followUp?: true) {
     let owner = this.active;
     let id = owner.id;
     if (this.busy || this.runtime.draftOutdated) return;
@@ -600,7 +600,7 @@ export class ChatWorkspace {
         } else this.remember(created.snapshot);
       }
       receipt ??= await untilAnswered(restart => postMessage(this.drafts, id, latest(), {
-        expectedModel, offline, workspaceRevision, steerId, waiting,
+        expectedModel, offline, workspaceRevision, steerId, followUp, waiting,
         onUpload(progress) {
           // A slow upload can outlast the whole retry window before the first message POST.
           if (!progress) { restart(); pending.retrying = false; }

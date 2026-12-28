@@ -116,6 +116,38 @@ test('keeps steers across reload and removes one without interrupting the respon
   });
 });
 
+test('sends after the reply by button or Alt+Enter and lets another tab remove a waiting message', async ({ page }) => {
+  const release = Promise.withResolvers<void>();
+  await withBrowserHost({ mockResponse: async ({ messages }) => {
+    await release.promise;
+    return fauxAssistantMessage(messages.filter(m => m.role === 'user').length === 1 ? 'First answer.' : 'Second answer.');
+  } }, async host => {
+    const other = await page.context().newPage();
+    try {
+      await openWorkspace(page, host);
+      await send(page, 'Review the report.');
+      const message = page.getByRole('textbox', { name: 'Message', exact: true });
+      const later = page.getByRole('button', { name: 'Send after this reply' });
+      await expect(page.getByRole('button', { name: 'Stop response' })).toBeVisible();
+      await expect(later).toBeHidden();
+      await message.fill('Draft an email.');
+      await expect(later).toBeInViewport({ ratio: 1 });
+      await later.click();
+      await expect(page.getByText('After this reply · Draft an email.')).toBeVisible();
+      await message.fill('Send a copy.');
+      await message.press('Alt+Enter');
+      const extra = 'After this reply · Send a copy.';
+      await expect(page.getByText(extra)).toBeVisible();
+      await other.goto(page.url());
+      await other.getByRole('button', { name: 'Remove queued message', description: extra }).click();
+      await expect(page.getByText(extra)).toHaveCount(0);
+      release.resolve();
+      await expect(page.locator('.markdown')).toHaveText(['First answer.', 'Second answer.']);
+      await expect(page.getByText('Draft an email.', { exact: true })).toBeVisible();
+    } finally { release.resolve(); await other.close(); }
+  });
+});
+
 test('marks an interrupted answer after a follow-up and reload', async ({ page }) => {
   let attempt = 0;
   await withBrowserHost({ mockResponse: () => ++attempt === 1

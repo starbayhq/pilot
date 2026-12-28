@@ -110,7 +110,7 @@ const summaryFields = {
   workspaceRevision: optional(index), workspaceUnavailable: optional(flag), yolo: optional(flag), offline: optional(flag)
 };
 export const validSummary = shape(summaryFields);
-const steers = list(shape({ id: string, text: string }));
+const steers = list(shape({ id: string, text: string, followUp: optional(flag) }));
 const snapshotHeader = shape({
   ...summaryFields, before: optional(index), error: optional(string),
   runId: optional(string), responseId: optional(string), pendingQuestionId: optional(string), pendingQuestion: optional(message), resumableRunId: optional(string), delegations: optional(list(assignment)),

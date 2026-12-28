@@ -454,12 +454,13 @@ it('releases a lost steering request only when the conflict is final', async () 
   request.mockRejectedValueOnce(new Error('Lost reply'))
     .mockResolvedValueOnce(Response.json({}, { status: 409 }))
     .mockResolvedValueOnce(Response.json({ code: 'submission_conflict' }, { status: 409 }));
-  const steer = () => postMessage(drafts, 'chat', drafts.get('chat')!, {
-    expectedModel: 'first/model', steerId: '42', onUpload: vi.fn(), onEditedRetry: vi.fn()
+  const steer = (followUp?: true) => postMessage(drafts, 'chat', drafts.get('chat')!, {
+    expectedModel: 'first/model', steerId: '42', followUp, onUpload: vi.fn(), onEditedRetry: vi.fn()
   });
-  await expect(steer()).rejects.toThrow('Could not reach Pilot.');
+  await expect(steer(true)).rejects.toThrow('Could not reach Pilot.');
   const attempt = drafts.get('chat')!.attempt;
   await expect(steer()).rejects.toMatchObject({ status: 409 });
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({ followUp: true, requestId: attempt?.requestId });
   expect(drafts.get('chat')?.attempt).toBe(attempt);
   await expect(steer()).rejects.toMatchObject({ status: 409 });
   expect(drafts.get('chat')?.attempt).toBeUndefined();
