@@ -181,7 +181,7 @@ function forum() {
   const requests: string[] = [];
   const revoked: Headers[] = [];
   const state = {
-    legacy: false, approved: false, redirect: false, badNonce: false, requests, revoked, lifetime: 600,
+    legacy: false, approved: false, busy: 0, redirect: false, badNonce: false, requests, revoked, lifetime: 600,
     params: {} as Record<string, string>, verification_uri: site + '/user-api-key/activate'
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -195,6 +195,7 @@ function forum() {
     }
     if (url.endsWith('/device/poll.json')) {
       if (JSON.parse(String(init?.body)).device_code !== device) throw new Error();
+      if (state.busy-- > 0) return new Response(null, { status: 429 });
       if (!state.approved) return Response.json({ status: 'authorization_pending' });
       return Response.json({ status: 'authorized', payload: payload(state.badNonce ? { ...state.params, nonce: 'wrong' } : state.params) });
     }
@@ -221,6 +222,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   const server = forum();
   const host = await pilot(dir.path);
   const begin = (write: boolean) => host.post('/mcp/discourse', { site, write }).then(r => r.json());
+  server.busy = 1;
   const start = await begin(false);
   expect(start).toEqual({ name: 'discourse', code: 'ABCD-2345', url: server.verification_uri });
   expect(server.params).toMatchObject({ scopes: 'read', padding: 'oaep' });

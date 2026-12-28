@@ -21,7 +21,9 @@ async function forum(site: string, path: string, init: RequestInit) {
   const response = await signInFetch(signInUrl(site + '/user-api-key/' + path), init).catch(() => {
     throw new RuntimeError(502, 'Pilot could not reach the forum safely. Check its address and try again.');
   });
-  if (!response.ok) throw new RuntimeError(400, `The forum refused the request (HTTP ${response.status}). Check that it allows user API keys.`);
+  const { status } = response;
+  if (status === 429 || status >= 500) throw new RuntimeError(502, `The forum is not available right now (HTTP ${status}). Try again later.`);
+  if (!response.ok) throw new RuntimeError(400, `The forum refused the request (HTTP ${status}). Check that it allows user API keys.`);
   return response;
 }
 
@@ -120,7 +122,11 @@ export function discourseSignIn(data: string, taken: (name: string) => boolean, 
   async function poll(name: string, p: Pending, interval: number) {
     const { signal } = p.stop;
     while (Date.now() < p.expires) {
-      const answer = await post(p.site, 'device/poll.json', { device_code: p.device }, signal);
+      // A forum that is away for a moment or asks for a pause does not end the sign-in.
+      const answer = await post(p.site, 'device/poll.json', { device_code: p.device }, signal).catch(error => {
+        if (!(error instanceof RuntimeError && error.status === 502)) throw error;
+        return { status: 'authorization_pending' };
+      });
       if (answer?.status === 'authorized' && typeof answer.payload === 'string') return finish(name, answer.payload, true);
       if (answer?.status === 'access_denied') throw new RuntimeError(400, 'The forum sign-in was declined.');
       if (answer?.status === 'expired_token') throw expired();
