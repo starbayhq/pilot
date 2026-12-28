@@ -165,6 +165,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('read and change files in "/srv/notes"');
   await paste.fill('{"mcpServers":');
   await expect(settings.getByText('This JSON is not complete.')).toBeVisible();
+  // Playwright dismisses the discard prompt while there is a draft.
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(paste).toHaveValue('{"mcpServers":');
   await paste.fill('https://mcp.example.com/mcp?key=${OPENAI_API_KEY}');
   await expect(settings.getByText('Pilot fills in ${OPENAI_API_KEY} from its own environment.')).toBeVisible();
   await paste.fill('claude mcp add --transport http sentry https://mcp.sentry.dev/mcp --header "Authorization: Bearer <key>"');
@@ -223,6 +226,11 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await notes.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('status')).toHaveText('Removed notes.');
   await expect(notes).toHaveCount(0);
+
+  // The pasted command was saved. Closing Settings should no longer ask to discard it.
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settings).toBeHidden();
+  await open(page);
 
   // The ready entry asks for the forum alone, finds its address in a topic link, and waits while the owner signs in there.
   await settings.getByRole('button', { name: 'Discourse forum' }).click();

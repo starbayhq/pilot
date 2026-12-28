@@ -60,6 +60,7 @@
   });
 
   async function show(next: typeof view, name = '', forum?: McpServerView) {
+    dirty = false;
     view = next;
     opened = { [name]: true };
     retry = forum;
