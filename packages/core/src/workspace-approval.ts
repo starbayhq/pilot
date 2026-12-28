@@ -65,7 +65,8 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
           const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
             : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
             : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
-          if (typeof text === 'string') for (const [, link] of text.matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
+          // Quoted lines come from others: a forwarded message, or a passage of a reply.
+          if (typeof text === 'string') for (const [, link] of text.replace(/^>.*/gm, '').matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
             const address = normalize(link.replace(/[)\]']?[.,!]?$/, ''));
             if (address) seen.written.add(address);
           }

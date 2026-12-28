@@ -98,14 +98,15 @@ it('checks live MCP calls and indexes only owner text across summaries, once per
   const url = 'https://docs.example.org/';
   const user = (id: number, kind: string, content: string, data?: object) => ({ id, kind, model: [{ role: 'user', content: url + content }], data });
   const entries = [user(1, UserEntry.kind, 'before'), user(2, CompactionEntry.kind, 'summary'),
-    user(3, AttachmentMessage.kind, 'file', { text: url + 'caption' }), user(4, RoutineMessage.kind, 'routine')];
+    user(3, AttachmentMessage.kind, 'file', { text: `> ${url}forwarded\n${url}caption` }), user(4, RoutineMessage.kind, 'routine')];
   const scanEntries = vi.fn(({ minEntryId }: { minEntryId: number }) => ({ items: entries.filter(entry => entry.id >= minEntryId) }));
   const tx = { conversation: () => ({}), scanEntries } as unknown as Tx;
   const api = { registry: {}, conversationId: 1, commit: (change: (tx: Tx) => unknown) => change(tx),
     snapshot: () => ({ tools: [{ name: 'mcp__forum__read', taskId: 2, status: 'running' }] }) } as unknown as ToolExecutionApi;
   const review = pageReview('mcp__', address => address);
-  for (const path of ['before', 'caption', 'routine', 'summary', 'file', 'before?q=x']) {
-    expect(await review({ url: url + path }, api, BACKGROUND_CONTEXT)).toBe(['before', 'caption', 'routine'].includes(path) ? undefined : true);
+  const written = ['before', 'caption', 'routine'];
+  for (const path of [...written, 'summary', 'file', 'forwarded', 'before?q=x']) {
+    expect(await review({ url: url + path }, api, BACKGROUND_CONTEXT), path).toBe(written.includes(path) ? undefined : true);
   }
-  expect(scanEntries.mock.calls.map(([args]) => args.minEntryId)).toEqual([1, 5, 5, 5, 5, 5]);
+  expect(scanEntries.mock.calls.map(([args]) => args.minEntryId)).toEqual([1, 5, 5, 5, 5, 5, 5]);
 });
