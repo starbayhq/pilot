@@ -319,10 +319,13 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (!m) throw new RuntimeError(404, 'MCP server not found.');
     return m;
   }
+  function checkEditable() {
+    if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
+  }
   function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: AbortSignal) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
-      if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
+      checkEditable();
       if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');
@@ -372,7 +375,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       install = register;
       return Promise.all([...managed.values()].map(refresh));
     },
-    discourse,
+    discourse: { ...discourse, start(site: string, write: boolean) { checkEditable(); return discourse.start(site, write); } },
     list: () => [...Array.from(managed.values(), m => view(m, programs.unconfined)), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),

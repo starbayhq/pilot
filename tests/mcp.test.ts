@@ -808,6 +808,7 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
   const locked = await loadMcpExtensions(data, [], [], undefined, false);
   expect(locked.extensions()).toEqual([]);
   await expect(locked.change('other', { entry }, true)).rejects.toMatchObject({ status: 409 });
+  expect(() => locked.discourse.start('https://forum.example', false)).toThrow('pilot.mcp is off');
   await locked.close();
   await writeFile(join(data, 'mcp.json'), JSON.stringify({ mcpServers: { docs: { ...entry, env: { KEY: '${PILOT_TEST_MISSING}' } } } }));
   using _warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
