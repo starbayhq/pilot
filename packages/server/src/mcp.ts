@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { runInNewContext } from 'node:vm';
 import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
@@ -347,6 +349,16 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
   await oauth.prune(useSettings);
 
+  // Older releases saved no tools. Give their HTTP servers the same five seconds before replies resume.
+  const initial = new Map<Managed, HostExtension>();
+  if (!saved && servers.length && existsSync(join(data, 'durable.sqlite'))) {
+    const previous = [...managed.values()].filter(m => !m.entry && 'url' in m.server);
+    // A crash during discovery must not leave a partial cache that skips this step on the next start.
+    saving = Promise.race([Promise.all(previous.map(refresh)).then(() => {}), delay(5000, undefined, { ref: false })]);
+    await saving;
+    for (const m of previous) initial.set(m, m.extension);
+  }
+
   // Pilot can stop in the middle of a removal. What no server uses is then revoked and deleted at the next start.
   async function removeUnused() {
     const servers = Array.from(managed.values(), m => m.server);
@@ -423,7 +435,12 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     start(register?: typeof install) {
       install = register;
       if (useSettings) changes = removeUnused();
-      return Promise.all([...managed.values()].map(refresh));
+      return Promise.all([...managed.values()].map(m => {
+        const before = initial.get(m);
+        if (!before) return refresh(m);
+        initial.delete(m);
+        if (before !== m.extension) publish(m.extension); // Discovery finished while the runtime was opening.
+      }));
     },
     discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },
     list: () => [...Array.from(managed.values(), describe), ...discourse.list()],
