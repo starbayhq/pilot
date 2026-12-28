@@ -230,7 +230,9 @@ export function createRoutines(options: {
             const state = await tx.doc(Routines, conv.id);
             if (state.alarm?.id !== task.id) return done;
             const now = runtime.now();
-            const retry = { status: 'sleeping', until: now + retryMs, checkpoint: { phase: 'dispatch' } } as const;
+            // Keep an observed change while waiting for admission or the next start, without advancing its baseline.
+            const checkpoint = { phase: 'dispatch', ...(check && { check }) } as const;
+            const retry = { status: 'sleeping', until: now + retryMs, checkpoint } as const;
             if (!admit) return retry;
             const item = earliest(state);
             const due = item?.nextRunAt;
@@ -256,11 +258,8 @@ export function createRoutines(options: {
                     const submissionId = await admit(tx, { id: item.id, name: item.name, prompt, workspace: item.workspace, timezone: item.schedule.timezone }, scheduledAt);
                     lastRun = { scheduledAt, submissionId };
                   } catch (error) {
-                    // Keep an observed change while waiting for admission, without advancing its baseline.
                     if (error instanceof AdmissionBusy) {
-                      const checkpoint = { phase: 'dispatch', ...(item.condition && check && { check }) } as const;
-                      return error.runTask === undefined ? { ...retry, checkpoint }
-                        : { status: 'waiting', on: [error.runTask], policy: 'any', checkpoint } as const;
+                      return error.runTask === undefined ? retry : { status: 'waiting', on: [error.runTask], policy: 'any', checkpoint } as const;
                     }
                     if (!(error instanceof RuntimeError)) throw error;
                     lastRun = { scheduledAt, error: error.message };

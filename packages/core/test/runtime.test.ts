@@ -3725,7 +3725,7 @@ it('checks a service without a model until its state changes and remembers each 
   await check(7, 'inactive', 2);
 }, 20_000);
 
-it.each(['unchanged', 'renamed', 'diagnostics off', 'different service'])('handles an observed service change waiting for approval across restart: %s', async change => {
+it.each(['unchanged', 'renamed', 'diagnostics off', 'different service', 'chat ends during shutdown'])('handles an observed service change waiting for approval across restart: %s', async change => {
   const start = Date.parse('2027-01-01T00:00:01Z');
   using clock = vi.spyOn(Date, 'now').mockReturnValue(start);
   const probe = Promise.withResolvers<'inactive'>();
@@ -3752,7 +3752,13 @@ it.each(['unchanged', 'renamed', 'diagnostics off', 'different service'])('handl
   } finally { probe.resolve('inactive'); }
   // The original check is saved as a task checkpoint when admission waits on the current run.
   await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'inactive' }, lastRun: null }]));
+  if (change === 'chat ends during shutdown') {
+    await runtime.drain(0);
+    await runtime.stop(id);
+    await runtime.drain(10_000);
+  }
   await runtime.close();
+  clock.mockReturnValue(start + 130_000);
   runtime = await open({ ...options, dataDir, routineServiceCheck: change === 'diagnostics off' ? undefined : routineServiceCheck,
     mockResponse: () => fauxAssistantMessage('Service change reported.') });
   const name = change === 'renamed' ? 'Uptime' : routine.name;
