@@ -198,4 +198,19 @@ When you want a repository, ask Pilot to clone the repository URL into a folder 
 
 To deploy a release, run `git fetch --tags` in the checkout, choose a published `vMAJOR.MINOR.PATCH` tag, and read its release notes with `git show --no-patch <tag>`. Use that tag as the revision in the update procedure below. After restarting, the `ready` event in `journalctl -u pilot` reports the server version. [Versioning](../CONTRIBUTING.md#versioning)
 
-Stop Pilot with `sudo systemctl stop pilot` before backing up the whole `/var/lib/pilot` directory or replacing the running checkout. Before a backup, stop other writers too, including local jobs and any rootless Docker engine that stores files there. Save `/etc/pilot/` separately with the same private access as the store. To update, check out the intended revision in `/opt/pilot`, run `pnpm install --frozen-lockfile` and `pnpm build --base=/ai/`. Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Start the service and repeat the health checks. Use the same data directory across updates and keep a single Pilot process on that store. [Backup and restore](backup.md)
+Stop local jobs, run `sudo systemctl stop pilot` and stop any other writers, including a rootless Docker engine that stores files under `/var/lib/pilot`. Keep Pilot stopped through the backup and build. The service account owns the private store, so use these commands from `/opt/pilot` instead of the local backup example. Keep the backup private and check that every command succeeds before updating. [What else to back up](backup.md)
+
+```sh
+umask 077
+backup_dir=$(mktemp -d "$HOME/pilot-backup.XXXXXX") &&
+git rev-parse HEAD >"$backup_dir/revision" &&
+sudo tar -czf - -C /var/lib/pilot . >"$backup_dir/data.tar.gz" &&
+sudo tar -czf - -C /etc/pilot . >"$backup_dir/config.tar.gz" &&
+umask 022
+```
+
+Check out the intended revision in `/opt/pilot`, run `pnpm install --frozen-lockfile` and `pnpm build --base=/ai/`. If either fails, leave Pilot stopped. A failed web build can leave the new server alongside the old web client. To go back, run `git checkout "$(cat "$backup_dir/revision")"` and repeat both commands.
+
+If the new server has already started, stop it and the other writers before going back. Restore the matching backup too, since opening the store can change its format. Move the current store and configuration aside first. Extract the archives as root into fresh `/var/lib/pilot` and `/etc/pilot` directories to preserve ownership and permissions. The unit hides home directories. Keep the originals until you have checked your chats and [reconnected local projects](backup.md).
+
+Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Restart any required Docker engine, run `sudo systemctl start pilot` and repeat both health checks. Keep a single Pilot process on the store.
