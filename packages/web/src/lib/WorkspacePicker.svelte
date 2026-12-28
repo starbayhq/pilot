@@ -99,7 +99,7 @@
         {/if}
       </label>
       {#if access.canCreateProjects}
-        <p>{invalid ? 'Start with a letter or number. Use letters, numbers, spaces, hyphens or underscores and end without a space.' :
+        <p>{invalid ? 'Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.' :
           'Select an existing project or enter a new name to create one.'}</p>
       {/if}
     {/if}

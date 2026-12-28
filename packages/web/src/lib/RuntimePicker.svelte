@@ -210,7 +210,7 @@
     <datalist id={panelId + '-projects'}>{#each projectNames as name}<option>{name}</option>{/each}</datalist>
     <p class="project-hint" id={panelId + '-project-hint'}>
       {#if project && !developmentProjectName.test(project)}
-        Start with a letter or number. Use letters, numbers, spaces, hyphens or underscores and end with a non-space character.
+        Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.
       {:else}
         Clear the field to see all projects, or type a new name to create one on your first message.
       {/if}

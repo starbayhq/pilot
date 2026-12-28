@@ -711,7 +711,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const project = projects?.find(p => p.id === name);
     if (name !== undefined && (!project || (locations && canOpen && !checked))) {
       if (!backend || !canOpen) throw new RuntimeError(400, 'Select an available development project.');
-      if (!developmentProjectName.test(name)) throw new RuntimeError(400, 'Use a project name of 1 to 64 characters, starting with a letter or number. Spaces, hyphens and underscores are allowed.');
+      if (!developmentProjectName.test(name)) throw new RuntimeError(400, 'Use up to 64 characters for the project name. Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.');
       return { open: name, backend };
     }
     return { project };
