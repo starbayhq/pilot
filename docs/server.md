@@ -263,6 +263,7 @@ Pilot supports tools that can finish without asking the client for workspace fol
 
 - For a stdio server, run a bridge on the Pilot host. For example, with [Supergateway](https://github.com/supercorp-ai/supergateway) and the server installed, run `supergateway --stdio "mcp-server-memory" --outputTransport streamableHttp --stateful --host 127.0.0.1 --port 8931` and use `http://127.0.0.1:8931/mcp` as the URL. Other users on that host can also reach this endpoint.
 - If a service lets you obtain a bearer access token outside Pilot, use the `Authorization` header shown above. Pilot reads the token at startup. Replace it and restart Pilot when it expires. Pilot cannot sign in or refresh it for you.
+- For interactive OAuth, [Supergateway 4.5](https://github.com/supercorp-ai/supergateway#signing-in-to-remote-servers-oauth) can handle sign-in. In its own configuration file, set `host` to `127.0.0.1` and choose a free `port`. Under `mcpServers`, give the remote entry its `url`, `"oauth": {}` and `"outputTransport": "streamableHttp"`. Run `supergateway oauth login docs --config gateway.json` for an entry named `docs`, then `supergateway --config gateway.json` as the same user. Give Pilot the local URL the gateway prints. Anyone who can reach that URL can act as the signed-in account, so restrict access to it.
 
 If a server describes how to use its tools in the MCP `instructions` field, Pilot adds up to 4,000 characters of that text to the model's instructions. Enable only servers whose text you trust in that place.
 
