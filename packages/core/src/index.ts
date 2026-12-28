@@ -401,7 +401,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             // The details name the park, so a decision applies only to the request that the user saw.
             const park = (approved?.parks ?? 0) + 1;
             await api.details({ workspaceScope: gate, arguments: JSON.stringify(args, null, 2), requestedAt: clock.now(), park,
-              ...(approval && { external: true }), ...(routine && { routine }) }, ctx);
+              ...(approval && { external: true }), ...(approval?.serverUrl && { serverUrl: approval.serverUrl }), ...(routine && { routine }) }, ctx);
             return { kind: 'sleep', signals: [WorkspaceDecision.key(approvalKey(gate, park))],
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
@@ -486,6 +486,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const current = external ? request.workspaceScope === externalScopes.get(slot.name)
       : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
     return { taskId: String(slot.taskId), park: request.park, ...visibleArguments(request.arguments),
+      ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
       ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
       ...(external ? { external } : pin.location && { location: pin.location, workspaceName: workspaceName(pin.location, pin.project) }),
       ...(!current && { stale: true }) };

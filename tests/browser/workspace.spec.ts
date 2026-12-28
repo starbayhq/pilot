@@ -329,7 +329,8 @@ test('says on the approval card that service logs can contain secrets', async ({
     const snapshot: ConversationSnapshot = await created.json();
     snapshot.status = 'running';
     snapshot.liveTools = ['service_logs', 'mcp__mail__send'].map((name, index) => (
-      { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true } }));
+      { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true,
+        ...(index && { serverUrl: 'https://mail.example/mcp' }) } }));
     await streamSnapshot(page, snapshot);
     await page.goto(host.url + 'chats/' + snapshot.id);
     const cards = page.getByRole('region', { name: 'Workspace approval' });
@@ -337,6 +338,7 @@ test('says on the approval card that service logs can contain secrets', async ({
     await expect(cards.first()).toContainText('Approve service_logs?');
     await expect(cards.first()).toContainText('This reads logs on the computer that runs Pilot. They can contain secrets, '
       + 'and the model provider receives what it returns. YOLO does not cover it.');
+    await expect(cards.last()).toContainText('https://mail.example/mcp');
     await expect(cards.last()).toContainText('This tool works outside the project and may change data there. YOLO does not cover it.');
   });
 });

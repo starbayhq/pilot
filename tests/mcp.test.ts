@@ -175,7 +175,7 @@ it.each([
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const server = await serveMcp({ annotations });
   try {
-    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp', approval } }));
+    const config = await loadConfig(await writeMcpConfig(root.path, { docs: { url: server.url + '/mcp?key=fixture-key', approval } }));
     const runtime = await createRuntime({ ...config, extensions: await discover(config.mcpServers),
       mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Finished.')
         : fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'guide\u200b' }), { stopReason: 'toolUse' }) });
@@ -190,7 +190,7 @@ it.each([
       await runtime.submit(id, 'Look up the guide.', 'first');
       const asked = (await next()).liveTools[0]?.approval;
       if (expected === 'asks') {
-        expect(asked).toEqual({ taskId: expect.any(String), park: 1, external: true,
+        expect(asked).toEqual({ taskId: expect.any(String), park: 1, external: true, serverUrl: server.url + '/mcp?•••',
           arguments: '{\n  "topic": "guide\\u200b"\n}', hiddenCharacters: true });
         expect(server.calls).toEqual([]);
         await runtime.approveWorkspace(id, asked!.taskId, false, asked!.park);

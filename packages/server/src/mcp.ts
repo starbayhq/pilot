@@ -111,6 +111,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
+  const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
   let tools = offered(catalog).map((tool, index): GuardedTool => {
     const { name: remoteName, description, inputSchema, annotations } = tool;
     const resource = index === catalog.tools.length;
@@ -131,7 +132,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
-      approval: { scope: resource ? scope + ':resources' : scope, onlyOnChange: readOnly || server.approval === 'never' },
+      approval: { scope: resource ? scope + ':resources' : scope, serverUrl, onlyOnChange: readOnly || server.approval === 'never' },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {

@@ -17,6 +17,8 @@ export type GuardedTool = ToolRegistration & {
   approval?: {
     /** What a decision covers, such as one MCP server. A request made under another scope asks again. */
     scope: string;
+    /** Already masked for display. */
+    serverUrl?: string;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
     /** What to show with the request, or undefined for a call that needs no approval. Omit to ask for every call. */
@@ -48,7 +50,7 @@ function validPark(value: unknown): value is number {
 /** What a parked workspace call keeps in its tool details until the user decides. */
 type ApprovalDetails = {
   workspaceScope: string; arguments: string; requestedAt?: number; park: number;
-  external?: true; routine?: RoutineReview;
+  external?: true; serverUrl?: string; routine?: RoutineReview;
 };
 
 export function approvalDetails(details: unknown): ApprovalDetails | undefined {
@@ -59,6 +61,7 @@ export function approvalDetails(details: unknown): ApprovalDetails | undefined {
     workspaceScope: details.workspaceScope, arguments: details.arguments, park: details.park,
     ...(requestedAt !== undefined && { requestedAt }),
     ...('external' in details && details.external === true && { external: true as const }),
+    ...('serverUrl' in details && typeof details.serverUrl === 'string' && { serverUrl: details.serverUrl }),
     ...('routine' in details && { routine: details.routine as RoutineReview })
   };
 }

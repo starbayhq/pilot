@@ -288,6 +288,8 @@ export interface WorkspaceApprovalRequest {
   workspaceName?: string;
   /** The action works outside the project, such as an MCP tool, a routine or a read of service logs. YOLO never approves it. */
   external?: true;
+  /** The web address of the MCP server when the call asked, masked as in Settings. */
+  serverUrl?: string;
   /** The routine that this action would save, with invisible characters shown as in `arguments`. */
   routine?: RoutineReview;
   taskId: string;
