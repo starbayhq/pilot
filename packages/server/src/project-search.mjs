@@ -224,6 +224,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
   const inline = pattern.startsWith('(?i)');
   const flags = (ignoreCase || inline ? 'i' : '') + (/\\p\{/i.test(pattern) ? 'u' : '');
   const source = inline ? pattern.slice(4) : pattern;
+  if (source.startsWith('*')) throw new Error('Use a JavaScript regular expression for grep pattern. Put file patterns such as *.ts in glob.');
   const regex = new RegExp(source, flags);
   // Most searches look for plain words. Rule out files by their bytes before decoding them.
   const literal = !flags && !/[\\^$.*+?()[\]{}|]/.test(source) ? Buffer.from(source) : undefined;

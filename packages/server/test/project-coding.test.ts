@@ -283,6 +283,7 @@ it('counts overlapping exact occurrences and distinguishes typography when check
   const edit = (oldText: string) => call('edit', { path, edits: [{ oldText, newText: 'done' }] });
   await expect(edit('ana')).rejects.toThrow(/unique.*matches on line 1/);
   await expect(edit('Q1')).rejects.toThrow(/unique.*lines 2 and 3/);
+  await expect(call('grep', { pattern: '*.txt' })).rejects.toThrow(/glob/);
   await edit('Q1-2025');
   expect(await readFile(join(root, path), 'utf8')).toBe('banana\nQ1–2025\ndone\n');
 });
