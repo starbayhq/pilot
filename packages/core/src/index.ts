@@ -524,7 +524,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (event.type === 'error') {
             // Pi can mistake a gateway's "Provider returned error" or a token count of 500 for a transient failure.
             const { reason } = modelFailure(event.error.errorMessage);
-            if (reason === 'authentication' || reason === 'quota' || reason === 'request_rejected') return true;
+            if (reason === 'authentication' || reason === 'quota' || reason === 'tool_rejected' || reason === 'request_rejected') return true;
           }
           // Pi may already have revised the shared partial by the time we read a queued delta.
           if (event.type === 'text_delta' && event.delta.length > 0) return true;

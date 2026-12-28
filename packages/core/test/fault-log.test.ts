@@ -33,6 +33,8 @@ it.each([
   ['OAuth refresh failed for openai: OpenAI OAuth token request failed (503): retry later', 'unavailable', 503],
   ['OAuth refresh failed for openai: unknown provider failure', 'chatgpt_refresh', undefined],
   ['OpenAI API error (400): {"code":"invalid_encrypted_content","message":"private"}', 'conversation_state', 400],
+  ["Invalid schema for function 'mcp__docs__find': schema must have type 'object' and not have 'oneOf' at the top level.", 'tool_rejected', undefined],
+  ['400 {"error":{"type":"invalid_request_error","message":"tools.4.custom.input_schema: JSON schema is invalid."}}', 'tool_rejected', 400],
   ['OpenAI API error (400): {"message":"private"}', 'request_rejected', 400],
   ['400: max_tokens exceeds the limit of 4096', 'request_rejected', 400],
   ["400: This endpoint's maximum context length is 128000 tokens. However, you requested about 131072 tokens.", 'context_limit', 400],

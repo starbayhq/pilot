@@ -73,6 +73,7 @@ it.each([
   [go, 429, { type: 'GoUsageLimitError', message: 'Go usage limit reached.' }, 'quota', 1],
   [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] }, 'authentication', 1],
   [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'API key expired. Please renew the API key.', details: [{ reason: 'API_KEY_EXPIRED' }] }, 'authentication', 1],
+  [gemini, 400, { code: 400, status: 'INVALID_ARGUMENT', message: 'GenerateContentRequest.tools[0].function_declarations[3].parameters.properties[a]: missing field.' }, 'tool_rejected', 1],
   [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, check your billing details.' }, 'quota', 1],
   [gemini, 429, { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Resource has been exhausted.' }, 'rate_limit', 8],
   [claude, 400, { type: 'invalid_request_error', message: 'Set max_tokens above 500.' }, 'request_rejected', 1],

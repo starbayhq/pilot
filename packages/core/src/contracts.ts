@@ -355,6 +355,7 @@ export const modelFailureReasons = {
   chatgpt_reconnect: 'Reconnect ChatGPT in Settings to restore access.',
   chatgpt_refresh: 'The ChatGPT connection could not be refreshed. Try again, or reconnect ChatGPT in Settings.',
   conversation_state: 'The provider rejected saved reasoning data in this chat.',
+  tool_rejected: 'The provider rejected the description of a tool.',
   request_rejected: 'The provider rejected this request.',
   unavailable: 'The provider is unavailable.',
   context_limit: 'The conversation is too long for this model.',
