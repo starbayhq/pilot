@@ -6,5 +6,8 @@ export function openCodemode(limitMs = 120_000) {
   const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
   const start = sandbox.start.bind(sandbox);
   sandbox.start = (code, options) => start(code, { ...options, timeoutMs: Math.min(options.timeoutMs ?? limitMs, limitMs) });
-  return { extension: createCodemodeExtension({ sandbox, models: false }), close: () => sandbox.close() };
+  const extension = createCodemodeExtension({ sandbox, models: false });
+  // Without this, a script can report something as done although Pi cancelled the call at its end.
+  extension.tools![0].description += ` Await every call: calls still pending when the script ends are cancelled. A script gets at most ${limitMs / 1000} seconds.`;
+  return { extension, close: () => sandbox.close() };
 }
