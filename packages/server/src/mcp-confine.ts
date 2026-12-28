@@ -73,7 +73,10 @@ function locate(command: string, path = '', cwd = '/') {
 export function mcpPrograms(data: string, own: readonly string[] = []) {
   const homes = join(process.env.CACHE_DIRECTORY || data, 'mcp-home');
   const compiled = getCompileCacheDir();
-  const closed = [data, process.env.CACHE_DIRECTORY, compiled && dirname(compiled), resolve(import.meta.dirname, '../../..'), ...own]
+  const user = real(homedir());
+  const closed = [data, process.env.CACHE_DIRECTORY, compiled && dirname(compiled), resolve(import.meta.dirname, '../../..'),
+    // A configuration right in the home folder closes only its files, not every folder there.
+    ...own.filter(path => !within(user, real(path)))]
     .flatMap(path => path ? real(path) : []).filter(path => !system.some(dir => within(dir, path)));
   let lock: Promise<((rules: Rule[]) => [string, ...string[]]) | undefined> | undefined;
   let unconfined = false;
@@ -141,7 +144,6 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
       }, error => { lock = undefined; throw error; }));
       if (!wrap) return { command: server.command, args, cwd, env };
       const file = locate(server.command, env.PATH, cwd);
-      const user = real(homedir());
       const [command, ...options] = wrap([
         [dir, ''],
         ...profile ? [[profile, 'read-file'] as Rule] : [],

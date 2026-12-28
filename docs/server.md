@@ -238,7 +238,7 @@ A program runs as Pilot’s own system user. On Linux 6.2 or newer with `setpriv
 
 - **Read:** system folders such as `/usr`, `/etc` and `/opt`, except Pilot’s own, and the folder of its command.
 - **Read and change:** a home of its own, which Pilot deletes with the server.
-- **Your folders:** to let a program read and change a folder, such as for a Filesystem or Git server, set it as `cwd` or give its full path as an argument. Don’t name your home folder, because a program that can edit your shell’s startup files can get out. Pilot’s own folders stay closed even if you name them, including its projects, where the agent has its own tools.
+- **Your folders:** to let a program read and change a folder, such as for a Filesystem or Git server, set it as `cwd` or give its full path as an argument. Don’t name your home folder, because a program that can edit your shell’s startup files can get out. Pilot’s own folders stay closed even if you name them. These are its data, cache and program folders, the folder of `config.toml`, and its projects, where the agent has its own tools.
 
 It can still reach the network, including services on this machine that don’t ask for a password. It can see the names and arguments of running processes, and it can stop Pilot or change the permissions of its files.
 
