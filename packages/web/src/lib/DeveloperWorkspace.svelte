@@ -74,6 +74,7 @@
 <svelte:window onstorage={event => {
   if (event.key === workspaceSettingsKey && !dirty) void sync();
 }} />
+<svelte:document onvisibilitychange={() => { if (!document.hidden && !dirty) void sync(); }} />
 <section aria-labelledby="developer-workspace-title" aria-busy={busy}>
   <h3 id="developer-workspace-title" tabindex="-1" bind:this={heading}>Project workspace</h3>
   {#if saved}

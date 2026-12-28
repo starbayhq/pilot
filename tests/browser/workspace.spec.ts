@@ -1153,6 +1153,8 @@ test('a competing settings save restores the winning selection and lets the owne
     await expect(await page.request.put(host.url + 'api/v1/settings/workspace', {
       headers: { Origin: new URL(host.url).origin }, data: { revision: 0, enabled: ['ssh'], defaultLocation: 'ssh' }
     })).toBeOK();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(local).toBeChecked();
     await save.click();
     await expect(panel.getByRole('alert')).toContainText('Another session');
     await expect(local).not.toBeChecked();
@@ -1162,6 +1164,11 @@ test('a competing settings save restores the winning selection and lets the owne
     await save.click();
     await expect(panel.getByRole('status')).toHaveText('Workspace settings saved.');
     await expect(panel.getByRole('alert')).toHaveCount(0);
+    await expect(await page.request.put(host.url + 'api/v1/settings/workspace', {
+      headers: { Origin: new URL(host.url).origin }, data: { revision: 2, enabled: ['local'], defaultLocation: 'local' }
+    })).toBeOK();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(ssh).not.toBeChecked();
   });
 });
 
