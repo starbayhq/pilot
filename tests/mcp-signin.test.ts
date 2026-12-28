@@ -51,16 +51,18 @@ function issuer(register = true, revocation_endpoint?: string) {
   const revocations: { headers: Headers; body: URLSearchParams }[] = [];
   const requests: string[] = [];
   const server = { metadata, grants, requests, revocations, valid: '', refused: false, down: false, tokenType: 'Bearer', challenge: remote + '/resource', echoed: '',
-    refreshToken: '', onRevoke: undefined as (() => Promise<Response>) | undefined };
+    refreshToken: '', blocked: undefined as RegExp | undefined, onRevoke: undefined as (() => Promise<Response>) | undefined };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     requests.push(url);
     const headers = new Headers(init?.headers);
+    if (server.blocked?.test(url)) return new Response('<title>Forbidden</title>', { status: 403, headers: { 'Content-Type': 'text/html' } });
     if (url === remote + '/resource' || url.startsWith(remote + '/.well-known/oauth-protected-resource')) return server.challenge
       ? Response.json({ resource: remote + '/mcp', authorization_servers: [metadata.issuer], scopes_supported: ['read', 'write'] })
       : new Response(null, { status: 404 });
     const issuer = new URL(metadata.issuer);
-    if (url === issuer.origin + '/.well-known/oauth-authorization-server' + issuer.pathname.replace(/\/$/, '')) return Response.json(metadata);
+    if (['oauth-authorization-server', 'openid-configuration'].some(name =>
+      url === issuer.origin + '/.well-known/' + name + issuer.pathname.replace(/\/$/, ''))) return Response.json(metadata);
     if (url === remote + '/register') return Response.json({ ...JSON.parse(String(init?.body)), client_id: 'registered', client_secret: 'private-client' });
     if (url === remote + '/revoke') {
       revocations.push({ headers, body: new URLSearchParams(String(init?.body)) });
@@ -257,6 +259,12 @@ it('supports pre-registered clients on localhost and never follows a challenge t
   server.challenge = '';
   await add(host);
   expect((await start(client)).status).toBe(200);
+  // A firewall can answer an address it does not know with a page. The next address may still have the details.
+  server.blocked = /oauth-authorization-server/;
+  expect((await start(client)).status).toBe(200);
+  server.blocked = /well-known/;
+  expect((await (await start(client)).json()).error).toMatch(/browser check/);
+  server.blocked = undefined;
   await host.mcp.change('docs');
   server.challenge = 'http://127.0.0.1:4444/metadata';
   await add(host);

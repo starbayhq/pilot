@@ -77,14 +77,20 @@ async function revokeAccount({ active, provider }: Account, keep?: Grant) {
 function requests(serverUrl: string, settings: Settings) {
   const resource = signInUrl(serverUrl);
   const issuer = settings.authorizationServer == null ? resource.origin : signInUrl(settings.authorizationServer).origin;
+  let blocked: RuntimeError | undefined;
   const fetch: McpFetch = async (input, init) => {
     const url = signInUrl(input);
     if (url.origin !== issuer && (init?.method === 'POST' || url.origin !== resource.origin)) {
       throw new TypeError('Unexpected authorization server.');
     }
-    return signInFetch(url, init);
+    return signInFetch(url, init).catch(error => {
+      // Discovery asks several addresses in turn. A refusal at one matters only if none has the details.
+      if (init?.method || !(error instanceof RuntimeError)) throw error;
+      blocked = error;
+      return new Response(null, { status: 403 });
+    });
   };
-  return { resource, issuer, fetch };
+  return { resource, issuer, fetch, blocked: () => blocked };
 }
 
 // Pilot holds the data directory lock. All chats share Pi's one refresh per server.
@@ -222,7 +228,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const challenge = knownForum ? undefined : account.challenge;
     const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
     const serverUrl = server.url;
-    const { resource, issuer, fetch } = requests(serverUrl, settings);
+    const { resource, issuer, fetch, blocked } = requests(serverUrl, settings);
     const resourceMetadataUrl = challenge?.resourceMetadataUrl;
     if (resourceMetadataUrl) signInUrl(resourceMetadataUrl, resource.origin);
     // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
@@ -254,7 +260,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       return { authorizationServerUrl, resourceMetadata, authorizationServerMetadata: metadata };
     }).catch(error => {
       if (error instanceof RuntimeError) throw error;
-      throw new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
+      throw blocked() ?? new RuntimeError(400, 'The server did not provide valid sign-in details. Check the server address.');
     });
     if (!discovery) throw new RuntimeError(400, 'This forum’s MCP server is off. Connect the forum again to use the program.');
     if (discovery.authorizationServerUrl === undefined) return discovery;
