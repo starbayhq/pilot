@@ -167,12 +167,22 @@ test('lays out drafts, sent messages and replies by the direction of their own t
   await openSnapshot(page, harness, { messages: [
     { id: '1.0', role: 'user', text: 'שלום world!' },
     { id: '2.0', role: 'assistant', text: ['English first.', 'שלום לכולם.', '- פריט\n- עוד `npm test`', '> ציטוט',
-      '| עמודה | עוד |\n| --- | --- |\n| א | ב |', '```js\n// שלום\n```'].join('\n\n') }
+      '| עמודה | עוד |\n| --- | --- |\n| Hello! | ב |', '```js\n// שלום\n```'].join('\n\n') }
   ] });
   await expect(page.locator('article.user .plain')).toHaveCSS('direction', 'rtl');
   const blocks = page.locator('.markdown').locator('> :not(.code-bar), li > code');
   await expect.poll(() => blocks.evaluateAll(elements => elements.map(element => element.tagName + ' ' + getComputedStyle(element).direction)))
     .toEqual(['P ltr', 'P rtl', 'UL rtl', 'CODE ltr', 'BLOCKQUOTE rtl', 'DIV rtl', 'PRE ltr']);
+  // The English cell's punctuation belongs on the right, even in a Hebrew table.
+  expect(await page.locator('.markdown td').first().evaluate(cell => {
+    const range = document.createRange();
+    const left = (at: number) => {
+      range.setStart(cell.firstChild!, at);
+      range.setEnd(cell.firstChild!, at + 1);
+      return range.getBoundingClientRect().left;
+    };
+    return left(5) > left(0);
+  })).toBe(true);
   await message.fill('שלום world!');
   await expect(message).toHaveCSS('direction', 'rtl');
   await message.fill('Hello');
