@@ -171,6 +171,14 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
           body: 'Pilot saves a device ID, numbered connections and at most one active credential with its model list. API keys come from the host environment.' },
         { name: 'telegram.json', layer: 'store', note: 'Bot and account connected in Settings',
           body: 'The bot’s token, its name and the ID and name of your Telegram account. **Disconnect** deletes the file.' },
+        { name: 'mcp.json', layer: 'store', note: 'Servers added in Settings',
+          body: 'May contain keys in headers or environment variables. The owner’s separate file belongs outside this directory.' },
+        { name: 'mcp-oauth.json', layer: 'store', note: 'OAuth clients, tokens and pending sign-ins' },
+        { name: 'mcp-tools.json', layer: 'store', note: 'Last tool lists for matching connections' },
+        { name: 'mcp-discourse*.json', layer: 'store', note: 'One profile per forum using the program',
+          body: 'Each profile includes the forum address, client ID and user API key. A forum with its own MCP server uses OAuth instead.' },
+        { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes unless a cache directory is set',
+          body: 'Each program gets a home for its files and downloads. With CACHE_DIRECTORY set, look under that directory instead.' },
         { name: 'workspace-settings.json', layer: 'store', note: 'Enabled locations and new-chat defaults',
           body: 'It also lists the workspaces whose new chats start without web access. The server saves the settings by renaming a temporary file created with mode `0600`.' },
         { name: 'workspace-jobs/', kind: 'dir', layer: 'store', note: 'Local background jobs by project',
@@ -211,6 +219,8 @@ SQLite keeps a database in files on disk. In Pilot, `durable.sqlite` holds the c
 Send a message and Pi Durable writes it to `durable.sqlite` along with the work needed to answer it. That’s where Pilot can pick things up after a restart. The neighboring `owner.sqlite` lets one Pilot process use the directory at a time. When that process exits, its lock goes away and the file stays. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/store-lock.ts" />
 
 Attach a PDF and you’ll find a second kind of file in `data/`. Pilot saves the original bytes in `uploads/<uuid>/original`. Its name, type, size, and ID are in `metadata.json`. Pi Durable saves the prepared parts with your message so it can include them on later calls. [Files in, artifacts out](/handbook/files-and-artifacts/) shows how Pilot prepares those parts. <Source file="packages/server/src/uploads.ts" /> <Source file="packages/core/src/index.ts" />
+
+[MCP servers](/handbook/mcp-tools/) can leave keys and sign-ins here. Pilot writes the JSON files with mode `0600`. Protect them along with the chats. The program homes in `mcp-home/` live under the service’s cache directory when `CACHE_DIRECTORY` is set, as in Pilot’s systemd unit. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/private-file.ts" /> <Source file="packages/server/src/mcp-confine.ts" />
 
 <Callout type="try" title="Find the server and its files">
 

@@ -24,13 +24,14 @@ export const zones = {
         { id: 'modules', label: 'Host modules', kind: 'service', layer: 'server', body: '**Checks.** The host imports enabled modules and checks their exports. Model calls need a host grant. **Exposure.** Module JavaScript runs with the process’s privileges at import time and during calls.' },
         { id: 'readers', label: 'Read roots', kind: 'folder', layer: 'store', body: '**Checks.** Project and workspace readers limit the paths they can resolve. **Exposure.** Keep credentials outside shared roots and control who can change their contents.' },
         { id: 'local', label: 'This machine', kind: 'process', layer: 'server', body: '**Checks.** The owner enables the location and Pilot checks the project binding and approval. **Exposure.** Bash runs as the Pilot service user, with access to that user’s files and network.' },
-        { id: 'data', label: 'Private state', kind: 'folder', layer: 'store', body: '**Checks.** Private file modes and a store lock. **Exposure.** The service account and the commands it runs can read the plaintext store.',
+        { id: 'program', label: 'MCP program', kind: 'process', layer: 'server', body: '**Checks.** On supported Linux systems, Landlock and a system call filter limit the program and its children. They can read system directories and write in their own home and folders you grant. The Discourse program’s write key carries all your account’s permissions. **Exposure.** Even with the lock, a program can use the network, see process names and arguments, stop Pilot or change file permissions. Without it, a program can read everything Pilot can.' },
+        { id: 'data', label: 'Private state', kind: 'folder', layer: 'store', body: '**Checks.** Private file modes and a store lock. **Exposure.** The service account and local workspace commands can read the plaintext store.',
           children: [{ id: 'uploads', label: 'Uploads', kind: 'folder', layer: 'store', body: '**Checks.** The host checks filename, size, type, and image dimensions before saving. **Exposure.** An upload ID is shared across signed-in sessions.' }]
         }
       ] },
     { id: 'provider', label: 'Model provider', kind: 'service', layer: 'outside', body: '**Checks.** The host uses a configured key or a saved OpenAI sign-in. **Exposure.** The provider sees the context of the call, including tool output in scope.' },
     { id: 'telegram', label: 'Telegram', kind: 'service', layer: 'outside', body: '**Checks.** The host accepts private messages only from the connected account in its own chat with the bot. You choose the account with a one-time link in Settings or `dm_user_id` on the host. **Exposure.** Telegram carries your questions and the answers. An alert names the chat. For an approval it also names the tool and, when applicable, the workspace. A separately configured channel receives outcomes from routines across the host.' },
-    { id: 'mcp', label: 'MCP server', kind: 'service', layer: 'outside', body: '**Checks.** The operator selects the endpoint and the host grants its discovered tools. A tool that the server does not declare read-only waits for approval, unless the operator turned that off. **Exposure.** The service receives configured headers and tool arguments, and a false claim of read-only avoids the approval. Its results can enter model context.' },
+    { id: 'mcp', label: 'MCP web server', kind: 'service', layer: 'outside', body: '**Checks.** You select a service and grant it access. Pilot asks before changes by default. **Exposure.** The service gets tool arguments and configured headers. It decides which tools count as read-only. Its instructions and results go to the model.' },
     { id: 'exa', label: 'Exa', kind: 'service', layer: 'outside', body: '**Checks.** The host sends a bounded query to a fixed search endpoint and filters the result URLs. **Exposure.** Exa receives the search terms without an approval. The returned excerpts are untrusted.' },
     { id: 'jina', label: 'Jina Reader', kind: 'service', layer: 'outside', body: '**Checks.** The host validates the HTTPS URL before passing it to the reader. **Exposure.** Jina Reader receives the URL, including its query string, without an approval. The returned page text is untrusted.' },
     { id: 'docker', label: 'Docker', kind: 'service', layer: 'sandbox', body: '**Checks.** A fresh offline container handles ordinary Bash and file calls. The volume is its writable project storage. **Exposure.** The service account can control the engine. On a rootful engine that access is root-equivalent on the engine’s host.' },
@@ -77,6 +78,7 @@ You open a Pilot chat, attach a log, and ask the agent to fix what failed. The b
     { from: 'browser', to: 'artifact', label: 'Creates a frame when opened' },
     { from: 'host', to: 'provider', label: 'Sends model context' },
     { from: 'host', to: 'telegram', label: 'Polls for private messages or posts routine outcomes when configured' },
+    { from: 'host', to: 'program', label: 'Runs a program as Pilot’s system user' },
     { from: 'host', to: 'mcp', label: 'Discovers tools and sends granted calls' },
     { from: 'host', to: 'exa', label: 'Sends public search terms' },
     { from: 'host', to: 'jina', label: 'Sends a public page URL' },
@@ -126,7 +128,7 @@ In a saved chat, **Runtime** asks before you switch to another remote provider, 
 
 A file, service log, fetched page, or tool result can include instructions aimed at the agent. That is <Term id="prompt-injection">prompt injection</Term>. A model may act on those words even if you only asked it to read them. Pilot’s instructions tell it to treat such material as untrusted data, but don’t rely on that. The approvals apply when a tool runs, whatever led to the call. <Source file="agents/chat.md" /> <Source file="packages/core/src/index.ts" />
 
-Project edits, commands and reads of hidden files wait for you unless the chat has a YOLO grant. MCP tools that aren’t declared read-only, routine changes, service logs and searches of your other chats wait even with one. [Approvals and YOLO](/handbook/approvals-and-yolo/) shows each card. Other calls run at once, such as reads of visible files, web lookups and tools of your own modules. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workspace-approval.ts" />
+Project edits, commands and hidden files need approval unless the chat has a YOLO grant. YOLO leaves [other approvals](/handbook/approvals-and-yolo/) alone, including those for connected tools, routine changes, service logs and searches of other chats. <Source file="packages/core/src/index.ts" />
 
 <Callout type="try" title="Read the arguments before approving">
 
@@ -152,13 +154,13 @@ A YOLO grant skips per-call review within its scope, and never for tools that ac
 
 Both web extensions are enabled by default. A strict `extensions.enabled` list replaces those defaults. Hosted search runs at the model provider. Pilot leaves Exa search out of requests with hosted search. Otherwise `pilot.public-web` can send the query to Exa. A link in a message alone does not trigger a request to Jina Reader. The model can call `read_url` as a last resort. `read_url` checks the URL’s form, drops the fragment and keeps the query string. A private value in that query string would still reach the reader. With web access on, keeping private material out of tool arguments depends on Pilot following its instructions. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-For a configured <Term id="mcp">MCP</Term> server, the host grant covers the whole discovered catalog, including tools loaded later by `tool_search`. The host sends arguments and configured headers to that endpoint. A call waits for approval unless the server marks the tool with `readOnlyHint: true` or its entry sets `"approval": "never"`. The annotation is the server’s own claim, and Pilot can’t check it. An approved call has all the access its credentials allow. The server’s `instructions` join the model’s instructions, and the returned content can reach the model. [Connecting tools with MCP](/handbook/mcp-tools/) traces that boundary. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/index.ts" />
+In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does letting it skip approvals or work in chats without web access. For OAuth, check any separate sign-in address before confirming it. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 </DeepDive>
 
 ## Some data can leave without a card
 
-The model writes each search query, web address and tool argument. Text in a page or a file can talk it into putting something from the chat there, and no card asks you first. <Source file="docs/server.md" />
+A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets the search terms the model writes. Your model provider gets what Pilot reads, including private messages even with read-only access. The <Term id="mcp">MCP</Term> server decides which tools count as read-only. Its instructions can influence the model. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
@@ -170,7 +172,9 @@ The model writes each search query, web address and tool argument. Text in a pag
 
 [Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) closes the three middle rows for a chat, except for an MCP server you keep. <Source file="packages/core/src/index.ts" />
 
-The approvals for hidden files and service logs let you keep the secrets in them out of the chat. YOLO gives up the one for hidden files. Visible files have no such check, even if Git ignores them. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" /> <Source file="packages/server/src/mcp.ts" />
+Pilot normally asks before reading hidden files and service logs. A visible project file can reach the model without approval, even if Git ignores it. <Source file="packages/core/src/index.ts" />
+
+An [MCP program](/handbook/mcp-tools/#what-a-program-can-reach) runs as Pilot’s user. Pilot can limit its file access on Linux 6.2 or newer with util-linux 2.41 or newer. The lock blocks Unix sockets, so `docker run` won’t work. It leaves the network open. Without the lock, programs can read Pilot’s chats and keys. <Source file="packages/server/src/mcp-confine.ts" /> <Source file="docs/server.md" />
 
 ## The location decides where a command can act
 
@@ -250,7 +254,7 @@ The <Term id="data-directory">data directory</Term> holds conversations, uploads
 
 <Aside>
 
-`chatgpt-auth.json` must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets as the live store. Its confidentiality depends on who can read the copy. `telegram.json` holds a bot token. <Source file="packages/core/src/credentials.ts" />
+`chatgpt-auth.json` must be a private, single-link regular file of at most 1 MiB. A backup carries the same secrets as the live store. Its confidentiality depends on who can read the copy. `telegram.json` holds a bot token. The [MCP files](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory) can hold forum keys and OAuth tokens. <Source file="packages/server/src/mcp-oauth.ts" /> <Source file="packages/core/src/credentials.ts" />
 
 </Aside>
 
@@ -259,7 +263,7 @@ When that disk fails or the host stops mid-run, what do you need to recover the 
 <Recap>
 
 - A browser session opens the full workspace and can change execution settings. Every app on the same hostname can use or receive its cookie, whatever the port.
-- The provider sees the context it receives. Host capabilities, scoped approvals, and the environment where a tool runs limit what a model request can cause. Web lookups and read-only MCP tools can carry data out without a card.
+- Web lookups and tools marked read-only can send chat text to another service without asking.
 - Host and UI extensions run with application privileges. Commands on This machine share the service user’s access to the data directory.
 
 </Recap>

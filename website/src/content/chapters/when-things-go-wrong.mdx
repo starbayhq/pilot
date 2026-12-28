@@ -40,6 +40,11 @@ export const backupTree = [{
     { name: 'passkeys/', kind: 'dir', layer: 'store', note: 'Workspace credentials in passkey mode' },
     { name: 'chatgpt-auth.json', layer: 'store', note: 'Saved ChatGPT connections and any active credential' },
     { name: 'telegram.json', layer: 'store', note: 'Bot token and account connected in Settings' },
+    { name: 'mcp.json', layer: 'store', note: 'Settings entries, which may contain keys' },
+    { name: 'mcp-oauth.json', layer: 'store', note: 'Sign-ins and tokens' },
+    { name: 'mcp-tools.json', layer: 'store', note: 'Saved tool lists' },
+    { name: 'mcp-discourse*.json', layer: 'store', note: 'Forum profiles and keys for the Discourse program' },
+    { name: 'mcp-home/', kind: 'dir', layer: 'store', note: 'Program homes when stored here' },
     { name: 'workspace-settings.json', layer: 'store', note: 'Locations, chat defaults and the assistant’s name' },
     { name: 'skills/', kind: 'dir', layer: 'store', note: 'Your skills and their supporting files' },
     { name: 'projects/', kind: 'dir', layer: 'store', note: 'Project files on This machine, when used' },
@@ -88,7 +93,9 @@ Once the host accepts your input, the outcome comes through the conversation sna
 
 </Aside>
 
-A failed tool result belongs to the transcript. Open the activity row and read the output. For example, a denied workspace action gives the model a failure it can respond to. The failed row can stay visible even after the agent writes an answer. <Source repo="pi" file="packages/durable/README.md" /> <Source file="packages/web/src/lib/ChatEntry.svelte" />
+A failed call stays in the transcript. Open its activity row for the error. The model can still answer after a failure. <Source file="packages/web/src/lib/ChatEntry.svelte" />
+
+For a [connected server](/handbook/mcp-tools/#when-the-service-is-unavailable), choose **Open MCP servers**. Pilot retries unreachable servers. Check refused keys, then choose **Read again**. Verify any interrupted change before retrying. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-connections.ts" />
 
 “The tool did not stop in time.” means a tool was still busy 10 seconds after Stop or the time limit. The reply ended without it, but its work may go on, so check the result yourself. <Source file="packages/core/src/index.ts" />
 
@@ -286,7 +293,7 @@ restore_dir=$(mktemp -d "$HOME/pilot-restore.XXXXXX") &&
 
 After successful extraction, set `storage.data_dir` in a copy of your config to the absolute path in `restore_dir`. Keep the instruction and extension paths valid. Relative paths are resolved from the config file’s directory. <Source file="docs/backup.md" /> <Source file="packages/server/src/config.ts" />
 
-Keep the original host stopped. Check which extensions could act before you sign in. Overdue routines can start at once. Expired runs get no finishing window. To continue an interrupted OpenCode Go request, choose **Resume response** or **Try again**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
+Keep the original host stopped. Check which extensions and MCP programs could run before sign-in. Overdue routines can start at once. Expired runs get no finishing window. To continue an interrupted OpenCode Go request, choose **Resume response** or **Try again**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
 
 From the matching Pilot checkout with both builds in place, run `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` with your config path. If Pilot can’t open `durable.sqlite` or read `workspace-settings.json`, check permissions and the backup. Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments before discarding the original directory. If Pilot reports a missing or incomplete attachment, restore it from a backup or attach it again. <Source file="packages/server/src/uploads.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
