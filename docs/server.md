@@ -230,7 +230,19 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. Pilot starts a program as its own system user. The program and every package it installs can read your chats, sign-ins and the keys in Pilot’s configuration, and send them anywhere, without asking. Add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
+In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers` JSON. On Linux, Pilot [keeps a program away from its own files](#what-a-program-can-reach). It still passes on whatever the model sends it, so add only packages whose publisher you trust, with an exact version. In passkey mode, confirm with your passkey what gives a server more access: adding or editing it, letting it act without asking, or keeping it in chats without web access. Changes take effect without a restart. To turn this page’s servers off, put `"pilot.mcp"` in `extensions.disabled`.
+
+### What a program can reach
+
+A program runs as Pilot’s own system user. On Linux 6.2 or newer with `setpriv` from util-linux 2.41 or newer, such as Debian 13 or Ubuntu 26.04, Pilot locks it and everything it starts away with Landlock and a filter for system calls. It can’t read or change your chats, sign-ins and configuration, the files and keys of other servers, home folders or the memory of other processes. It can’t use Unix sockets either, so a server that starts with `docker run` doesn’t work.
+
+- **Read:** system folders such as `/usr`, `/etc` and `/opt`, except Pilot’s own, and the folder of its command.
+- **Read and change:** a home of its own, which Pilot deletes with the server.
+- **Your folders:** to let a program read and change a folder, such as for a Filesystem or Git server, set it as `cwd` or give its full path as an argument. Don’t name your home folder, because a program that can edit your shell’s startup files can get out. Pilot’s own folders stay closed even if you name them, including its projects, where the agent has its own tools.
+
+It can still reach the network, including services on this machine that don’t ask for a password. It can see the names and arguments of running processes, and it can stop Pilot or change the permissions of its files.
+
+On macOS and older Linux systems, a program can read everything that Pilot can, and Settings says so beside the server.
 
 ### Connect a Discourse forum
 
@@ -240,7 +252,7 @@ In **Settings → MCP servers**, paste a server’s URL, command or `mcpServers`
 4. Return to Pilot. On older forums, paste the encrypted answer the forum shows you. In passkey mode, confirm each step that asks for your passkey.
 5. Wait for `discourse` to say **Ready**. The first install can take a minute. Add another forum the same way and it gets its own name, such as `discourse-2`.
 
-Pilot runs `npx -y @discourse/mcp@0.4.1` with the forum address and a private profile. To change the version, stop Pilot, change `@0.4.1` in that entry’s `args` in the data directory’s `mcp.json` and restart. Keep keys out of command arguments, which other users on the host can see. **Remove** deletes the profile and asks the forum to revoke the key. If the forum doesn’t confirm, revoke it in your forum preferences.
+Pilot runs `npx -y @discourse/mcp@0.4.1` with the forum address and a private profile. To update it, or if npm no longer has this version, stop Pilot, change `0.4.1` in that entry’s `args` in the data directory’s `mcp.json` to another version from [its npm page](https://www.npmjs.com/package/@discourse/mcp?activeTab=versions) and start Pilot. The sign-in stays. Leave the other arguments in their order. Keep keys out of command arguments, which other users on the host can see. **Remove** deletes the profile and asks the forum to revoke the key. If the forum doesn’t confirm, revoke it in your forum preferences.
 
 ### Sign in to a web server
 
@@ -267,7 +279,7 @@ Settings saves entries in `mcp.json` in the private data directory. To manage se
 }
 ```
 
-Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. Programs inherit only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. Under systemd, their `HOME` is `mcp-home` in the unit’s cache directory. Set `cwd` for a working directory. Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
+Set `DOCS_TOKEN` in Pilot’s environment. `${NAME}` works in `url`, `headers`, `args` and `env`. If a variable is missing, a server from Settings fails with its name, while one from your file keeps Pilot from starting. Programs inherit only `PATH`, `USER`, `LANG`, `LC_*`, `TZ`, `SHELL` and their own `env`. Pilot adds the folder of its own Node to `PATH`, so that `npx` works. `HOME`, `TMPDIR` and the working directory are in the program’s own folder under `mcp-home`, in the unit’s cache directory under systemd and otherwise in the data directory. Set `cwd` for [another folder](#what-a-program-can-reach). Web servers use Streamable HTTP with OAuth or static headers. Pilot manages protocol headers and does not run header commands. Omit `protocol` for automatic negotiation or set it to `"2026-07-28"` for stateless MCP only.
 
 Pilot asks before each tool call unless the server declares `readOnlyHint: true` or you set `"approval": "never"`. This also applies to delegated tasks, routines and chats in YOLO mode. With `"never"`, any text that reaches the model, such as a web page, can lead to a change in that service. Annotations, descriptions and instructions are the server’s own claims. They can lead the model to send it parts of a chat without asking, so add only servers you trust. With [web access off](using-pilot.md#keep-a-chat-off-the-web), a chat keeps only servers marked `"offline": true`. They still receive the model’s arguments. Set `"enabled": false` to turn a server off.
 
@@ -499,7 +511,7 @@ Text limits on these routes count UTF-16 code units, like JavaScript’s `string
 | DELETE | `/providers/openai/login/:id` | Cancel the current session’s pending sign-in |
 | DELETE | `/providers/openai/profiles/:id` | Forget a saved registration while disconnected |
 | DELETE | `/providers/openai/connection` | Remove saved tokens and request sign-out at OpenAI. A response with `revoked: false` means OpenAI didn’t confirm sign-out. |
-| GET | `/mcp/servers` | List server targets, status and tools without credentials. |
+| GET | `/mcp/servers` | List server targets, status and tools without credentials. `unconfined: true` marks a program that can read everything Pilot can. |
 | POST | `/mcp/servers` | Add `{name,entry}` and return the server view with 201. Adding and patching each require a fresh MCP confirmation in passkey mode. |
 | PATCH | `/mcp/servers/:name` | Set `enabled`, `offline`, `approval` (`"never"` or `null`) or replace `entry`. |
 | POST | `/mcp/servers/:name/refresh` | Refresh the tool list in the background. |
