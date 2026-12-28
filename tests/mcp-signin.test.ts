@@ -408,7 +408,7 @@ function nativeForum() {
   const metadata = site + '/.well-known/oauth-protected-resource/mcp';
   const scopes = [...reads, ...writes, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
   const server = {
-    scopes, resource, issuer: site, register: true, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
+    scopes, resource, issuer: site, register: true, busy: false, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
     tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false, denied: false
   };
@@ -429,6 +429,7 @@ function nativeForum() {
     const bad = (error: string) => Response.json({ error }, { status: 400 });
     if (url === oauth + 'register') {
       if (!server.register || init?.method !== 'POST' || headers.get('content-type') !== 'application/json') return bad('invalid_client_metadata');
+      if (server.busy) return new Response(null, { status: 429 });
       const body = JSON.parse(String(init.body));
       server.registrations.push(body);
       if (body.client_secret || body.token_endpoint_auth_method !== 'none' || !body.grant_types.includes('authorization_code')) return bad('invalid_client_metadata');
@@ -581,9 +582,11 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   server.issuer = site;
   server.scopes = ['mcp:content:read'];
   expect((await begin()).status).toBe(400);
+  server.scopes = ['mcp:profile:read'];
+  server.busy = true;
+  expect((await begin()).status).toBe(429);
   expect(host.mcp.list()).toEqual([]);
   server.register = false;
-  server.scopes = ['mcp:profile:read'];
   const result = await (await begin()).json();
   expect(result).toMatchObject({ name: 'discourse', clientRequired: true, redirectUrl: host.root + '/mcp/callback',
     hint: expect.stringContaining(site + '/admin/config/mcp/clients/new') });

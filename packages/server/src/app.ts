@@ -196,7 +196,11 @@ export function createApp(options: {
       confirm?.(c, 'mcp');
       const result = await mcp.discourse.start(site, write, admin);
       if (!result.discovery) return c.json(result);
-      return signIn(c, await mcp.signIn(result.name, callbackUrl, {}, result.discovery), result.name);
+      const started = await mcp.signIn(result.name, callbackUrl, {}, result.discovery).catch(async error => {
+        await mcp.change(result.name); // The owner starts over, so nothing may stay behind with the rights of this attempt.
+        throw error;
+      });
+      return signIn(c, started, result.name);
     });
     api.post('/mcp/discourse/:name', async c => {
       const { payload } = await body(c, answer);

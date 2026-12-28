@@ -245,7 +245,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const authorization = await startMcpSignIn({
       serverUrl, clientName, redirectUrl, store, settings: { ...settings, scope }, challenge: level ? undefined : challenge, fetch
     }).catch(error => {
-      if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait and choose Sign in again.');
+      if (error instanceof OAuthRegistrationError && error.status === 429) throw new RuntimeError(429, 'Too many registrations. Wait a while and try again.');
       if (!settings.clientId && error instanceof OAuthRegistrationError && error.status < 500) return;
       throw new RuntimeError(400, 'Could not register Pilot for sign-in. Check the server’s client and PKCE requirements.');
     });
