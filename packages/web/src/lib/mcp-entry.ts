@@ -1,3 +1,5 @@
+import { visibleArguments } from '@starbayhq/pilot-core/contracts';
+
 /** One entry of the usual `mcpServers` form. */
 export type McpEntry = { command: string; args: string[]; env?: Record<string, string> } | { url: string; headers?: Record<string, string> };
 /** A value that the owner fills in or checks: every header and env value, and an argument that holds a placeholder. */
@@ -57,10 +59,16 @@ function program(parts: string[], env?: Record<string, string>): McpEntry | unde
   return command ? { command, args, ...(env && { env }) } : undefined;
 }
 
+/** A web address with its host as the browser opens it, so that no look-alike letter passes for another site. */
+function address(text: unknown) {
+  if (typeof text !== 'string' || !/^https?:\/\/\S+$/i.test(text) || !URL.canParse(text)) return;
+  return text.replace(/^(https?:\/\/(?:[^/?#\\]*@)?)[^/?#\\$]+(?=[/?#\\]|$)/i, (_, start) => start + new URL(text).host);
+}
+
 function entryOf(value: unknown): McpEntry | undefined {
   if (!record(value)) return;
-  const url = value.url ?? value.serverUrl ?? value.httpUrl;
-  if (typeof url === 'string' && URL.canParse(url)) {
+  const url = address(value.url ?? value.serverUrl ?? value.httpUrl);
+  if (url) {
     const headers = strings(value.headers);
     return { url, ...(headers && { headers }) };
   }
@@ -110,7 +118,10 @@ function draft(entry: McpEntry, name = ''): McpDraft {
  */
 export function readMcpInput(input: string): McpDraft[] | string {
   const text = input.trim().replace(/^\$\s+/, '');
-  if (/^https?:\/\/\S*$/i.test(text)) return URL.canParse(text) ? [draft({ url: text })] : 'This web address is not complete.';
+  if (/^https?:\/\/\S*$/i.test(text)) {
+    const url = address(text);
+    return url ? [draft({ url })] : 'This web address is not complete.';
+  }
   if (!/^[{"]/.test(text)) {
     const parts = words(text);
     const entry = parts && program(parts);
@@ -138,6 +149,19 @@ export function forumAddress(input: string) {
   const { origin, hostname, pathname } = new URL(address);
   if (!hostname.includes('.') && hostname !== 'localhost') return;
   return origin + pathname.replace(/\/(?:(?:t|c|u|g|tag|tags|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)?$/, '');
+}
+
+/**
+ * What Pilot will start or connect to, with its settings. A part with spaces, quotes or hidden characters is written out
+ * in quotes, so that none passes for another. A secret that the owner fills in keeps its placeholder.
+ */
+export function commandLine({ entry, fields }: McpDraft) {
+  const word = (text: string) => /^[^\s"'\\]+$/.test(text) ? text : JSON.stringify(text);
+  const parts = 'url' in entry ? [entry.url] : [
+    ...Object.entries(entry.env ?? {}).map(([key, text]) => word(key) + '=' + word(fields.find(field => field.key === key && !field.hint)?.value ?? text)),
+    ...[entry.command, ...entry.args].map(word)
+  ];
+  return visibleArguments(parts.join(' ')).arguments;
 }
 
 /** The entry to send, with the fields filled in. */

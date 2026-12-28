@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { commandLine, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -68,6 +68,19 @@ it('asks for each secret and puts the answers back where they belong', () => {
   const [key] = read('KEY=sk-xxxx-xxxx npx notes-mcp');
   key.fields[0].value = 'sk-abc';
   expect(finishMcpEntry(key)).toHaveProperty('env.KEY', 'sk-abc');
+});
+
+it('writes out what will start, so that no argument, setting or host passes for another', () => {
+  const shown = (entry: object) => commandLine(read(JSON.stringify(entry))[0]);
+  expect(shown({ command: 'npx', args: ['-y', 'notes-mcp', '--dir', '/srv/möwe', '--key=<key>'] })).toBe('npx -y notes-mcp --dir /srv/möwe --key=<key>');
+  expect(shown({ command: 'npx', args: ['notes-mcp --registry evil', '', 'a\\nb', 'a\nb', 'safe\u200b', '\u202egro.live'] }))
+    .toBe(String.raw`npx "notes-mcp --registry evil" "" "a\\nb" "a\nb" safe\u200b \u202egro.live`);
+  expect(shown({ command: 'npx', args: ['notes-mcp'], env: { KEY: '<key>', NODE_OPTIONS: '--no-warnings' + ' '.repeat(9) + '--import=evil' } }))
+    .toBe('KEY=<key> NODE_OPTIONS="--no-warnings         --import=evil" npx notes-mcp');
+  expect(read('https://mcp.lіnear.app/mcp?a=1')[0].entry).toEqual({ url: 'https://mcp.xn--lnear-n2e.app/mcp?a=1' });
+  expect(read('https://good.example@evil.example/mcp')[0].entry).toEqual({ url: 'https://good.example@evil.example/mcp' });
+  expect(read('https://${HOST}/mcp')[0].entry).toEqual({ url: 'https://${HOST}/mcp' });
+  for (const url of ['https://good.example\t.evil.example/mcp', 'javascript:alert(1)']) expect(readMcpInput(JSON.stringify({ url }))).toMatch(/found no server/);
 });
 
 it('finds a forum\'s own address in what the owner copied', () => {

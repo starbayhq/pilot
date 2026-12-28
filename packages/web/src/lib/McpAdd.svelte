@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
-  import { finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
+  import { commandLine, finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
 
   let { servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
@@ -66,7 +66,7 @@
         <fieldset class="understood">
           <legend>{program ? 'Program' : 'Web server'}</legend>
           {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
-          <code>{'command' in draft.entry ? [draft.entry.command, ...draft.entry.args].join(' ') : draft.entry.url}</code>
+          <code class="exact">{commandLine(draft)}</code>
           {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined} On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
           <label>Name
             <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
@@ -93,6 +93,7 @@
   #mcp-understood { display:grid; gap:.7rem; }
   #mcp-understood:empty { display:none; }
   .understood { margin:0; padding:.2rem .85rem .85rem; border:1px solid var(--control-border); background:var(--surface); }
+  .understood code { white-space:pre-wrap; }
   .understood:has(input[type=checkbox]:not(:checked)) > :not(.option,legend) { opacity:.55; }
   legend { padding:0 .35rem; margin-inline-start:-.35rem; font-size:.74rem; font-weight:650; }
 </style>
