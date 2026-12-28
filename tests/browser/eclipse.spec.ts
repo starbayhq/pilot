@@ -232,11 +232,19 @@ test('changes the assistant’s name and both fonts, while code stays in JetBrai
   await expect(reply.locator('code')).toHaveCSS('font-family', /JetBrains Mono/);
 });
 
-test('Eclipse restores the saved fonts and text size', async ({ page, harness, message, isMobile }) => {
-  await page.goto(harness.url);
-  await page.evaluate(() => localStorage.setItem('pilot.eclipse.appearance', JSON.stringify({ uiFont: 'fira', chatFont: 'fira', size: 'compact' })));
+test('unavailable palette selections fall back per scheme without resetting preferences', async ({ page, harness, message, isMobile }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('pilot.eclipse.appearance', JSON.stringify({ uiFont: 'fira', chatFont: 'fira', size: 'compact' }));
+    localStorage.setItem('pilot.appearance', JSON.stringify({
+      darkTheme: 'unavailable', lightTheme: 'eclipse-flexoki-light', mode: 'dark', corners: 'rounded'
+    }));
+  });
   await openWorkspace(page, harness);
   const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-dawn');
+  await expect(root).toHaveAttribute('data-light-theme', 'eclipse-flexoki-light');
+  await expect(root).toHaveAttribute('data-mode', 'dark');
+  await expect(root).toHaveAttribute('data-corners', 'rounded');
   await expect(root).toHaveCSS('font-family', /Fira Code/);
   await expect(message).toHaveCSS('font-family', /Fira Code/);
   await expect(root).toHaveAttribute('data-eclipse-size', 'compact');
@@ -245,19 +253,6 @@ test('Eclipse restores the saved fonts and text size', async ({ page, harness, m
     await expect(message).toHaveCSS('font-size', '16px');
     await expect(page.getByRole('searchbox', { name: 'Search chats' })).toHaveCSS('font-size', '16px');
   }
-});
-
-test('unavailable palette selections fall back per scheme without resetting preferences', async ({ page, harness }) => {
-  await page.goto(harness.url);
-  await page.evaluate(() => localStorage.setItem('pilot.appearance', JSON.stringify({
-    darkTheme: 'unavailable', lightTheme: 'eclipse-flexoki-light', mode: 'dark', corners: 'rounded'
-  })));
-  await page.reload();
-  const root = page.locator('html');
-  await expect(root).toHaveAttribute('data-palette', 'eclipse-starship-dawn');
-  await expect(root).toHaveAttribute('data-light-theme', 'eclipse-flexoki-light');
-  await expect(root).toHaveAttribute('data-mode', 'dark');
-  await expect(root).toHaveAttribute('data-corners', 'rounded');
 });
 
 test('Eclipse saves, searches and inserts notes, including interactive Markdown tasks', async ({ page, harness, message, isMobile }) => {
