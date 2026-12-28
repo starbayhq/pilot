@@ -179,4 +179,5 @@
   .error { margin:0; }
   p { overflow-wrap:anywhere; }
   .decisions { display:flex; flex-wrap:wrap; gap:.5rem; }
+  .decisions button { min-height:var(--activity-height,auto); }
 </style>
