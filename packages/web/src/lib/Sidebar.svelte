@@ -296,7 +296,7 @@
 
 <style>
   .sidebar-new small { margin-inline-start:auto; color:var(--muted); }
-  .attention-heading { display:flex; align-items:baseline; justify-content:space-between; }
+  .attention-heading { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; }
   .attention-heading button { padding:.2rem .5rem; border:0; background:none; color:var(--sidebar-accent); font-size:.72rem; }
   @media (pointer:coarse), (max-width:760px) { .attention-heading button { min-height:44px; } }
   .nav-heading { display:flex; align-items:baseline; gap:.5rem; }

@@ -57,7 +57,7 @@ h1,h2,p { margin:0; }
 .sidebar-routines { color:var(--muted); }
 .sidebar-routines:hover:not(:disabled) { background:var(--sidebar-fill); color:var(--pilot-foreground); }
 .chat-search {
-  display:flex; align-items:stretch; margin-block:6px 12px;
+  display:flex; align-items:stretch; margin-block:6px 12px; container-type:inline-size;
   border-radius:var(--radius); background:var(--sidebar-fill); color:var(--muted);
 }
 .chat-search label { display:flex; align-items:center; padding-inline:.5rem; cursor:text; }
@@ -70,9 +70,16 @@ h1,h2,p { margin:0; }
 .sidebar-switcher { flex:none; padding-inline:.6rem; font-size:.7rem; white-space:nowrap; }
 .sidebar-switcher kbd { display:none; font:inherit; }
 .sidebar-switcher svg { display:block; margin:auto; }
-@media (pointer:fine) {
-  .sidebar-switcher kbd { display:inline; }
-  .sidebar-switcher svg { display:none; }
+@container (min-width:12rem) {
+  @media (pointer:fine) {
+    .sidebar-switcher kbd { display:inline; }
+    .sidebar-switcher svg { display:none; }
+  }
+}
+@container (width < 12rem) {
+  .chat-search label { display:none; }
+  .chat-search input { padding-inline-start:8px; }
+  .sidebar-switcher { padding-inline:8px; }
 }
 .list-heading {
   padding:.3rem .5rem .45rem;
