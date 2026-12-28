@@ -234,6 +234,8 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     if (offline) attempt.offline = true;
     if (attempt.rejected) {
       attempt = { ...attempt, rejected: undefined, timezone: browserTimezone() };
+      // A definitive rejection lets the owner choose Steer instead, even on a host without follow-ups.
+      if (attempt.steerId) attempt.followUp = options.followUp;
       // Only a model confirmed for this draft can replace the rejected one. Keep the workspace and steer pinned.
       if (draft.settings?.model === expectedModel) attempt.expectedModel = expectedModel;
     }

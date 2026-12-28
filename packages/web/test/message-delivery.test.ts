@@ -464,6 +464,12 @@ it('releases a lost steering request only when the conflict is final', async () 
   expect(drafts.get('chat')?.attempt).toBe(attempt);
   await expect(steer()).rejects.toMatchObject({ status: 409 });
   expect(drafts.get('chat')?.attempt).toBeUndefined();
+
+  // An older host rejects followUp. The owner can still choose Steer with the same text.
+  request.mockResolvedValueOnce(Response.json({}, { status: 400 })).mockImplementationOnce(accepted());
+  await expect(steer(true)).rejects.toMatchObject({ status: 400 });
+  await steer();
+  expect(JSON.parse(String(request.mock.lastCall![1]?.body))).not.toHaveProperty('followUp');
 });
 
 it.each([401, 409])('preserves HTTP %i when the error body stalls', async status => {
