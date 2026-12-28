@@ -1,4 +1,4 @@
-import { messageLimit } from '@starbayhq/pilot-core/contracts';
+import { graphemeSlice, messageLimit } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Draft, DraftAttachment } from './attachments';
 
@@ -13,7 +13,7 @@ export function lengthWarning(length: number) {
 }
 
 export function draftTitle(text: string) {
-  return text.trim().slice(0, 72).split(/\r?\n/, 1)[0].replace(/[\uD800-\uDBFF]$/, '');
+  return graphemeSlice(text.trim(), 0, 72).split(/\r?\n/, 1)[0];
 }
 
 // Keep file contents out of tab storage. An acknowledged upload already has an immutable server reference.

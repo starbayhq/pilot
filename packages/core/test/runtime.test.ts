@@ -2851,7 +2851,7 @@ it('indexes visible text files and caps excerpts, keeping model-only attachment 
 it('keeps long search previews readable at emoji boundaries and dense repeated hits', async () => {
   const runtime = await open({ mockResponse: () => fauxAssistantMessage('Saved.') });
   const { id } = await runtime.create();
-  const text = 'x'.repeat(1500) + '🌘' + 'x'.repeat(22) + ' beacon ' + 'x'.repeat(206) + '🌒 ' + 'signal '.repeat(400);
+  const text = 'x'.repeat(1500) + 'e\u0301' + 'x'.repeat(22) + ' beacon ' + 'x'.repeat(205) + '👩🏽‍💻 ' + 'signal '.repeat(400);
   const { messageId } = await runtime.submit(id, text, 'dense');
   await settled(runtime, id);
   const [result] = await runtime.search('beacon');

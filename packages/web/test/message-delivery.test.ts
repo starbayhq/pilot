@@ -2,13 +2,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { uploadLimit } from '@starbayhq/pilot-core/contracts';
 import { ApiError } from '../src/lib/api';
 import { readAttachment } from '../src/lib/attachments';
-import { Drafts } from '../src/lib/drafts';
+import { Drafts, draftTitle } from '../src/lib/drafts';
 import { createConversation, postMessage, type UploadProgress } from '../src/lib/message-delivery';
 
 const drafts = new Drafts();
 const settings = { model: 'test/first', thinkingLevel: null, yolo: false };
 const creation = { ...settings, requestId: 'lost', title: 'Original' };
 const draft = { text: 'Edited', attachments: [], creation };
+
+it('keeps whole characters in the initial chat title', () => {
+  const prefix = 'x'.repeat(70);
+  expect(draftTitle(prefix + '👩🏽‍💻')).toBe(prefix);
+  expect(draftTitle(prefix + 'xe\u0301')).toBe(prefix + 'x');
+});
 
 afterEach(() => {
   drafts.clear();

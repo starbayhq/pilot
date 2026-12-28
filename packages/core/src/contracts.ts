@@ -8,6 +8,17 @@ export const conversationHeartbeatMs = 8_000;
 export const searchQueryLimit = 256;
 export const searchResultLimit = 50;
 
+let graphemes: Intl.Segmenter | undefined;
+/** Keep only whole graphemes inside a range of UTF-16 code units, or whole code points where Intl.Segmenter is missing. */
+export function graphemeSlice(text: string, start: number, end = text.length) {
+  if (!start && end >= text.length) return text;
+  if (!/[^\x00-\x7f]|\r/.test(text)) return text.slice(start, end);
+  if (!Intl.Segmenter) return text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+  const parts = (graphemes ??= new Intl.Segmenter()).segment(text);
+  const before = parts.containing(start - 1);
+  return text.slice(before ? before.index + before.segment.length : start, parts.containing(end)?.index ?? end);
+}
+
 export function searchPhrase(query: string) {
   if (/^(?:".+"|“.+”)$/s.test(query)) return query.slice(1, -1).trim() || undefined;
 }

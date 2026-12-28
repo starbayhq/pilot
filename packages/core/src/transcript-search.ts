@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { CompactionEntry, ResetEntry, type Conversation, type ConversationId, type EntryId, type EntryRecord, type Harness } from '@earendil-works/pi-durable';
-import { formatMessageText, searchPhrase, searchResultLimit } from './contracts.ts';
+import { formatMessageText, graphemeSlice, searchPhrase, searchResultLimit } from './contracts.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { Chat } from './chat.ts';
 import { AttachmentMessage, ResumeMessage, messageId, noticeText, resumeText, chatPageSize, readPages, topLevelPages } from './view.ts';
@@ -18,7 +18,7 @@ function excerpt(fragment: string) {
   if (text.length <= 240) return text;
   // When clipping, keep the hit near the start of the sidebar preview, even after a long token.
   const start = Math.max(0, fragment.indexOf(hitMarker) - 24);
-  const clip = text.slice(start, start + 238).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+  const clip = graphemeSlice(text, start, start + 238);
   // Copy the short preview so a slice cannot keep the full FTS result alive.
   return [start > 0 ? '…' : '', clip, start + 238 < text.length ? '…' : ''].join('');
 }

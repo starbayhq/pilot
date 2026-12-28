@@ -1,4 +1,4 @@
-import { isCitationUrl, publicWebSearchTool, visibleArguments } from '@starbayhq/pilot-core/contracts';
+import { graphemeSlice, isCitationUrl, publicWebSearchTool, visibleArguments } from '@starbayhq/pilot-core/contracts';
 
 function singleLine(value: string) {
   return visibleArguments(value).arguments.replace(/\s+/gu, ' ').trim();
@@ -9,7 +9,7 @@ function excerpt(value: string) {
   // A single line can span the whole result. Read on only if the folded prefix fits.
   let line = singleLine(plain.slice(0, 256));
   if (line.length <= 140 && plain.length > 256) line = singleLine(plain);
-  return line.length > 140 ? line.slice(0, 139) + '…' : line;
+  return line.length > 140 ? graphemeSlice(line, 0, 139) + '…' : line;
 }
 
 export function toolPurpose(name: string, args?: string) {

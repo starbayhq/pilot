@@ -72,7 +72,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
   workspaceRevision?: number) {
   if (drafts.get('') !== draft) return;
   const text = draft.text.trim();
-  const title = draftTitle(text || draft.attachments[0].name);
+  const title = draftTitle(text || draft.attachments[0].name) || 'New conversation';
   const attempt = draft.creation;
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
   const creation = sameBinding ? attempt : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };

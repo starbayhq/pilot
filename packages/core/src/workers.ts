@@ -10,7 +10,7 @@ import { readAssistant } from './message-delivery.ts';
 import { RuntimeError } from './errors.ts';
 import { excerpt } from './history-excerpt.ts';
 import { citationNote } from './search-metadata.ts';
-import { messageLimit, modelFailureReasons, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
+import { graphemeSlice, messageLimit, modelFailureReasons, timeLimitError, type Delegation, type WebArtifactRef } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { addResult, closeResult } from './unread.ts';
 import { awaitingApproval } from './workspace-approval.ts';
@@ -167,7 +167,7 @@ export function createWorkers(options: {
       }
       if (slots.owners.length >= options.maxWorkers) throw new Error('All delegated task slots are busy. Wait for a task to finish.');
       let w: Worker;
-      const title = prompt.trim().slice(0, 160);
+      const title = graphemeSlice(prompt.trim(), 0, 160);
       const askedBy = (await tx.doc(LiveDoc, api.conversationId)).run?.inputs[0];
       if (existing) {
         const child = await tx.doc(Chat, existing.child);

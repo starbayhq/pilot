@@ -44,6 +44,7 @@ it('summarizes fallback web calls by query or page and retains failures', () => 
 });
 
 it('truncates after folding whitespace and escaping hidden characters on long lines', () => {
+  expect(toolOutcome('read', 'x'.repeat(138) + '🚀 end', false)).toBe('x'.repeat(138) + '…');
   expect(toolOutcome('read', 'start' + ' '.repeat(500) + 'end', false)).toBe('start end');
   const text = '\u001b[32m' + 'x'.repeat(132) + '\u200b' + 'y'.repeat(500);
   expect(toolOutcome('bash', text, false)).toBe('x'.repeat(132) + '\\u200by…');
