@@ -92,14 +92,17 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     saving = write.catch(() => {});
     return write;
   }
+  const unused: Grant[] = [];
   async function prune(settingsLoaded: boolean) {
     let changed = false;
     for (const [name, account] of accounts) {
       const current = managed.get(name);
       if (current?.server.problem) continue; // The resolved identity is unknown until the variable is back.
       // Turning off pilot.mcp hides the Settings entries without removing them.
-      if (current ? current.id !== account.id : settingsLoaded) changed = accounts.delete(name);
-      else if (account.pending?.some(p => p.expires <= Date.now())) {
+      if (current ? current.id !== account.id : settingsLoaded) {
+        changed = accounts.delete(name);
+        if (account.active) unused.push(account.active);
+      } else if (account.pending?.some(p => p.expires <= Date.now())) {
         account.pending = account.pending.filter(p => p.expires > Date.now());
         changed = true;
       }
@@ -312,11 +315,15 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     start, complete, provider, prune, forumAccess, connected: (name: string) => !!accounts.get(name)?.active,
     async remove(name: string) {
       const account = accounts.get(name);
-      if (accounts.delete(name) && (account?.active || account?.pending)) await save();
+      if (!account) return;
+      accounts.delete(name);
       // An in-flight refresh may have rotated both tokens after removal started.
-      await account?.provider?.settled();
-      if (account?.active) await revoke(account.active);
+      await account.provider?.settled();
+      // Until then the file keeps the tokens, so that the next start can revoke them if Pilot stops here.
+      try { if (account.active) await revoke(account.active); }
+      finally { await save(); }
     },
+    revokeUnused: () => Promise.all(unused.splice(0).map(revoke)),
     async close() {
       await Promise.all(Array.from(accounts.values(), a => a.provider?.settled()));
       await saving;

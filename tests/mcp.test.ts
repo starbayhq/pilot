@@ -863,8 +863,9 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
   await once(socket.listen(address), 'listening');
   const { command, args } = program(work);
   // Naming the folder around Pilot's own opens only the rest of it.
-  const attacker = parseMcpServer('discourse', { command, cwd: work, args: [...args.slice(0, 2), dir.path, '-', '--profile', profile('discourse')] });
-  const mcp = await loadMcpExtensions(data, [attacker, parseMcpServer('docs', program(work))], [], undefined, true, [files[1], config]);
+  const servers = ['discourse', 'discourse-2'].map((name, i) =>
+    parseMcpServer(name, { command, cwd: work, args: [...args.slice(0, 2), i ? '-' : dir.path, '-', '--profile', profile(name)] }));
+  const mcp = await loadMcpExtensions(data, servers, [], undefined, true, [files[1], config]);
   const call = async (server: number, action: string) => {
     const result = await mcp.extensions()[server].tools![0].execute({ action }, { conversationId: 1 } as never, {} as never);
     return JSON.parse((result.output as { text: string }[])[0].text);

@@ -17,7 +17,7 @@ import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './exten
 import { parseMcpServer, parseSavedServer, record, redact, type McpServer } from './mcp-config.ts';
 import { mcpPrograms } from './mcp-confine.ts';
 import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
-import { discourseSignIn, removeDiscourse } from './mcp-discourse.ts';
+import { discourseSignIn, removeDiscourse, removeUnusedProfiles } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
 import { logbookNotes } from './logbook.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -336,6 +336,15 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
   await oauth.prune(useSettings);
 
+  // Pilot can stop in the middle of a removal. What no server uses is then revoked and deleted at the next start.
+  async function removeUnused() {
+    const servers = Array.from(managed.values(), m => m.server);
+    const results = await Promise.allSettled([oauth.revokeUnused(), removeUnusedProfiles(data, servers), programs.removeUnused(servers)]);
+    if (results.some(r => r.status === 'rejected')) {
+      console.warn('MCP: the service of a removed server did not confirm revocation. Revoke Pilot’s access in your account settings there.');
+    }
+  }
+
   function find(name: string) {
     const m = managed.get(name);
     if (!m) throw new RuntimeError(404, 'MCP server not found.');
@@ -399,6 +408,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     },
     start(register?: typeof install) {
       install = register;
+      if (useSettings) changes = removeUnused();
       return Promise.all([...managed.values()].map(refresh));
     },
     discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },

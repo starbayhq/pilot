@@ -1,5 +1,5 @@
 import { constants, hash, publicEncrypt } from 'node:crypto';
-import { cp, mkdtempDisposable, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtempDisposable, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -162,8 +162,8 @@ it('binds the callback to its browser across restart, rotates once across chats 
 it('revokes both credentials only at the sign-in host and reports unconfirmed removal', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
   const server = issuer(true, remote + '/revoke');
-  const host = await pilot(dir.path);
-  for (const mode of ['accepted', 'redirect', 'foreign']) {
+  let host = await pilot(dir.path);
+  for (const mode of ['accepted', 'interrupted', 'redirect', 'foreign']) {
     if (mode === 'foreign') server.metadata.revocation_endpoint = 'https://other.example/revoke';
     await add(host);
     const start = await host.post(path + '/sign-in');
@@ -171,9 +171,16 @@ it('revokes both credentials only at the sign-in host and reports unconfirmed re
     await host.callback(state, cookie(start));
     await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
     server.down = mode === 'redirect';
-    const result = await host.remove('docs');
-    expect(result.status).toBe(mode === 'accepted' ? 200 : 502);
-    if (mode !== 'accepted') expect(await result.text()).toContain('did not confirm revocation');
+    if (mode === 'interrupted') {
+      await host.mcp.close();
+      await writeFile(join(dir.path, 'mcp.json'), '{"mcpServers":{}}');
+      host = await pilot(dir.path);
+      await vi.waitFor(() => expect(server.revocations).toHaveLength(2));
+    } else {
+      const result = await host.remove('docs');
+      expect(result.status).toBe(mode === 'accepted' ? 200 : 502);
+      if (mode !== 'accepted') expect(await result.text()).toContain('did not confirm revocation');
+    }
     expect(host.mcp.list()).toEqual([]);
     expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).toBe('{}');
     const revoked = server.revocations.splice(0);
@@ -341,6 +348,20 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect(failed.status).toBe(502);
   expect(await failed.text()).toContain('Revoke Pilot');
   await expect(stat(profile(entries[other.name]))).rejects.toMatchObject({ code: 'ENOENT' });
+  // Pilot stopped after mcp.json was saved and before the key was revoked.
+  server.redirect = false;
+  const { command, args: moved } = entries[other.name];
+  for (const kept of [{ command, args: moved.toReversed() }, { command, args: moved, env: { KEY: '${PILOT_TEST_MISSING}' } }]) {
+    await writeFile(join(data, 'mcp.json'), JSON.stringify({ mcpServers: { [other.name]: { ...kept, enabled: false } } }));
+    await (await pilot(data)).mcp.close();
+    expect(await readdir(data)).toContain(basename(moved[5]));
+  }
+  await writeFile(join(data, 'mcp.json'), '{"mcpServers":{}}');
+  await mkdir(join(cache, 'mcp-home', 'discourse-2-0123456789ab'));
+  await (await pilot(data)).mcp.close();
+  expect(server.revoked).toHaveLength(3);
+  expect((await readdir(data)).filter(file => file.startsWith('mcp-discourse'))).toEqual([]);
+  expect(await readdir(join(cache, 'mcp-home'))).not.toContain('discourse-2-0123456789ab');
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
   expect(restored.mcp.list()).toEqual([]);
 }, 15_000);

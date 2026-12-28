@@ -1,5 +1,5 @@
 import { constants, generateKeyPair, privateDecrypt, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -110,16 +110,28 @@ export async function discourseProgram(data: string, server: McpServer) {
 
 export async function removeDiscourse(data: string, server: McpServer, next?: McpServer) {
   const path = profile(data, server);
-  if (!path || next && path === profile(data, next)) return;
+  if (path && !(next && path === profile(data, next))) await revoke(path);
+}
+
+/** The profiles that no server uses, because Pilot stopped during a sign-in or a removal. */
+export async function removeUnusedProfiles(data: string, servers: readonly McpServer[]) {
+  const files = (await readdir(data)).filter(file => /^mcp-discourse(-\d+)?-[a-f0-9-]{36}\.json$/.test(file));
+  const unused = files.filter(file => !servers.some(server => 'command' in server &&
+    // The arguments of a server with a problem are unknown until its variable is back.
+    (server.problem ? file.slice(4, -42) === server.name : server.args?.some(arg => basename(arg) === file))));
+  await Promise.all(unused.map(file => revoke(join(data, file))));
+}
+
+async function revoke(path: string) {
   try {
-    const { site, user_api_key, user_api_client_id } = await pair(path).finally(() => rm(path, { force: true }));
+    const { site, user_api_key, user_api_client_id } = await pair(path);
     const res = await forum(site, 'revoke', { method: 'POST', headers: {
       'User-Api-Key': user_api_key, 'User-Api-Client-Id': user_api_client_id, Accept: 'application/json'
     } });
     if ((await res.json()).success !== 'OK') throw invalid();
   } catch {
     throw new RuntimeError(502, 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.');
-  }
+  } finally { await rm(path, { force: true }); }
 }
 
 export function discourseSignIn(data: string, taken: (name: string) => boolean, add: (name: string, entry: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>) {

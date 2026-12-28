@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { getCompileCacheDir } from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -129,6 +129,9 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
   const home = ({ name, command, args }: Program) =>
     join(homes, name + '-' + createHash('sha256').update(JSON.stringify([command, args])).digest('hex').slice(0, 12));
 
+  // A process that outlived its program could swap a folder for a link. Unlike Node's own, this rm never follows one.
+  const discard = (...dirs: string[]) => run('rm', ['-rf', '--', ...dirs]).catch(() => {});
+
   return {
     /** Whether programs run with all of Pilot's rights, because this system cannot confine them. Known after `check()` or a start. */
     get unconfined() { return unconfined; },
@@ -163,8 +166,14 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
     /** Without its downloads and keys, a new program under the same name starts clean. */
     async remove(server: McpServer, next?: McpServer) {
       if (!('command' in server) || next && 'command' in next && home(next) === home(server)) return;
-      // A process that outlived its program could swap a folder for a link. Unlike Node's own, this rm never follows one.
-      await run('rm', ['-rf', '--', home(server)]).catch(() => {});
+      await discard(home(server));
+    },
+    /** The homes that no server uses, because Pilot stopped during a removal or someone edited mcp.json. */
+    async removeUnused(servers: readonly McpServer[]) {
+      const found = (await readdir(homes).catch(() => [])).filter(name => /-[a-f0-9]{12}$/.test(name));
+      const unused = found.filter(name => !servers.some(server => 'command' in server &&
+        (server.problem ? name.slice(0, -13) === server.name : join(homes, name) === home(server))));
+      if (unused.length) await discard(...unused.map(name => join(homes, name)));
     }
   };
 }
