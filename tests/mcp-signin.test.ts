@@ -483,7 +483,7 @@ function nativeForum() {
     scopes, resource, issuer: site, register: true, busy: false, blocked: '', grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', holdGrant: undefined as Promise<void> | undefined,
     challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
-    tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false, denied: false
+    tools: ['discourse_read_topic'], rate: [] as (number | string)[], ttl: 300000, off: false, toolError: false, denied: false
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -794,6 +794,9 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   server.tools.splice(server.tools.indexOf('discourse_create_post'), 1);
   await expect(call('discourse_create_post')).rejects.toThrow(/no longer available/);
   await vi.waitFor(() => expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_create_post')).toBe(false));
+  server.rate = [new Date(Date.now() + 1000).toUTCString()];
+  await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
+  expect(calls()).toBe(8);
   server.off = true;
   await expect(call()).rejects.toThrow(/404.*turned off/);
   expect(host.mcp.list()[0].state).toBe('failed');

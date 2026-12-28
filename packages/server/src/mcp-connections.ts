@@ -22,8 +22,11 @@ class ToolChanged extends Error {}
 class RateLimit extends McpHttpError {
   readonly seconds: number;
   constructor(value: string | null) {
-    const seconds = value && /^\d{1,6}$/.test(value) ? Number(value) : Infinity;
-    super(429, 'too many requests. Try again ' + (Number.isFinite(seconds) ? `in ${seconds} seconds` : 'later'));
+    const wait = value && /^\d+$/.test(value) ? Number(value)
+      : value?.endsWith(' GMT') ? Math.ceil((Date.parse(value) - Date.now()) / 1000) : Infinity;
+    // Keep the same bound for both forms of Retry-After so the retry timer cannot overflow.
+    const seconds = wait <= 999_999 ? Math.max(0, wait) : Infinity;
+    super(429, 'too many requests. Try again ' + (Number.isFinite(seconds) ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : 'later'));
     this.seconds = seconds;
   }
 }
