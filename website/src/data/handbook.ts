@@ -19,7 +19,7 @@ export const pilot = {
   checked: '2026-12-28',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '2ad790fd3d728b753c63ecb1f5c8a6797debf559',
+  commit: '6390d82e702ea21c58f5f7ddd6689fda9d667f40',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
@@ -254,7 +254,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/auth.ts',
       'packages/server/src/passkeys.ts',
       'packages/server/src/config-file.ts',
-      'packages/server/src/mcp-retry.ts',
+      'packages/server/src/mcp-oauth.ts',
       'packages/server/src/start.mjs',
       'packages/server/src/mcp.ts',
       'packages/core/src/drain.ts'
@@ -380,18 +380,20 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'mcp-tools', part: 'abilities', title: 'Connecting tools with MCP', level: 'intermediate',
-    summary: 'Follow a documentation lookup from a host grant to a tool call, see which tools ask first, and connect Logbook.',
+    summary: 'Connect your Discourse forum or paste a server from a README. See what it can reach and when Pilot asks first.',
     sources: [
+      'packages/web/src/lib/McpServers.svelte',
+      'packages/web/src/lib/McpDiscourse.svelte',
+      'packages/web/src/lib/McpAdd.svelte',
+      'packages/server/src/mcp-discourse.ts',
+      'packages/server/src/mcp-oauth.ts',
+      'packages/server/src/mcp-confine.ts',
       'packages/server/src/mcp.ts',
+      'packages/server/src/mcp-connections.ts',
       'packages/server/src/mcp-config.ts',
-      'packages/server/src/host.ts',
-      'packages/server/src/config.ts',
-      'docs/server.md',
-      'tests/mcp-fixture.ts',
+      'packages/server/src/logbook.ts',
       'tests/mcp.test.ts',
-      'tests/recovery.test.ts',
-      'packages/server/test/extension-config.test.ts',
-      'packages/server/src/mcp-retry.ts'
+      'tests/mcp-signin.test.ts'
     ]
   },
   {
@@ -526,7 +528,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'approvals-and-yolo', part: 'projects', title: 'Approvals and YOLO', level: 'intermediate',
-    summary: 'Project edits, commands and reads of hidden files wait for your approval or a matching YOLO grant. MCP changes, routines and service logs ask in every chat.',
+    summary: 'Project edits, commands and reads of hidden files wait for your approval or a matching YOLO grant. MCP servers have their own approval settings.',
     sources: [
       'packages/core/src/index.ts',
       'packages/core/src/workspace-approval.ts',

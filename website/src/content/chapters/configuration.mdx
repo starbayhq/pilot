@@ -37,7 +37,7 @@ export const configuration = [
   { text: '\n' },
   { id: 'docker', label: 'Docker backend', text: '[extensions.project_shell]', body: 'The engine needs a local Linux image and a writable plain local volume. Choose this table or the SSH recipe below. Pilot rejects a file with both.' },
   { text: '\nimage = "node:22-bookworm"\nvolume = "pilot-project"\nallow_git_clone = false\n\n' },
-  { id: 'mcp', label: 'Remote tool catalog', text: '# [mcp]\n# config = "mcp.json"', body: 'To connect a tool server, uncomment these lines, include its `mcp.<server>` name in `extensions.add`, and restart. The host discovers all its tools. Large catalogs can reach the model through `tool_search`.' }
+  { id: 'mcp', label: 'Owner’s MCP file', text: '# [mcp]\n# config = "mcp.json"', body: 'Use **Settings → MCP servers** without this table. For a separate file, uncomment these lines, add each `mcp.<server>` name to `extensions.add` and restart.' }
 ];
 
 <Lede>
@@ -164,7 +164,7 @@ To find your ID, send `/start` to your bot privately. With the token in your env
 
 ## Extensions and their backends
 
-`builtins.ts` lists 13 defaults, including the `eclipse` notebook module. Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
+`builtins.ts` lists 14 defaults, including `pilot.mcp` for [MCP servers in Settings](/handbook/mcp-tools/). Project tools also need a matching workspace binding, and delegated children cannot delegate again or manage routines. [Tools and extensions](/handbook/tools-and-extensions/) follows these checks. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/core/src/index.ts" />
 
 `pilot.questions` lets the agent finish a turn with up to three questions. The web client opts in with `allowQuestions: true`. Include `pilot.questions` in a strict allowlist to offer `ask_user`, or add it to `extensions.disabled` to turn it off. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -182,7 +182,7 @@ The operator describes the **SSH machine** or **Docker** destination in TOML. Th
 | `extensions.disabled` | Array of nonblank strings | `[]` | Removes named capabilities from the defaults. Cannot overlap `add`. |
 | `extensions.enabled` | Array of nonblank strings | Unset | Strict allowlist replacing all defaults. Logs a warning. Cannot coexist with `add` or `disabled`, even if empty. |
 | `extensions.modules` | Name-to-path table | Empty | Maps custom names to local module paths. Names and paths must be nonblank. Both are trimmed. An `eclipse` entry overrides the bundled path and requires explicit enablement. |
-| `mcp.config` | Path string | Unset | Required in `[mcp]`. JSON file of Streamable HTTP endpoints, relative to the TOML file. [Example and host grant](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). |
+| `mcp.config` | Path string | Unset | Required in `[mcp]`. Programs and web servers in a separate JSON file relative to the TOML file. [Example](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). |
 | `extensions.workspace_root` | Path string | Unset | Required with `pilot.workspace`. Dedicated read-only text root. |
 | `extensions.coding_root` | Path string | Unset | Required with `pilot.project-read`. Host project directory for reading and search. |
 | `extensions.project_shell` | Table | Unset | Docker backend. Uses default project tools. At least one of `pilot.coding` or `pilot.bash` must remain enabled. |
@@ -228,9 +228,11 @@ A disabled custom module must have a registered path. A disabled `mcp.<server>` 
 
 The production bundle reads the TOML file before calling `start()`. When `add` or `enabled` selects a name from `[extensions.modules]`, Pilot loads `host.ts` from source so the host and module share the installed Pi packages. A path alone doesn’t select a module. Bundled Eclipse needs no custom path. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" />
 
-With `[mcp]` present, Pilot reserves `mcp.` names for <Term id="mcp">Model Context Protocol (MCP)</Term> servers. It resolves each selected name against `mcpServers` in the JSON file. Each HTTP entry accepts `"auto"` (the default) or `"2026-07-28"` in its `protocol` field. A missing entry or an unset `${VAR}` referenced in its headers stops startup. If discovery fails, Pilot warns and starts with an empty catalog for that server. It keeps asking a server that was down and adds the tools once it answers. <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-retry.ts" />
+By default, `pilot.mcp` lets signed-in users add <Term id="mcp">MCP</Term> servers in Settings, including programs that run as Pilot’s system user. Disable it or omit it from a strict allowlist to hide the tab and ignore those entries. Servers selected from your own file still work. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-Omit `exposure` on the JSON entry to let Pilot offer [catalog search](/handbook/mcp-tools/#when-the-model-searches-the-catalog) at 24 KiB of tool definitions per server. Set `"exposure": "direct"` to include that server’s tools from the first model request. Pilot asks you before it calls a tool that the server doesn’t declare read-only. Set `"approval": "never"` to let that server’s tools run without asking. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-config.ts" />
+With `[mcp]` present, Pilot reserves `mcp.` names for entries in the file’s `mcpServers` object. Keep the file outside `storage.data_dir`. Settings has its own `mcp.json` there. Using the same server name in both places stops startup. So does a missing selected entry or an unset `${VAR}` in its `url`, `headers`, `args` or `env`. A missing variable in a saved Settings entry affects only that server. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+Pilot normally offers [catalog search](/handbook/mcp-tools/#when-the-model-searches-the-catalog) above 64 tools or from 24 KiB of definitions per server. Set `"exposure": "direct"` to offer them all immediately. By default, Pilot asks before each tool the server doesn’t declare read-only. Setting `"approval": "never"` skips that check for new calls. <Source file="packages/server/src/mcp.ts" />
 
 `loadConfig()` accepts Bash and coding without a destination table. Docker configuration works with the defaults. If both project bundles are disabled or excluded, the Docker stanza warns and is ignored. An SSH stanza is likewise unused without either bundle. Missing required read roots or both backend tables present stop startup. <Source file="packages/server/src/config.ts" />
 
