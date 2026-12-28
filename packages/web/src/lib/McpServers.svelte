@@ -208,7 +208,7 @@
   li { padding:.4rem 0; }
   li + li { border-top:1px solid var(--line); }
   li strong { display:inline; font-family:var(--pilot-font-mono); font-size:.76rem; }
-  li small { margin-inline-start:.5rem; padding:0 .3rem; border:1px solid var(--control-border); font-size:.68rem; white-space:nowrap; }
+  li small { display:inline-block; margin-inline-start:.5rem; padding:0 .3rem; border:1px solid var(--control-border); font-size:.68rem; white-space:nowrap; }
   li span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; }
   ul + button,.retry { font-size:.8rem; }
   .retry { margin-top:.7rem; }
