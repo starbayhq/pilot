@@ -1,4 +1,4 @@
-import { get, readable } from 'svelte/store';
+import { readable } from 'svelte/store';
 
 type Scheme = 'light' | 'dark';
 
@@ -33,12 +33,6 @@ export type AppearanceState = Appearance & { scheme: Scheme };
 export function currentPalette({ scheme, lightTheme, darkTheme }: AppearanceState) {
   const id = scheme === 'dark' ? darkTheme : lightTheme;
   return palettes[scheme].find(palette => palette.id === id);
-}
-
-export function selectPalette(scheme: Scheme, id: string) {
-  const current = get(appearance);
-  const mode = current.scheme === scheme ? current.mode : scheme;
-  applyAppearance(scheme === 'dark' ? { darkTheme: id, mode } : { lightTheme: id, mode });
 }
 
 function readAppearance(): AppearanceState {

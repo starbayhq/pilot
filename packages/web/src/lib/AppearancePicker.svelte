@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
-  import { appearance, applyAppearance, palettes, selectPalette } from './appearance';
+  import { appearance, applyAppearance, palettes } from './appearance';
   import ExtensionSlot from './ExtensionSlot.svelte';
   import type { UiSlotEntry } from './load-ui-extensions';
   import type { UiContext } from './ui-extensions';
@@ -56,13 +56,14 @@
 
   {#if visible}
     {#each tones.filter(tone => palettes[tone].length > 1) as tone}
+      {const theme = $derived(`${tone}Theme` as const)}
       <fieldset>
         <legend>{labels[tone]} theme{#if $appearance.scheme === tone}<span class="active-scheme" aria-hidden="true">in use</span>{/if}</legend>
         <div class="swatches">
           {#each palettes[tone] as {id: key, name} (key)}
             <label class="swatch">
-              <input type="radio" name={id + '-' + tone} checked={$appearance[`${tone}Theme` as const] === key}
-                onclick={() => selectPalette(tone, key)} />
+              <input type="radio" name={id + '-' + tone} checked={$appearance[theme] === key}
+                onclick={() => applyAppearance({ [theme]: key, mode: $appearance.scheme === tone ? $appearance.mode : tone })} />
               <span class="sample" data-palette={key} data-scheme={tone} aria-hidden="true">
                 <svg viewBox="0 0 56 24" width="56" height="24" fill="none">
                   <path d="M1 4h5 M9 4h25" stroke="var(--palette-fg)"/>
