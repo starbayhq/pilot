@@ -74,7 +74,7 @@ test('shows missing MCP tools until the server recovers, keeping a refusal in vi
     await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues } }));
     await openWorkspace(page, host);
     const notices = page.locator('footer [aria-live=polite]');
-    const retry = notices.getByText('Logbook is unavailable. Pilot keeps trying.');
+    const retry = notices.getByText('Logbook is unavailable. Pilot keeps trying to reconnect.');
     const denied = notices.getByText('Docs refused access. Check its key.');
     await expect(retry).toBeVisible();
     await expect(notices.getByText('discourse needs you to sign in again.')).toBeVisible();

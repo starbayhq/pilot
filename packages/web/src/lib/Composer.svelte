@@ -253,7 +253,7 @@
     {#each workspace.mcpIssues ?? [] as { name, reason, signIn } (name + ':' + reason)}
       <p class="connection-status">{name === 'logbook' ? 'Logbook' : name}
         {#if signIn}needs you to sign in again.
-        {:else if reason === 'down'}is unavailable. Pilot keeps trying.
+        {:else if reason === 'down'}is unavailable. Pilot keeps trying to reconnect.
         {:else if reason === 'denied'}refused access. Check its key.
         {:else}tools are unavailable.{/if}
         {#if mcpEnabled}<button type="button" onclick={() => openPanel('mcp')}>Open MCP servers</button>{/if}</p>
