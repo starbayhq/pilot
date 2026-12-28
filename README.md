@@ -97,10 +97,10 @@ search to a code change. To work on your projects, create the folder
 
 | You | Pilot |
 | --- | --- |
-| Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again, and your Telegram bot tells you when it is done. |
-| Restart the server | Resumes unfinished work from its database. Sign in again to see it. |
-| Think of something while it is working | Reads your message after the current round of tools. |
-| Stop a reply, or let it reach its 20-minute limit | Continues from there when you choose **Resume response**. |
+| Close the tab in the middle of a reply | Carries on. If you connected Telegram, your bot can alert you after a minute with the result unread. |
+| Restart the server | Resumes unfinished work unless it timed out or you need to retry an interrupted OpenCode Go request. |
+| Think of something while it is working | Lets you **Steer** the current reply or **Send after this reply**. |
+| Stop a reply, or let it time out | Offers **Resume response** or **Try again**. |
 | Go to bed | Runs your routines and leaves the results in the chat. |
 
 [Pi Durable](https://github.com/earendil-works/pi/tree/145f6b3a1f9239e82e587ad60a17290227ae1b55/packages/durable)
