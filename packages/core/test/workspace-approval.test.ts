@@ -103,7 +103,7 @@ it('checks live MCP calls and indexes only owner text across summaries, once per
   const tx = { conversation: () => ({}), scanEntries } as unknown as Tx;
   const api = { registry: {}, conversationId: 1, commit: (change: (tx: Tx) => unknown) => change(tx),
     snapshot: () => ({ tools: [{ name: 'mcp__forum__read', taskId: 2, status: 'running' }] }) } as unknown as ToolExecutionApi;
-  const review = pageReview('mcp__', address => address);
+  const review = pageReview(tool => tool.startsWith('mcp__'), address => address);
   const written = ['before', 'caption', 'page_(draft)', 'routine'];
   for (const path of [...written, 'summary', 'file', 'forwarded', 'before?q=x']) {
     expect(await review({ url: url + path }, api, BACKGROUND_CONTEXT), path).toBe(written.includes(path) ? undefined : true);

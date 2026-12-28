@@ -37,8 +37,9 @@ export type HostExtension = Extension & Online & {
 
 // Immutable entries survive summaries. Index only on a page read, once per entry and registry, in small batches
 // because a single entry can include an entire attachment. Conversation IDs are local to a runtime.
-type PageHistory = { through: number; mcp: boolean; written: Set<string>; approved: Set<string> };
-export function pageReview(prefix: string, normalize: (url: string) => string | undefined) {
+type PageHistory = { through: number; private: boolean; written: Set<string>; approved: Set<string> };
+/** `brings` names the tools whose results can hold private text from outside the chat. */
+export function pageReview(brings: (tool: string) => boolean, normalize: (url: string) => string | undefined) {
   const cache = new WeakMap<ToolExecutionApi['registry'], Map<ConversationId, PageHistory>>();
   return async ({ url, offset }: { url: string; offset?: number }, api: ToolExecutionApi, ctx: Context) => {
     const source = normalize(url);
@@ -47,17 +48,17 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
     const parent = await api.commit(tx => delegateParentId(tx, api.conversationId), ctx);
     const chatId = parent ?? api.conversationId;
     async function history(conversationId: ConversationId) {
-      const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, mcp: false, written: new Set(), approved: new Set() }));
+      const seen = chats.getOrInsertComputed(conversationId, () => ({ through: 0, private: false, written: new Set(), approved: new Set() }));
       if (chats.size > 8) chats.delete(chats.keys().next().value!);
       // Check live slots first so a call that finishes during the scan cannot fall between the two reads.
       const live = (await api.snapshot(LiveDoc, conversationId, ctx))?.tools;
-      if (live?.some(slot => slot.taskId && !slot.unoffered && slot.name.startsWith(prefix))) seen.mcp = true;
+      if (live?.some(slot => slot.taskId && !slot.unoffered && brings(slot.name))) seen.private = true;
       const minEntryId = (seen.through + 1) as EntryId;
       const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
       for await (const entries of pages) for (const entry of entries) {
         const message = entry.model?.[0];
         if (message?.role === 'toolResult') {
-          if (message.toolName.startsWith(prefix)) seen.mcp = true;
+          if (brings(message.toolName)) seen.private = true;
           const details = message.details;
           if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
               && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
@@ -82,11 +83,11 @@ export function pageReview(prefix: string, normalize: (url: string) => string | 
     const own = await history(api.conversationId);
     const chat = parent ? await history(parent) : own;
     if (chat.written.has(source) || offset && own.approved.has(source)) return;
-    if (own.mcp || chat.mcp) return true as const;
-    // A task's answer brings what its MCP tools returned into the chat, and from there into other tasks.
+    if (own.private || chat.private) return true as const;
+    // A task's answer brings what its tools returned into the chat, and from there into other tasks.
     for (const { child } of (await api.snapshot(Chat, chatId, ctx))?.delegations ?? []) {
-      if (!(await history(child)).mcp) continue;
-      chat.mcp = true;
+      if (!(await history(child)).private) continue;
+      chat.private = true;
       return true as const;
     }
   };

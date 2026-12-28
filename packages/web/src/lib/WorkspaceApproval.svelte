@@ -118,7 +118,7 @@
       {/if}
     </p>
   {:else if approval.external && name === 'read_url'}
-    <p class="note">This sends the address to Jina Reader, which opens the page. This chat has used an MCP server, so check that the address contains no private text.</p>
+    <p class="note">This sends the address to Jina Reader, which opens the page. This chat has used an MCP server or searched your other chats, so check that the address contains no private text.</p>
   {:else if approval.external}
     {#if approval.serverUrl}<p><code class="exact">{approval.serverUrl}</code></p>{/if}
     <p class="note">

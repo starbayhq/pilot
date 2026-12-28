@@ -7,8 +7,9 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { defineTool } from '@earendil-works/pi-durable';
 import { num, obj } from '@earendil-works/pi-schema';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createOtherChats } from '../src/other-chats.ts';
+import { publicWebExtension } from '../src/public-web.ts';
 
 it('searches other chats after the user approves, and never finds one without web access', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-other-chats-'));
@@ -20,6 +21,9 @@ it('searches other chats after the user approves, and never finds one without we
   const opening: Promise<PilotRuntime> = createRuntime({ dataDir: root.path, mockResponse: ({ messages }: { messages: Message[] }) => {
     const last = messages.findLast(message => message.role !== 'system')!;
     if (last.role === 'toolResult' && last.toolName === 'search_chats') result = contentText(last.content);
+    if (last.role === 'user' && contentText(last.content).includes('Open its page')) {
+      return fauxAssistantMessage(fauxToolCall('read_url', { url: 'https://docs.example.org/?q=zebra-4821' }), { stopReason: 'toolUse' });
+    }
     if (last.role === 'user' && contentText(last.content).includes('Delegate the lookup')) {
       return fauxAssistantMessage(fauxToolCall('delegate', { task: 'Look up zebra-4821' }), { stopReason: 'toolUse' });
     }
@@ -28,7 +32,7 @@ it('searches other chats after the user approves, and never finds one without we
     const n = messages.filter(message => message.role === 'toolResult' && message.toolName === 'step').length;
     if (n < rounds && messages.some(message => message.role === 'user' && contentText(message.content).includes('We take'))) return fauxAssistantMessage(fauxToolCall('step', { n }), { stopReason: 'toolUse' });
     return fauxAssistantMessage(n ? 'Agreed.' : 'Noted.');
-  } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [createOtherChats(() => opening), { name: 'steps', tools: [step] }] }));
+  } }, async () => ({ agent: { model: 'faux/faux-1', instructions: 'Help.' }, extensions: [createOtherChats(() => opening), publicWebExtension, { name: 'steps', tools: [step] }] }));
   const runtime = await opening;
   const ask = async (id: string, text: string, { allow = true, attachments = [] as { name: string; text: string }[] } = {}) => {
     result = '';
@@ -64,6 +68,11 @@ it('searches other chats after the user approves, and never finds one without we
     expect((await look(id, 'Look up “take zebra-4821”')).chats).toMatchObject([{ title: 'Release' }]);
     expect((await look(id, 'Look up “zebra-4821 take”')).chats).toEqual([]);
     expect((await look(id, 'Delegate the lookup of zebra-4821')).chats).toEqual(found.chats);
+    // The other chat can have it from an MCP server, so it must not leave in an address unseen.
+    using reader = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Page'));
+    await runtime.submit(id, 'Open its page.', 'page');
+    await vi.waitFor(async () => expect((await runtime.get(id)).liveTools[0]?.approval?.arguments).toContain('zebra-4821'), 3000);
+    expect(reader).not.toHaveBeenCalled();
 
     // Its owner can turn web access on later, so a chat without it finds no other one either.
     const quiet = await runtime.create({ offline: true });

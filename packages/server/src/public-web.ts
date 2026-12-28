@@ -152,7 +152,9 @@ function exaSearchResults(reply: ReturnType<typeof parseExaReply>) {
   });
 }
 
-const approval: GuardedTool['approval'] = { scope: publicWebExtensionName, review: pageReview(mcpToolPrefix, publicUrl) };
+// Another chat can have its text from an MCP server.
+const approval: GuardedTool['approval'] = { scope: publicWebExtensionName,
+  review: pageReview(tool => tool.startsWith(mcpToolPrefix) || tool === 'search_chats', publicUrl) };
 
 export const publicWebExtension: HostExtension = {
   online: true, name: publicWebExtensionName,
