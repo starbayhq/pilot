@@ -221,7 +221,7 @@ A project scope can’t describe what happens outside the project. Four kinds of
 | Action | When it asks | What the card shows |
 | --- | --- | --- |
 | Call a tool of an [MCP server](/handbook/mcp-tools/#what-asks-and-what-runs-at-once) | Unless the server declares the tool read-only, or you set `"approval": "never"` for the server | The tool and its arguments |
-| Schedule a prompt with a [routine](/handbook/routines/) tool | When it adds or resumes a routine, or changes a prompt, schedule, service check or, with a channel, the name | The name, schedule, workspace and whole prompt |
+| Schedule a prompt with a [routine](/handbook/routines/) tool | When it adds or resumes a routine, or changes a prompt, schedule, service check or, with a channel, the name | The name, schedule, workspace and whole prompt. The card says if the routine will stay paused or finished. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> |
 | Search your [other chats](/handbook/search-context-and-cost/#pilot-can-search-your-other-chats) | Each call | The words, and whether it searches archived chats |
 | Read service logs | Each call | The service, its scope and the number of lines. On macOS, the program and the last five minutes instead of a scope |
 
