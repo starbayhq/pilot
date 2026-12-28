@@ -224,7 +224,7 @@ When opening a location, `persistentTools()` inspects any named directories, the
   <Walkthrough id="development-bash" title="A foreground Bash call over SSH" {...bashFlow(false)} />
 </Figure>
 
-After [approval](/handbook/approvals-and-yolo/), Pilot starts the runner with its own Node executable or sends it over SSH to Node.js on Linux. The runner checks the project directory and starts a fresh shell there by default. A `cd` lasts only for that call. A foreground call streams output into the chat and reports its exit code when it finishes. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
+After [approval](/handbook/approvals-and-yolo/), Pilot runs the Node.js runner locally or over SSH. Each command gets a fresh shell in the checked project directory by default. A `cd` lasts one call. Foreground calls stream output and report the exit code. <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/server/src/development-runner.mjs" />
 
 <Callout type="try" title="Find the checkout from the chat">
 
@@ -240,9 +240,9 @@ While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first.
 
 With `pilot.coding` in either location, ask Pilot to attach a saved project file. `publish_file` reads it through the same helper after approval or with matching YOLO. For an SSH project the bytes come back over SSH. The copy lives with the chat on the Pilot host, where you can [download it](/handbook/files-and-artifacts/#pilot-publishes-a-copy-of-a-project-file). <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
-If the SSH connection drops during a command or a file change, check the project before trying again. Pilot tells the agent the outcome is unknown. After losing a Bash connection, Pilot can sign in again and keep the location available. That login can’t tell you whether the command finished. <Source file="packages/server/src/development-workspace.ts" />
+If SSH drops during a command or file change, Pilot warns the agent to check the project before retrying. After a lost Bash connection, a fresh login can keep the location available. It can’t tell you whether the command finished. <Source file="packages/server/src/development-workspace.ts" />
 
-If **Settings → Workspace** shows **Unavailable**, the machine stays selected. Once it’s reachable, choose **Retry connection**. Existing chats regain tool access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+An **Unavailable** machine stays selected. Choose **Retry connection** in **Settings → Workspace**. Chats regain access if their saved project binding still matches. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <Figure caption="On This machine, the same request passes through local pipes. Both child processes run with the service user’s permissions." wide>
   <Walkthrough id="development-bash-local" title="A foreground Bash call on the Pilot host" {...bashFlow(true)} />

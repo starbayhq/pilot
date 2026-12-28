@@ -100,7 +100,7 @@ You ask Pilot to check why a project’s tests are failing. It reads a file, the
 
 The card asks for <Term id="workspace-approval">workspace approval</Term>, your decision on one proposed action. Pilot puts a check around each tool in `pilot.coding` and `pilot.bash` before handing control to the implementation. The wrapper checks the host’s enablement, the run’s <Term id="workspace-location">location</Term> and project scope, and whether the location supports the tool. Pilot can read and search visible files or inspect [local background jobs](/handbook/the-development-workspace/#a-local-build-can-outlive-the-reply) without asking, given a current binding. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-Projects often keep passwords and keys in hidden files. When part of a project path starts with a dot, such as `.env` or `.ssh/config`, `read`, `ls`, `find` and `grep` ask first. When searching a directory, `find` and `grep` skip hidden and ignored files. Naming a file directly bypasses those filters. A hidden path still needs approval unless YOLO is on. Keep credentials outside the project. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
+Directory searches with `find` and `grep` skip hidden and ignored files. Naming a file directly bypasses those filters. For hidden paths like `.env` or `.ssh/config`, `read`, `ls`, `find` and `grep` ask first unless YOLO is on. Keep credentials outside the project. <Source file="packages/server/src/project-search.mjs" /> <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/core/src/index.ts" />
 
 A decision covers the workspace identity Pilot used when the tool asked. Pilot represents that identity with a fingerprint called a <Term id="workspace-scope">workspace scope</Term>. `boundWorkspace()` looks up the backend at the pinned location and checks the scope there. A replacement workspace can have a different scope even if you still call it by the same name. <Source file="packages/core/src/index.ts" />
 
@@ -120,19 +120,19 @@ Some characters have no visible shape or change the order of the text around the
 
 </Aside>
 
-The buttons work once the card has been on screen for 0.7 seconds, so a double-click can’t decide a request that has just appeared. Choose **Approve** and Pilot wakes the call to check the decision against the current workspace. When a call wakes in the wrapper after **Deny**, it throws a tool error saying that you denied the action before checking workspace access. The model can use that result in the rest of the reply. [The Docker project](/handbook/the-docker-project/) and [The development workspace](/handbook/the-development-workspace/) show where tools that pass the check execute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+The buttons wait 0.7 seconds so a double-click can’t decide a new request. **Approve** wakes the call to check the current workspace. **Deny** returns a tool error to the model before that check. [The Docker project](/handbook/the-docker-project/) and [The development workspace](/handbook/the-development-workspace/) show where tools that pass the check execute. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
 ## The request can wait for you
 
 <Callout type="key" title="The reply keeps its remaining time">
 
-A workspace approval wait has no expiration of its own. The reply stays busy in this chat, and its deadline pauses. A waiting top-level reply leaves room for another chat under the host’s admission limit. **Stop response** ends the waiting reply and withdraws queued messages. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+An approval request doesn’t expire. The chat stays busy and its deadline pauses. A waiting top-level reply frees a slot for another chat. **Stop response** ends the waiting reply and withdraws queued messages. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 </Callout>
 
 If you shut Pilot down while the card is on screen, the wait is already saved. If the same workspace is available after restart, you can decide from the same card. The time Pilot was down counts as time spent waiting. [The core runtime](/handbook/the-core-runtime/) explains how the rest of a reply’s deadline works. <Source file="packages/core/test/runtime.test.ts" />
 
-Suppose you move an MCP server to another address while a call waits. If the tool still needs approval, choosing **Approve** brings up a fresh request for the new address. If the tool no longer needs approval, that click can run it at once. **Deny** ends the call either way. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+Suppose you move an MCP server while a call waits. If the tool still needs approval, choosing **Approve** brings up a fresh request for the new address. If the new rules waive approval, that click can run the call at once. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 The sidebar marks the chat **Needs approval** and lists it under **Needs attention**. While you can see the sidebar, the browser asks `GET /api/v1/conversations/activity` for these marks every 15 seconds. If you [connect Telegram](/handbook/telegram/), the bot also tells you once a request has waited a minute. When a [delegated specialist](/handbook/delegation/) asks, look in the parent chat for its card. The decision still belongs to the conversation that made the call. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/core/src/owner-alerts.ts" /> <Source file="tests/browser/workspace.spec.ts" />
 

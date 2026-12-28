@@ -197,9 +197,9 @@ Each invocation opens a fresh client. Pilot refuses HTTP redirects, disables the
 
 ## When the service is unavailable
 
-**During discovery.** The startup log gives a tool count or a warning for each selected server. Invalid JSON stops startup if you selected an MCP server. If a service is down, Pilot starts without its tools. A line above the message box names the service and says whether Pilot will retry or you need to act. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+**During discovery.** Startup logs a tool count or warning per selected server. With a server selected, invalid JSON stops startup. If discovery fails, Pilot starts without those tools. A notice above the message box names the service and says what to do. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-Pilot tries again after five seconds, then at growing intervals of up to five minutes. When the server answers, chats get its tools with their next message. For “access denied” (HTTP 401 or 403), check the credentials and permissions, then restart Pilot. A bad catalog also needs a fix and a restart. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
+If the service is down, Pilot retries after five seconds, then at intervals growing to five minutes. Once it answers, chats get the tools with their next message. For “access denied” (HTTP 401 or 403), check the credentials and permissions, then restart Pilot. A bad catalog also needs a fix and a restart. <Source file="packages/server/src/mcp-retry.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 <Aside>
 
@@ -243,7 +243,7 @@ In `mcp.json` beside `config.toml`, put `logbook` under `mcpServers`. For links 
 
 The agent can search and read notes, including pictures and PDFs. It asks before making changes. With `"offline": true`, this works with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). Logbook [replaces Pilot’s Notes panel](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). <Source file="docs/server.md" />
 
-**Save to Logbook** sends the passage, chat title and URL directly to Logbook, even with web access off. It bypasses the model and needs no approval. Pilot’s key needs search, read and write access. If the duplicate check fails, Pilot stops before writing. Each entry links to the chat and ends with `#pilot`. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
+**Save to Logbook** sends the passage, chat title and URL directly to Logbook even with web access off. No model or approval is involved. The key needs search, read and write access. A failed duplicate check stops the save. Entries end with `#pilot`. <Source file="packages/server/src/logbook.ts" /> <Source file="docs/server.md" />
 
 Pilot can also give an assignment to an independent child conversation with its parent’s model and tools. [Delegation](/handbook/delegation/) follows that handoff.
 

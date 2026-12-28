@@ -187,7 +187,7 @@ At first the model sees just `delegate`, `create_routine` and `list_routines` fr
 
 <Aside>
 
-Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. A script can use 64 MiB of memory and run for two minutes. It needs to `await` its calls. Pi cancels any that are still pending when the script ends. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`, `ls`, `find` and `grep`. Those fail on a hidden path unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
+Pilot loads Code Mode when it appears in the enabled list. It disables the extra model helpers with `models: false`. Scripts get 64 MiB and two minutes. Use `await` for each call. Pi cancels pending calls when the script ends. It can’t call delegation tools, tools that ask in every chat, or `pilot.coding` and `pilot.bash` tools other than `read`, `ls`, `find` and `grep`. Those fail on a hidden path unless YOLO is on. <Source file="packages/server/src/codemode.ts" /> <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
 
 </Aside>
 
@@ -278,7 +278,7 @@ Both requests omit credentials, reject redirects and use a 30-second deadline. T
 
 ## A chat can go without the web
 
-For private work, click the model name to open **Runtime** and set **Web access** to **Off in this chat**. Pilot removes web search, page reading and repository clones. It also removes MCP tools by default. A **Web off** mark appears beside the model name. Delegated tasks and the chat’s routines follow the setting. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
+Click the model name and set **Runtime → Web access** to **Off in this chat**. Pilot removes web search, page reading, repository clones and, by default, MCP tools. **Web off** appears beside the model name. Delegated tasks and routines follow the setting. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
 To start new chats in a project this way, choose **Turn off for new chats in** that project below the setting. Existing chats keep theirs, but a chat you switch to the project loses web access. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/index.ts" />
 
