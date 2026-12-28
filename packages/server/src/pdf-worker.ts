@@ -18,6 +18,7 @@ new Worker(`
 const maxPages = 12;
 const maxPageEdge = 1536;
 const maxText = 32_768;
+const tooMuchText = 'PDFs can contain up to 32,768 characters of selectable text. Try fewer pages.';
 const maxPngBytes = 512 * 1024;
 // The full-page scan scores 0.50 after scaling, below text and flat graphics.
 const minMatchingNeighbours = 0.55;
@@ -72,11 +73,27 @@ async function pageText(page: PDFPageProxy, remaining: number) {
       text += raised ? item.str.replace(/./g, superscript) : join + item.str;
       previous = item;
       if (text.length > remaining) {
-        throw new PdfInputError('PDFs can contain up to 32,768 characters of selectable text. Try fewer pages.');
+        throw new PdfInputError(tooMuchText);
       }
     }
   }
   return text.trim();
+}
+
+// PDF.js draws form values and typed annotations, but leaves them out of the page text.
+async function typedText(page: PDFPageProxy) {
+  const lines: string[] = [];
+  for (const a of await page.getAnnotations()) {
+    let value = a.subtype === 'FreeText' ? a.contentsObj?.str || a.textContent?.join('\n') : a.fieldValue;
+    // Lists store codes, but people see and choose the labels.
+    if (Array.isArray(value)) {
+      value = value.map(v => a.options?.find((o: { exportValue: string }) => o.exportValue === v)?.displayValue ?? v).filter(Boolean).join(', ');
+    }
+    const unchecked = a.fieldType === 'Btn' && value !== (a.checkBox ? a.exportValue : a.buttonValue);
+    if (!value?.length || unchecked || a.password || a.annotationFlags & 34 /* Hidden or NoView */) continue;
+    lines.push(`${a.alternativeText || a.fieldName || 'Annotation'}: ${value}`);
+  }
+  return lines.length ? '\n[Filled form fields and typed annotations]\n' + lines.join('\n') : '';
 }
 
 function preferPng(canvas: Canvas) {
@@ -187,13 +204,15 @@ async function convert(path: string, vision: boolean) {
     for (let number = 1; number <= document.numPages; number++) {
       const page = await document.getPage(number);
       const text = await pageText(page, maxText - characters);
-      characters += text.length;
+      const typed = vision ? '' : await typedText(page);
+      characters += text.length + typed.length;
+      if (characters > maxText) throw new PdfInputError(tooMuchText);
       if (text) textPages++;
       // PDF viewers can show a different page identifier, such as iv or A-7.
       const label = labels?.[number - 1];
       const note = label && label.length <= 64 && label !== String(number) && !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(label)
         ? ` (label ${JSON.stringify(label)})` : '';
-      parts.push({ type: 'text', text: `Page ${number}${note}\n${text || '[No selectable text on this page.]'}` });
+      parts.push({ type: 'text', text: `Page ${number}${note}\n${text || '[No selectable text on this page.]'}${typed}` });
       if (vision) {
         const image = await renderPage(page);
         if (imageOmitted) {

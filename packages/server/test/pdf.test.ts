@@ -133,6 +133,25 @@ it('rejects scans on text-only models, unreadable inputs and PDFs outside the pa
   await expect(convertPdf(pdf(...Array(13).fill(textPage)), false)).rejects.toThrow(/12 pages/);
 });
 
+it('gives text-only models what was typed into a PDF', async () => {
+  const field = (rest: string) => `<< /Subtype /Widget /Rect [5 5 95 25] /DA (/Helv 10 Tf 0 g) ${rest} >>`;
+  const box = (name: string, state: string) =>
+    field(`/FT /Btn /T (${name}) /V /${state} /AS /${state} /AP << /N << /Yes null /Off null >> >>`);
+  const choice = (state: string) =>
+    field(`/Parent << /FT /Btn /Ff 32768 /T (Colour) /V /Red >> /AP << /N << /${state} null /Off null >> >>`);
+  const filled = pdfWithCatalog('', {
+    stream: textPage,
+    annotations: `/Annots [${field('/FT /Tx /T (f1) /TU (Full name) /V (Ada)')} ${field('/FT /Tx /T (Empty)')}
+      ${field('/FT /Tx /T (Secret) /V (hunter2) /Ff 8192')} ${field('/FT /Tx /T (Hidden) /V (no) /F 2')} ${field('/FT /Tx /T (Internal) /V (no) /F 32')}
+      ${field('/FT /Ch /T (Plan) /Ff 2097152 /Opt [[(1) (Dental)] [(2) (Medical)] [(3) (Vision)]] /V [(1) (3)]')} ${field('/FT /Ch /T (Blank) /V ()')}
+      ${box('Paid', 'Yes')} ${box('Late', 'Off')} ${choice('Red')} ${choice('Blue')}
+      << /Subtype /FreeText /Rect [5 5 95 25] /Contents (Paid 125) /DA (/Helv 10 Tf 0 g) >>]`
+  });
+  expect(await convertPdf(filled, false, 'Page text only')).toEqual([{ type: 'text', text: 'Page 1\nHello Pilot\n' +
+    '[Filled form fields and typed annotations]\nAnnotation: Paid 125\nFull name: Ada\nPlan: Dental, Vision\nPaid: Yes\nColour: Red' }]);
+  expect(await convertPdf(filled, true)).toMatchObject([{ text: 'Page 1\nHello Pilot' }, { type: 'image' }]);
+});
+
 it('rejects a scan above the decode budget instead of returning a blank page', async () => {
   const pixels = deflateSync(Buffer.alloc(5000 * 625)).toString('hex');
   const oversized = `q 100 0 0 100 0 0 cm BI /W 5000 /H 5000 /BPC 1 /CS /G /F [/AHx /Fl] ID ${pixels}> EI Q`;
