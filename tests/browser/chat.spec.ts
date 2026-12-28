@@ -2372,6 +2372,10 @@ test('loads older chats by keyboard and scroll and counts duplicate titles acros
   await expect(links).toHaveCount(rows.length);
   await expect(history.locator('time')).toHaveCount(2);
 
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to recent' }).click();
+  await expect(history.getByRole('button', { name: 'Show more chats' })).toBeVisible();
+
   await page.getByRole('button', {name:'Open quick switcher'}).click();
   const dialog = page.getByRole('dialog', {name:'Quick switcher'});
   const search = dialog.getByRole('combobox');

@@ -68,6 +68,13 @@
   // when the sidebar first appears, and keep them when a phone drawer closes.
   const batchSize = 100;
   let limit = $state(0);
+  // A new list starts at its top, without every batch the owner scrolled through in the previous one.
+  $effect.pre(() => {
+    void archived;
+    void chatQuery;
+    sidebar?.querySelector('nav')?.scrollTo(0, 0);
+    limit = Math.min(untrack(() => limit), batchSize);
+  });
   $effect(() => {
     if (mobile.current && !drawer) {
       // A menu hidden with the sidebar still keeps replies unread.
