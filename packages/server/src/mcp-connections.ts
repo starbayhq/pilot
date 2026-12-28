@@ -1,3 +1,4 @@
+import { addAbortListener } from 'node:events';
 import { access, constants, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -88,7 +89,7 @@ type Connection = {
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; badOutput?: Error;
   tools?: Tool[]; closing?: Promise<void>;
 };
-type Call = { name: string; args: Record<string, unknown>; readOnly?: boolean };
+type Call = { name: string; args: Record<string, unknown>; readOnly?: boolean; started?: boolean };
 
 function explain(error: unknown, connection: Connection, timedOut: boolean) {
   const { server, transport, badOutput } = connection;
@@ -175,6 +176,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   async function request(c: Connection, call?: Call, abort?: AbortSignal) {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+    if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     const deadline = AbortSignal.timeout(timeout);
     const signal = AbortSignal.any([c.stop.signal, deadline, ...abort ? [abort] : []]);
@@ -261,8 +263,13 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   return {
     refresh: (server: McpServer) => run(server),
-    call: (server: McpServer, chat: string, name: string, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) =>
-      run(server, chat, { name, args, readOnly }, abort) as Promise<CallToolResult>,
+    async call(server: McpServer, chat: string, name: string, args: Record<string, unknown>, readOnly?: boolean, abort?: AbortSignal) {
+      const call: Call = { name, args, readOnly };
+      // Stop can arrive while another call owns the connection, or while all eight slots are busy.
+      const waiting = Promise.withResolvers<never>();
+      using _cancel = abort && addAbortListener(abort, () => { if (!call.started) waiting.reject(new McpAbortError()); });
+      return (await Promise.race([run(server, chat, call, abort), waiting.promise]))!;
+    },
     archive: (chat: string) => { for (const c of connections) if (c.chat === chat) void retire(c); },
     remove: (server: McpServer) => { removed.add(server); for (const c of connections) if (c.server === server) void retire(c); },
     async close() {

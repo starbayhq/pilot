@@ -606,6 +606,11 @@ it('shares a program within a chat, refreshes changed tools there and closes it 
     const pending = call(1, 'hold', write);
     const uncertain = expect(pending).rejects.toThrow('may already have happened');
     await vi.waitFor(async () => expect(await events()).toContain('hold'));
+    const stop = new AbortController();
+    const queued = call(1, 'queued', read, stop.signal);
+    stop.abort();
+    await expect(queued).rejects.toHaveProperty('name', 'AbortError');
+    expect(await events()).not.toContain('queued');
     await mcp.change('docs');
     await uncertain;
     await vi.waitFor(() => expect(alive(reopened.pid)).toBe(false), 5000);
