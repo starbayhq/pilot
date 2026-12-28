@@ -98,6 +98,7 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
 });
 
 test('shows a child task’s artifact and revises it from the parent chat', async ({ page }) => {
+  const counter = `<button onclick="this.textContent='Count 1'">Count 0</button>`;
   let revises = '';
   await withBrowserHost({
     extensions: [webArtifactsExtension], agent: { model: 'faux/faux-1', instructions: '' },
@@ -106,10 +107,10 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
       switch (contentText(ctx.messages.findLast(message => message.role === 'user')?.content ?? '').replace(/^<pilot_request_time>[\s\S]*?<\/pilot_request_time>\s*/, '')) {
         case 'Build the counter.':
           return answered ? fauxAssistantMessage('Published the counter.')
-            : fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title: 'Delegated counter', html }), { stopReason: 'toolUse' });
+            : fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title: 'Delegated counter', html: counter }), { stopReason: 'toolUse' });
         case 'Make it blue.':
           return answered ? fauxAssistantMessage('Revised the counter.')
-            : fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title: 'Blue counter', html, revises }), { stopReason: 'toolUse' });
+            : fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title: 'Blue counter', html: '<style>button{color:blue}</style>' + counter, revises }), { stopReason: 'toolUse' });
         default:
           return answered ? fauxAssistantMessage('Developer built it.')
             : fauxAssistantMessage(fauxToolCall('delegate', { task: 'Build the counter.' }), { stopReason: 'toolUse' });
@@ -137,6 +138,8 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(revision.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(revision.locator('iframe')).toHaveCount(0);
     await revision.getByRole('button', { name: 'Open preview' }).click();
-    await expect(revision.locator('iframe').contentFrame().getByRole('button', { name: 'Count 0' })).toBeVisible();
+    const blue = revision.locator('iframe').contentFrame().getByRole('button', { name: 'Count 0' });
+    await expect(blue).toBeVisible();
+    await expect(blue).toHaveCSS('color', 'rgb(0, 0, 255)');
   });
 });

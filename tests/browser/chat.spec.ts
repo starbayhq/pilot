@@ -1580,6 +1580,7 @@ test('wraps long tool output and replaces progress updates in place', async ({pa
 
   const long = 'x'.repeat(600);
   snapshot.liveTools[0].output += 'Receiving objects: 100% (9/9), done.\n' + long + '\n';
+  await refreshSnapshot(page);
   await expect.poll(() => output.textContent()).toBe("Cloning into '/workspace'...\nReceiving objects: 100% (9/9), done.\n" + long + '\n');
   expect(await output.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 });
@@ -1827,6 +1828,7 @@ test('preserves selection and code controls when the running reply is saved', as
   snapshot.runId = undefined;
   snapshot.messages.push({id:'2.0', role:'assistant', text:snapshot.partial + '.'});
   snapshot.partial = '';
+  await refreshSnapshot(page);
   const saved = page.locator('[data-message-id="2.0"]');
   await expect(saved.locator('p')).toHaveText('Done.');
   await expect(saved).not.toHaveAttribute('aria-busy', 'true');
@@ -2183,6 +2185,7 @@ test('keeps pending links and earlier pages when a reconnect joins the ranges', 
       await Promise.all([page.waitForRequest(path), action()]);
       chat.before = first - 1;
       chat.messages = rows(first, 26);
+      await refreshSnapshot(page);
       await expect(page.locator('[data-message-id="' + first + '.0"]')).toBeAttached();
     } finally { release.resolve(); }
   }

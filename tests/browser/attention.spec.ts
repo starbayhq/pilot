@@ -9,7 +9,7 @@ import { openWorkspace, send } from './actions.ts';
 
 type Host = Parameters<Parameters<typeof withBrowserHost>[1]>[0];
 const asked = (ctx: Context) => contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
-const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join('\n\n');
+const long = 'Line 1\n\n' + 'x\n\n'.repeat(78) + 'Line 80';
 
 async function reply(ctx: Context) {
   const text = asked(ctx);
