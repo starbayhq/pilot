@@ -7,10 +7,10 @@ export function createScrollFollower(slack: number) {
   return ({ scrollTop, scrollHeight, clientHeight }: Scroller) => {
     const up = previousTop - scrollTop;
     // Each font that loads late can shift the text by a pixel. The steps of a slow reader add up.
-    if (following && up > 0 && up <= 2) return true;
+    if (following && up >= 0 && up <= 2) return true;
     previousTop = scrollTop;
     // A shrinking scroll area can clamp scrollTop to its new end.
-    following = scrollHeight - clientHeight - scrollTop < (up > 0 ? 2 : slack);
+    following = scrollHeight - clientHeight - scrollTop < (up >= 0 ? 2 : slack);
     return following;
   };
 }

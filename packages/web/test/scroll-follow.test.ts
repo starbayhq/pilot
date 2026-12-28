@@ -11,14 +11,15 @@ describe('scroll following', () => {
     expect(follow(scroller(429))).toBe(true);
   });
 
-  it('pauses on upward movement and resumes within the slack when still or scrolling down', () => {
+  it('pauses on upward movement, resumes within the slack when scrolling down, and stays as it is when still', () => {
     const follow = createScrollFollower(20);
     expect(follow(scroller(500))).toBe(true);
+    expect(follow(scroller(500, 1100))).toBe(true);
     expect(follow(scroller(490))).toBe(false);
     expect(follow(scroller(489))).toBe(false);
     expect(follow(scroller(490))).toBe(true);
     expect(follow(scroller(487))).toBe(false);
-    expect(follow(scroller(487))).toBe(true);
+    expect(follow(scroller(487))).toBe(false);
     expect(follow(scroller(480))).toBe(false);
     expect(follow(scroller(480))).toBe(false);
   });

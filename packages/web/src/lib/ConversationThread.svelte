@@ -48,6 +48,10 @@
       if (!lifetime.signal.aborted && owner.follow) scrollToLatest();
     });
   });
+  // An update can arrive before the event of an upward scroll. Look before it changes the page, which can move the reader too.
+  $effect.pre(() => {
+    if (chat.snapshot && transcript && untrack(() => owner.follow)) owner.follow = followsTranscript(transcript);
+  });
 
   // A result counts as read once its end has been on screen. A reply that ends in a hidden page, behind a dialog or an
   // open panel, or above or below the part of the chat that the reader is at stays unread.
