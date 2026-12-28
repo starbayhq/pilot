@@ -59,16 +59,17 @@ async function revoke({ state, settings }: Grant) {
 }
 
 // The owner can name a separate authorization server. Discovery alone cannot authorize a new destination.
-function requests(serverUrl: string, settings: Settings): McpFetch {
-  const resource = signInUrl(serverUrl).origin;
-  const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
-  return async (input, init) => {
+function requests(serverUrl: string, settings: Settings) {
+  const resource = signInUrl(serverUrl);
+  const issuer = settings.authorizationServer == null ? resource.origin : signInUrl(settings.authorizationServer).origin;
+  const fetch: McpFetch = async (input, init) => {
     const url = signInUrl(input);
-    if (url.origin !== issuer && (init?.method === 'POST' || url.origin !== resource)) {
+    if (url.origin !== issuer && (init?.method === 'POST' || url.origin !== resource.origin)) {
       throw new TypeError('Unexpected authorization server.');
     }
     return signInFetch(url, init);
   };
+  return { resource, issuer, fetch };
 }
 
 // Pilot holds the data directory lock. All chats share Pi's one refresh per server.
@@ -114,9 +115,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     if (server.problem) throw new RuntimeError(409, server.problem);
     const current = managed.get(server.name);
     if (current?.server !== server || current.state === 'off') throw expired();
-    let account = accounts.get(server.name);
-    if (!account) accounts.set(server.name, account = { id: current.id });
-    return account;
+    return accounts.getOrInsertComputed(server.name, () => ({ id: current.id }));
   }
 
   // Pasting a forum's /mcp URL in Add server must not ask for its entire scope catalog either.
@@ -130,7 +129,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const { active } = account;
     const serverUrl = server.url;
     const fetch: McpFetch = async (...args) => {
-      const res = await requests(serverUrl, active?.settings ?? {})(...args).catch(error => { account.outage = true; throw error; });
+      const res = await requests(serverUrl, active?.settings ?? {}).fetch(...args).catch(error => { account.outage = true; throw error; });
       account.outage = res.status === 429 || res.status >= 500;
       return res;
     };
@@ -194,10 +193,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     const challenge = knownForum ? undefined : account.challenge;
     const settings = input.clientId || input.authorizationServer ? input : active?.settings ?? {};
     const serverUrl = server.url;
-    const issuer = signInUrl(settings.authorizationServer ?? serverUrl).origin;
+    const { resource, issuer, fetch } = requests(serverUrl, settings);
     const resourceMetadataUrl = challenge?.resourceMetadataUrl;
-    if (resourceMetadataUrl) signInUrl(resourceMetadataUrl, signInUrl(serverUrl).origin);
-    const fetch = requests(serverUrl, settings);
+    if (resourceMetadataUrl) signInUrl(resourceMetadataUrl, resource.origin);
     // Pi also supports old servers without metadata. For automatic sign-in require the endpoints and check
     // their destinations before registration, even when one is only used later. A server that says nothing
     // about its authorization server can only be its own.
@@ -205,9 +203,9 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       : await discoverProtectedResourceMetadata(serverUrl, { resourceMetadataUrl, fetch }).catch((error): undefined => {
       if (resourceMetadataUrl || !error.message.startsWith('HTTP 404 ')) throw error;
     }).then(async resourceMetadata => {
-      if (resourceMetadata) signInUrl(resourceMetadata.resource, signInUrl(serverUrl).origin);
+      if (resourceMetadata) signInUrl(resourceMetadata.resource, resource.origin);
       selectResource(serverUrl, resourceMetadata);
-      const servers = resourceMetadata ? resourceMetadata.authorization_servers ?? [] : [signInUrl(serverUrl).origin];
+      const servers = resourceMetadata ? resourceMetadata.authorization_servers ?? [] : [resource.origin];
       if (!servers.length) throw new Error();
       const authorizationServerUrl = servers.find(url => new URL(url).origin === issuer);
       if (!authorizationServerUrl) {
@@ -239,7 +237,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
     // Each sign-in gets its own verifier. Keep an existing registration only at its original issuer.
     const clientInformation = active && settings === active.settings && active.state.discovery?.authorizationServerUrl === discovery.authorizationServerUrl
       ? active.state.clientInformation : undefined;
-    store.save({ serverUrl: new URL(serverUrl).href, discovery, clientInformation });
+    store.save({ serverUrl: resource.href, discovery, clientInformation });
     const clientRequired = () => {
       const hint = level ? `Ask a forum admin to create a client at ${redact(server, serverUrl.slice(0, -4))}/admin/config/mcp/clients/new with this redirect address, then enter the client ID here.` : undefined;
       return { clientRequired: true, redirectUrl, hint };
@@ -289,7 +287,7 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
       store.save(attempt.state);
       // The code is spent, so a failure belongs in Settings beside the server, not on a bare page.
       const signedIn = await completeMcpSignIn({
-        serverUrl: server.url, clientName, redirectUrl, authorization, settings, store, fetch: requests(server.url, settings),
+        serverUrl: server.url, clientName, redirectUrl, authorization, settings, store, fetch: requests(server.url, settings).fetch,
         response: { state: authorization.state, code, iss: params.get('iss') ?? undefined }
       }).then(() => true, () => false);
       if (!signedIn) return { name, message: 'Sign-in failed. Check your client details and try again.' };
