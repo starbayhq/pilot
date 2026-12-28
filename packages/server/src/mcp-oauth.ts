@@ -287,11 +287,14 @@ export async function mcpOAuth(data: string, managed: Map<string, { id: string; 
         response: { state: authorization.state, code, iss: params.get('iss') ?? undefined }
       }).then(() => true, () => false);
       if (!signedIn) return { name, message: 'Sign-in failed. Check your client details and try again.' };
-      if (accountFor(server) !== account) throw expired();
       const grant = store.load()!;
-      if (grant.tokens?.token_type.toLowerCase() !== 'bearer') return { name, message: 'Sign-in failed. The server did not issue a bearer token.' };
-      if (forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope)) {
-        return { name, message: 'Sign-in failed. The forum returned different permissions than requested.' };
+      const replaced = accountFor(server) !== account;
+      const problem = grant.tokens?.token_type.toLowerCase() !== 'bearer' ? 'The server did not issue a bearer token.'
+        : forumAccess(server, grant.discovery) && !withinScope(grant, authorization.scope) ? 'The forum returned different permissions than requested.' : undefined;
+      if (replaced || problem) {
+        await revoke({ state: grant, settings }).catch(() => {}); // Nobody will use these tokens.
+        if (replaced) throw expired();
+        return { name, message: 'Sign-in failed. ' + problem };
       }
       delete grant.codeVerifier;
       delete grant.oauthState;

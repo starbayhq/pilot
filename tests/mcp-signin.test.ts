@@ -598,6 +598,7 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   server.granted = 'mcp:profile:read mcp:users:write';
   await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
   expect(host.mcp.list()[0]).toMatchObject({ state: 'signin', message: expect.stringContaining('different permissions') });
+  expect(server.revoked).toHaveLength(2);
   expect(server.methods).toEqual([]);
   expect(await readFile(join(dir.path, 'mcp-oauth.json'), 'utf8')).not.toContain('private-access-');
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
