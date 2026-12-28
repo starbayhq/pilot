@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempDisposable, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { section } from '@earendil-works/pi-durable';
+import { hook, section, ToolTask } from '@earendil-works/pi-durable';
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import {
   createMcpToolName, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult
@@ -12,7 +12,7 @@ import { RuntimeError, type GuardedTool, type HostExtension } from '@starbayhq/p
 import type { McpIssue, McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { parseMcpServer, record, redact, type McpServer } from './mcp-config.ts';
-import { CatalogError, mcpConnections, type Catalog } from './mcp-connections.ts';
+import { CatalogError, mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { logbookNotes } from './logbook.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
@@ -58,6 +58,7 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
   const logbook = name === logbookExtensionName;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   const remoteNames = new Set<string>();
+  const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
   let tools = catalog.map(({ name: remoteName, description, inputSchema, annotations }): GuardedTool => {
@@ -73,6 +74,7 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
     const toolName = createMcpToolName(server.name, remoteName, candidate =>
       candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
     );
+    if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe',
@@ -111,7 +113,16 @@ function extension(server: McpServer, id: string, { tools: catalog, instructions
     sections.push(section('logbook_tag',
       () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
   }
-  return { ...bare, sections, tools };
+  // Stop replaces execute's error with Pi's abort diagnostic. A call still waiting for approval never ran.
+  const hooks = writes.size ? [hook(ToolTask, {
+    afterTool(call, result) {
+      if (!writes.has(call.name) || record(result.details) && 'workspaceScope' in result.details) return;
+      if (result.diagnostics?.some(d => d.code === 'aborted')) {
+        return { ...result, diagnostics: result.diagnostics.map(d => d.code === 'aborted' ? { ...d, message: d.message + '.' + uncertainOutcome } : d) };
+      }
+    }
+  })] : [];
+  return { ...bare, sections, tools, hooks };
 }
 
 type Entry = Record<string, unknown>;

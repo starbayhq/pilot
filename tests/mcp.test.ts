@@ -478,12 +478,13 @@ it('keeps the whole text of a PDF and of an answer from Logbook', async () => {
   }
 }, 20_000);
 
-it.each([['legacy', undefined], ['stateless', 'explicit-only']] as const)('cancels an in-flight %s MCP tool call', async (_label, stateless) => {
+it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['write', undefined, true]] as const)(
+  'cancels an in-flight %s MCP tool call', async (_label, stateless, write) => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
-  const server = await serveMcp({ holdFirstCall: true, stateless });
+  const server = await serveMcp({ holdFirstCall: true, stateless, annotations: write ? {} : undefined });
   try {
     const path = await writeMcpConfig(root.path, {
-      docs: { url: server.url + '/mcp', protocol: stateless ? '2026-07-28' : undefined }
+      docs: { url: server.url + '/mcp', protocol: stateless ? '2026-07-28' : undefined, approval: write ? 'never' : undefined }
     });
     const config = await loadConfig(path);
     const runtime = await createRuntime({
@@ -509,6 +510,7 @@ it.each([['legacy', undefined], ['stateless', 'explicit-only']] as const)('cance
         expect(server.deletedSessions).toEqual(stateless ? [] : ['fixture-1']);
       }, { timeout: 5000 });
       expect(calls()).toHaveLength(1);
+      if (write) expect((await runtime.get(id)).messages.find(m => m.role === 'tool')?.text).toContain('may already have happened');
     } finally {
       await runtime.close();
     }
@@ -674,3 +676,22 @@ it('restores a parked approval from disk and asks again after a server changes u
     expect((await readFile(join(dataDir, 'events'), 'utf8')).match(/save/g)).toHaveLength(1);
   } finally { await restarted.close(); await changed.close(); await cached.close(); }
 }, 25_000);
+
+it('evicts the longest idle session, then releases the others after ten idle minutes', async () => {
+  const server = await serveMcp();
+  const mcp = await open([{ name: 'docs', url: server.url + '/mcp' }]);
+  try {
+    await mcp.start();
+    const tool = mcp.extensions()[0].tools![0];
+    const call = (conversationId: number) => tool.execute({ topic: 'loopback' }, { conversationId } as never, {} as never);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    for (let id = 1; id <= 8; ++id) await call(id);
+    expect(server.deletedSessions).toEqual([]);
+    await call(1);
+    await call(9);
+    expect(server.deletedSessions).toEqual(['fixture-2']);
+    await vi.advanceTimersByTimeAsync(600_000);
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(server.deletedSessions).toHaveLength(9), 5000);
+  } finally { vi.useRealTimers(); await mcp.close(); await server.close(); }
+}, 15_000);

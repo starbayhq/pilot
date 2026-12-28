@@ -16,6 +16,8 @@ const idleMs = 10 * 60_000;
 const connectionLimit = 8;
 export type Catalog = { tools: Tool[]; instructions?: string };
 export class CatalogError extends Error {}
+export const uncertainOutcome = ' The action may already have happened. Check before you try again.';
+
 class McpHttpTransport extends StreamableHttpTransport {
   private cancellation?: Promise<void>;
 
@@ -215,7 +217,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
             : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message);
           await disconnect(c);
         }
-        if (uncertain) throw new Error(message + ' The action may already have happened. Check before you try again.');
+        if (uncertain) throw new Error(message + uncertainOutcome);
         if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
         throw new Error(message);
       }
