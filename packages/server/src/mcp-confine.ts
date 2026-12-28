@@ -75,7 +75,7 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
   const compiled = getCompileCacheDir();
   const closed = [data, process.env.CACHE_DIRECTORY, compiled && dirname(compiled), resolve(import.meta.dirname, '../../..'), ...own]
     .flatMap(path => path ? real(path) : []).filter(path => !system.some(dir => within(dir, path)));
-  let lock: Promise<((file: string, rules: Rule[]) => string[]) | undefined> | undefined;
+  let lock: Promise<((rules: Rule[]) => [string, ...string[]]) | undefined> | undefined;
   let unconfined = false;
 
   // Landlock can only allow. A folder around a closed one is opened entry by entry. Expects paths without links.
@@ -89,29 +89,32 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
   }
 
   async function prepare() {
-    const filter = process.platform === 'linux' && systemCallFilter();
+    const filter = systemCallFilter();
+    if (process.platform !== 'linux' || !filter) return;
     let setpriv: string;
     try { setpriv = locate('setpriv', process.env.PATH); }
     catch { return; }
-    if (!filter) return;
     const file = join(homes, 'filter');
     await mkdir(homes, { recursive: true, mode: 0o700 });
     await writeFile(file, filter, { mode: 0o600 });
     const node = dirname(real(process.execPath));
     const base = [
-      ...[...system, node, join(node, '../lib/node_modules'), dirname(real('/etc/resolv.conf'))].flatMap(path => rules(real(path), false)),
+      ...[...system, node, join(node, '../lib'), dirname(real('/etc/resolv.conf'))].flatMap(path => rules(real(path), false)),
       ...devices.flatMap(path => rules(path, true))
     ];
-    const wrap = (program: string, more: Rule[]) => [setpriv, '--no-new-privs', '--seccomp-filter', file, '--landlock-access', 'fs',
+    const wrap = (more: Rule[]): [string, ...string[]] => [setpriv, '--no-new-privs', '--seccomp-filter', file, '--landlock-access', 'fs',
       // A file can go away while Pilot runs, and setpriv insists on all of them.
-      ...[...base.filter(([path]) => existsSync(path)), ...more].flatMap(([path, access]) => ['--landlock-rule', `path-beneath:${access}:${path}`]), program];
+      ...[...base.filter(([path]) => existsSync(path)), ...more].flatMap(([path, access]) => ['--landlock-rule', `path-beneath:${access}:${path}`])];
     const attempt = `const code = action => { try { action(); return 'open'; } catch (error) { return error.code; } };
       net.connect('/none').on('error', error => console.log(code(() => fs.readdirSync(process.argv[1])), code(() => process.kill(process.pid, 'SIGUSR1')), error.code));`;
-    const [command, ...args] = wrap(process.execPath, []);
-    const { stdout = '', stderr = '' } = await run(command, [...args, '-e', attempt, data], { env: {}, timeout: 30_000 }).catch(error => error);
+    const [command, ...args] = wrap([]);
+    const { stdout = '', stderr = '' } = await run(command, [...args, process.execPath, '-e', attempt, data], { env: {}, timeout: 30_000 }).catch(error => error);
     if (stdout === 'EACCES EPERM EPERM\n') return wrap;
-    // Anything else, such as a lack of memory, must not open Pilot's files. The next start tries again.
-    if (!stdout && !/^setpriv: (?!failed to execute)/.test(stderr)) throw new Error('Could not confine MCP programs.');
+    // Only a system that lacks the lock does without it. After any other failure, which a program could have caused, the next start tries again.
+    if (!stdout && !/^setpriv: (unrecognized option|landlock_create_ruleset failed|Seccomp non-functional)/.test(stderr)) {
+      const reason = 'Pilot did not start the program because it could not lock it away from its own files';
+      throw Object.assign(new Error([reason, stderr.trim().split('\n')[0]].filter(Boolean).join(': ')), { code: 'ELOCK' });
+    }
   }
 
   const home = ({ name, command, args }: Program) =>
@@ -131,18 +134,26 @@ export function mcpPrograms(data: string, own: readonly string[] = []) {
       env.TMPDIR = join(dir, 'tmp');
       Object.assign(env, server.env);
       await mkdir(join(dir, 'tmp'), { recursive: true, mode: 0o700 });
-      const wrap = await (lock ??= prepare().then(found => { unconfined = !found; return found; }, error => { lock = undefined; throw error; }));
+      const wrap = await (lock ??= prepare().then(found => {
+        unconfined = !found;
+        if (!found) console.warn('MCP: this system cannot lock programs away, so they can read everything that Pilot can. See docs/server.md#what-a-program-can-reach.');
+        return found;
+      }, error => { lock = undefined; throw error; }));
       if (!wrap) return { command: server.command, args, cwd, env };
       const file = locate(server.command, env.PATH, cwd);
       const user = real(homedir());
-      const [command, ...options] = wrap(file, [
+      const [command, ...options] = wrap([
         [dir, ''],
         ...profile ? [[profile, 'read-file'] as Rule] : [],
         // The folders that the owner named, and to read those of the command, unless that is the whole home folder.
         ...[cwd, ...args].filter(isAbsolute).map(real).filter(isDirectory).flatMap(path => rules(path, true)),
         ...[real(dirname(file)), dirname(real(file))].flatMap(path => rules(within(user, path) ? real(file) : path, false))
       ]);
-      return { command, args: [...options, ...args], cwd, env };
+      // setpriv runs before the lock, so it must not load a library that a program could have left in one of its folders.
+      const loader = Object.entries(env).filter(([key]) => /^(LD_|GCONV_PATH$|LOCPATH$|NLSPATH$|GLIBC_TUNABLES$|MALLOC_)/.test(key));
+      for (const [key] of loader) delete env[key];
+      const program = loader.length ? ['/usr/bin/env', ...loader.map(([key, value]) => key + '=' + value), file] : [file];
+      return { command, args: [...options, ...program, ...args], cwd, env };
     },
     /** Without its downloads and keys, a new program under the same name starts clean. */
     async remove(server: McpServer, next?: McpServer) {

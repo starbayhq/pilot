@@ -13,6 +13,7 @@ import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
 import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
+import { mcpPrograms } from '../packages/server/src/mcp-confine.ts';
 import { parseMcpServer, redact, type McpServer } from '../packages/server/src/mcp-config.ts';
 import type { HostExtension } from '@starbayhq/pilot-core';
 import { pdf } from '../packages/server/test/pdf-fixture.ts';
@@ -845,6 +846,9 @@ it.runIf(confinable())('keeps a program and its children away from Pilot, other 
     await mcp.start();
     expect(mcp.list()).toMatchObject([{ state: 'ready' }, { state: 'ready' }]);
     expect(mcp.list()[0].unconfined).toBeUndefined();
+    // What the lock's own process loads could come from a folder of the program.
+    const { env } = await mcpPrograms(data).start({ name: 'docs', command, cwd: work, env: { LD_PRELOAD: join(work, 'planted.so') } });
+    expect(env).not.toHaveProperty('LD_PRELOAD');
     const other = await call(1, 'start');
     await writeFile(join(other.home, 'own'), 'other-key');
     files.push(`/proc/${process.pid}/environ`, `/proc/${other.pid}/environ`, join(other.home, 'own'));

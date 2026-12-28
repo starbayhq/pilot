@@ -151,12 +151,13 @@ function explain(error: unknown, connection: Connection, timedOut: boolean, unco
   if ('command' in server) {
     const code = (error as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') return 'program or working directory not found. Check the command, PATH and cwd';
+    if (code === 'ELOCK') return (error as Error).message;
     if (code === 'EACCES') return 'permission denied. Check that Pilot can run this program';
     if (error instanceof McpConnectionClosedError || code === 'EPIPE') {
       const { stderr } = transport as StdioTransport;
       const tail = redact(server, stderr.trim()).split(/\r?\n/).slice(-4).join('\n').slice(-600);
       const kept = !unconfined && /EACCES|EPERM|permission denied|not permitted/i.test(stderr)
-        ? '. It can only use the folders that you name in its cwd or arguments, and no local sockets such as Docker’s' : '';
+        ? '. It can only use folders that you name in its cwd or arguments, never Pilot’s own, and no Unix sockets such as Docker’s' : '';
       return 'the program exited before replying' + kept + (tail ? ':\n' + tail : '. Check its command and arguments');
     }
   }
