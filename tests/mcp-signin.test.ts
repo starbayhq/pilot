@@ -404,7 +404,8 @@ function nativeForum() {
   const scopes = [...reads, ...writes, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
   const server = {
     scopes, resource, issuer: site, register: true, grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
-    revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[]
+    revoked: [] as string[], granted: '', challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
+    tools: ['discourse_read_topic'], rate: [] as number[], ttl: 300000, off: false, toolError: false
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -450,6 +451,7 @@ function nativeForum() {
     if (headers.get('content-type') !== 'application/json' || !['application/json', 'text/event-stream'].every(t => headers.get('accept')?.includes(t))) {
       return failure(406, -32600, 'Accept must include application/json and text/event-stream');
     }
+    if (server.off) return Response.json({ error_type: 'not_found' }, { status: 404 });
     const challenge = 'Bearer resource_metadata="' + metadata + '"';
     if (!server.valid || headers.get('authorization') !== 'Bearer ' + server.valid) {
       return failure(401, -32001, 'Authorization required', { 'www-authenticate': challenge });
@@ -461,11 +463,20 @@ function nativeForum() {
     if (headers.get('mcp-protocol-version') !== version || headers.get('mcp-method') !== method ||
       params?._meta?.['io.modelcontextprotocol/protocolVersion'] !== version || !params._meta['io.modelcontextprotocol/clientCapabilities'] ||
       method === 'tools/call' && headers.get('mcp-name') !== params.name) return failure(400, -32020, 'HTTP headers do not match request body');
+    if (method === 'tools/call' && server.rate.length) {
+      return failure(429, -32000, 'Rate limit exceeded', { 'Retry-After': String(server.rate.shift()) });
+    }
+    if (method === 'tools/call' && !server.tools.includes(params.name)) return failure(400, -32602, 'Unknown tool');
+    const from = params.cursor ? Number(Buffer.from(params.cursor, 'base64url').toString()) : 0;
     const result = method === 'server/discover' ? { supportedVersions: [version, '2025-11-25'],
       capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } } }
-      : method === 'tools/list' ? { tools: [{ name: 'discourse_read_topic', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }] }
+      : method === 'tools/list' ? {
+        tools: server.tools.slice(from, from + 50).map(name => ({ name, inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: !name.startsWith('discourse_create_') } })),
+        ...from + 50 < server.tools.length && { nextCursor: Buffer.from(String(from + 50)).toString('base64url') }
+      } : server.toolError ? { content: [{ type: 'text', text: 'The operation parameters are invalid' }], isError: true }
       : { content: [{ type: 'text', text: 'Topic' }] };
-    return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete', ttlMs: 300000, cacheScope: 'private',
+    return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete', ttlMs: server.ttl, cacheScope: 'private',
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'discourse', version: '2026' } } } });
   });
   cleanup.push(async () => { fetch.mockRestore(); });
@@ -551,3 +562,48 @@ it('keeps native discovery on the exact forum and offers manual client registrat
   expect(params.get('scope')).toBe('mcp:profile:read');
   expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
 });
+
+it('pages the forum catalog, honors its lifetime and retries only short rate limits on reads', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const server = nativeForum();
+  const basics = ['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic'];
+  server.tools = [...Array.from({ length: 61 }, (_, i) => 'other_' + i), ...basics];
+  const host = await pilot(dir.path);
+  const start = await host.post('/mcp/discourse', { site, write: true });
+  const params = new URL((await start.json()).url).searchParams;
+  server.granted = params.get('scope')!;
+  await host.callback(params.get('state')!, cookie(start), 'code=abc&iss=' + site);
+  await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
+  expect(server.methods).toEqual(['server/discover', 'tools/list', 'tools/list']);
+  const tools = host.mcp.extensions()[0].tools!;
+  expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
+  const call = (name = 'discourse_read_topic') =>
+    tools.find(t => t.name === 'mcp__discourse__' + name)!.execute({ topic_id: 42 }, { conversationId: 1 } as never, {} as never);
+  const calls = () => server.methods.filter(m => m === 'tools/call').length;
+  server.rate = [1];
+  await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
+  expect(calls()).toBe(2);
+  server.rate = [1];
+  await expect(call('discourse_create_post')).rejects.toThrow(/too many requests/i);
+  expect(calls()).toBe(3);
+  server.rate = [40];
+  await expect(call()).rejects.toThrow(/40 seconds/);
+  expect(calls()).toBe(4);
+  server.toolError = true;
+  await expect(call()).resolves.toMatchObject({ isError: true, output: [{ text: 'The operation parameters are invalid' }] });
+  expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(2);
+  server.toolError = false;
+  server.tools.splice(server.tools.indexOf('discourse_search'), 1);
+  using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + server.ttl);
+  await expect(call('discourse_search')).rejects.toThrow(/permissions changed/);
+  expect(calls()).toBe(5);
+  expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_search')).toBe(false);
+  expect(host.mcp.list()[0].state).toBe('ready');
+  server.tools.splice(server.tools.indexOf('discourse_create_post'), 1);
+  await expect(call('discourse_create_post')).rejects.toThrow(/no longer available/);
+  await vi.waitFor(() => expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_create_post')).toBe(false));
+  server.off = true;
+  await expect(call()).rejects.toThrow(/404.*turned off/);
+  expect(host.mcp.list()[0].state).toBe('failed');
+  expect(server.requests.every(url => url.startsWith(site + '/'))).toBe(true);
+}, 10_000);

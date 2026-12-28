@@ -24,6 +24,7 @@ import { processPdf, type PdfPart } from './pdf.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 const deferredCatalogBytes = 24 * 1024;
+const forumBasics = new Set(['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic']);
 const objectSchema = compile(obj({}, { open: true }));
 type Connections = ReturnType<typeof mcpConnections>;
 
@@ -97,6 +98,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
   const logbook = name === logbookExtensionName;
   const bare: HostExtension = { name, ...(!server.offline && { online: true }) };
   const remoteNames = new Set<string>();
+  const direct = new Set<string>();
   const writes = new Set<string>();
   // A request that waited while the operator moved the server to another address asks again.
   const scope = 'mcp:' + id;
@@ -117,6 +119,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       candidate !== raw || server.name.includes('__') || server.name.endsWith('_') || /_[a-f0-9]{8}$/.test(raw)
     );
     if (!readOnly) writes.add(toolName);
+    if (server.discourse && forumBasics.has(remoteName)) direct.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
       parameters: input, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, input, args),
@@ -150,7 +153,7 @@ function extension(server: McpServer, id: string, catalog: Catalog, allowSearch:
       // Each server names itself, so a chat hears only of those that it has.
       sections.push(section(`mcp_discovery_${server.name}`,
         () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
-      tools = tools.map(tool => ({ ...tool, deferred: true }));
+      tools = tools.map(tool => direct.has(tool.name) ? tool : { ...tool, deferred: true });
     }
   }
   if (logbook && remoteNames.has('write')) {
@@ -267,7 +270,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     m.backoff = m.message = undefined;
     m.state = 'ready';
   }
-  function failed(server: McpServer, issue: McpIssue | 'signin', message: string) {
+  function failed(server: McpServer, issue: McpIssue | 'signin', message: string, retryMs = 0) {
     const m = managed.get(server.name);
     if (!m || m.server !== server || closed) return;
     // Never put a program's stderr in the log.
@@ -277,7 +280,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     clearTimeout(m.retry);
     if (issue === 'down') {
       m.backoff = Math.min((m.backoff ?? 2500) * 2, 300_000);
-      m.retry = setTimeout(() => void refresh(m), m.backoff).unref();
+      m.retry = setTimeout(() => void refresh(m), Math.max(retryMs, m.backoff)).unref();
     }
   }
   function refresh(m: Managed) {
@@ -382,7 +385,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       install = register;
       return Promise.all([...managed.values()].map(refresh));
     },
-    discourse: { ...discourse, start(site: string, write: boolean) { checkEditable(); return discourse.start(site, write); } },
+    discourse: { ...discourse, start(...args: Parameters<typeof discourse.start>) { checkEditable(); return discourse.start(...args); } },
     list: () => [...Array.from(managed.values(), m => view(m, programs.unconfined)), ...discourse.list()],
     issues: () => [...managed.values()].flatMap(({ server, state }) =>
       state === 'down' || state === 'failed' || state === 'denied' ? [{ name: server.name, reason: state }] : []),

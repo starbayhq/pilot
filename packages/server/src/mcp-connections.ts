@@ -18,6 +18,15 @@ const idleMs = 10 * 60_000;
 const connectionLimit = 8;
 export type Catalog = { tools: Tool[]; instructions?: string; resources?: true };
 export class CatalogError extends Error {}
+class ToolChanged extends Error {}
+class RateLimit extends McpHttpError {
+  readonly seconds: number;
+  constructor(value: string | null) {
+    const seconds = value && /^\d{1,6}$/.test(value) ? Number(value) : Infinity;
+    super(429, 'too many requests. Try again ' + (Number.isFinite(seconds) ? `in ${seconds} seconds` : 'later'));
+    this.seconds = seconds;
+  }
+}
 const catalogLimit = 'tool catalog exceeds 1,024 tools or 8 MiB';
 export const uncertainOutcome = ' The action may already have happened. Check before you try again.';
 
@@ -25,6 +34,7 @@ export const uncertainOutcome = ' The action may already have happened. Check be
 class CatalogClient extends McpClient {
   private room = 0;
   private remaining = 0;
+  toolsExpireAt = Infinity;
 
   override async request<T>(method: string, params?: Record<string, unknown>, options?: McpRequestOptions): Promise<T> {
     const key = method === 'tools/list' ? 'tools' : method === 'resources/list' ? 'resources'
@@ -35,6 +45,11 @@ class CatalogClient extends McpClient {
     if (key) {
       const items = record(result) && result[key];
       if (Array.isArray(items)) this.remaining -= items.length;
+      if (key === 'tools') {
+        if (!params) this.toolsExpireAt = Infinity;
+        const ttl = record(result) && result.ttlMs;
+        if (typeof ttl === 'number' && ttl >= 0) this.toolsExpireAt = Math.min(this.toolsExpireAt, Date.now() + ttl);
+      }
       this.room -= Buffer.byteLength(JSON.stringify(result));
       if (this.room < 0 || this.remaining < 0) throw new CatalogError(key === 'tools' ? catalogLimit : 'resource list exceeds 1,024 entries or 8 MiB');
     }
@@ -66,6 +81,7 @@ class McpHttpTransport extends StreamableHttpTransport {
 }
 
 function failure(error: unknown): string {
+  if (error instanceof RateLimit) return error.message;
   if (error instanceof McpInitializeRejectedError) return failure(error.rejection);
   if (error instanceof McpTimeoutError) return 'request timed out';
   if (error instanceof McpSessionExpiredError) return 'the session expired (HTTP 404). The next request starts a new session';
@@ -104,7 +120,7 @@ function refused(error: unknown) {
 }
 
 type Connection = {
-  server: McpServer; chat?: string; client?: McpClient; transport?: StdioTransport | McpHttpTransport;
+  server: McpServer; chat?: string; client?: CatalogClient; transport?: StdioTransport | McpHttpTransport;
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
@@ -139,6 +155,9 @@ function explain(error: unknown, connection: Connection, timedOut: boolean, unco
   if (badOutput instanceof CatalogError) return badOutput.message;
   if (badOutput) return /exceeds \d+ bytes/.test(badOutput.message) ? failure(badOutput)
     : 'the program printed something other than MCP messages on stdout. Send logs to stderr';
+  if (server.discourse && error instanceof McpHttpError && error.status === 404) {
+    return 'forum server not found (HTTP 404). An admin may have turned off MCP on the forum';
+  }
   if (!connection.tools && 'url' in server && error instanceof McpHttpError && [404, 405, 410].includes(error.status)
     && /\/sse\/?$/i.test(new URL(server.url).pathname)) {
     return `request refused (HTTP ${error.status}). Use the server’s Streamable HTTP URL, often ending in /mcp instead of /sse`;
@@ -166,7 +185,8 @@ function explain(error: unknown, connection: Connection, timedOut: boolean, unco
 
 /** One queue per chat and server. An unclaimed connection belongs to discovery until the first chat takes it. */
 export function mcpConnections(dataDir: string, listed: (server: McpServer, catalog: Catalog) => void,
-  failed: (server: McpServer, issue: McpIssue | 'signin', message: string) => void, oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir)) {
+  failed: (server: McpServer, issue: McpIssue | 'signin', message: string, retryMs?: number) => void,
+  oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir)) {
   const connections = new Set<Connection>();
   const removed = new WeakSet<McpServer>();
   let closed = false;
@@ -202,9 +222,15 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     } else {
       c.transport = new McpHttpTransport({ url: server.url, headers: server.headers, authProvider: oauth?.provider(server), maxMessageBytes,
         // A GET with Last-Event-ID resumes a pending answer even on servers without tool notifications.
-        fetch: (input, init) => init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged && !client.serverCapabilities?.resources?.listChanged
-          && !new Headers(init.headers).has('last-event-id')
-          ? Promise.resolve(new Response(null, { status: 405 })) : fetch(input, { ...init, redirect: 'error' }) });
+        fetch: async (input, init) => {
+          if (init?.method === 'GET' && !client.serverCapabilities?.tools?.listChanged && !client.serverCapabilities?.resources?.listChanged &&
+            !new Headers(init.headers).has('last-event-id')) return new Response(null, { status: 405 });
+          const res = await fetch(input, { ...init, redirect: 'error' });
+          // Pi translates stateless 4xx JSON replies to RPC errors, dropping Retry-After.
+          if (res.status !== 429) return res;
+          await res.body?.cancel();
+          throw new RateLimit(res.headers.get('retry-after'));
+        } });
     }
     // Bound all progress, including unsolicited notifications with no matching call.
     let nextSecond = 0, updates = 0, bytes = 0;
@@ -306,7 +332,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!c.client) await open(c, signal, timeout);
         const client = c.client!;
         signal.throwIfAborted();
-        if (!call || !c.tools || c.changed) {
+        if (!call || !c.tools || c.changed || Date.now() >= client.toolsExpireAt) {
           c.changed = false;
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
           signal.throwIfAborted();
@@ -319,7 +345,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const tool = c.tools.find(t => t.name === call.name);
         if (call.name === undefined ? !client.serverCapabilities?.resources
           : call.readOnly !== undefined && (!tool || call.readOnly && tool.annotations?.readOnlyHint !== true)) {
-          throw new CatalogError('the tool or its permissions changed. Check the current tools before trying again');
+          throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
         }
         signal.throwIfAborted();
         sent = true;
@@ -344,6 +370,19 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         checkReply(server, result);
         return result;
       } catch (error) {
+        if (error instanceof ToolChanged) throw error;
+        if (error instanceof RateLimit) {
+          if (!retry && (!sent || call?.readOnly) && error.seconds <= 2) {
+            await delay(error.seconds * 1000, undefined, { signal }).catch(() => {});
+            sent = false;
+            continue;
+          }
+          if (sent) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
+        }
+        if (server.discourse && sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && error.message === 'Unknown tool') {
+          void enqueue(c).catch(() => {});
+          throw new Error('This tool is no longer available on the forum. Pilot is refreshing its tools.');
+        }
         if (error instanceof McpSessionExpiredError && !retry && (!sent || call?.readOnly)) {
           await disconnect(c);
           sent = false;
@@ -364,7 +403,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const message = `MCP mcp.${server.name}: ${reason}.`;
         if (!sent || !(error instanceof McpError)) {
           if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
-            : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message);
+            : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
+            error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
           await disconnect(c);
         }
         if (uncertain) throw new Error(message + uncertainOutcome);
