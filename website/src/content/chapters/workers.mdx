@@ -96,7 +96,7 @@ If the model runs out of output space, the parent gets a warning and the text so
 
 If the last reply has no answer, or runs out of space inside a tool call, Pilot asks the model once to finish. A progress update alone is no answer. A task whose last reply is still empty counts as failed. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/message-delivery.ts" />
 
-At the default limit of 100 turns, a child can use up to 99 rounds of tools. It can finish the assignment by explaining what remains on its last turn. If the task reaches Pi’s hard turn limit, it fails. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
+At the default limit of 100 turns, a child can use up to 99 rounds of tools. It can finish the assignment by explaining what remains on its last turn. If the task hits Pi’s hard turn limit, it fails. The parent gets a reminder to check completed actions before trying again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <Aside>
 
