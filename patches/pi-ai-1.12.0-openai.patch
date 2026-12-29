@@ -238,6 +238,28 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
      }
      catch (error) {
          if (interaction.signal.aborted)
+diff --git a/dist/api/google-generative-ai.js b/dist/api/google-generative-ai.js
+--- a/dist/api/google-generative-ai.js
++++ b/dist/api/google-generative-ai.js
+@@ -4,6 +4,7 @@
+ import { AssistantMessageEventStream } from "../utils/event-stream.js";
+ import { providerHeadersToRecord } from "../utils/headers.js";
+ import { getIdentityHeaders } from "../utils/identity.js";
++import { isTooDeep } from "../utils/json-parse.js";
+ import { sanitizeSurrogates } from "../utils/sanitize-unicode.js";
+ import { getSystemMessageText } from "../utils/text.js";
+ import { collapseSystemMessages, getCurrentTools, getInitialSystemMessage } from "../utils/transcript.js";
+@@ -147,7 +148,9 @@
+                                 type: "toolCall",
+                                 id: toolCallId,
+                                 name: part.functionCall.name || "",
+-                                arguments: part.functionCall.args ?? {},
++                                ...(isTooDeep(part.functionCall.args)
++                                    ? { arguments: {}, argumentsError: "Tool arguments are nested too deeply" }
++                                    : { arguments: part.functionCall.args ?? {} }),
+                                 ...(part.thoughtSignature && { thoughtSignature: part.thoughtSignature }),
+                             };
+                             output.content.push(toolCall);
 diff --git a/dist/utils/json-parse.js b/dist/utils/json-parse.js
 --- a/dist/utils/json-parse.js
 +++ b/dist/utils/json-parse.js
@@ -247,8 +269,8 @@ diff --git a/dist/utils/json-parse.js b/dist/utils/json-parse.js
  }
 +/** Deeper tool arguments count as malformed: SQLite refuses JSON with 1,000 levels, which would end the session. */
 +export const MAX_ARGUMENT_DEPTH = 200;
-+const isDeeper = (value, levels) => typeof value === "object" && value !== null &&
-+    (levels === 0 || Object.values(value).some((child) => isDeeper(child, levels - 1)));
++export const isTooDeep = (value, levels = MAX_ARGUMENT_DEPTH) => typeof value === "object" && value !== null &&
++    (levels === 0 || Object.values(value).some((child) => isTooDeep(child, levels - 1)));
  /**
   * Parses the model's complete arguments text of a finished tool call.
   *
@@ -256,7 +278,7 @@ diff --git a/dist/utils/json-parse.js b/dist/utils/json-parse.js
          if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
              throw new Error("Tool arguments must be a JSON object");
          }
-+        if (isDeeper(parsed, MAX_ARGUMENT_DEPTH))
++        if (isTooDeep(parsed))
 +            throw new Error("Tool arguments are nested too deeply");
          return { arguments: parsed };
      }
