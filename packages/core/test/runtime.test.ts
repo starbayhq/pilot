@@ -4085,6 +4085,157 @@ it.each([
   expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse(expected));
 });
 
+it.each([true, false])('rearms an active weekly routine under revised timezone rules (moves later: %s)', async later => {
+  const first = Date.parse('2027-03-14T13:00Z'), hour = 3_600_000;
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-08T13:00Z'));
+  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression: '0 9 * * 7' };
+  const convert = Temporal.Instant.prototype.toZonedDateTimeISO;
+  let fixed = !later;
+  using _zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
+    return convert.call(this, fixed && tz === schedule.timezone ? 'Etc/GMT+5' : tz);
+  });
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
+  expect(routine.nextRunAt).toBe(later ? first : first + hour);
+  // The weekly run and a one-off trade places as the chat's earliest alarm.
+  await runtime.routines.create(id, { name: 'Once', prompt: 'Check', schedule: onceIn(first + hour / 2 - Date.now()) });
+  await runtime.close();
+
+  fixed = later;
+  if (later) {
+    clock.mockReturnValue(first);
+    runtime = await open({ dataDir: roots[0] });
+    expect((await runtime.routines.list(id))[0]).toMatchObject({ nextRunAt: first + hour, lastRun: null });
+    await runtime.close();
+  }
+  clock.mockReturnValue(first + hour);
+  runtime = await open({ dataDir: roots[0] });
+  const due = later ? first + hour : first;
+  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([
+    { nextRunAt: due + 7 * 24 * hour, lastRun: { status: 'completed', scheduledAt: due } },
+    { nextRunAt: null, lastRun: { status: 'completed', scheduledAt: first + hour / 2 } }
+  ]));
+  expect((await runtime.get(id)).messages.filter(message => message.routineName).map(message => message.routineName))
+    .toEqual(later ? ['Once', 'News'] : ['News', 'Once']);
+});
+
+const storedRoutines = defineDoc<{ items: { activeSince?: number; lastSlot?: null; pausedRun?: { at: number; revision: number } }[] }>({
+  kind: 'pilot.routines', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
+  initial: () => ({ items: [] }), checkpointWhen: () => true
+});
+
+async function storeLegacyRoutines(harness: Harness, id: string) {
+  await harness.commit(async tx => {
+    const { items } = await tx.doc(storedRoutines, Number(id) as ConversationId);
+    for (const item of items) { delete item.activeSince; delete item.lastSlot; delete item.pausedRun; }
+  }, BACKGROUND_CONTEXT);
+}
+
+it.each([
+  ['30 1 * * *', false, '2027-11-08T06:30Z'],
+  ['30 1 * * 7', false, '2027-11-14T06:30Z'],
+  ['30 1 * * 7', true, '2027-11-07T06:30Z'],
+  ['30 * * * *', false, '2027-11-07T06:30Z']
+] as const)('resumes an older routine %s in the repeated hour (only manual: %s)', async (expression, manual, expected) => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-07T05:29Z'));
+  using opened = vi.spyOn(Harness, 'open');
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression };
+  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
+  if (manual) await runtime.routines.setPaused(id, routine.id, true);
+  await runtime.close();
+  clock.mockReturnValue(Date.parse('2027-11-07T05:30Z'));
+  runtime = await open({ dataDir: roots[0] });
+  if (!manual) await vi.waitUntil(async () => (await runtime.routines.list(id))[0].lastRun?.status === 'completed');
+  const paused = await runtime.routines.setPaused(id, routine.id, true);
+  // Make the latest run manual in both cases, at the exact time of the first copy.
+  await runtime.routines.run(id, routine.id);
+  await settled(runtime, id);
+  await storeLegacyRoutines(await opened.mock.results[1].value, id);
+  await runtime.close();
+  clock.mockReturnValue(Date.parse('2027-11-07T06:10Z'));
+  runtime = await open({ dataDir: roots[0] });
+  expect((await runtime.routines.preview(id, routine.id, paused.revision, schedule)).nextRunAt).toBe(Date.parse(expected));
+  expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse(expected));
+});
+
+it.each(['new chat', 'existing chat', 'manual run'])('avoids backdating an older routine across midnight (%s)', async mode => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-07-04T22:00Z'));
+  const timezone = 'Europe/London', convert = Temporal.Instant.prototype.toZonedDateTimeISO;
+  using zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
+    return convert.call(this, tz === timezone ? 'UTC' : tz);
+  });
+  using opened = vi.spyOn(Harness, 'open');
+  let runtime = await open();
+  if (mode === 'new chat') clock.mockReturnValue(Date.parse('2027-07-04T23:10Z'));
+  const { id } = await runtime.create();
+  clock.mockReturnValue(Date.parse('2027-07-04T23:10Z'));
+  for (const expression of ['5 0 * * *', '20 0 * * 1']) {
+    const routine = await runtime.routines.create(id, { name: expression, prompt: 'Report', schedule: { kind: 'cron', timezone, expression } });
+    if (mode === 'manual run' && expression === '5 0 * * *') {
+      await runtime.routines.run(id, routine.id);
+      await settled(runtime, id);
+    }
+  }
+  await storeLegacyRoutines(await opened.mock.results[0].value, id);
+  await runtime.close();
+  zone.mockRestore();
+  clock.mockReturnValue(Date.parse('2027-07-04T23:35Z'));
+  runtime = await open({ dataDir: roots[0] });
+  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([
+    { nextRunAt: Date.parse('2027-07-05T23:05Z'), lastRun: mode === 'manual run' ? { scheduledAt: Date.parse('2027-07-04T23:10Z') } : null },
+    { nextRunAt: Date.parse('2027-07-11T23:20Z'), lastRun: { status: 'completed', scheduledAt: Date.parse('2027-07-04T23:20Z') } }
+  ]));
+});
+
+it.each([
+  'earlier', 'unchanged', 'weeks late', 'resumed', 'resumed before Run now', 'resumed on legacy', 'resumed at shared time'
+])('recovers both weekly schedules in an older chat (%s)', async mode => {
+  const due = Date.parse('2027-03-14T13:00Z'), hour = 3_600_000, week = 7 * 24 * hour;
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-08T13:00Z'));
+  const timezone = 'America/New_York', convert = Temporal.Instant.prototype.toZonedDateTimeISO;
+  using zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
+    return convert.call(this, tz === timezone ? 'Etc/GMT+5' : tz);
+  });
+  using opened = vi.spyOn(Harness, 'open');
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const weekly = (expression: string) => runtime.routines.create(id, {
+    name: expression, prompt: 'Report', schedule: { kind: 'cron', timezone, expression }
+  });
+  const shared = mode === 'resumed at shared time';
+  await weekly(shared ? '0 9 * * 7' : '30 8 * * 7');
+  const second = await weekly('0 9 * * 7');
+  // As in 0.6.0, only the first schedule has a dated alarm.
+  const harness: Harness = await opened.mock.results[0].value;
+  await storeLegacyRoutines(harness, id);
+  // Run now never consumes a slot. Resuming after its revised time excludes it.
+  const manual = due + hour / 4;
+  if (mode.startsWith('resumed')) await runtime.routines.setPaused(id, second.id, true);
+  if (mode === 'resumed before Run now') await runtime.routines.setPaused(id, second.id, false);
+  clock.mockReturnValue(manual);
+  await runtime.routines.run(id, second.id);
+  await settled(runtime, id);
+  const legacyResume = mode === 'resumed on legacy' || shared;
+  const resumedLate = mode === 'resumed' || legacyResume;
+  if (resumedLate) await runtime.routines.setPaused(id, second.id, false);
+  if (legacyResume) await storeLegacyRoutines(harness, id);
+  await runtime.close();
+
+  if (mode !== 'unchanged') zone.mockRestore();
+  const latest = due + (mode === 'weeks late' ? 3 * week : mode === 'unchanged' ? hour : 0);
+  const first = shared ? latest : latest - hour / 2;
+  clock.mockReturnValue(latest + hour);
+  runtime = await open({ dataDir: roots[0] });
+  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([
+    { nextRunAt: first + week, lastRun: { status: 'completed', scheduledAt: first } },
+    { nextRunAt: latest + week, lastRun: { status: 'completed', scheduledAt: resumedLate ? manual : latest } }
+  ]));
+  expect((await runtime.get(id)).messages.filter(message => message.routineName)).toHaveLength(resumedLate ? 2 : 3);
+});
+
 it.each([false, true])('recovers a rate-limited notification after routine deletion (changed destination: %s)', async changed => {
   const start = Date.parse('2027-01-01T00:00Z');
   using clock = vi.spyOn(Date, 'now').mockReturnValue(start);
@@ -4358,10 +4509,7 @@ it('keeps a chat without routines free of a routines document through expiry, li
     models: providers.models, registry: createRegistry()
   }, BACKGROUND_CONTEXT);
   try {
-    const Routines = defineDoc({
-      kind: 'pilot.routines', version: 1, scope: 'conversation', history: 'latest', fork: 'initial', initial: () => ({}), checkpointWhen: () => true
-    });
-    expect(await harness.snapshot(Routines, Number(id) as ConversationId, BACKGROUND_CONTEXT)).toBeUndefined();
+    expect(await harness.snapshot(storedRoutines, Number(id) as ConversationId, BACKGROUND_CONTEXT)).toBeUndefined();
   } finally {
     await harness.close(BACKGROUND_CONTEXT);
     await providers.close();

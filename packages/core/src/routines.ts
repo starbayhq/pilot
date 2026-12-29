@@ -25,6 +25,8 @@ import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 type StoredRun = { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId };
 type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
   workspace?: WorkspacePin;
+  /** Start of the current active schedule, so new timezone rules can't revive a paused interval. */
+  activeSince?: number;
   /** Keep the next cron match across clock changes. Older hosts may edit the schedule without clearing it. */
   pausedRun?: { at: number; revision: number };
   /** Only scheduled runs and checks advance this. Null before the first slot, absent in old stores. */
@@ -128,13 +130,13 @@ function pause(item: StoredRoutine) {
   }
   item.nextRunAt = null;
 }
-function nextAfterPause({ schedule, pausedRun, revision, lastSlot, lastRun, previous, lastCheck }: StoredRoutine, now: number) {
+function nextAfterPause({ schedule, pausedRun, revision, activeSince, lastSlot, lastRun, previous, lastCheck }: StoredRoutine, now: number) {
   if (schedule.kind !== 'cron' || pausedRun?.revision !== revision) return nextOccurrence(schedule, now);
   const local = (at: number) => Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(schedule.timezone);
   const used = lastSlot === null || lastSlot?.revision === revision ? lastSlot : undefined;
   if (used) now = Math.max(now, used.at);
-  else if (used === undefined) {
-    // Older stores mix scheduled and manual runs. Never count the pending slot as consumed.
+  else if (used === undefined && activeSince === undefined) {
+    // After a dated resume, a scheduled run would have set lastSlot. Run now leaves the pending slot intact.
     const seen = Math.max(lastCheck?.checkedAt ?? now, lastRun?.scheduledAt ?? now, ...(previous ?? []).map(run => run.scheduledAt));
     now = Math.max(now, Math.min(seen, pausedRun.at - 1));
   }
@@ -153,6 +155,16 @@ function nextAfterPause({ schedule, pausedRun, revision, lastSlot, lastRun, prev
   }
   // Search under the current rules, keeping the transition but discarding all elapsed matches.
   return future(before);
+}
+async function skipRepeatedRun(item: StoredRoutine, next: number, receipt: (key: string) => Promise<unknown>) {
+  if (item.schedule.kind !== 'cron' || item.lastSlot !== undefined || !item.lastRun) return next;
+  // Older pauses discarded the pending time. A scheduled receipt for the first copy
+  // survives Run now, even after it leaves the short run history.
+  const local = Temporal.Instant.fromEpochMilliseconds(next).toZonedDateTimeISO(item.schedule.timezone);
+  const first = local.toPlainDateTime().toZonedDateTime(local.timeZoneId, { disambiguation: 'earlier' }).epochMilliseconds;
+  if (first === next || !await receipt(`routine:${item.id}:${first}`)) return next;
+  // Let the calendar keep the second copy for schedules that cover every hour.
+  return dueOccurrence(item.schedule, first, next - 1).nextRunAt!;
 }
 function validate(input: RoutineInput): RoutineInput {
   const name = input.name.trim();
@@ -209,7 +221,8 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
 }
 async function present(tx: Tx, id: ConversationId, item: StoredRoutine,
   { completed, fromTool }: { completed?: CompletedRuns; fromTool?: boolean } = {}): Promise<Routine> {
-  const { serviceState: _baseline, lastFailure: _failure, pausedRun: _paused, lastSlot: _slot, workspace, lastRun, previous, ...definition } = item;
+  const { serviceState: _baseline, lastFailure: _failure, pausedRun: _paused, lastSlot: _slot, activeSince: _since,
+    workspace, lastRun, previous, ...definition } = item;
   return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed),
     ...(!fromTool && previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
@@ -246,7 +259,11 @@ export function routineReader(harness: Harness) {
       // The stored occurrence stays due until dispatch, even when the chat or host is busy.
       if (item.nextRunAt !== null) return { serverNow, nextRunAt: item.nextRunAt, stored: true };
       // Only a dispatched one-off can have no next occurrence. Resuming a past one-off throws.
-      if (item.state === 'paused') return { serverNow, nextRunAt: nextAfterPause(item, serverNow)! };
+      if (item.state === 'paused') {
+        const nextRunAt = await skipRepeatedRun(item, nextAfterPause(item, serverNow)!,
+          key => harness.commit(tx => tx.submissionByRequest(id, key), context));
+        return { serverNow, nextRunAt };
+      }
     }
     return { serverNow, nextRunAt: nextOccurrence(schedule, serverNow) };
   }
@@ -412,18 +429,23 @@ export function createRoutines(options: {
   /** Apply a change to the chat's routines, or to a copy that shows its result without saving it. */
   async function applyTo(state: RoutineState, tx: Tx, id: ConversationId, apply: Change, fromTool: boolean, expected: Expected = {}) {
     const chat = await tx.doc(Chat, id);
-    const revisions = new Map(state.items.map(item => [item.id, item.revision]));
+    const previous = new Map(state.items.map(({ id, revision, state, schedule }) => [id, { revision, state, schedule }]));
     const item = apply(state, chat.archived, fromTool && chat.routineWorkspace ? chat.routineWorkspace : chat, fromTool);
+    const before = item && previous.get(item.id);
     // A replay returns the original routine even after a model, workspace or web access change.
-    if (item && revisions.get(item.id) !== item.revision) {
+    if (item && before?.revision !== item.revision) {
       checkOffline(chat, expected.offline);
+      if (item.nextRunAt !== null && item.schedule.kind === 'cron' && (before?.state !== 'active' || !sameSchedule(before.schedule, item.schedule))) {
+        if (before?.state === 'paused') item.nextRunAt = await skipRepeatedRun(item, item.nextRunAt, key => tx.submissionByRequest(id, key));
+        find(state, item.id).activeSince = Math.min(Date.now(), item.nextRunAt - 1);
+      }
       if (item.state === 'active' && expected.expectedNextRunAt !== undefined && item.nextRunAt !== expected.expectedNextRunAt) {
         throw new RuntimeError(409, 'The next time changed. Check it before saving again.', 'routine_schedule_conflict');
       }
     }
     if (item?.state === 'active') {
       const agent = await tx.doc(AgentDoc, id);
-      if (!revisions.has(item.id)) selectedModel(agent, expected.expectedModel);
+      if (!before) selectedModel(agent, expected.expectedModel);
       if (requiresInteractiveSession(agent.model?.provider)) throw new RuntimeError(409, 'Choose another model to schedule prompts.');
     }
     return item;
@@ -637,15 +659,48 @@ export function createRoutines(options: {
       for (const { record } of tasks) {
         if (record.kind !== Alarm.definition.name || record.version !== Alarm.definition.version) continue;
         // Archiving a chat pauses its routines, but a crash can come in between.
-        if ((await harness.snapshot(Chat, record.conversationId, context))?.archived) {
+        const chat = await harness.snapshot(Chat, record.conversationId, context);
+        if (chat?.archived) {
           await harness.commit(tx => this.archive(tx, record.conversationId), context);
           continue;
         }
-        if ((record.restarts ?? 0) < restartLimit || record.state.status !== 'pending' || record.abortRequested) continue;
-        const checkpoint = record.state.checkpoint as AlarmCheckpoint;
         await harness.commit(async tx => {
-          const { alarm } = await tx.doc(Routines, record.conversationId);
-          if (alarm?.id === record.id) alarm.id = await arm(tx, record.conversationId, alarm.at, checkpoint);
+          const state = await tx.doc(Routines, record.conversationId);
+          const { alarm } = state;
+          if (alarm?.id !== record.id) return;
+          const shared = state.items.filter(item => item.nextRunAt === alarm.at).length > 1;
+          // Node's timezone rules may have changed since the alarm was armed. Keep overdue slots for catch-up.
+          for (const item of state.items) {
+            const at = item.nextRunAt;
+            if (at === null || item.schedule.kind !== 'cron') continue;
+            try {
+              const saved = { ...item, pausedRun: { at, revision: item.revision } };
+              let since = item.activeSince;
+              if (since === undefined) {
+                const following = nextAfterPause(saved, at - 1)!;
+                if (following === at) continue;
+                // Older stores date the shared alarm, which can be replaced independently of this routine.
+                // Keep the nearer match to the pending slot, looking back at most a day for an offset change.
+                const from = at - Math.min(following - at, 86_400_000);
+                const { scheduledAt } = dueOccurrence(item.schedule, from, at);
+                // A sole alarm can postdate the earlier match even for a new routine. Without
+                // its own alarm, only distrust that match after an old edit or resume.
+                const armed = !shared && at === alarm.at ? record.startedAt : undefined;
+                const uncertain = item.lastSlot === undefined && (armed !== undefined
+                  ? scheduledAt <= armed
+                  : item.revision > 1 && scheduledAt <= Date.now());
+                since = Math.max(chat?.createdAt ?? -Infinity, (scheduledAt > from && !uncertain ? scheduledAt : at) - 1);
+                // A manual run after the revised time did not consume the pending slot.
+                saved.lastSlot ??= null;
+              }
+              const next = nextAfterPause(saved, since);
+              if (next !== at) item.nextRunAt = next;
+            } catch { /* Dispatch handles broken calendars. */ }
+          }
+          if (earliest(state)?.nextRunAt !== alarm.at) await rearm(tx, record.conversationId, state);
+          else if ((record.restarts ?? 0) >= restartLimit && record.state.status === 'pending' && !record.abortRequested) {
+            alarm.id = await arm(tx, record.conversationId, alarm.at, record.state.checkpoint as AlarmCheckpoint);
+          }
         }, context);
       }
     },
