@@ -54,7 +54,9 @@ To continue a long task in a fresh chat, choose **Handover for a new chat** in t
 
 Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send goes unconfirmed, Pilot retries for about 45 seconds. If that fails, check the chat before pressing **Send** again. **Sign out** clears the tab’s drafts. If your session ends by itself, sign in again in the same tab to find them.
 
-Click the context meter beside Send to see how much of the selected model’s window the conversation occupies. Choose **Session stats** or enter `/session` in the composer for the full report. It shows the shared SQLite file and conversation ID, lifetime message and tool counts, per-model token usage, and estimated cost at API prices. Token counts and estimated costs exclude automatic chat titles and side questions. The cache re-billing estimate shows how much of that cost Pilot attributes to repeated input after a cache miss.
+Click the context meter beside **Send** or enter `/session` to open **Info**. **Context** shows how many tokens the chat uses and the model’s limit, if known. When Pilot estimates the count, the label reads **Estimated context**. **Estimated total cost** includes delegated tasks and uses reported charges or API prices. Token and cost totals exclude automatic chat titles and side questions. Choose **Refresh statistics** to check costs during a reply.
+
+Expand **All figures** to see how many tokens are **Free** and what the chat and its delegated tasks cost separately. The report shows timing, message and tool counts, and token usage by model and metered tool. The cache re-billing estimate shows how much of the total Pilot attributes to repeated input after a cache miss. **Session storage** gives the shared SQLite file and conversation ID.
 
 To leave a task running and hear about it on your phone, choose **Set up Telegram** in **Settings**. Your bot writes to you when a reply that you left has finished or failed, and when a chat has waited a minute for your approval or answer. Send it `/status` to see what is running and what needs you, or ask a question. Pilot replies there and keeps the conversation in a regular web chat named **Telegram**. Send `/new` to start another one. [Connect Telegram](server.md#connect-telegram)
 
@@ -151,7 +153,7 @@ Some things stay as they are. The provider of your model still receives the chat
 
 ## MCP servers
 
-Open **Settings → MCP servers**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Session stats** excludes the service’s own fees.
+Open **Settings → MCP servers**. Chats with web access, their routines and delegated tasks can all use the same account. The service gets the arguments the model sends. The model provider gets the results. **Estimated total cost** in **Info** excludes the service’s own fees.
 
 - For [Logbook](server.md#connect-logbook), turn on **Logbook** in **Settings → Extensions**, then choose **MCP servers → Logbook**. Enter your Logbook address and a key from Logbook’s **Settings → Agents**.
 - To connect a forum, turn on **Discourse** in **Settings → Extensions**. Go to **MCP servers → Discourse**, paste a topic link and choose **Connect**. This connects the whole forum. Read-only access is the default. The forum’s own server leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything you can. [Check the permissions](server.md#connect-a-discourse-forum) before granting access.
