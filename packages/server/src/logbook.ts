@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { compile, obj, str } from '@earendil-works/pi-schema';
 import type { ExtensionFetch } from './extensions.ts';
 import type { mcpConnections } from './mcp-connections.ts';
@@ -47,15 +47,15 @@ export function logbookNotes(server: McpServer & { url: string }, callMcpTool: R
     if (!paths.length) return;
     // With the last line of a note, Logbook tells its version, which starts like the hash of its text.
     const notes = await call('read', { paths, line: text.split('\n').length - 1 });
-    const version = createHash('sha256').update(text).digest('hex').slice(0, 10);
-    const found = Array.from(notes.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm)).find(match => match[2] === version);
+    const version = hash('sha256', text).slice(0, 10);
+    const found = notes.matchAll(/^(?:\w+ )?=== (.+) {2}\(version (\w+),/gm).find(match => match[2] === version);
     if (found) return path(found[1]!);
   }
 
   async function save(body: string, chat: URL, title: string) {
     const label = title.trim().replace(/\s+/g, ' ').replace(/[\\[\]<`#]/g, '\\$&') || 'Conversation';
     const link = `](${chat.href.replaceAll('(', '%28').replaceAll(')', '%29')}) #pilot`;
-    const text = `${closeCode(body.trimEnd())}\n\nFrom [${label}${link}\n`;
+    const text = `${closeCode(body)}\n\nFrom [${label}${link}\n`;
     // It may be there from a save whose answer was lost.
     let note = await find(text, link);
     if (!note) {
@@ -75,9 +75,10 @@ export function logbookNotes(server: McpServer & { url: string }, callMcpTool: R
     const data: unknown = await request.json().catch(() => null);
     const chat = passage.check(data) && URL.parse(data.source.url);
     if (!chat || !/^https?:$/.test(chat.protocol)) return reply({ error: 'Expected text and the chat it comes from.' }, 400);
-    const key = chat.href + '\n' + data.body.trimEnd();
+    const body = data.body.trimEnd();
+    const key = chat.href + '\n' + body;
     try {
-      return reply({ url: await saves.getOrInsertComputed(key, () => save(data.body, chat, data.source.title)) }, 201);
+      return reply({ url: await saves.getOrInsertComputed(key, () => save(body, chat, data.source.title)) }, 201);
     } catch (error) {
       if (error instanceof SaveError) return reply({ error: error.message }, 502);
       console.warn('Logbook did not confirm the save.');
