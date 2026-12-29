@@ -171,6 +171,14 @@ Opening **Changes** sends nothing to the model. **Ask for a review** adds a requ
 
 The comparison needs Git, a `.git` directory at the project root and a commit. Pilot skips hidden paths, links and submodules and shows at most 40 files and 128 KiB. <Source file="packages/server/src/project-changes.mjs" />
 
+<DeepDive title="How Pilot decides whether to show Changes">
+
+Open the sidebar on another tab, such as **Files**. For an available project, App asks the [changes route](/handbook/http-api/) for `probe=1` with the current workspace revision. The local and SSH runners check for a `.git` entry in the verified directory. The Docker worker checks the same entry. None of them runs Git for this request. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/development-runner.mjs" /> <Source file="packages/server/src/project-changes.mjs" />
+
+App remembers a positive result for that project on this page. If `.git` is missing, App hides **Changes** once the tab is neither selected nor focused. Reopening the sidebar checks again. An inconclusive check leaves the tab available. Opening **Changes** directly requests the comparison. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Changes.svelte" />
+
+</DeepDive>
+
 ## Switch locations in the same chat
 
 Suppose you schedule a <Term id="routine">routine</Term> to update a weekly report every Monday in a local project called `Reports`. Then you decide to carry on the conversation without project tools.
