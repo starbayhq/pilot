@@ -6,7 +6,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
 import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
-import { createUploads } from './uploads.ts';
+import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
@@ -361,6 +361,17 @@ export function createApp(options: {
     return jsonBody(c, await runtime.history(c.req.param('id'), Number(before), {
       from: from === undefined ? undefined : Number(from), around: around === undefined ? undefined : Number(around)
     }));
+  });
+  chat.get('/pictures/:messageId/:position', async c => {
+    const { id, messageId, position } = c.req.param();
+    const data = await runtime.toolPicture(id, messageId, position);
+    const bytes = data && Buffer.from(data, 'base64');
+    const type = bytes && imageType(bytes);
+    if (!type) return c.json({ error: 'Picture not found.' }, 404);
+    c.header('Content-Type', type);
+    c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+    c.header('Cache-Control', 'private, no-store');
+    return c.body(bytes);
   });
   chat.get('/artifacts/:artifactId/preview', async c => {
     if (!ownFrame(c)) {

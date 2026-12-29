@@ -90,7 +90,9 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
   if (message.role === 'toolResult') {
     const questions = message.toolName === questionTool && questionsFrom(entry);
     if (questions) return { id, role: 'assistant', timestamp: message.timestamp, questions, text: questions.map(q => q.question).join('\n') };
+    const pictureCount = message.content.filter(part => part.type === 'image').length;
     return { ...base, role: 'tool', callId: message.toolCallId, name: message.toolName, failed: message.isError,
+      ...(pictureCount && { pictureCount }),
       ...(message.toolName === readArtifactTool && !message.isError && { text: 'Read saved artifact source.' }),
       ...((message.toolName === publishArtifactTool || message.toolName === questionTool) && message.isError && { text: withoutReceivedArguments(base.text) }),
       ...delegateDetails(message.toolName, message.details) };

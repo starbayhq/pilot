@@ -654,8 +654,8 @@ it('closes an open SSE subscription when its session signs out', async () => {
   expect((await reader.read()).done).toBe(true);
 });
 
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ9sAAAAASUVORK5CYII=', 'base64');
 it('protects uploaded originals and enforces content, reference, and size limits', async () => {
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jZ9sAAAAASUVORK5CYII=', 'base64');
   const upload = (data: Buffer, headers?: Record<string, string>) => app.request(prefix + '/uploads', {
     method: 'POST', body: new Uint8Array(data),
     headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'image/png', 'X-Filename': encodeURIComponent('Résumé.png'), ...headers }
@@ -732,7 +732,13 @@ it('protects uploaded originals and enforces content, reference, and size limits
 
 it('pages through just this chat’s files, including prior messages and its own task results', async () => {
   const call = (name: string, args = {}) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
+  const image = (bytes: Buffer, mimeType = 'image/png') => ({ type: 'image' as const, data: bytes.toString('base64'), mimeType });
   const pad = defineExtension({ name: 'test.pad', tools: [defineTool({
+    name: 'chart', description: 'Show pictures', parameters: obj({}),
+    async execute() {
+      return { output: [{ type: 'text', text: 'Charts' }, image(png, 'image/jpeg'), image(Buffer.from('<svg/>')), image(Buffer.from('<html>'))] };
+    }
+  }), defineTool({
     name: 'pad', description: 'Add history', parameters: obj({}), replay: 'unsafe',
     async execute(_, api, ctx) {
       await api.commit(async tx => {
@@ -755,6 +761,7 @@ it('pages through just this chat’s files, including prior messages and its own
         if (/Child$|Publish$/.test(text)) return call('publish_web_artifact', { title: text.endsWith('Child') ? 'Child' : 'Page', html: '<p>Hidden</p>' });
       }
       if (last?.role === 'toolResult') {
+        if (last.toolName === 'publish_web_artifact') return call('chart');
         if (last.toolName === 'delegate') {
           task = contentText(last.content).match(/Task (\d+)/)![1];
           return call('wait_delegate', { id: task });
@@ -792,11 +799,29 @@ it('pages through just this chat’s files, including prior messages and its own
   ]);
   expect(files.every((file: { timestamp?: number }) => file.timestamp)).toBe(true);
   expect(JSON.stringify(files)).not.toMatch(/Hidden|Private|Model input/);
-  expect((await list((await runtime.create()).id)).files).toEqual([]);
-  expect((await list((await runtime.branch(id, before, crypto.randomUUID())).id)).files).toEqual([]);
+  const other = await runtime.create(), early = await runtime.branch(id, before, crypto.randomUUID());
+  expect((await list(other.id)).files).toEqual([]);
+  expect((await list(early.id)).files).toEqual([]);
   const inherited = await runtime.branch(id, await send('After task'), crypto.randomUUID());
   expect((await list(inherited.id)).files).toEqual([files[0], files[1], files[3]]);
-  expect((await list((await runtime.branch(id, after, crypto.randomUUID())).id)).files).toEqual([files[3]]);
+  const late = await runtime.branch(id, after, crypto.randomUUID());
+  expect((await list(late.id)).files).toEqual([files[3]]);
+  const chart = async (chat: string) => (await runtime.get(chat)).messages.find(m => m.name === 'chart')!.id;
+  const result = await chart(id), child = await chart(task);
+  const picture = (chat: string, message = result, index = '0') => `/conversations/${chat}/pictures/${message}/${index}`;
+  expect((await app.request(prefix + picture(id))).status).toBe(401);
+  for (const url of [picture(id), picture(late.id), picture(task, child)]) {
+    const response = await request('GET', url);
+    expect(response.headers.get('Content-Type')).toBe('image/png');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'");
+    expect(response.headers.get('Cache-Control')).toContain('no-store');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(png);
+  }
+  for (const url of [picture(other.id), picture(early.id), picture(inherited.id, child), picture(id, child), picture(task),
+    picture(id, after), ...['1', '2', '3', '-1', '0.0'].map(index => picture(id, result, index))]) {
+    expect((await request('GET', url)).status).toBe(404);
+  }
   await send('Pad');
   await runtime.configure(id, { archived: true });
   const sparse = await list();

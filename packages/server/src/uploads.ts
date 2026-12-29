@@ -10,9 +10,8 @@ import { processPdf } from './pdf.ts';
 type Upload = AttachmentInfo & { size: number; image?: ImageInfo };
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
 
-function contentType(bytes: Buffer) {
+export function imageType(bytes: Buffer) {
   const header = bytes.toString('latin1', 0, 12);
-  if (header.startsWith('%PDF-')) return 'application/pdf';
   if (bytes.subarray(0, 8).equals(pngSignature)) return 'image/png';
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
   if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif';
@@ -36,7 +35,7 @@ export function createUploads(dataDir: string) {
     const name = uploadName(encodedName);
     if (!bytes.length) throw new RuntimeError(415, `${name} is empty.`);
     if (bytes.length > uploadLimit) throw new RuntimeError(413, 'Attachments must be 10 MiB or smaller.');
-    const mimeType = contentType(bytes);
+    const mimeType = bytes.toString('latin1', 0, 5) === '%PDF-' ? 'application/pdf' : imageType(bytes);
     if (!mimeType || mimeType !== declaredType?.split(';')[0].trim().toLowerCase()) {
       throw new RuntimeError(415, `${name} does not match its file type. Choose a PNG, JPEG, WebP, GIF, or PDF.`);
     }

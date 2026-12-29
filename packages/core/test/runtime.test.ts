@@ -1061,6 +1061,7 @@ it('disconnects and reattaches during generation, retaining the final answer and
 
 it('keeps the run ID as sequential tools start and changes it between rounds', async () => {
   const gates = Array.from({ length: 3 }, () => Promise.withResolvers<void>());
+  const image = { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' };
   const extension = defineExtension({
     name: 'test.tool-identity',
     tools: [defineTool({
@@ -1068,7 +1069,7 @@ it('keeps the run ID as sequential tools start and changes it between rounds', a
       executionMode: 'sequential',
       async execute({ step }) {
         await gates[Number(step)].promise;
-        return {};
+        return step === '0' ? { output: [image, { type: 'text', text: 'Views' }, image] } : {};
       }
     })]
   });
@@ -1103,6 +1104,8 @@ it('keeps the run ID as sequential tools start and changes it between rounds', a
     const prior = first.messages.find(message => message.calls?.length);
     expect(prior).toBeDefined();
     expect(replacement.messages.find(message => message.id === prior!.id)).toBe(prior);
+    expect(replacement.messages.find(message => message.role === 'tool')).toMatchObject({ text: 'Views', pictureCount: 2 });
+    expect(JSON.stringify(replacement)).not.toContain(image.data);
     expect(replacement.messages.flatMap(message => message.calls?.map(call => call.id) ?? []))
       .toEqual(['reused', 'second', 'reused']);
     expect(replacement.runId).toEqual(expect.any(String));

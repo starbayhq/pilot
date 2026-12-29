@@ -361,6 +361,7 @@ export interface ChatMessage extends HostedSearchMetadata {
   name?: string;
   /** Provider call ID on a tool result. Match within the assistant's tool round. */
   callId?: string;
+  pictureCount?: number;
   delegation?: Delegation;
   artifact?: WebArtifactRef;
   calls?: { id: string; name: string; arguments: string }[];
