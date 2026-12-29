@@ -107,16 +107,23 @@
   }
   // One entry for the whole sheet. Native dialog cancel, X and links must finish
   // unwinding it before a caller can navigate to another message or chat.
-  let unwinding: PromiseWithResolvers<void> | undefined;
+  let unwinding = $state.raw<PromiseWithResolvers<void>>();
   function removeSheetEntry() {
     if (history.state?.sheet && !unwinding) {
-      unwinding = Promise.withResolvers();
-      history.back();
+      const step = unwinding = Promise.withResolvers();
+      // A page in Files can have entries of its own. history.back() would only step through those.
+      (window.navigation?.canGoBack ? navigation : history).back();
+      // Older browsers do just that, and many entries can push out the one below the sheet. Never wait for either.
+      setTimeout(() => {
+        if (unwinding !== step) return;
+        history.replaceState(null, '');
+        void restoreHistory();
+      }, 1000);
     }
     return unwinding?.promise;
   }
   $effect(() => {
-    if (stage === 'loading') return;
+    if (stage === 'loading' || unwinding) return;
     if (sideOpen && !desktop.current && stage === 'ready') {
       // The chat restores its own position. Back must not refocus an old #message link.
       history.scrollRestoration = 'manual';
@@ -423,9 +430,15 @@
     focusChat(row.archived, fromDrawer || touch.matches);
   }
   async function restoreHistory() {
-    if (unwinding) { unwinding.resolve(); unwinding = undefined; return; }
+    const unwound = unwinding;
+    unwinding = undefined;
+    unwound?.resolve();
     if (stage !== 'ready') return;
+    // Quick steps can arrive as one and end in another chat than the one below the sheet.
+    const moved = () => location.pathname !== chatPath(selected);
+    if (unwound && !moved()) return;
     if (history.state?.sheet) {
+      if (moved()) workspace.restore();
       if (desktop.current) void removeSheetEntry();
       else if (!sideOpen) await showPanel(saved.view);
       return;
@@ -435,10 +448,10 @@
       const nested = document.querySelector<HTMLDialogElement>('dialog:modal:not(#side-panel)');
       if (popover) popover.hidePopover();
       else if (nested) nested.requestClose?.();
-      else if (await showPanel(null, true)) return;
+      else await showPanel(null, true);
       // A detail used Back, or an editor refused to leave. Keep the same entry.
       if (sideOpen) history.forward();
-      return;
+      if (sideOpen || !moved()) return;
     }
     const previous = selected;
     const closing = popover || drawer || document.querySelector('dialog[open]');

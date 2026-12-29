@@ -12,6 +12,7 @@ const html = `<!doctype html>
 <form id="greet"><input id="name" value="Ada"><button>Greet</button></form>
 <button id="ask">Ask</button><button id="grab">Grab</button>
 <form action="./form-probe"><button>Leave</button></form>
+<a href="#greeting">Skip</a>
 <p id="greeting"></p><p id="evaluated"></p><p id="answer"></p>
 <p id="parent"></p><p id="storage"></p><p id="network"></p>
 <script>
@@ -103,6 +104,8 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
       await message.fill('');
       await row.click();
     }
+    // This adds an entry to the history inside the page.
+    await preview.getByRole('link', { name: 'Skip' }).click();
     await panel.getByRole('button', { name: 'Show in chat' }).click();
     await expect(card).toBeFocused();
     if (!isMobile) await panel.getByRole('button', { name: /^Close/ }).click();
