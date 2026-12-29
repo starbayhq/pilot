@@ -266,6 +266,8 @@ test('connects Logbook without reloading and returns to Notes when its server is
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
   const { sent, approve } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
     message: 'Logbook did not answer. Pilot keeps trying.', tools: [tool('search_notes')], offline: true }]);
+  await page.clock.install({ time: Date.now() - 60_000 });
+  await page.clock.pauseAt(Date.now());
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const add = settings.getByRole('button', { name: 'Add server' });
@@ -331,6 +333,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   const notes = row('notes');
   await expect(notes.locator('summary')).toBeFocused();
   await expect(notes).toContainText('A first start can take a minute');
+  await page.clock.fastForward(2000);
   await expect(notes.locator('summary')).toContainText('Ready · 11 tools · 2 ask first');
   await expect(notes).toContainText('Pilot keeps API_KEY for it and never shows it again.');
   await expect(notes).toContainText('it can read everything that Pilot can');
@@ -384,6 +387,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true, privateMessages: false });
   await setExtension(settings, 'Discourse', false);
   approve('discourse');
+  await page.clock.fastForward(2000);
   await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready, chats with web access');
 
@@ -405,6 +409,8 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
   const { servers, sent, approve } = await standIn(page);
+  await page.clock.install({ time: Date.now() - 60_000 });
+  await page.clock.pauseAt(Date.now());
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   const address = settings.getByLabel('Forum address');
@@ -425,6 +431,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
 
   // A sign-in that ran out of time takes its link away, says why, and starts again under the same name.
   Object.assign(servers[0], { state: 'failed', message: 'The forum sign-in has expired. Start again in Settings → MCP servers.' });
+  await page.clock.fastForward(2000);
   await expect(settings.getByRole('alert')).toContainText('The forum sign-in has expired.');
   await expect(link).toHaveCount(0);
   await again.click();
@@ -446,6 +453,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   // The list notices the approval by itself, so that "Start again" does not end a forum that has just connected.
   const waiting = { ...servers[0] };
   approve('discourse');
+  await page.clock.fastForward(2000);
   await expect(forum.locator('summary')).toContainText('Ready');
   Object.assign(servers[0], waiting);
   await forum.getByRole('button', { name: 'Read again' }).click();
