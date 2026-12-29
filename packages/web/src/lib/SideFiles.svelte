@@ -120,7 +120,9 @@
     {#snippet label()}
       <Icon name={'artifact' in file ? 'page' : 'paperclip'}/>
       <span><strong dir="auto" title={info.name}>{info.name}</strong>
-        <small title={file.timestamp ? chatTime.format(file.timestamp) : undefined}>{info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{#if file.timestamp} · {relativeTime(file.timestamp, $now)}{/if}</small>
+        <small title={file.timestamp ? chatTime.format(file.timestamp) : undefined}>
+          {info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{file.timestamp ? ' · ' + relativeTime(file.timestamp, $now) : ''}
+        </small>
       </span>
     {/snippet}
     <div class="row">
