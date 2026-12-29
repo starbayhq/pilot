@@ -5,6 +5,7 @@ import { onMissingUpdate, validSummary, watchConversation } from './watch-conver
 import { api, ApiError, controlTimeout, request } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts, draftPrefix } from './drafts';
+import type { Draft } from './attachments';
 import { browserTimezone } from './dates';
 import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { toolLabel } from './tool-summary';
@@ -521,6 +522,25 @@ export class ChatWorkspace {
   async branch(message: ChatMessage) {
     const owner = this.active, source = owner.current;
     if (!source || this.controlsDisabled) return;
+    const draft: Draft | undefined = message.role === 'user' ? {
+      text: message.text, attachments: (message.attachments ?? []).map(file => 'text' in file
+        ? { kind: 'text', ...file } : { kind: 'upload', uploadId: file.id, name: file.name, mimeType: file.mimeType, size: 0 })
+    } : undefined;
+    // Before the first prompt there is no Pi entry to fork. Let New chat create it on Send.
+    if (draft && !owner.transcript.before && owner.transcript.rows[0]?.id === message.id) {
+      if (this.#outbox.has('')) {
+        this.error = 'Wait for the message in New chat to finish sending.';
+        return;
+      }
+      const pending = this.drafts.get('');
+      if ((pending?.text || pending?.attachments.length) && !window.confirm('Replace your draft in New chat with this message and its files?')) return;
+      const { model, thinkingLevel, location, project, offline } = source;
+      const binding = source.workspaceUnavailable || (!location && this.runtime.managed) ? { location: 'none' as const } : { location, project };
+      this.drafts.set('', { ...draft, settings: { model, thinkingLevel, ...binding, offline, yolo: false } });
+      this.choose({ id: '', archived: false });
+      if (source.workspaceUnavailable) this.error = 'The original workspace is unavailable. This draft has no workspace.';
+      return true;
+    }
     owner.busy = true;
     this.error = '';
     // Keep the same receipt through a lost response, including a reload or a new sign-in.
@@ -539,10 +559,7 @@ export class ChatWorkspace {
       this.remember(next);
       this.#write(next.id);
       this.#select(next.id, next);
-      if (message.role === 'user' && !this.drafts.has(next.id)) {
-        this.runtime.updateDraft({ text: message.text, attachments: (message.attachments ?? []).map(file => 'text' in file
-          ? { kind: 'text', ...file } : { kind: 'upload', uploadId: file.id, name: file.name, mimeType: file.mimeType, size: 0 }) });
-      }
+      if (draft && !this.drafts.has(next.id)) this.runtime.updateDraft(draft);
       return true;
     } catch (cause) { if (owner === this.active) this.report(cause); }
     finally { owner.busy = false; }

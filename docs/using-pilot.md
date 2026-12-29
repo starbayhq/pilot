@@ -38,9 +38,11 @@ Older messages load on demand. On touchscreens, Return inserts a newline and **S
 
 To return to a message, select its timestamp and choose **Copy message link**. Opening the link highlights the message and loads nearby replies. In a long chat, choose **Load messages in between** to keep reading toward the latest reply. Anyone opening the link needs access to the same Pilot instance.
 
-To try another direction, select a finished reply’s timestamp and choose **Continue in new chat**. The new chat includes that reply. On your own message, **Edit in new chat** puts the message and files back in the composer. Change them before sending. You need at least one earlier entry to do this. Wait for any running reply to finish first.
+To try another direction, wait for the reply to finish. Beside **Copy**, choose the branch icon (**Continue in new chat**) to keep the conversation through that reply. On your own message, choose the pencil (**Edit in new chat**) to keep everything before it and put the message and files back in the composer. You can change them before sending.
 
-The link under the new title returns to the original message, even in an archived chat. The branch keeps the current model, workspace and web access setting. YOLO starts off. Routines, active tasks, approvals and earlier costs stay with the original. Both chats still use the same workspace files.
+The link under a branch’s title returns to the original message, even in an archived chat. Editing the first message opens **New chat** instead. Pilot asks before replacing a draft there and creates the chat only when you send.
+
+Both actions keep the current model, reasoning effort and workspace. The chats share the same workspace files. If the original workspace is unavailable when you edit the first message, the draft opens with **No workspace**. If web access was off, it stays off. YOLO starts off. Routines, active tasks, approvals and earlier costs stay with the original.
 
 Choose **Chat options** next to a chat in the sidebar, then **Save as Markdown**. The file includes earlier messages you haven’t loaded. Each tool step shows its name only because arguments and results can contain private data. Attachment links open the original upload or the message with the attached text. You’ll need to sign in to Pilot to follow them.
 

@@ -67,24 +67,26 @@
           onclick={async () => linkFeedback = await copy(location.origin + location.pathname + '#message-' + messageId, 'Link copied')}>
           {linkFeedback || 'Copy message link'}
         </button>
-        {#if branch}
-          <button type="button" class="link" onclick={event => {
-            event.currentTarget.parentElement!.hidePopover();
-            branch?.();
-          }}>{assistant ? 'Continue in new chat' : 'Edit in new chat'}</button>
-        {/if}
       {/if}
     </div>
   {/if}
 {/snippet}
 
+{#snippet branchControl()}
+  {#if branch}
+    {const title = $derived(assistant ? 'Continue in new chat' : 'Edit in new chat')}
+    <button type="button" {title} aria-label={title} onclick={branch}><Icon name={assistant ? 'branch' : 'pencil'}/></button>
+  {/if}
+{/snippet}
+
 <div class={['actions', { assistant }]}>
-  {#if !assistant}{@render timestampControl()}{/if}
+  {#if !assistant}{@render timestampControl()}{@render branchControl()}{/if}
   {#if text.trim()}<button type="button" onclick={async () => feedback = await copy(text, 'Copied')} title={copyLabel}
     aria-label={copyLabel} aria-describedby={queuedId} class={{ copied: feedback === 'Copied' }}>
     <Icon name={feedback === 'Copied' ? 'check' : 'copy'} />
   </button>{/if}
   {#if assistant}
+    {@render branchControl()}
     {@render timestampControl()}
   {/if}
   {#if sources?.length}

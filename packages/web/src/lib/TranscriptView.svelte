@@ -83,9 +83,7 @@
       {@render delegateActivity(row.delegation, false, row.text)}
     {/if}
   {:else}
-    <ChatEntry msg={row} {assistantName} {userName} {anchor}
-      branch={branch && row.id && row.branchable && (row.role === 'assistant' || transcript.before || row !== transcript.rows[0])
-        ? () => branch?.(row) : undefined}/>
+    <ChatEntry msg={row} {assistantName} {userName} {anchor} branch={branch && row.id && row.branchable ? () => branch?.(row) : undefined}/>
   {/if}
   {const end = $derived(transcript.ends.get(row))}
   {#if end}{@render seam?.(end)}{/if}
