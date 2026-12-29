@@ -46,8 +46,8 @@ it.each([
   { models: { openaiModel: 'gpt-5.5', deepseekModel: 'deepseek-flash' }, connected: false, expected: [1, 1] },
   { models: { deepseekModel: 'deepseek-flash' }, connected: false, expected: [0, 1] },
   { models: {}, connected: true, expected: [1, 0] },
-  { models: {}, connected: false, expected: [0, 0] }
-])('preloads only configured transports after listening ($models, connected=$connected)', async ({ models, connected, expected }) => {
+  { models: {}, connected: false, expected: [0, 0], terminal: true }
+])('reports readiness and preloads only configured transports after listening ($models, connected=$connected)', async ({ models, connected, expected, terminal }) => {
   const responses = vi.fn(() => ({}));
   const completions = vi.fn(() => ({}));
   vi.doMock('@earendil-works/pi-ai/api/openai-responses', responses);
@@ -55,13 +55,14 @@ it.each([
   vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
   vi.spyOn(process, 'umask').mockReturnValue(0o077);
   const ready = Promise.withResolvers<void>();
+  vi.spyOn(process, 'stdout', 'get').mockReturnValue(Object.create(process.stdout, { isTTY: { value: terminal } }));
   const log = vi.spyOn(console, 'info').mockImplementation(() => ready.resolve());
   const starting = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();
   const server = Object.assign(new EventEmitter(), { listen: () => starting.resolve() });
   createServer.mockReturnValue(server);
   loadConfig.mockResolvedValue({
-    ...models, dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
+    ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
   });
   createRuntime.mockResolvedValue({
     chatgpt: { status: () => ({ connected }) }, closed: new Promise(() => {}), close: () => closed.resolve()
@@ -74,7 +75,12 @@ it.each([
     expect([responses.mock.calls.length, completions.mock.calls.length]).toEqual([0, 0]);
     server.emit('listening');
     await ready.promise;
-    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'ready', version: pilot.version });
+    if (terminal) {
+      expect(log.mock.calls).toEqual([
+        [expect.stringMatching(/^Access token file: .*pilot-startup-store.*access-token"$/)],
+        [`Open Pilot ${pilot.version} at http://127.0.0.1:1969/`]
+      ]);
+    } else expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ event: 'ready', version: pilot.version });
     await vi.dynamicImportSettled();
     expect([responses.mock.calls.length, completions.mock.calls.length]).toEqual(expected);
   } finally {

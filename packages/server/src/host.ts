@@ -108,10 +108,14 @@ export async function start(file?: ConfigFile) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }
     if (config.deepseekModel) void import('@earendil-works/pi-ai/api/openai-completions').catch(() => {});
-    console.info(JSON.stringify({
-      event: 'ready', version: pilot.version, origin: config.origin, url: config.origin + base,
-      ...(passkeys ? { passkeyCodeFile: passkeys.grant?.path } : { accessTokenFile: join(data, 'access-token') })
-    }));
+    const url = config.origin + base;
+    const accessTokenFile = passkeys ? undefined : join(data, 'access-token');
+    const passkeyCodeFile = passkeys?.grant?.path;
+    if (process.stdout.isTTY) {
+      if (accessTokenFile) console.info(`Access token file: ${JSON.stringify(accessTokenFile)}`);
+      if (passkeyCodeFile) console.info(`Passkey code file: ${JSON.stringify(passkeyCodeFile)}`);
+      console.info(`Open Pilot ${pilot.version} at ${url}`);
+    } else console.info(JSON.stringify({ event: 'ready', version: pilot.version, origin: config.origin, url, accessTokenFile, passkeyCodeFile }));
     const closed = once(server, 'close');
     const stop = () => {
       if (shutdown.signal.aborted) return;
