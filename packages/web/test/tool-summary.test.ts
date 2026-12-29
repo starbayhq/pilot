@@ -38,6 +38,17 @@ it('keeps diagnostic markers and error matches on their own lines', () => {
   expect(toolOutcome('bash', ' {\n];\n<harness>\n[warn] ignored\n</harness>', false)).toBe('{');
 });
 
+it('counts file reads without treating ranges of one file as distinct files', () => {
+  const calls = ['a', 'a', 'b'].map((path, index) => ({
+    key: '2:' + index, name: 'read', arguments: JSON.stringify({ path, offset: index }), status: 'completed', output: ''
+  }));
+  const group = { role: 'tools' as const, id: 'tools:2', calls };
+  expect(activitySummary(group).text).toBe('3 file reads');
+  calls.shift();
+  calls.push({ key: '2:3', name: 'bash', arguments: '{"description":"Run tests"}', status: 'completed', output: '' });
+  expect(activitySummary(group).text).toBe('Read 2 files · Ran tests');
+});
+
 it('summarizes fallback web calls by query or page and retains failures', () => {
   expect(toolPurpose('search_public_web', '{"query":"city rail timetable"}')).toBe('city rail timetable');
   expect(toolPurpose('read_url', '{"url":"https://rail.example/timetable"}')).toBe('https://rail.example/timetable');

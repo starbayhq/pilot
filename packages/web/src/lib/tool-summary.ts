@@ -151,13 +151,19 @@ export function activitySummary(group: Activity) {
     if (!uncertain.test(reason) && states.get('failed')?.some(step => uncertain.test(step.output)))
       problems.push('Outcome unknown. Check before retrying.');
   }
-  const count = calls.length + ' calls';
   let text = purpose(first);
   if (calls.length > 1) {
-    if (states.size === 1 && states.has('completed') && calls.every(c => c.name === 'delegate')) text = 'Requested ' + calls.length + ' tasks';
-    else if (states.size === 1 && states.has('completed') && calls.every(c => c.name === 'read' || c.name === 'workspace_read')) text = 'Read ' + calls.length + ' files';
-    else if (states.size === 1 && states.has('completed') && calls.length === 2) text += ' · ' + purpose(calls[1]);
-    else text += ' · ' + count;
+    const done = states.get('completed')?.length === calls.length;
+    const read = (call: Step) => call.name === 'read' || call.name === 'workspace_read';
+    const last = calls.at(-1)!;
+    const reads = done && !read(last) ? calls.slice(0, -1) : calls;
+    if (done && calls.every(c => c.name === 'delegate')) text = 'Requested ' + calls.length + ' tasks';
+    else if (done && reads.length > 1 && reads.every(read)) {
+      const files = new Set(reads.map(c => toolPurpose(c.name, c.arguments)));
+      text = files.size === reads.length && !files.has('') ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
+      if (reads !== calls) text += ' · ' + purpose(last);
+    } else if (done && calls.length === 2) text += ' · ' + purpose(last);
+    else text += ' · ' + calls.length + ' calls';
   }
   return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [text, ...waiting].join(' · '), problem: problems.join(' · ') };
 }

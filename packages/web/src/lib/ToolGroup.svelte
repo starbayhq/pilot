@@ -6,7 +6,8 @@
   let { group, target, follow = false }: { group: Activity; target?: string; follow?: boolean } = $props();
   const calls = $derived(group.role === 'tools' ? group.calls : []);
   // Mount one page around the requested step even when it is hundreds of calls into a reply.
-  const page = $derived(Math.max(0, Math.floor((target ? calls.findIndex(call => call.key === target) : 0) / 100) * 100));
+  const at = $derived(calls.findIndex(call => target ? call.key === target : call.status === 'running'));
+  const page = $derived(Math.max(0, Math.floor(at / 100) * 100));
   let start = $derived(page), end = $derived(page + 100);
 </script>
 
