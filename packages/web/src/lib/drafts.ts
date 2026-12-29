@@ -30,23 +30,31 @@ function forgetSavedDraft(id: string) {
   try { sessionStorage.removeItem(draftPrefix + id); } catch { /* Storage may be disabled. */ }
 }
 
-export function pendingDelivery(draft: Draft) {
-  return !!draft.checkQueue || (!!draft.attempt && !draft.attempt.rejected);
+function hasMessage(draft: Draft) {
+  return !!draft.text || !!draft.attachments.length || !!draft.checkQueue || (!!draft.attempt && !draft.attempt.rejected);
+}
+
+export function keepModel(draft: Draft) {
+  return draft.modelChosen !== false || hasMessage(draft);
+}
+
+export function keepWorkspace(draft: Draft) {
+  return draft.workspaceChosen !== false || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined || hasMessage(draft);
 }
 
 export class Drafts extends SvelteMap<string, Draft> {
   readonly unsaved = new SvelteSet<string>();
 
   override set(id: string, draft: Draft) {
-    const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined);
     // Undo can restore the whole message. Keep its retry details without storing cleared text in the title.
     if (draft.creation?.title && draft.attempt && draft.text !== this.get(id)?.text) {
       draft = { ...draft, creation: { ...draft.creation, title: '' } };
     }
-    if (!draft.text && !draft.attachments.length && !draft.run && !draft.routines?.length && !pendingDelivery(draft)) {
+    if (!hasMessage(draft) && !draft.run && !draft.routines?.length) {
       // Undo can bring back a scheduled draft. Its receipt lives under a separate key.
-      if (!hasSettings) { this.#forget(id); return this; }
-      draft = { text: '', attachments: [], settings: draft.settings, workspaceChosen: draft.workspaceChosen };
+      if (id || !draft.settings || (!keepModel(draft) && !keepWorkspace(draft))) { this.#forget(id); return this; }
+      const { settings, workspaceChosen, modelChosen } = draft;
+      draft = { text: '', attachments: [], settings, workspaceChosen, modelChosen };
     }
     super.set(id, draft);
     const key = draftPrefix + id;

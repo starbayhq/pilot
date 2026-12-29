@@ -16,8 +16,9 @@ export type RoutineAttempt = { id: string; digest: string; expectedModel?: strin
 export type Draft = {
   text: string; attachments: DraftAttachment[];
   settings?: DraftSettings;
-  /** The owner chose the location or project in New chat. */
-  workspaceChosen?: true;
+  /** Only an explicit false lets an empty new chat follow a changed default. Older drafts saved neither flag. */
+  workspaceChosen?: boolean;
+  modelChosen?: boolean;
   routines?: RoutineAttempt[];
   /** Only for Run now. The prompt stays in the routine on the server. */
   run?: { requestId: string; revision: number; offline: boolean };

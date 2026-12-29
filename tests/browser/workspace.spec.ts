@@ -807,6 +807,30 @@ test('keeps No workspace when /settings changes the default approval mode', asyn
   });
 });
 
+test('keeps older new-chat destinations through /model without enabling the default workspace', async ({ page }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local', 'ssh'], defaultLocation: 'local' });
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    for (const destination of [{ location: 'none' }, { location: 'ssh', project: 'Reports' }, {}, undefined]) {
+      await page.evaluate(({ base, destination }) => {
+        sessionStorage.setItem('pilot.draft:v2:' + base + ':', JSON.stringify({
+          text: '', attachments: [], settings: destination && { model: 'faux/faux-1', thinkingLevel: null, ...destination }
+        }));
+      }, { base: new URL(host.url).pathname, destination });
+      await page.goto(host.url + 'chats/new');
+      await send(page, '/model');
+      await page.getByRole('button', { name: 'Close runtime settings' }).click();
+      await page.reload();
+      await send(page, 'Check my destination');
+      await expect(page).toHaveURL(/chats\/\d+$/);
+      const chat = await (await page.request.get(page.url().replace('/chats/', '/api/v1/conversations/'))).json();
+      expect(chat).toMatchObject({ location: 'none', ...destination });
+      expect(chat.yolo).toBeUndefined();
+    }
+  });
+});
+
 test('starts new chats in YOLO mode by default and remembers a draft approval override', async ({ page }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();

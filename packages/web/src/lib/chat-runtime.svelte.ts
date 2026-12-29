@@ -5,7 +5,7 @@ import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError, controlTimeout, request as get } from './api';
-import { messageDigest, pendingDelivery } from './drafts';
+import { keepModel, keepWorkspace, messageDigest } from './drafts';
 import { locationOptions, preferredProject, projectAccess, rememberProject } from './workspace-choice';
 
 // Existing chats follow the server's summary. A new chat keeps its own settings
@@ -18,7 +18,6 @@ export class ChatRuntime {
   /** Unknown until something asks for it. */
   telegram = $state.raw<TelegramStatus>();
   #settings = $state<DraftSettings>({ model: '', thinkingLevel: null });
-  #pickedModel = false;
   #catalogRequest = 0;
   #agentRequest = 0;
   #workspace: ChatWorkspace;
@@ -60,7 +59,9 @@ export class ChatRuntime {
   creationSettings = $derived({ ...this.#settings, yolo: !!this.yolo, offline: this.offline || this.#settings.offline });
 
   unsaved = $derived.by(() => this.#workspace.drafts.unsaved.has(this.#id));
-  draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? { text: '', attachments: [] });
+  draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? {
+    text: '', attachments: [], ...(!this.#id && { modelChosen: false, workspaceChosen: false })
+  });
   unconfirmed = $derived(!!this.draft.attempt && !this.draft.attempt.rejected && !!(this.draft.text || this.draft.attachments.length));
 
   // Undo or removing a file can bring back the exact queued text. Only hash candidates of the same length.
@@ -98,10 +99,7 @@ export class ChatRuntime {
   }
 
   clearCommand(command?: string) {
-    // An ordinary /settings command must leave a new chat free to follow the new workspace default.
-    const followDefault = !this.#id && !this.draft.workspaceChosen && !pendingDelivery(this.draft)
-      && this.#settings.yolo === undefined && this.#settings.offline === undefined;
-    if (command === '/new' || followDefault) this.#workspace.drafts.delete(this.#id);
+    if (command === '/new') this.#workspace.drafts.delete(this.#id);
     else this.updateDraft({ ...this.draft, text: '', attachments: [] });
   }
 
@@ -110,12 +108,16 @@ export class ChatRuntime {
   }
 
   openDraft() {
-    const saved = this.#workspace.drafts.get('')?.settings;
-    this.#pickedModel = !!saved;
-    const model = this.agent?.model ?? '';
-    const settings = saved ?? { model, thinkingLevel: this.#compatibleLevel(model, this.agent?.thinkingLevel) };
-    const location = settings.location ?? this.#defaultLocation;
-    this.#settings = { ...settings, location, project: settings.project ?? preferredProject(this.agent, location) };
+    const draft = this.draft;
+    const saved = keepModel(draft) ? draft.settings : undefined;
+    const pinned = keepWorkspace(draft);
+    const workspace = pinned ? draft.settings : undefined;
+    const model = saved?.model ?? this.agent?.model ?? '';
+    const thinkingLevel = saved ? saved.thinkingLevel : this.#compatibleLevel(model, this.agent?.thinkingLevel);
+    // A draft from before location selection never opted into the new workspace.
+    const location = workspace?.location ?? (pinned && this.managed ? 'none' : this.#defaultLocation);
+    const project = location === 'none' ? undefined : workspace?.project ?? preferredProject(this.agent, location);
+    this.#settings = { ...workspace, model, thinkingLevel, location, project };
   }
 
   changeDraft(patch: ConversationPatch) {
@@ -128,7 +130,6 @@ export class ChatRuntime {
         project: patch.project ?? preferredProject(this.agent, patch.location),
         yolo: this.#settings.yolo === false ? false : undefined, offline: this.#settings.offline || undefined };
     } else if (patch.model) {
-      this.#pickedModel = true;
       this.#settings.thinkingLevel = this.#compatibleLevel(patch.model, this.thinkingLevel);
       this.#settings.model = patch.model;
     } else if (patch.thinkingLevel !== undefined) this.#settings.thinkingLevel = patch.thinkingLevel;
@@ -141,11 +142,11 @@ export class ChatRuntime {
     else if (patch.offline !== undefined) {
       this.#settings.offline = patch.offline || (this.offlineByDefault || this.draft.creation?.offline ? false : undefined);
     }
-    if (patch.location !== undefined || patch.project !== undefined) {
+    if (patch.model || patch.thinkingLevel !== undefined) {
+      this.updateDraft({ ...this.draft, modelChosen: true });
+    } else if (patch.location !== undefined || patch.project !== undefined) {
       this.updateDraft({ ...this.draft, workspaceChosen: true });
-    } else if (patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
-      this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
-    }
+    } else this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
   }
 
   async savePreference(setting: 'web-access' | 'assistant-name', value: object) {
@@ -187,7 +188,7 @@ export class ChatRuntime {
     if (metadata === this.#agentRequest) this.#applyAgent(result[1]);
     if (this.#id) return;
     // A connection change may alter both the default and the set of billable providers.
-    const keep = this.#pickedModel || !!this.draft.text || !!this.draft.attachments.length;
+    const keep = keepModel(this.draft);
     if (keep && !this.activeModel) return;
     const model = keep ? this.model : (this.agent?.model ?? '');
     const thinkingLevel = this.#compatibleLevel(model, this.thinkingLevel);
@@ -207,7 +208,7 @@ export class ChatRuntime {
 
   #applyAgent(agent: AgentInfo, applyDefault = false) {
     const previous = this.#settings.location;
-    const followDefault = !this.#workspace.drafts.has('') && (applyDefault || (previous === this.#defaultLocation && !this.unavailableReason));
+    const followDefault = !keepWorkspace(this.draft) && (applyDefault || (previous === this.#defaultLocation && !this.unavailableReason));
     this.agent = agent;
     if (this.#id) return;
     const location = followDefault ? this.#defaultLocation : previous;
