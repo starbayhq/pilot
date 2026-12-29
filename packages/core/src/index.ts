@@ -5,7 +5,8 @@ import {
 import { addAbortListener } from 'node:events';
 import { resolve } from 'node:path';
 import { BACKGROUND_CONTEXT as context, createContextKey, withAbortSignal, withContextValue, type Context } from '@earendil-works/chord/context';
-import type { JsonValue } from '@earendil-works/chord/json';
+import { copyJson, type JsonValue } from '@earendil-works/chord/json';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
@@ -1771,13 +1772,21 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     /** Answer a question from what the chat has so far, also while it works. The chat keeps neither. */
     async askAside(id: string, question: string, signal: AbortSignal, expectedModel?: string) {
       const conv = await find(id);
-      const model = submissionModel((await harness.snapshot(AgentDoc, conv.id, context))!, expectedModel);
-      const { entries, messages } = await conv.context(context);
+      // Take the partial and history boundary together so a reply finishing now cannot appear twice.
+      const { model, at, partial } = await conv.commit(async tx => ({
+        model: submissionModel(await tx.doc(AgentDoc, conv.id), expectedModel),
+        at: await tx.latestEntryId(conv.id),
+        partial: copyJson((await tx.doc(LiveDoc, conv.id)).generation?.message ?? null) as AssistantMessage | null
+      }), context);
+      const { entries, messages } = at ? await conv.context(context, { at }) : { entries: [], messages: [] };
       const source = summarySource(messages);
       // The next message brings an interrupted reply back into the context. Until then, only its entry has the text.
       const last = entries.findLast(entry => entry.model)?.model?.[0];
       if (last?.role === 'assistant' && (last.stopReason === 'aborted' || last.stopReason === 'error') && contentText(last.content)) {
         source.push({ ...last, content: [{ type: 'text', text: '[Interrupted reply]\n' + contentText(last.content) }] });
+      }
+      if (partial && contentText(partial.content)) {
+        source.push({ ...partial, content: [{ type: 'text', text: '[Reply in progress]\n' + contentText(partial.content) }] });
       }
       const text = historyText(source, Math.min(100_000, model.contextWindow / 2));
       const naming = nameInstruction();

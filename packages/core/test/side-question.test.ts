@@ -5,7 +5,7 @@ import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj, str } from '@earendil-works/pi-schema';
 import { expect, it } from 'vitest';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open } = runtimeFixture({ routinesEnabled: false });
 
@@ -52,9 +52,12 @@ it('answers a side question from the running work, without tools and without a t
   // A stopped reply is outside the model context until the next message.
   await runtime.submit(id, 'Explain it.', 'two');
   for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (state.partial.includes('backoff(42)')) await runtime.stop(id);
-    if (state.status !== 'running' && state.messages.at(-1)?.text.includes('backoff(42)')) break;
+    if (state.partial.includes('backoff(42)')) break;
   }
+  await runtime.askAside(id, 'Why 42?', signal);
+  expect(contentText(aside.at(-1)!.content)).toMatch(/\[Reply in progress\]\nUse backoff\(42\)[^]*Why 42\?$/);
+  await runtime.stop(id);
+  await settled(runtime, id);
   await runtime.askAside(id, 'Why 42?', signal);
   expect(contentText(aside.at(-1)!.content)).toMatch(/\[Interrupted reply\]\nUse backoff\(42\)[^]*Why 42\?$/);
 });
