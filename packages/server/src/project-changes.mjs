@@ -21,14 +21,14 @@ function changes(dir) {
     symlinkSync(path, join(dir, name));
   }
   const env = { PATH: '/usr/local/bin:/usr/bin:/bin', GIT_DIR: dir, GIT_WORK_TREE: '.', GIT_OPTIONAL_LOCKS: '0',
-    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: '' };
+    GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: '', GIT_ALLOC_LIMIT: '128m' };
   const end = Date.now() + 4000;
   function git(...args) {
     const { error, status, stdout } = spawnSync('git', ['--no-pager', '--literal-pathspecs', '-c', 'core.bigFileThreshold=2m', ...args], {
       env, timeout: Math.max(1, end - Date.now()), killSignal: 'SIGKILL', maxBuffer: 256 * 1024
     });
     if (error || (status !== 0 && !(args[0] === 'diff' && status === 1))) throw Error();
-    return new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(stdout);
+    return new TextDecoder('utf8', { fatal: !args.includes('-z'), ignoreBOM: true }).decode(stdout);
   }
   const tracked = ['diff-index', '--ignore-submodules=all', '--no-renames'];
   const paths = new Set(git(...tracked, '--name-only', '-z', 'HEAD', '--').split('\0').slice(0, -1));
@@ -36,8 +36,8 @@ function changes(dir) {
   const added = new Set(git('ls-files', '--others', '--exclude-standard', ...exclude, '-z').split('\0').slice(0, -1));
   let remaining = 128 * 1024, checked = 0;
   for (const path of new Set([...paths, ...added])) {
+    if (path.includes('\uFFFD') || path.split('/').some(part => !part || part.startsWith('.'))) { omitted = true; continue; }
     if (++checked > 80 || files.length === 40 || Date.now() >= end || remaining <= 0) { omitted = true; break; }
-    if (path.split('/').some(part => !part || part.startsWith('.'))) { omitted = true; continue; }
     try {
       if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
       const info = stat(path);
@@ -70,7 +70,7 @@ function changes(dir) {
         if (side === 'newText') plus++; else minus++;
         edits.at(-1)[side] += line.slice(1) + '\n';
       }
-      const file = { path, plus, minus, edits, lines, binary: /^Binary files /m.test(patch) };
+      const file = { path, plus, minus, edits, lines, binary: !edits.length && patch.includes('\nBinary files ') };
       const size = Buffer.byteLength(JSON.stringify(file));
       if (size > remaining || edits.length > 100 || patch.includes('\0')) throw Error();
       remaining -= size;

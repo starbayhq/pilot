@@ -237,7 +237,9 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
   });
   async function changes(ctx: Context) {
     const { directory, identity } = binding(ctx);
-    return invokeInTurn({ directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal);
+    // Several open tabs must share just one of the four file workers.
+    return locks.request(fileLock, { signal: ctx.abortSignal }, async () =>
+      invokeInTurn({ directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal));
   }
   return { shell, coding, scope: 'development', projects: bindings, openProject, changes };
 }

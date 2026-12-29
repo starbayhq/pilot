@@ -153,8 +153,13 @@ localTest('enables local execution through Settings, revokes outstanding approva
   const git = (...args: string[]) => execute('git', args, { cwd: project, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
   await git('init', '-q');
   await writeFile(file, 'context\nhello');
-  await git('add', 'marker.txt');
+  const hidden = join(project, '.yarn');
+  await mkdir(hidden);
+  for (let i = 0; i < 81; i++) await writeFile(join(hidden, String(i)), 'old');
+  await git('add', 'marker.txt', '.yarn');
   await git('-c', 'user.name=Pilot', '-c', 'user.email=test@example.org', 'commit', '-qm', 'initial');
+  await rm(hidden, { recursive: true });
+  await writeFile(Buffer.concat([Buffer.from(project + '/caf'), Buffer.from([0xe9])]), 'new');
   await writeFile(file, 'staged\n');
   await git('add', 'marker.txt');
   await writeFile(file, 'context\nlatest\nline two\n');
