@@ -508,7 +508,7 @@ function nativeForum() {
     scopes, resource, issuer: site, register: true, busy: false, blocked: '', grants: [] as URLSearchParams[], registrations: [] as Record<string, string>[],
     revoked: [] as string[], granted: '', holdGrant: undefined as Promise<void> | undefined,
     challenge: '', valid: '', requests: [] as string[], methods: [] as string[],
-    tools: ['discourse_read_topic'], rate: [] as (number | string)[], ttl: 300000, off: false, toolError: false, denied: false
+    tools: ['discourse_read_topic'], rate: [] as (number | string)[], ttl: 300000, off: false, toolError: false, denied: false, parts: 1
   };
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -600,7 +600,7 @@ function nativeForum() {
           annotations: { readOnlyHint: !name.startsWith('discourse_create_') } })),
         ...from + 50 < server.tools.length && { nextCursor: Buffer.from(String(from + 50)).toString('base64url') }
       } : server.toolError ? { content: [{ type: 'text', text: 'The operation parameters are invalid' }], isError: true }
-      : { content: [{ type: 'text', text: 'Topic' }] };
+      : { content: Array(server.parts).fill({ type: 'text', text: 'Topic' }) };
     return Response.json({ jsonrpc: '2.0', id, result: { ...result, resultType: 'complete',
       ...method !== 'tools/call' && { ttlMs: server.ttl, cacheScope: 'private' }, _meta: { 'io.modelcontextprotocol/serverInfo': serverInfo } } });
   });
@@ -851,6 +851,8 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   server.rate = [new Date(Date.now() + 1000).toUTCString()];
   await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
   expect(calls()).toBe(8);
+  server.parts = 5000; // Each would be a part of every later request.
+  expect(await call()).toMatchObject({ output: [{ text: expect.stringContaining('truncated') }] });
   server.off = true;
   await expect(call()).rejects.toThrow(/404.*turned off/);
   expect(host.mcp.list()[0].state).toBe('failed');

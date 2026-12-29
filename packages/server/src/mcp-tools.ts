@@ -204,7 +204,8 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
         // Logbook and Discourse limit their answers. Without the middle, an agent would replace a note or sum up a topic that it has not read whole.
-        const output = logbook || discourse ? content : (await limitMcpContent(content)).content;
+        // Every later request would repeat each of thousands of small parts.
+        const output = (logbook || discourse) && content.length <= 1000 ? content : (await limitMcpContent(content)).content;
         if (pdf) {
           const { model } = await api.agent(ctx);
           const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
