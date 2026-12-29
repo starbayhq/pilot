@@ -154,11 +154,12 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
   }
 });
 
-it('ends an endless Code Mode script, also when the script asks for more time', async () => {
+it('ends a Code Mode script that is endless, asks for more time or makes a call nested too deeply to save', async () => {
   const { close, extension } = openCodemode(300);
-  const scripts = ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}'];
+  const scripts = ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}',
+    'let nested = []; for (let i = 0; i < 1200; i++) nested = [nested]; await tools.system_overview({ nested });'];
   const runtime = await createRuntime({
-    dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [extension],
+    dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension, extension],
     mockResponse: () => {
       const code = scripts.shift();
       return code ? fauxAssistantMessage(fauxToolCall('codemode', { code }), { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
@@ -168,7 +169,8 @@ it('ends an endless Code Mode script, also when the script asks for more time', 
     const { id } = await runtime.create();
     await runtime.submit(id, 'Loop.', 'loop');
     const results = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
-    expect(results).toMatchObject(Array(2).fill({ failed: true, text: expect.stringContaining('Script timed out') }));
+    expect(results).toMatchObject(['Script timed out', 'Script timed out', 'nested too deeply to save']
+      .map(text => ({ failed: true, text: expect.stringContaining(text) })));
   } finally {
     try { await runtime.close(); }
     finally { await close(); }

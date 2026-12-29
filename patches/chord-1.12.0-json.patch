@@ -1,0 +1,13 @@
+diff --git a/dist/json.js b/dist/json.js
+--- a/dist/json.js
++++ b/dist/json.js
+@@ -21,6 +21,9 @@ function copy(value, ancestors, omitUndefinedProperties) {
+     const active = ancestors ?? new Set();
+     if (active.has(value))
+         throw new TypeError("Value contains cycles and is not strict JSON");
++    // SQLite refuses JSON with more than 1,000 levels, which would end the session. A record adds a few of its own.
++    if (active.size === 900)
++        throw new TypeError("Value is nested too deeply to save");
+     active.add(value);
+     try {
+         if (Array.isArray(value)) {

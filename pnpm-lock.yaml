@@ -206,6 +206,7 @@ catalogs:
       version: 8.4.6
 
 patchedDependencies:
+  '@earendil-works/chord@1.12.0': 106f96a9863a02efbc221eeaedb3b696eeb81aaf0c162566b0c49cd5551fd0d0
   '@earendil-works/pi-ai@1.12.0': 6cba1f82c499a26a3abd492432b8ababe4b97bb00c0fcb9cd8bcde30af68d886
   '@earendil-works/pi-durable@1.12.0': 847de491f536141ce161404530980dfa70b8cdf4c4dc5be70084a14c17659eec
 
@@ -242,7 +243,7 @@ importers:
     dependencies:
       '@earendil-works/chord':
         specifier: 'catalog:'
-        version: 1.12.0(ws@8.23.0)
+        version: 1.12.0(patch_hash=106f96a9863a02efbc221eeaedb3b696eeb81aaf0c162566b0c49cd5551fd0d0)(ws@8.23.0)
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.12.0(patch_hash=6cba1f82c499a26a3abd492432b8ababe4b97bb00c0fcb9cd8bcde30af68d886)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
@@ -260,7 +261,7 @@ importers:
     dependencies:
       '@earendil-works/chord':
         specifier: 'catalog:'
-        version: 1.12.0(ws@8.23.0)
+        version: 1.12.0(patch_hash=106f96a9863a02efbc221eeaedb3b696eeb81aaf0c162566b0c49cd5551fd0d0)(ws@8.23.0)
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.12.0(patch_hash=6cba1f82c499a26a3abd492432b8ababe4b97bb00c0fcb9cd8bcde30af68d886)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
@@ -1816,7 +1817,7 @@ snapshots:
 
   '@babel/runtime@7.29.15': {}
 
-  '@earendil-works/chord@1.12.0(ws@8.23.0)':
+  '@earendil-works/chord@1.12.0(patch_hash=106f96a9863a02efbc221eeaedb3b696eeb81aaf0c162566b0c49cd5551fd0d0)(ws@8.23.0)':
     dependencies:
       '@earendil-works/pi-schema': 1.12.0
       '@earendil-works/pi-telemetry': 1.12.0
@@ -1855,7 +1856,7 @@ snapshots:
 
   '@earendil-works/pi-durable@1.12.0(patch_hash=847de491f536141ce161404530980dfa70b8cdf4c4dc5be70084a14c17659eec)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)':
     dependencies:
-      '@earendil-works/chord': 1.12.0(ws@8.23.0)
+      '@earendil-works/chord': 1.12.0(patch_hash=106f96a9863a02efbc221eeaedb3b696eeb81aaf0c162566b0c49cd5551fd0d0)(ws@8.23.0)
       '@earendil-works/pi-ai': 1.12.0(patch_hash=6cba1f82c499a26a3abd492432b8ababe4b97bb00c0fcb9cd8bcde30af68d886)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)
       '@earendil-works/pi-codemode': 1.12.0
       '@earendil-works/pi-images': 0.1.1

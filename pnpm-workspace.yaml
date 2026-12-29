@@ -1,6 +1,7 @@
 packages:
   - packages/*
 patchedDependencies:
+  '@earendil-works/chord@1.12.0': patches/chord-1.12.0-json.patch
   '@earendil-works/pi-ai@1.12.0': patches/pi-ai-1.12.0-openai.patch
   '@earendil-works/pi-durable@1.12.0': patches/pi-durable-1.12.0-runtime.patch
 allowBuilds:
