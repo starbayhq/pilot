@@ -184,10 +184,16 @@ it('lets a routine create notes and correct only its own in the folders the owne
       args = input;
       if (chat === id) await runtime.routines.run(id, routine.id);
       else await runtime.submit(chat, 'Update', 'run-' + count++);
-      for await (const view of runtime.watch(chat, AbortSignal.timeout(5000))) {
-        if (view.liveTools[0]?.approval) return view.liveTools[0].approval;
+      return waitFor(chat, 'approval or idle');
+    }
+    async function waitFor(chat: string, state: 'approval or idle' | 'idle') {
+      const signal = AbortSignal.timeout(state === 'idle' ? 1000 : 5000);
+      for await (const view of runtime.watch(chat, signal)) {
+        signal.throwIfAborted();
+        if (state === 'approval or idle' && view.liveTools[0]?.approval) return view.liveTools[0].approval;
         if (view.status === 'idle') return;
       }
+      throw new Error('Watch ended before ' + state);
     }
     async function asks(name: string, input: Args, offered?: string, chat = id) {
       const before = calls.length, request = await run(name, input, chat);
@@ -195,7 +201,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
       expect(request!.logbookFolder?.folder).toBe(offered);
       expect(calls).toHaveLength(before);
       await runtime.approveWorkspace(chat, request!.taskId, false, request!.park);
-      await vi.waitFor(async () => expect((await runtime.get(chat)).status).toBe('idle'));
+      await waitFor(chat, 'idle');
     }
     const pending = await run('write', note);
     expect(pending?.logbookFolder).toEqual({ ...logbookFolder, folder: folder + '/Hacker News' });
@@ -203,7 +209,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
     expect((await runtime.get(id)).liveTools[0].approval?.park).toBe(1);
     answer = { text: 'Saved ' + path + ', version 35af894786.\nhttps://example.org/note/' };
     await runtime.approveWorkspace(id, pending!.taskId, true, pending!.park);
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    await waitFor(id, 'idle');
     await run('read', { paths: [path, 'Daily/Plan.md', 'bad\npath', 'half\ud83d', '../up.md'], line: 1 });
     const files = () => runtime.files(id, undefined, AbortSignal.timeout(5000), false, { logbookPath, savedPath });
     expect((await files()).notes).toEqual([
