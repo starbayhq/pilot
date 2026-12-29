@@ -9,7 +9,8 @@
   const transcript = () => document.querySelector('[data-pilot-region="transcript"]');
   const portal = element => {
     // Put Quote before the composer in tab order. Focusing the composer clears the selection.
-    transcript()?.after(element);
+    const dialog = document.getSelection()?.anchorNode?.parentElement?.closest('#side-panel');
+    if (dialog) dialog.append(element); else transcript()?.after(element);
     return () => element.remove();
   };
 
@@ -22,7 +23,7 @@
     clip = null;
     const selection = document.getSelection();
     tracking = selection && !selection.isCollapsed
-      && transcript()?.contains(selection.anchorNode);
+      && (transcript()?.contains(selection.anchorNode) || selection.anchorNode?.parentElement?.closest('[data-pilot-region="activity"] .tool-activity'));
     if (tracking) reposition();
     else clearTimeout(clipTimer);
   }

@@ -64,7 +64,7 @@ export function captureSelection(conversationId, previous) {
   const selection = document.getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
-  const transcript = document.querySelector(region);
+  const transcript = range.startContainer.parentElement?.closest('[data-pilot-region="activity"]') ?? document.querySelector(region);
   if (!transcript?.contains(range.commonAncestorContainer)) return null;
   // A scroll or resize keeps the markup of the current selection.
   if (previous && previous.conversationId === conversationId) {
