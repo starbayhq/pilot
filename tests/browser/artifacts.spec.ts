@@ -10,7 +10,7 @@ import { withBrowserHost } from '../../packages/server/test/fixtures/browser-hos
 const html = `<!doctype html>
 <button id="increment">Count 0</button>
 <form id="greet"><input id="name" value="Ada"><button>Greet</button></form>
-<button id="ask">Ask</button>
+<button id="ask">Ask</button><button id="grab">Grab</button>
 <form action="./form-probe"><button>Leave</button></form>
 <p id="greeting"></p><p id="evaluated"></p><p id="answer"></p>
 <p id="parent"></p><p id="storage"></p><p id="network"></p>
@@ -23,6 +23,7 @@ const html = `<!doctype html>
     show('greeting', 'Hello, ' + document.getElementById('name').value);
   };
   document.getElementById('ask').onclick = () => show('answer', confirm('Proceed?') ? 'Confirmed' : 'Not confirmed');
+  document.getElementById('grab').onclick = () => setInterval(() => document.getElementById('name').focus(), 30);
   try { show('evaluated', 'Evaluated ' + eval('6 * 7')); } catch { show('evaluated', 'Eval blocked'); }
   try { show('parent', window.parent.document.title); } catch { show('parent', 'Parent access blocked'); }
   try { localStorage.setItem('probe', '1'); show('storage', 'Storage available'); } catch { show('storage', 'Storage blocked'); }
@@ -89,6 +90,18 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(row).toBeFocused();
     await row.click();
     expect(reads).toHaveLength(1);
+    if (!isMobile) {
+      // A page beside the chat must not get what is typed there.
+      await preview.getByRole('button', { name: 'Grab' }).click();
+      const message = page.getByRole('textbox', { name: 'Message', exact: true });
+      await message.click();
+      await page.keyboard.type('Text for Pilot only', { delay: 15 });
+      await expect(message).toHaveValue('Text for Pilot only');
+      await expect(panel.getByText(/it took the keyboard while you were typing/)).toBeVisible();
+      await expect(iframe).toHaveCount(0);
+      await message.fill('');
+      await row.click();
+    }
     await panel.getByRole('button', { name: 'Show in chat' }).click();
     await expect(card).toBeFocused();
     if (!isMobile) await panel.getByRole('button', { name: /^Close/ }).click();

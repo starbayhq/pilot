@@ -74,6 +74,19 @@
     }).then(text => { if (!signal.aborted) content = text; }).catch(() => { if (!signal.aborted) failed = true; });
   });
 
+  // A page can take the focus by itself and read what is typed next. While a text field has the focus, the frame is
+  // inert, so that a click in it first lands here. Focus that gets there all the same was taken by the page.
+  let typing = $state<HTMLElement>();
+  function watchTyping({ target }: Event) {
+    typing = target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement ? target : undefined;
+  }
+  function guardTyping() {
+    if (!typing || !detail?.preview || !(document.activeElement instanceof HTMLIFrameElement)) return;
+    selected = undefined;
+    error = 'Pilot closed the page because it took the keyboard while you were typing.';
+    typing.focus({ preventScroll: true });
+  }
+
   async function back() {
     const id = selected && key(selected);
     selected = undefined;
@@ -82,6 +95,7 @@
   }
 </script>
 
+<svelte:window onfocusin={watchTyping} onpointerdown={watchTyping} onblur={guardTyping}/>
 {#snippet warning()}
   <p id={notice}>{previewNotice}</p>
 {/snippet}
@@ -100,7 +114,7 @@
     </div>
     {#if detail.preview}
       {@render warning()}
-      <iframe title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
+      <iframe inert={!!typing} title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
     {:else if detail.kind === 'PDF'}
       <iframe title={detail.name} src={detail.url} referrerpolicy="no-referrer"></iframe>
     {:else if detail.kind === 'Image' && !failed}
