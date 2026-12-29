@@ -77,6 +77,13 @@ it('searches other chats after the user approves, and never finds one without we
     // Its owner can turn web access on later, so a chat without it finds no other one either.
     const quiet = await runtime.create({ offline: true });
     expect((await look(quiet.id, 'Look up zebra-4821')).chats.map(chat => chat.title).sort()).toEqual(['New conversation', 'Release']);
+
+    // Branches repeat what they inherit. Five of them must not hide another chat.
+    const second = await runtime.create({ title: 'Second' });
+    await ask(second.id, 'Also zebra-4821.');
+    const { messages } = await runtime.get(second.id);
+    for (let i = 0; i < 5; i++) await runtime.branch(second.id, messages.at(-1)!.id, crypto.randomUUID());
+    expect((await look(quiet.id, 'Look up zebra-4821')).chats.map(chat => chat.title)).toContain('Release');
   } finally {
     await runtime.close();
   }
