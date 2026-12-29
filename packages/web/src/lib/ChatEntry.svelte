@@ -26,8 +26,8 @@
   import { chatTime } from './dates';
   import { linkTargetHint } from './link-target';
 
-  let { msg, anchor, assistantName, userName }: {
-    msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; assistantName: string; userName: string;
+  let { msg, anchor, branch, assistantName, userName }: {
+    msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; branch?: () => void; assistantName: string; userName: string;
   } = $props();
   let messageId = $derived(anchor ? msg.id : undefined);
 </script>
@@ -40,7 +40,7 @@
   <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user' }}
     aria-busy={msg.id === undefined}>
     {#if msg.role === 'user'}
-      <SentMessage {messageId} text={msg.text} timestamp={msg.timestamp} attachments={msg.attachments}
+      <SentMessage {messageId} {branch} text={msg.text} timestamp={msg.timestamp} attachments={msg.attachments}
         speaker={msg.routineName ? ['Routine', msg.routineName, msg.workspaceName].filter(Boolean).join(' · ') : userName}/>
     {:else if msg.workspaceChange || msg.notice}
       <div class="workspace-change">{msg.text}</div>
@@ -81,7 +81,7 @@
         <small role="status">The model finished without a reply.</small>
       {/if}
       {#if msg.id !== undefined && (msg.text || sources?.length)}
-        <MessageActions {messageId} text={msg.text} timestamp={msg.timestamp} {sources} assistant/>
+        <MessageActions {messageId} {branch} text={msg.text} timestamp={msg.timestamp} {sources} assistant/>
       {/if}
     {/if}
   </article>

@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
-  import { ChatWorkspace } from './lib/chat-workspace.svelte';
+  import { ChatWorkspace, chatPath } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
   import { createExtensions } from './lib/workspace-extensions.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
@@ -64,6 +64,8 @@
   let { id: selected, current, running, archived: chatArchived, approvalNotice, delegations } = $derived(active);
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
   let currentTitle = $derived(current?.title);
+  let origin = $derived(current?.branchedFrom);
+  let parent = $derived(origin && workspace.byId.get(origin.id));
   let hasConversation = $derived(!!current);
   // Phones show the list only in the drawer, so its button points out the chats behind it. The open chat counts while it
   // has results that were not on screen.
@@ -397,15 +399,27 @@
             <button disabled={busy || !title?.trim()}>Save</button><button type="button" disabled={busy} onclick={() => finishRename()}>Cancel</button>
           </form>
         {:else if selected}
-          <h1 tabindex="-1" dir="auto" bind:this={heading} title={currentTitle === undefined ? undefined : currentTitle + ' · Double-click to rename'}
-            ondblclick={startRename}>{currentTitle ?? 'Opening conversation…'}</h1>
+          <div class="chat-title">
+            <h1 tabindex="-1" dir="auto" bind:this={heading} title={currentTitle === undefined ? undefined : currentTitle + ' · Double-click to rename'}
+              ondblclick={startRename}>{currentTitle ?? 'Opening conversation…'}</h1>
+            {#if origin && parent}
+              {const hash = $derived('#message-' + origin.messageId)}
+              <a href={chatPath(parent.id) + hash} onclick={event => {
+                if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                if (!busy && parent) void choose(parent, hash);
+              }}>Branched from <bdi>{parent.title}</bdi></a>
+            {/if}
+          </div>
           {@render workspacePicker()}
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
+        <ConversationThread bind:this={thread} {workspace} branch={async message => {
+          if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
+        }} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />

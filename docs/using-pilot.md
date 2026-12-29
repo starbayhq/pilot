@@ -38,6 +38,10 @@ Older messages load on demand. On touchscreens, Return inserts a newline and **S
 
 To return to a message, select its timestamp and choose **Copy message link**. Opening the link highlights the message and loads nearby replies. In a long chat, choose **Load messages in between** to keep reading toward the latest reply. Anyone opening the link needs access to the same Pilot instance.
 
+To try another direction, select a finished reply’s timestamp and choose **Continue in new chat**. The new chat includes that reply. On your own message, **Edit in new chat** puts the message and files back in the composer. Change them before sending. You need at least one earlier entry to do this. Wait for any running reply to finish first.
+
+The link under the new title returns to the original message, even in an archived chat. The branch keeps the current model, workspace and web access setting. YOLO starts off. Routines, active tasks, approvals and earlier costs stay with the original. Both chats still use the same workspace files.
+
 To ask something while Pilot works, such as “Which file are you changing?”, enter `/side`. The chat’s model answers from what the chat has so far. The work goes on, and the chat keeps neither the question nor the answer. It answers without tools and, in a long chat, sees the older messages only in part. To change the work, send a message instead.
 
 Drafts survive a reload in the same tab, including text in **New chat**. Look for **Draft** beside **New chat** to return to an unfinished prompt. Reattach local files when prompted. Use **Cancel upload** to stop before the message is sent. Files the server has already confirmed stay attached for retry. If a send goes unconfirmed, Pilot retries for about 45 seconds. If that fails, check the chat before pressing **Send** again. **Sign out** clears the tab’s drafts. If your session ends by itself, sign in again in the same tab to find them.

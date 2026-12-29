@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, onDestroy, tick, untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { Delegation } from '@starbayhq/pilot-core/contracts';
+  import type { ChatMessage, Delegation } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
@@ -15,8 +15,9 @@
   import WebArtifact from './WebArtifact.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { workspace, onScreen, onmissing, children }: {
+  let { workspace, onScreen, onmissing, branch, children }: {
     workspace: ChatWorkspace;
+    branch: (message: ChatMessage) => void;
     /** Whether the page is visible with nothing over the chat. */
     onScreen: boolean;
     onmissing: () => void;
@@ -278,7 +279,7 @@
           <button disabled={pagingDisabled} onclick={loadOlder}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
-        <TranscriptView transcript={chat} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
+        <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet seam(seen: string)}
             <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}

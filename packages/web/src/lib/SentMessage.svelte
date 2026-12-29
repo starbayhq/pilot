@@ -4,9 +4,9 @@
   import MessageActions from './MessageActions.svelte';
   import { apiPath } from './api';
 
-  let { text, timestamp, messageId, attachments, speaker, pendingFiles, delivery }: {
+  let { text, timestamp, messageId, branch, attachments, speaker, pendingFiles, delivery }: {
     text: string; timestamp?: number; messageId?: string; attachments?: MessageAttachment[]; speaker: string;
-    pendingFiles?: string[]; delivery?: string;
+    branch?: () => void; pendingFiles?: string[]; delivery?: string;
   } = $props();
 </script>
 
@@ -37,7 +37,7 @@
     </ul>
   {/if}
 </div>
-{#if !delivery}<MessageActions text={formatMessageText(text, attachments)} {timestamp} {messageId} />{/if}
+{#if !delivery}<MessageActions text={formatMessageText(text, attachments)} {timestamp} {messageId} {branch} />{/if}
 
 <style>
   .bubble { width:fit-content; max-width:100%; margin-inline-start:auto; padding:.75rem 1rem;

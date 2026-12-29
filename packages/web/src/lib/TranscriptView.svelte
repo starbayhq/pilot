@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Delegation } from '@starbayhq/pilot-core/contracts';
+  import type { ChatMessage, Delegation } from '@starbayhq/pilot-core/contracts';
   import type { Row, Transcript } from './transcript.svelte';
   import { describeCompaction, describeRetry } from './status-text';
   import ChatEntry from './ChatEntry.svelte';
@@ -10,9 +10,10 @@
   import ToolGroup from './ToolGroup.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { transcript, assistantName, userName = 'You', anchor = false,
+  let { transcript, branch, assistantName, userName = 'You', anchor = false,
     waitingFor = 'response', connected, delegateActivity, gap, seam }: {
     transcript: Transcript; gap?: Snippet;
+    branch?: (message: ChatMessage) => void;
     /** Rendered below each reply that has ended and each routine that could not start, with the last message there. */
     seam?: Snippet<[string]>;
     assistantName: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
@@ -82,7 +83,9 @@
       {@render delegateActivity(row.delegation, false, row.text)}
     {/if}
   {:else}
-    <ChatEntry msg={row} {assistantName} {userName} {anchor}/>
+    <ChatEntry msg={row} {assistantName} {userName} {anchor}
+      branch={branch && row.id && row.branchable && (row.role === 'assistant' || transcript.before || row !== transcript.rows[0])
+        ? () => branch?.(row) : undefined}/>
   {/if}
   {const end = $derived(transcript.ends.get(row))}
   {#if end}{@render seam?.(end)}{/if}

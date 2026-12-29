@@ -90,7 +90,7 @@ const assignment = shape({ ...delegationFields, assignmentId: string });
 const textFile = shape({ name: string, text: string });
 const upload = shape({ id: string, name: string, mimeType: string, mode: optional(string) });
 const message = shape({
-  id: string, text: string, role: oneOf('user', 'assistant', 'tool', 'system'),
+  id: string, text: string, branchable: optional(flag), role: oneOf('user', 'assistant', 'tool', 'system'),
   workspaceChange: optional(flag), notice: optional(flag), routineName: optional(string), workspaceName: optional(string), timestamp: optional(Number.isFinite), name: optional(string), callId: optional(string), failed: optional(boolean), outputLimited: optional(flag),
   attachments: optional(list(file => object(file) && 'text' in file ? textFile(file) : upload(file))),
   questions: optional(list(shape({ question: string, options: list(shape({ label: string, description: string })) }))),
@@ -112,7 +112,7 @@ const summaryFields = {
 export const validSummary = shape(summaryFields);
 const steers = list(shape({ id: string, text: string, followUp: optional(flag) }));
 const snapshotHeader = shape({
-  ...summaryFields, before: optional(index), error: optional(string),
+  ...summaryFields, branchedFrom: optional(shape({ id: string, messageId: string })), before: optional(index), error: optional(string),
   runId: optional(string), responseId: optional(string), pendingQuestionId: optional(string), pendingQuestion: optional(message), resumableRunId: optional(string), delegations: optional(list(assignment)),
   steering: optional(shape({ inputId: string, queued: steers })), undelivered: optional(list(shape({ id: string, text: string, earlier: optional(flag) }))), unanswered: optional(flag),
   contextWindow: shape({ used: Number.isFinite, limit: nullable(Number.isFinite), source: oneOf('estimated', 'reported') }),

@@ -1,10 +1,10 @@
-import type { ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import type { ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
-import { api, ApiError, request } from './api';
+import { api, ApiError, controlTimeout, request } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
-import { Drafts } from './drafts';
+import { Drafts, draftPrefix } from './drafts';
 import { browserTimezone } from './dates';
 import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { toolLabel } from './tool-summary';
@@ -517,6 +517,36 @@ export class ChatWorkspace {
       return false;
     } finally { owner.busy = false; }
   };
+
+  async branch(message: ChatMessage) {
+    const owner = this.active, source = owner.current;
+    if (!source || this.controlsDisabled) return;
+    owner.busy = true;
+    this.error = '';
+    // Keep the same receipt through a lost response, including a reload or a new sign-in.
+    const key = draftPrefix + 'branch:' + source.id + ':' + message.id;
+    let requestId: string = crypto.randomUUID();
+    try {
+      try { requestId = sessionStorage.getItem(key) ?? requestId; sessionStorage.setItem(key, requestId); } catch { /* Storage is optional. */ }
+      const next = await untilAnswered(() => api<ConversationSnapshot>('conversations/' + source.id + '/branches', 'POST', {
+        messageId: message.id, requestId, expectedModel: source.model, offline: !!source.offline, workspaceRevision: source.workspaceRevision ?? 0
+      }, controlTimeout()), () => this.active === owner);
+      if (!next || this.active !== owner) return;
+      if (next.branchedFrom?.id !== source.id || next.branchedFrom.messageId !== message.id) throw new Error('Branch not confirmed. Try again.');
+      try { sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+      this.search = '';
+      this.archived = next.archived;
+      this.remember(next);
+      this.#write(next.id);
+      this.#select(next.id, next);
+      if (message.role === 'user' && !this.drafts.has(next.id)) {
+        this.runtime.updateDraft({ text: message.text, attachments: (message.attachments ?? []).map(file => 'text' in file
+          ? { kind: 'text', ...file } : { kind: 'upload', uploadId: file.id, name: file.name, mimeType: file.mimeType, size: 0 }) });
+      }
+      return true;
+    } catch (cause) { if (owner === this.active) this.report(cause); }
+    finally { owner.busy = false; }
+  }
 
   async answer(answers: QuestionReply['answers']) {
     const { question, active: { current } } = this;

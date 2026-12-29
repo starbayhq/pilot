@@ -125,7 +125,11 @@ h1,h2,p { margin:0; }
   height:var(--header-height); border-bottom:1px solid var(--line); display:flex; gap:.45rem; align-items:center;
   padding-inline:clamp(1rem,2vw,2rem) 16px; container-type:inline-size;
 }
-:where(.work) > header h1 { min-width:0; flex:1; font-size:1rem; font-weight:600; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.chat-title { min-width:0; flex:1; }
+.chat-title :focus-visible { outline-offset:0; }
+.chat-title a { display:block; padding-block:.125rem; font-size:.75rem; color:var(--accent-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:where(.work) > header:has(.chat-title a) { height:auto; min-height:var(--header-height); padding-block:.25rem; }
+:where(.work) > header h1 { font-size:1rem; font-weight:600; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 :where(.work) > header > button:not(.workspace-chip) {
   min-width:var(--header-control); min-height:var(--header-control); font-size:.75rem; color:var(--muted); padding:.4rem;
 }

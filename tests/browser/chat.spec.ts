@@ -2301,6 +2301,47 @@ test('shows the sent time and copies the original user and assistant text after 
   await expect.poll(copied).toBe('Local echo: ' + text);
 });
 
+test('edits a prompt in a new chat once after a lost reply and links back to the untouched original', async ({page,harness,message,isMobile}) => {
+  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+  else await page.addInitScript(() => localStorage.setItem('pilot.appearance', JSON.stringify({ mode: 'light' })));
+  await openWorkspace(page, harness);
+  await sendMessage(page, 'Plan a river walk');
+  const replies = page.getByRole('button', {name:/^Replied /});
+  await expect(replies).toHaveCount(1);
+  const original = page.url();
+  await sendMessage(page, 'Start near the old bridge.');
+  await expect(replies).toHaveCount(2);
+  await message.fill('Unsent idea');
+  const sent = page.locator('article.user').last();
+  const link = original + '#' + await sent.getAttribute('id');
+  const lost = await loseReplies(page, '**/conversations/*/branches', 201);
+  await sent.getByRole('button', {name:/^Sent /}).click();
+  await page.getByRole('button', {name:'Edit in new chat'}).waitFor();
+  const popup = (await sent.locator(':popover-open').boundingBox())!;
+  const trigger = (await sent.locator('time').boundingBox())!;
+  expect(popup.x + popup.width).toBeGreaterThan(trigger.x);
+  expect(popup.x).toBeGreaterThanOrEqual(0);
+  await page.getByRole('button', {name:'Edit in new chat'}).press('Enter');
+  await expect.poll(() => lost.bodies.length).toBeGreaterThan(1);
+  lost.found();
+  await expect(message).toHaveValue('Start near the old bridge.');
+  if (!isMobile) await expect(message).toBeFocused();
+  expect(new Set(lost.bodies.map(body => body.requestId)).size).toBe(1);
+  await expect(replies).toHaveCount(1);
+  await page.reload();
+  const back = page.getByRole('link', {name:'Branched from Plan a river walk'});
+  await expect(back).toHaveAttribute('href', link.slice(harness.origin.length));
+  await back.click();
+  await expect(page).toHaveURL(link);
+  await expect(message).toHaveValue('Unsent idea');
+  await expect(replies).toHaveCount(2);
+  await replies.first().click();
+  await page.getByRole('button', {name:'Continue in new chat'}).click();
+  await expect(back).toBeVisible();
+  await expect(message).toHaveValue('');
+  await expect(replies).toHaveCount(1);
+});
+
 test('sidebar width responds to drag and keyboard, persists, and keeps the mobile drawer layout', async ({page,harness,isMobile}) => {
   await openWorkspace(page, harness);
   const separator = page.getByRole('separator', {name:'Sidebar width'});

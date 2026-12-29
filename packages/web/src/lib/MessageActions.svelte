@@ -22,10 +22,11 @@
   import type { WebSource } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
 
-  let { text, timestamp, messageId, queuedId, sources, assistant = false }: {
+  let { text, timestamp, messageId, branch, queuedId, sources, assistant = false }: {
     text: string;
     timestamp?: number;
     messageId?: string;
+    branch?: () => void;
     queuedId?: string;
     sources?: WebSource[];
     assistant?: boolean;
@@ -66,6 +67,12 @@
           onclick={async () => linkFeedback = await copy(location.origin + location.pathname + '#message-' + messageId, 'Link copied')}>
           {linkFeedback || 'Copy message link'}
         </button>
+        {#if branch}
+          <button type="button" class="link" onclick={event => {
+            event.currentTarget.parentElement!.hidePopover();
+            branch?.();
+          }}>{assistant ? 'Continue in new chat' : 'Edit in new chat'}</button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -102,8 +109,8 @@
   .full-time .link { display:block; width:100%; margin-top:.25rem; color:var(--accent-text); text-decoration:underline; }
   .full-time { width:max-content; max-width:calc(100vw - 2rem); padding:.35rem .55rem; font-size:.74rem;
     border:1px solid var(--control-border); border-radius:var(--radius-sm); color:var(--pilot-foreground); background:var(--surface); }
-  @supports (top:anchor(bottom)) {
-    .full-time { inset:auto; bottom:calc(anchor(top) + .2rem); right:anchor(right); margin:0; position-try-fallbacks:flip-block; }
+  @supports (position-anchor:auto) and (top:anchor(bottom)) {
+    .full-time { position-anchor:auto; inset:auto; max-width:calc(100vw - 4.75rem); bottom:calc(anchor(top) + .2rem); right:anchor(right); margin:0; position-try-fallbacks:flip-block; }
     .assistant .full-time { right:auto; left:anchor(left); }
   }
   @media (pointer:coarse), (max-width:760px) {
