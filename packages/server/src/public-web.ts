@@ -8,6 +8,7 @@ import { pageReview, type GuardedTool, type HostExtension } from '@starbayhq/pil
 import { publicWebSearchTool } from '@starbayhq/pilot-core/contracts';
 import { mcpToolPrefix, publicWebExtensionName } from './extension-names.ts';
 import { boundedJsonToolResult } from './extensions.ts';
+import { RateLimit } from './mcp-connections.ts';
 
 const maxQueryLength = 400;
 const maxUrlLength = 4096;
@@ -40,7 +41,13 @@ function publicUrl(input: string) {
   return url.href;
 }
 
+const retryAt = new Map<string, number>();
+function limited(provider: string, response?: Response): never {
+  retryAt.set(provider, Math.max(retryAt.get(provider) ?? 0, new RateLimit(response?.headers.get('retry-after') ?? null).retryAt));
+  throw new Error(`${provider} rate limit reached${response ? ' (HTTP 429)' : ''}. Try again later.`);
+}
 async function publicWebRequest(provider: string, url: string, options: RequestInit, signal?: AbortSignal) {
+  if (Date.now() < (retryAt.get(provider) ?? 0)) throw new Error(`${provider} rate limit reached. Try again later.`);
   const deadline = AbortSignal.timeout(30_000);
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   requestSignal.throwIfAborted();
@@ -53,7 +60,7 @@ async function publicWebRequest(provider: string, url: string, options: RequestI
   requestSignal.throwIfAborted();
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
-    if (response.status === 429) throw new Error(`${provider} rate limit reached (HTTP 429). Try again later.`);
+    if (response.status === 429) limited(provider, response);
     throw new Error(`${provider} returned HTTP ${response.status}.`);
   }
   if (!response.body) throw new Error(`${provider} returned an empty response.`);
@@ -134,7 +141,7 @@ function exaSearchResults(reply: ReturnType<typeof parseExaReply>) {
   if (reply.error) throw new Error('Exa could not complete the search.');
   if (!reply.result) throw new Error('Exa returned an invalid search result.');
   const { content, isError, _meta } = reply.result;
-  if (isError && _meta?.['ai.exa/rateLimited']) throw new Error('Exa rate limit reached. Try again later.');
+  if (isError && _meta?.['ai.exa/rateLimited']) limited('Exa');
   if (isError) throw new Error('Exa could not complete the search.');
   const output = content.map(part => part.text).join('\n').replace(/\r\n/g, '\n')
     .replace(/^(?:Note: [^\n]*\n)+\n/, '').trim();

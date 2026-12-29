@@ -832,15 +832,18 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   server.rate = [1];
   await expect(call('discourse_create_post')).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(3);
+  using now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
   server.rate = [40];
   await expect(call()).rejects.toThrow(/40 seconds/);
+  await expect(call()).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(4);
+  now.mockReturnValue(Date.now() + 40_000);
   server.toolError = true;
   await expect(call()).resolves.toMatchObject({ isError: true, output: [{ text: 'The operation parameters are invalid' }] });
   expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(2);
   server.toolError = false;
   server.tools.splice(server.tools.indexOf('discourse_search'), 1);
-  using _now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + server.ttl);
+  now.mockReturnValue(Date.now() + server.ttl);
   await expect(call('discourse_search')).rejects.toThrow(/permissions changed/);
   expect(calls()).toBe(5);
   expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_search')).toBe(false);
@@ -851,6 +854,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   server.rate = [new Date(Date.now() + 1000).toUTCString()];
   await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
   expect(calls()).toBe(8);
+  now.mockReturnValue(Date.now() + 1000); // The retry used a real timer while Date.now was frozen.
   server.parts = 5000; // Each would be a part of every later request.
   expect(await call()).toMatchObject({ output: [{ text: expect.stringContaining('truncated') }] });
   server.off = true;

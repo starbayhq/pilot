@@ -24,6 +24,7 @@ export class CatalogError extends Error {}
 class ToolChanged extends Error {}
 export class RateLimit extends McpHttpError {
   readonly seconds: number;
+  get retryAt() { return Date.now() + (Number.isFinite(this.seconds) ? Math.max(1, this.seconds) : 30) * 1000; }
   constructor(value: string | null) {
     const wait = value && /^\d+$/.test(value) ? Number(value)
       : value?.endsWith(' GMT') ? Math.ceil((Date.parse(value) - Date.now()) / 1000) : Infinity;
@@ -205,6 +206,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   failed: (server: McpServer, issue: McpIssue | 'signin', message: string, retryMs?: number) => void,
   oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir)) {
   const connections = new Set<Connection>();
+  const retryAt = new WeakMap<McpServer, number>();
   const removed = new WeakSet<McpServer>();
   let closed = false;
 
@@ -246,7 +248,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           // Pi translates stateless 4xx JSON replies to RPC errors, dropping Retry-After.
           if (res.status !== 429) return res;
           await res.body?.cancel();
-          throw new RateLimit(res.headers.get('retry-after'));
+          const limit = new RateLimit(res.headers.get('retry-after'));
+          retryAt.set(server, Math.max(retryAt.get(server) ?? 0, limit.retryAt));
+          throw limit;
         } });
     }
     // Bound all progress, including unsolicited notifications with no matching call.
@@ -321,6 +325,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   async function request(c: Connection, call?: Call, abort?: AbortSignal): Promise<CallToolResult | undefined> {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+    if (call && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.

@@ -297,13 +297,19 @@ it.each(['search_public_web', 'read_url'])('cancels oversized chunked responses 
 });
 
 it('reports HTTP and Exa tool rate limits without echoing upstream details', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
   const rateLimited = exaReply('sensitive rate limit details', { isError: true, _meta: { 'ai.exa/rateLimited': true } });
   request.mockResolvedValueOnce(new Response('sensitive API error', { status: 429 }))
     .mockResolvedValueOnce(new Response(`event: message\ndata: ${JSON.stringify(rateLimited)}\n\n`, { headers: sseHeaders }))
     .mockResolvedValueOnce(new Response('sensitive Reader error', { status: 429 }));
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa rate limit reached \(HTTP 429\)\. Try again later\.$/);
+  await expect(invoke('search_public_web', { query: 'again' })).rejects.toThrow(/rate limit/);
+  expect(request).toHaveBeenCalledTimes(1);
+  now.mockReturnValue(61_000);
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa rate limit reached\. Try again later\.$/);
+  await expect(invoke('search_public_web', { query: 'again' })).rejects.toThrow(/rate limit/);
   await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow(/^Jina Reader rate limit reached \(HTTP 429\)\. Try again later\.$/);
+  await expect(invoke('read_url', { url: 'https://docs.example.org/again' })).rejects.toThrow(/rate limit/);
   expect(request).toHaveBeenCalledTimes(3);
 });
 
