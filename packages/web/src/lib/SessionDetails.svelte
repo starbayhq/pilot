@@ -196,14 +196,14 @@
 </div>
 
 <style>
-  .session { padding:.5rem 1rem 1rem; overflow-wrap:anywhere; }
+  .session { padding:.125rem 1rem 1rem; overflow-wrap:anywhere; }
   .routine { padding-bottom:.8rem; margin-bottom:.5rem; border-bottom:1px solid var(--line); line-height:1.5; }
   .routine .title-row { flex-wrap:wrap; gap:.25rem; }
   .routine h3 { flex:1 1 8rem; }
   .routine span { color:var(--muted); font-weight:400; }
   .routine button { padding:.35rem; font-size:.8rem; color:var(--accent-text); background:none; border:0; }
   .title-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; }
-  h2 { font-size:1rem; scroll-margin-top:1rem; }
+  h2 { font-size:.9375rem; scroll-margin-top:1rem; }
   button { min-width:44px; min-height:44px; }
   .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.7rem; }
   .metrics dt { font-size:.75rem; }

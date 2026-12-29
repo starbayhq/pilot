@@ -117,7 +117,7 @@
 </div>
 
 <style>
-  header { display:flex; align-items:center; min-height:42px; padding:0 .5rem; border-bottom:1px solid var(--line); }
+  header { display:flex; align-items:center; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
   header button { font-size:.8125rem; min-height:32px; }
   .dialog-close { margin-left:auto; color:var(--muted); }
   .files { overflow:auto; overscroll-behavior:contain; }

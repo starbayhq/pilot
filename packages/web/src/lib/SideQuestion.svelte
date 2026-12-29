@@ -49,7 +49,7 @@
 
 <style>
   .side { padding:1rem; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
-  h2 { font-size:1rem; }
+  h2 { font-size:.9375rem; margin-top:0; }
   h3 { color:var(--accent-text); font-size:.8125rem; margin:0 0 .4rem; }
   p { margin:.5rem 0 .9rem; font-size:.8rem; }
   #side-hint, input::placeholder { color:var(--muted); }
