@@ -61,7 +61,9 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
         await expect(failed).toBeFocused();
         await page.getByRole('button', { name: 'Show sidebar' }).click();
       }
-      await tasks.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true }).click();
+      const cancel = tasks.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true });
+      if (isMobile) expect((await cancel.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await cancel.click();
       await expect(tasks.getByRole('button', { name: /Compare pricing transcript/ })).toContainText('stopped');
       await page.getByRole('button', { name: 'Close sidebar' }).click();
       await expect(first).toContainText('stopped');

@@ -76,34 +76,34 @@
   {/each}
 {/snippet}
 
-<div class="tasks" class:transcript={!!target?.child} data-pilot-region="activity" bind:this={body}>
-{#if target?.child}
-  {const child = $derived(tasks.records.get(target.child.conversationId))}
-  <button class="back" aria-label="Back" onclick={back}>‹ Back</button>
-  {#if child && child.assignmentId === target.child.assignmentId}
-    {#key child.conversationId}
-      <DelegateTranscript id={child.conversationId} name={child.title} live={!!child.assignmentId && ongoing(child)}
-        failure={child.status === 'failed' ? tasks.results.get(child.conversationId) : undefined}/>
-    {/key}
-  {:else}<p>This assignment is no longer available.</p>{/if}
-{:else}
-  {@render list(true)}
-  <h2>Activity for this reply</h2>
-  {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
-    <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
+<div class="tasks transcript-flow" class:transcript={!!target?.child} data-pilot-region="activity" bind:this={body}>
+  {#if target?.child}
+    {const child = $derived(tasks.records.get(target.child.conversationId))}
+    <button class="back" aria-label="Back" onclick={back}>‹ Back</button>
+    {#if child && child.assignmentId === target.child.assignmentId}
+      {#key child.conversationId}
+        <DelegateTranscript id={child.conversationId} name={child.title} live={!!child.assignmentId && ongoing(child)}
+          failure={child.status === 'failed' ? tasks.results.get(child.conversationId) : undefined}/>
+      {/key}
+    {:else}<p>This assignment is no longer available.</p>{/if}
+  {:else}
+    {@render list(true)}
+    <h2>Activity for this reply</h2>
+    {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
+      <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
+    {/if}
+    <div class="transcript-flow" onfocusin={event => {
+      const step = (event.target as HTMLElement).closest<HTMLElement>('[data-step]')?.dataset.step;
+      if (step && !pinned) pinned = step;
+    }}>
+      {#each reply?.work ?? [] as group (group.id)}
+        <ToolGroup {group} target={key}/>
+      {:else}
+        <p>{target?.key ? 'This activity is no longer loaded.' : 'Tool calls and web searches appear here.'}</p>
+      {/each}
+    </div>
+    {@render list(false)}
   {/if}
-  <div class="transcript-flow" onfocusin={event => {
-    const step = (event.target as HTMLElement).closest<HTMLElement>('[data-step]')?.dataset.step;
-    if (step && !pinned) pinned = step;
-  }}>
-    {#each reply?.work ?? [] as group (group.id)}
-      <ToolGroup {group} target={key}/>
-    {:else}
-      <p>{target?.key ? 'This activity is no longer loaded.' : 'Tool calls and web searches appear here.'}</p>
-    {/each}
-  </div>
-  {@render list(false)}
-{/if}
 </div>
 
 <style>
