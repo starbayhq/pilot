@@ -5162,8 +5162,10 @@ test('keeps focus on the selected routine report as new runs arrive', async ({ p
   }})).json();
   const latest = async () => (await (await page.request.get(url)).json())[0].lastRun;
   const run = async () => {
-    await expect(await page.request.post(url + '/' + id + '/run', { headers, data: {} })).toBeOK();
+    const response = await page.request.post(url + '/' + id + '/run', { headers, data: {} });
+    await expect(response).toBeOK();
     await expect.poll(async () => (await latest()).status).toBe('completed');
+    return response;
   };
   for (let i = 0; i < 4; i++) await run();
   const selected = (await latest()).messageId;
@@ -5208,6 +5210,22 @@ test('keeps focus on the selected routine report as new runs arrive', async ({ p
   await release();
   await expect(dialog.getByRole('alert')).toBeVisible();
   await expect(links.nth(2)).toBeFocused();
+  fail = false;
+  await page.clock.fastForward(2500);
+  await expect(dialog.getByRole('button', { name: 'Run now' })).toBeEnabled();
+  // A poll caught another client's prompt before its answer. The receipt has both runs.
+  const earlier = await (await run()).json();
+  const accepted = await holdRunReceipt(page, url);
+  await expect.poll(async () => (await latest()).status).toBe('completed');
+  await page.route(url, route => route.fulfill({ json: [earlier] }), { times: 1 });
+  await page.clock.fastForward(5000);
+  await expect(dialog.getByText(/Last run.*running/)).toBeVisible();
+  await links.first().focus();
+  fail = true;
+  await accepted();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(links.nth(1)).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Run now' })).toBeDisabled();
   fail = false;
   await page.clock.fastForward(2500);
   await expect(dialog.getByRole('button', { name: 'Run now' })).toBeEnabled();

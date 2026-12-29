@@ -2,6 +2,7 @@
   import { getAbortSignal, onMount, tick, untrack } from 'svelte';
   import { listedRoutineGroups, requiresInteractiveSession, sameRoutineCondition, sameSchedule, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
   import type { Draft, RoutineAttempt } from './attachments';
+  import { entryOf } from './chat-workspace.svelte';
   import { messageDigest, type Drafts } from './drafts';
   import { api, ApiError, controlTimeout, getUnauthorizedHandler, request, Unreachable } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
@@ -169,7 +170,7 @@
     dialog.querySelector<HTMLElement>(`[data-routine="${item.id}"] .${visible ? 'keep' : 'delete'}`)?.focus();
   }
   // The server's copy shows at once. The refetch that follows drops any older poll still in flight.
-  async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual?: Routine) {
+  async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual = false) {
     if (busy) return false;
     const trigger = document.activeElement;
     busy = true; error = undefined; occupied = undefined;
@@ -177,15 +178,13 @@
       const result = await action();
       if (result && editor && !editor.initial) routine = result.id;
       const current = groups?.[0]?.routines ?? [];
-      // A poll can miss several runs. Trust the receipt's history even for equal timestamps.
-      // If the report has fallen out of history, only advance it when unchanged since the click.
+      // A poll can catch an earlier run in progress or miss the receipt's entire history.
+      // Compare prompts so a late receipt can't replace a poll of the same run's answer.
       if (manual && result?.lastRun) {
         const shown = current.find(item => item.id === routine);
-        const last = shown?.lastRun;
-        const matches = (run: Routine['lastRun']) =>
-          last?.scheduledAt === run?.scheduledAt && last?.messageId === run?.messageId && last?.status === run?.status;
-        const advances = !last || result.previousRuns?.some(matches) ||
-          (matches(manual.lastRun) && result.lastRun.scheduledAt > last.scheduledAt);
+        const last = shown?.lastRun, next = result.lastRun;
+        const before = last?.promptId ?? last?.messageId, after = next.promptId ?? next.messageId;
+        const advances = !last || (before && after ? entryOf(after) > entryOf(before) : next.scheduledAt > last.scheduledAt);
         if (!shown || shown.revision !== result.revision || (shown.nextRunAt ?? 0) > (result.nextRunAt ?? 0) || !advances) {
           fetches++; return true;
         }
@@ -416,7 +415,7 @@
                           aria-describedby={labelId} onpointerdown={event => pressedRun = event.currentTarget}
                           onclick={event => {
                             // Touch can retarget the click to the replacement button.
-                            if (!event.detail || pressedRun === event.currentTarget) void mutate(item.id, () => runNow(item), item);
+                            if (!event.detail || pressedRun === event.currentTarget) void mutate(item.id, () => runNow(item), true);
                           }}>{retry ? 'Retry run' : 'Run now'}</button>
                       {/key}
                       {#if item.state !== 'finished'}
