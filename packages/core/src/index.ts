@@ -4,7 +4,7 @@ import {
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
 import { resolve } from 'node:path';
-import { BACKGROUND_CONTEXT as context, createContextKey, withAbortSignal, withContextValue, type Context } from '@earendil-works/chord/context';
+import { BACKGROUND_CONTEXT as context, awaitWithContext, createContextKey, withAbortSignal, withContextValue, type Context } from '@earendil-works/chord/context';
 import { copyJson, type JsonValue } from '@earendil-works/chord/json';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
@@ -95,6 +95,7 @@ export interface WorkspaceBinding {
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
   fileState?(path: string, ctx: Context): Promise<JsonValue>;
+  projectRules?(ctx: Context): Promise<string | undefined>;
 }
 export interface WorkspaceLocations {
   readonly assistantName?: string;
@@ -257,7 +258,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const questions = createQuestions(questionsEnabled);
   registry.install(questions);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   registry.install(turnBudget);
   const chatHistory = createChatHistory(() => harness);
@@ -1053,8 +1054,25 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // original submission, so keep the timer until the last receipt settles.
   type Send = { requestId: string; entry?: EntryId; onAnswer?: ReturnType<typeof titles.forInput> };
   const sending = createContextKey<Send>('pilot.send');
-  type Budget = { inputs: Map<SubmissionId, Send['onAnswer']>; timer?: { at: number; cancel(): void } };
+  type Budget = {
+    inputs: Map<SubmissionId, Send['onAnswer']>; timer?: { at: number; cancel(): void };
+    rules?: { input: SubmissionId; text: Promise<string | undefined> };
+  };
   const budgets = new Map<ConversationId, Budget>();
+  // Cache even a miss until the next placed input. The budget goes away when the run settles.
+  async function projectRules(id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) {
+    const budget = budgets.get(id);
+    const backend = boundWorkspace(pin);
+    const scope = projectScope(pin, backend);
+    if (!budget || !scope || !backend?.projectRules || !workspaceToolGranted('read')) return;
+    if (budget.rules?.input !== input) {
+      const read = withAbortSignal(AbortSignal.timeout(1500), withContextValue(developmentProject, scope, ctx));
+      const text = awaitWithContext(backend.projectRules(read), read).catch(() => 'Could not load root rules. Check them before editing.');
+      budget.rules = { input, text };
+    }
+    const text = await budget.rules.text;
+    if (text && backend === boundWorkspace(pin)) return text;
+  }
   // Admission also counts Pi-only conversations and queued writes, which have no Pilot deadline.
   const pending = new Map<SubmissionId, ConversationId>();
   let closed: Promise<void> | undefined;

@@ -14,7 +14,7 @@ import { projectReadParameters } from './project-tool-definitions.ts';
 import { projectSearch, type SearchRequest } from './coding-search.ts';
 
 type ProjectFile = { data: Buffer; mtimeMs: number };
-type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true };
+type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: JsonValue } | { state: true } | { rules: true };
 export const changesFile = (request?: object) => !!request && ('content' in request || 'edits' in request);
 type Workspace = {
   root?(ctx: Context): string;
@@ -23,9 +23,13 @@ type Workspace = {
   search?(request: SearchRequest, ctx: Context): Promise<{ stdout: string; stderr: string }>;
 };
 
+function checkText(data: Buffer) {
+  if (data.includes(0) || !isUtf8(data)) throw new Error('Binary or non-UTF-8 data. Use a UTF-8 text file.');
+}
+
 // The worker returns the whole file. Valid UTF-8 byte ranges already have their decoded sizes.
 function scanLines(data: Buffer, startLine: number, endLine = Infinity) {
-  if (data.includes(0) || !isUtf8(data)) throw new Error('Binary or non-UTF-8 data. Use a UTF-8 text file.');
+  checkText(data);
   let newlines = 0, start = startLine ? data.length : 0, end = data.length;
   let firstLineEnd = end, lastLineStart = 0;
   for (let i = data.indexOf(10); i >= 0 && i < data.length; i++) {
@@ -143,5 +147,21 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
       }
     })]
   });
-  return { ...extension, async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; } };
+  return {
+    ...extension,
+    async fileState(path: string, ctx: Context): Promise<JsonValue> { return (await request(path, ctx, { state: true })).state; },
+    async projectRules(ctx: Context) {
+      const result = await request('AGENTS.md', ctx, { rules: true }).catch(error => {
+        if (!(error instanceof FileError && error.code === 'not_found')) throw error;
+      });
+      if (!result) return;
+      const data = Buffer.from(result.data, 'base64');
+      checkText(data);
+      // Streaming leaves an incomplete last character out of a cut page.
+      const page = data.subarray(0, 8192);
+      const text = new TextDecoder().decode(page, { stream: true });
+      const path = result.fallback ? 'CLAUDE.md' : 'AGENTS.md';
+      return path + (page.length < data.length ? ' (truncated, read the full file before editing)' : '') + '\n' + JSON.stringify(text);
+    }
+  };
 }

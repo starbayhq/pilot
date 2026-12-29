@@ -1,4 +1,4 @@
-import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
@@ -33,6 +33,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
   expect(shellOnly.workspaceApproval?.extensions).toEqual(['pilot.bash']);
 
   await writeFile(join(root, 'notes.txt'), 'hello\n');
+  await writeFile(join(root, 'CLAUDE.md'), 'Run checks before publishing.');
   const shell = vi.spyOn(NodeExecutionEnv.prototype, 'exec').mockResolvedValue({ ok: true, value: { exitCode: 0 } });
   const calls = [
     fauxToolCall('read', { path: 'notes.txt' }),
@@ -44,9 +45,11 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
     fauxToolCall('git_clone', { url: 'https://code.example/repo.git', directory: 'requested' })
   ];
   let offered: string[] = [];
+  const rules: string[] = [];
   const runtime = await createRuntime({
     dataDir: join(root, '.data'), ...project,
     mockResponse: ctx => {
+      rules.push(JSON.stringify(ctx.messages.filter(m => m.role === 'user')));
       offered = getCurrentTools(ctx.messages).map(tool => tool.name);
       const call = calls[ctx.messages.filter(message => message.role === 'toolResult').length];
       return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
@@ -65,8 +68,8 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
         asked.push(tool.name);
         const approve = tool.name === 'git_clone' && JSON.parse(tool.approval.arguments).directory === 'requested';
         if (approve) {
-          // Only the ungated read and search, and the look at the file that the write would replace, reached Docker before this approval.
-          expect(creates()).toHaveLength(3);
+          // One rules lookup for all rounds, a read, a search and the check before replacing a file.
+          expect(creates()).toHaveLength(4);
           expect(shell).not.toHaveBeenCalled();
         }
         await runtime.approveWorkspace(id, tool.approval.taskId, approve, tool.approval.park);
@@ -81,6 +84,25 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       expect(results.at(-1)?.text).toContain('Cloned into /workspace/requested');
       expect(shell).toHaveBeenCalledTimes(1);
       expect(offered).toContain('git_clone');
+      expect(rules[0]).toMatch(/CLAUDE.md.*Run checks before publishing/);
+      expect(new Set(rules).size).toBe(1);
+      expect(JSON.stringify(view.messages)).not.toContain('Run checks before publishing');
+      const updated = async (key: string) => {
+        await runtime.submit(id, key, key);
+        for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status !== 'running') break;
+        return rules.at(-1);
+      };
+      const file = join(root, 'AGENTS.md');
+      await writeFile(file, 'a'.repeat(8191) + '🌱end');
+      expect(await updated('again')).toMatch(/AGENTS.md.*truncated.*aaaa/);
+      expect(rules.at(-1)).not.toMatch(/CLAUDE.md|🌱|end|�/);
+      await writeFile(file, 'private\0binary');
+      expect(await updated('binary')).not.toMatch(/private|CLAUDE.md/);
+      await rm(file);
+      await symlink('CLAUDE.md', file);
+      expect(await updated('linked')).not.toContain('Run checks before publishing');
+      await runtime.configure(id, { location: 'none' });
+      expect(await updated('off')).not.toContain('Pilot context from the project');
       // Bash has no network here. Without web access, a clone must not reach it either.
       offered = [];
       await runtime.submit((await runtime.create({ offline: true })).id, 'Change the notes.', 'offline');
@@ -92,7 +114,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
   } finally { await runtime.close(); }
 });
 
-it('searches and reads public documentation in an offline Docker chat without starting a container', async () => {
+it('searches and reads public documentation in an offline Docker chat with only the initial rules lookup', async () => {
   const enabled = [...enabledExtensions, 'pilot.public-web'];
   const project = await loadWorkspaceLocations({ dataDir: root, enabledExtensions: enabled, projectShell });
   await project.workspaceApproval.locations.save({ enabled: ['docker'], defaultLocation: 'docker', revision: 0 });
@@ -131,8 +153,8 @@ it('searches and reads public documentation in an offline Docker chat without st
       expect(transport.mock.calls.map(([endpoint]) => String(endpoint))).toEqual([
         'https://mcp.exa.ai/mcp', 'https://r.jina.ai/' + url
       ]);
-      expect(docker).not.toHaveBeenCalled();
-      expect(attach).not.toHaveBeenCalled();
+      expect(creates()).toHaveLength(1);
+      expect(attach).toHaveBeenCalledTimes(1);
       return;
     }
     throw new Error('The public documentation lookup did not finish.');
@@ -256,6 +278,7 @@ it('keeps a request from before a restart without Docker visible and decidable',
     await before.submit(id, 'Run the tests.', 'restart');
     for await (const view of before.watch(id, AbortSignal.timeout(5000))) if (view.liveTools.some(tool => tool.approval)) break;
   } finally { await before.close(); }
+  docker.mockClear();
 
   docker.mockRejectedValue(Object.assign(new Error('Command failed: docker info'), { code: 1, stderr: 'Cannot connect to the Docker daemon.\n' }));
   vi.spyOn(console, 'warn').mockImplementation(() => {});

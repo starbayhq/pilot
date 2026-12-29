@@ -46,12 +46,12 @@ async function request(input) {
     }
     input = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   }
-  const { path, content, edits, state, expected } = input;
+  const { path, content, edits, state, expected, rules } = input;
   if (size > (edits || content !== undefined ? editLimit : 2 * limit)) throw new Error('The project file request is too large.');
   if (typeof path !== 'string' || !['string', 'undefined'].includes(typeof content)) throw new Error('Invalid project file request.');
   if (edits !== undefined && (content !== undefined || !Array.isArray(edits) || !edits.length ||
     edits.some(e => typeof e?.oldText !== 'string' || typeof e.newText !== 'string'))) throw new Error('Invalid project edits.');
-  return { path, content, edits, state, expected };
+  return { path, content, edits, state, expected, rules };
 }
 
 // Every range refers to the original file. Reject an ambiguous batch before staging a write.
@@ -149,7 +149,7 @@ async function currentState(path) {
 }
 
 async function perform(input) {
-  const { path, content, edits, state, expected } = await request(input);
+  const { path, content, edits, state, expected, rules } = await request(input);
   if (state) {
     console.log(JSON.stringify({ state: await currentState(path) }));
     return;
@@ -157,9 +157,11 @@ async function perform(input) {
   const target = await projectFile(path, content !== undefined);
   let bytes, original;
   if (content === undefined) {
-    const file = await read(target);
+    // Only a missing root file allows the fallback. Both names use the same guarded read in this worker.
+    const first = rules ? await read(target).catch(missing) : await read(target);
+    const file = first ?? await read('CLAUDE.md');
     if (!edits) {
-      console.log(JSON.stringify({ data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs }));
+      console.log(JSON.stringify({ data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs, ...(!first && { fallback: true }) }));
       return;
     }
     original = file.info;

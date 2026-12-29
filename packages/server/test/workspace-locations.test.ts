@@ -83,6 +83,7 @@ read -r request
 case "$request" in
   *'"operation":"inspect"'*) echo '{"identity":"test"}' ;;
   *'"operation":"listProjects"'*) echo '[]' ;;
+  *'"rules":true'*) echo '{"error":"missing","code":"not_found"}' ;;
   *'"command":"fatal"'*) exit 250 ;;
   *'"content":"killed"'*) exit 137 ;;
   *'"command":"build"'*) echo 'build output' >&2; : > "\${0%/*}/building"; exec /bin/sleep 30 ;;
