@@ -2060,7 +2060,8 @@ test('previews a lone source file as text and keeps binary downloads available',
   chat.before = 13;
   chat.messages = [{id:'13.0', role:'tool', name:'ls', text:'hello.blood'}];
   await page.route('**/history?before=13', route => route.fulfill({json:{messages:[{id:'12.0', role:'tool', text:'', artifact:file}]}}));
-  await page.route('**/conversations/*/files', route => route.fulfill({json:{files:[{messageId:'12.0', artifact:file}]}}));
+  const listing = [{messageId:'12.0', artifact:file}];
+  await page.route('**/conversations/*/files', route => route.fulfill({json:{files:listing}}));
   await page.route('**/artifacts/12/download', route => route.fulfill({body:source}));
   await openSnapshot(page, harness, chat);
   await page.getByRole('button', {name:'Load earlier messages'}).click();
@@ -2087,6 +2088,14 @@ test('previews a lone source file as text and keeps binary downloads available',
   await open.click();
   await expect(files.getByText(/No text preview/)).toBeVisible();
   await expect(files.getByRole('link', {name:'Download'})).toHaveAttribute('download','hello.blood');
+  await files.getByRole('button', {name:'‹ Files'}).click();
+  const updated = {...file, id:'15', revises:'12'};
+  listing.unshift({messageId:'15.0', artifact:updated});
+  chat.status = 'running';
+  chat.messages.push({id:'15.0', role:'tool', text:'', artifact:updated});
+  await refreshSnapshot(page);
+  await expect(files.getByRole('button', {name:/Updated by Pilot/})).toBeVisible();
+  await expect(files.getByRole('link', {name:'Download'})).toHaveCount(0);
 });
 
 test('offers source links and a permalink when a saved reply has only citations', async ({page,harness,isMobile}) => {

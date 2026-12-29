@@ -50,19 +50,23 @@
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
   // Tasks can hand back a page after the parent has already published a newer one.
-  const seen = new Set<string>();
+  const seen = new Set<string>(), publications = new Set<string>();
   let pending = false, paged = false;
   $effect(() => {
     if (!chatId || !messages) return;
-    const count = seen.size;
+    const count = seen.size, published = publications.size;
     if (logbook) for (const m of messages) {
       if (m.role === 'tool' && !m.failed && /^mcp__logbook__(write|edit|read)$/.test(m.name ?? '')) seen.add(m.id);
     }
     const newNote = seen.size > count;
-    for (const m of messages) if (m.artifact || m.attachments?.length || m.name?.endsWith('__discourse_read_topic')) seen.add(m.id);
-    for (const task of delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
-    if (seen.size > count) pending = true;
-    if (!read || newNote || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
+    for (const m of messages) {
+      if (m.artifact) publications.add(m.artifact.id);
+      else if (m.attachments?.length || m.name?.endsWith('__discourse_read_topic')) seen.add(m.id);
+    }
+    for (const task of delegations ?? []) if (task.artifacts?.length) publications.add(task.artifacts.at(-1)!.id);
+    const newFile = publications.size > published;
+    if (newFile || seen.size > count) pending = true;
+    if (!read || newNote || (newFile && files.length === 1) || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
   });
 
   $effect(() => {
