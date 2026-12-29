@@ -108,18 +108,21 @@
   // Preview a lone text file in the list. Interactive pages still require a click.
   const candidate = $derived(detail ?? (!answer && files.length === 1 ? describe(files[0]) : undefined));
   const url = $derived(candidate?.url), kind = $derived(candidate?.kind), name = $derived(candidate?.name);
-  let content = $state<string>(), failed = $state(false);
+  let content = $state<string>(), failed = $state<'binary' | 'load'>(), retry = $state(0);
   $effect(() => {
+    void retry;
     content = undefined;
-    failed = false;
+    failed = undefined;
     if (!url || !name || (kind !== 'Text' && kind !== 'File')) return;
     const signal = getAbortSignal();
-    fetch(url, { signal }).then(res => {
+    fetch(url, { signal }).then(async res => {
       if (!res.ok) throw new Error();
-      return readText(res, name);
-    }).then(text => {
-      if (!signal.aborted) content = visibleArguments(text.replaceAll('\r\n', '\n')).arguments;
-    }).catch(() => { if (!signal.aborted) failed = true; });
+      const bytes = await res.arrayBuffer();
+      const text = await readText(bytes, name).catch(() => undefined);
+      if (signal.aborted) return;
+      if (text === undefined) failed = 'binary';
+      else content = visibleArguments(text.replaceAll('\r\n', '\n')).arguments;
+    }).catch(() => { if (!signal.aborted) failed = 'load'; });
   });
 
   // A page can take the focus by itself and read what is typed next. While a text field has the focus, the frame is
@@ -165,9 +168,11 @@
       {@render warning()}
       <iframe inert={!!typing} title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
     {:else if detail.kind === 'Image' && !failed}
-      <img src={detail.url} alt={detail.name} onerror={() => failed = true}/>
-    {:else if failed && detail.kind !== 'Image'}
+      <img src={detail.url} alt={detail.name} onerror={() => failed = 'load'}/>
+    {:else if failed === 'binary'}
       <p>No text preview available. Download the file to open it.</p>
+    {:else if failed && detail.kind !== 'Image'}
+      <p role="alert">Could not load the preview. <button onclick={() => retry++}>Retry</button></p>
     {:else if failed}
       <p>Could not load the preview. <a href={detail.url} target="_blank" rel="noopener noreferrer" aria-describedby={newTab}>Open original</a></p>
     {:else if content === undefined}<p>Loading…</p>

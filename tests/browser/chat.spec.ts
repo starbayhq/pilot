@@ -2076,6 +2076,12 @@ test('previews a lone source file as text and keeps binary downloads available',
   await files.getByRole('button', {name:'‹ Files'}).click();
   await expect(open).toBeFocused();
   await page.getByRole('tab', {name:'Tasks'}).click();
+  await page.route('**/artifacts/12/download', route => route.fulfill({status:503}), {times:1});
+  await page.getByRole('tab', {name:'Files'}).click();
+  await open.click();
+  await files.getByRole('button', {name:'Retry'}).click();
+  await expect(files.locator('.viewer pre')).toHaveJSProperty('textContent', shown);
+  await page.getByRole('tab', {name:'Tasks'}).click();
   await page.route('**/artifacts/12/download', route => route.fulfill({body:Buffer.from([0x41,0x00])}));
   await page.getByRole('tab', {name:'Files'}).click();
   await open.click();

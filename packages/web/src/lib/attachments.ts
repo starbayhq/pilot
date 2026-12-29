@@ -44,9 +44,9 @@ export async function readAttachment(file: File): Promise<DraftAttachment> {
   return { kind: 'text', name: file.name, text: await readText(file, file.name) };
 }
 
-export async function readText(file: File | Response, name: string) {
+export async function readText(file: File | ArrayBuffer, name: string) {
   let text: string;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(file instanceof ArrayBuffer ? file : await file.arrayBuffer()); }
   catch { throw new Error(`Could not read ${name}. ${fileHint}`); }
   if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/u.test(text)) throw new Error(`${name} contains binary data. ${fileHint}`);
   return text;
