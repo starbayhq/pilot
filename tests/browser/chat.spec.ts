@@ -5213,7 +5213,7 @@ test('sidebar routines shows schedules across recent and archived chats and open
     }})).toBeOK();
   }
   await expect(await page.request.patch(base + second.id, { headers, data: { archived:true } })).toBeOK();
-  await page.route('**/api/v1/routines', async route => {
+  await page.route('**/api/v1/routines?listed=1', async route => {
     const response = await route.fetch();
     const groups = await response.json();
     for (const group of groups) {
@@ -5222,6 +5222,10 @@ test('sidebar routines shows schedules across recent and archived chats and open
         ? { status:'waiting', scheduledAt:Date.now(), messageId:'1.0' }
         : { status:'failed', scheduledAt:Date.now(), reason:'Prompt unavailable' };
     }
+    // Older hosts ignore listed=1 and still send completed one-offs.
+    groups[0].routines.push({ id:'old', revision:2, name:'Delivered', prompt:'Report', state:'finished', nextRunAt:null,
+      schedule:{kind:'once', localTime:'2026-01-01T09:00', timezone:'UTC'},
+      lastRun:{status:'completed', scheduledAt:1, messageId:'2.0'} });
     await route.fulfill({response, json:groups});
   }, {times:1});
   await page.goto(harness.url + '/chats/new');
@@ -5230,6 +5234,7 @@ test('sidebar routines shows schedules across recent and archived chats and open
   const all = page.getByRole('dialog', { name:'All routines' });
   await expect(all.getByRole('heading', {name:'Operations report'})).toBeVisible();
   await expect(all.getByRole('heading', {name:'Planning report'})).toBeVisible();
+  await expect(all.getByRole('heading', {name:'Delivered'})).toHaveCount(0);
   await expect(all.getByText('Paused', {exact:true})).toBeVisible();
   await expect(all.getByText('Finished', {exact:true})).toHaveCount(0);
   await expect(all.getByText('Waiting for approval', {exact:true})).toHaveCSS('display', 'inline');
@@ -5254,7 +5259,7 @@ test('a newer message link or a draft supersedes a routine approval while its ch
     id:'1', revision:1, name:'Verify', state:'active', nextRunAt:null, lastRun:{status:'waiting', scheduledAt:1},
     schedule:{kind:'cron', expression:'0 9 * * 1-5', timezone:'UTC'}
   };
-  await page.route('**/api/v1/routines', route => route.fulfill({json:[
+  await page.route('**/api/v1/routines?listed=1', route => route.fulfill({json:[
     {conversationId:chat.id, title:chat.title, archived:false, routines:[routine]}
   ]}));
   chat.status = 'running';

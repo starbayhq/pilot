@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getAbortSignal, onMount, tick, untrack } from 'svelte';
-  import { requiresInteractiveSession, sameRoutineCondition, sameSchedule, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
+  import { listedRoutineGroups, requiresInteractiveSession, sameRoutineCondition, sameSchedule, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
   import type { Draft, RoutineAttempt } from './attachments';
   import { messageDigest, type Drafts } from './drafts';
   import { api, ApiError, controlTimeout, getUnauthorizedHandler, request, Unreachable } from './api';
@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
-  import RoutineStatus, { listedRoutine, routineRequest } from './RoutineStatus.svelte';
+  import RoutineStatus, { routineRequest } from './RoutineStatus.svelte';
 
   let { id, title, initialRoutine, responseId, model, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
     id: string; title: string; initialRoutine?: string; responseId?: string; model: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
@@ -80,7 +80,7 @@
     void fetches;
     void pendingOnOpen;
     const chat = { conversationId: id, title, archived };
-    const url = id ? path : 'routines';
+    const url = id ? path : 'routines?listed=1';
     const signal = getAbortSignal();
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -91,8 +91,8 @@
           ? [{ ...chat, routines: await request<Routine[]>(url, init) }]
           : await request<RoutineGroup[]>(url, init);
         init.signal.throwIfAborted();
-        groups = result.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
-          .filter(group => group.routines.length);
+        // Per-chat lists and older hosts still include completed one-offs.
+        groups = listedRoutineGroups(result);
         serverNow = init.serverNow;
         // Drop a retry only after seeing a new definition or the routine's removal.
         if (id) for (const [key, saved] of drafts) {

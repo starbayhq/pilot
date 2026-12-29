@@ -18,7 +18,7 @@ test('pauses routine polling while hidden and ignores a late 401 on return', asy
       const original = window.fetch;
       const requests: Request[] = [];
       window.fetch = async (...args) => {
-        if (!String(args[0]).endsWith('/api/v1/routines')) return original(...args);
+        if (!String(args[0]).endsWith('/api/v1/routines?listed=1')) return original(...args);
         requests.push(new Request(...args));
         if (requests.length !== 2) return Response.json([]);
         await new Promise(resolve => setTimeout(resolve, 1000));

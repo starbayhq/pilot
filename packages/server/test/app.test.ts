@@ -322,7 +322,7 @@ it('authenticates chat searches and validates the query and archive filter', asy
 it('compresses large chat and routine lists, search results, snapshots and history pages only when accepted', async () => {
   const { id } = await runtime.create();
   const chat = '/conversations/' + id;
-  const paths = ['/conversations', '/conversations/search?q=東京', chat, chat + '/history?before=999', '/routines', chat + '/routines'];
+  const paths = ['/conversations', '/conversations/search?q=東京', chat, chat + '/history?before=999', '/routines', '/routines?listed=1', chat + '/routines'];
   const get = (path: string, encoding = 'gzip') => request('GET', path, undefined, { 'Accept-Encoding': encoding });
   for (const path of [...paths, '/conversations/999999/routines']) {
     expect((await get(path)).headers.has('Content-Encoding'), path).toBe(false);
@@ -1041,6 +1041,22 @@ it.each([
 );
 
 const report = { name: 'Report', prompt: 'Report.', schedule: { kind: 'cron', expression: '0 9 * * *', timezone: 'UTC' } } as const;
+
+it('omits completed one-offs and empty chats only when asked for listed routines', async () => {
+  const done = { ...report, id: '1', revision: 2, state: 'finished', nextRunAt: null,
+    schedule: { kind: 'once', localTime: '2026-01-01T09:00', timezone: 'UTC' },
+    lastRun: { scheduledAt: 1, status: 'completed', messageId: '2.0' } } as const;
+  const waiting = { ...done, id: '2', lastRun: { scheduledAt: 2, status: 'waiting' } } as const;
+  const failed = { ...done, id: '3', lastRun: { scheduledAt: 3, status: 'failed', reason: 'Unavailable' } } as const;
+  const paused = { ...report, id: '4', revision: 2, state: 'paused', nextRunAt: null, lastRun: { ...done.lastRun, toolError: true } } as const;
+  const mixed = { conversationId: '3', title: 'Reports', archived: false, routines: [waiting, done, failed] };
+  const archived = { conversationId: '2', title: 'Earlier', archived: true, routines: [paused] };
+  const groups = [mixed, { conversationId: '1', title: 'Sent', archived: false, routines: [done] }, archived];
+  using list = vi.spyOn(runtime.routines, 'listAll');
+  list.mockImplementation(async () => structuredClone(groups));
+  expect(await (await request('GET', '/routines?listed=1')).json()).toEqual([{ ...mixed, routines: [waiting, failed] }, archived]);
+  expect(await (await request('GET', '/routines')).json()).toEqual(groups);
+});
 
 it.each(['', '/ai'])('preserves routine request validation and guard ordering at base path %j', async basePath => {
   const host = createApp({ runtime, dataDir: dir, token, origin, basePath });

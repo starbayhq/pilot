@@ -122,6 +122,15 @@ export type RoutineGroup = {
   conversationId: string; title: string; archived: boolean; routines: Routine[];
 };
 
+// The chat shows completed one-offs. Failed or waiting runs still need the owner.
+export function listedRoutine(item: Routine) {
+  return item.state !== 'finished' || item.lastRun?.status !== 'completed';
+}
+export function listedRoutineGroups(groups: RoutineGroup[]) {
+  return groups.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
+    .filter(group => group.routines.length);
+}
+
 // Temporal silently maps second 60 to 59. A reminder must keep the exact time requested.
 export const localTimePattern = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::([0-5]\d)(?:\.(\d{1,3}))?)?$/;
 

@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono';
 import { every } from 'hono/combine';
 import { compress } from 'hono/compress';
 import { nextOccurrence, RuntimeError, type PilotRuntime } from '@starbayhq/pilot-core';
-import { messageLimit, serviceNamePattern, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
+import { listedRoutineGroups, messageLimit, serviceNamePattern, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
 import { bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 
@@ -39,7 +39,10 @@ function routineList(c: Context, items: object[]) {
 
 export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   // Keep onError outside compression. Its small JSON replies have no Content-Length.
-  api.get('/routines', every(compress(), async (c: Context) => routineList(c, await runtime.routines.listAll(c.req.raw.signal))));
+  api.get('/routines', every(compress(), async (c: Context) => {
+    const groups = await runtime.routines.listAll(c.req.raw.signal);
+    return routineList(c, c.req.query('listed') === '1' ? listedRoutineGroups(groups) : groups);
+  }));
   api.post('/routines/preview', async c => {
     const request = await body(c, preview);
     const input = trimSchedule('kind' in request ? request : request.schedule);

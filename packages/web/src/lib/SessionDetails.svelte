@@ -1,10 +1,10 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
-  import { modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
+  import { listedRoutine, modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
-  import RoutineStatus, { listedRoutine, routineRequest } from './RoutineStatus.svelte';
+  import RoutineStatus, { routineRequest } from './RoutineStatus.svelte';
 
   let { chat, runtime, summary, visible, mcp, managing, waiting, manage, open }: {
     chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;

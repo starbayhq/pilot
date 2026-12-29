@@ -1,9 +1,4 @@
 <script module lang="ts">
-  import type { Routine } from '@starbayhq/pilot-core/contracts';
-
-  // A completed one-off lives only in the chat. One that failed or waits still needs the owner.
-  export const listedRoutine = (item: Routine) => item.state !== 'finished' || item.lastRun?.status !== 'completed';
-
   // Keep the clock sample with its own request until the list is accepted. Older hosts omit it.
   export function routineRequest(signal: AbortSignal) {
     let now = 0;
@@ -16,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import type { Routine } from '@starbayhq/pilot-core/contracts';
   import { formatRoutineTime } from './routine-schedule';
   import { describeRoutineRun } from './status-text';
 
