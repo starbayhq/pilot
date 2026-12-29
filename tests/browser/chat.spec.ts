@@ -2057,10 +2057,14 @@ test('previews a lone source file as text and keeps binary downloads available',
   const file = { id:'12', conversationId:chat.id, kind:'file' as const, title:'hello.blood' };
   const source = '<script>throw new Error()</script>\r\n\tfn main() {} 👩‍💻 العربية עברית \u202e1234\u202c';
   const shown = '<script>throw new Error()</script>\n\tfn main() {} 👩‍💻 العربية עברית \\u202e1234\\u202c';
-  chat.messages = [{id:'12.0', role:'tool', text:'', artifact:file}];
+  chat.before = 13;
+  chat.messages = [{id:'13.0', role:'tool', name:'ls', text:'hello.blood'}];
+  await page.route('**/history?before=13', route => route.fulfill({json:{messages:[{id:'12.0', role:'tool', text:'', artifact:file}]}}));
   await page.route('**/conversations/*/files', route => route.fulfill({json:{files:[{messageId:'12.0', artifact:file}]}}));
   await page.route('**/artifacts/12/download', route => route.fulfill({body:source}));
   await openSnapshot(page, harness, chat);
+  await page.getByRole('button', {name:'Load earlier messages'}).click();
+  await expect(page.getByRole('region', {name:'hello.blood'})).toBeVisible();
   const files = page.getByRole('tabpanel', {name:'Files'});
   await page.getByRole('button', {name:'Show sidebar'}).click();
   await expect(files.locator('pre')).toHaveJSProperty('textContent', shown);
@@ -2198,6 +2202,9 @@ test('preserves the full transcript when streaming advances during history loadi
   const transcript = page.locator('article.user');
   await expect(transcript).toHaveText([/Message 1/, /Message 2/, /Message 3/, /Message 4/]);
   await expect(milestone).toContainText('Clone discourse');
+  await page.getByRole('button', {name:'Show sidebar'}).click();
+  await expect(page.getByRole('tabpanel', {name:'Tasks'})).toBeVisible();
+  await page.getByRole('button', {name:'Close sidebar'}).click();
   await milestone.click();
   await expect(page.locator('.tool-activity > pre')).toContainText('Cloned into /workspace/discourse');
   await expect(page.locator('.tool-activity summary .tool')).toHaveText('git_clone completed');

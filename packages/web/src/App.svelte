@@ -207,9 +207,11 @@
     const remembered = waitingForPanel || sideView?.id === saved.view;
     if (current?.status === 'running' && (!desktop.current || !remembered)) return showPanel('/tasks');
     if (!remembered && current) {
-      if (delegations?.some(task => task.artifacts?.length) || current.messages.some(m => m.artifact || m.attachments?.length || m.sources?.length))
+      const { rows } = active.transcript;
+      if (delegations?.some(task => task.artifacts?.length) || rows.some(m => 'text' in m &&
+        (m.artifact || m.delegation?.artifacts?.length || m.attachments?.length || m.sources?.length)))
         return showPanel('/files');
-      if (delegations?.length || current.messages.some(m => m.calls?.length || m.searches?.length || m.role === 'tool'))
+      if (delegations?.length || rows.some(m => m.role === 'tools' || m.role === 'search' || m.role === 'tool'))
         return showPanel('/tasks');
     }
     return showPanel(sideView?.id ?? '');
