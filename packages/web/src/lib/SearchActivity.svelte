@@ -31,7 +31,7 @@
   <summary class="activity-heading">
     <span class="caret"><Icon name="chevron" /></span>
     <strong>Web search</strong>
-    <span class="count">· {searches.length} {searches.length === 1 ? 'call' : 'calls'}</span>
+    <span class="count">· {searches.length} {searches.length === 1 ? 'step' : 'steps'}</span>
     <span class="group-status">
       {#if failed}<span class="failed">{failed} failed</span>{/if}
       {#if interrupted}<span class="failed">{interrupted} interrupted</span>{/if}

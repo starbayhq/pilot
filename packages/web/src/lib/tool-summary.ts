@@ -161,7 +161,7 @@ export function activitySummary(group: Activity) {
       const files = new Set(reads.map(c => toolPurpose(c.name, c.arguments)));
       text = files.size === reads.length && !files.has('') ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
       if (reads !== calls) text += ' · ' + purpose(last);
-    } else text = calls.length + ' calls · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
+    } else text = calls.length + ' steps · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
   }
   return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
 }

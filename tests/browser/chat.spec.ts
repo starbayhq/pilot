@@ -1576,12 +1576,12 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await openSnapshot(page, harness, snapshot);
 
   const toggle = page.locator('.activity-line').first();
-  await expect(toggle).toContainText('3 calls · Running top_processes… · 1 failed · Process lookup timed out');
+  await expect(toggle).toContainText('3 steps · Running top_processes… · 1 failed · Process lookup timed out');
   snapshot.messages.splice(5, 1, ...saved);
   snapshot.status = 'idle';
   snapshot.liveTools = [];
   await refreshSnapshot(page);
-  await expect(toggle).toContainText('2 calls');
+  await expect(toggle).toContainText('2 steps');
   await expect(toggle).toContainText('1 failed · Process lookup timed out');
   await expect(page.locator('.tool-activity')).toHaveCount(0);
   const speakers = page.locator('.thread .speaker').filter({hasText:'Pilot'});
@@ -1935,7 +1935,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   searches[0].status = 'completed';
   searches.push({id:'s2', status:'failed', action:'open_page', url:'https://example.org/pi'});
   await refreshSnapshot(page);
-  await expect(activity.locator(':scope > summary')).toContainText('2 calls');
+  await expect(activity.locator(':scope > summary')).toContainText('2 steps');
   await expect(activity.getByText('failed', {exact:true})).toBeVisible();
   await expect(page.getByText('Waiting for response…')).toBeHidden();
 

@@ -54,9 +54,9 @@ it('puts waiting calls and the count before text the model chose, and marks ever
     key: '2:' + index, name, arguments: JSON.stringify({ description }), status: 'completed', output: ''
   }));
   const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls }).text;
-  expect(line()).toBe('2 calls · Command: Read 3 files · Command: Check');
+  expect(line()).toBe('2 steps · Command: Read 3 files · Command: Check');
   calls[1].status = 'waiting for approval';
-  expect(line()).toBe('1 waiting for approval · 2 calls · Command: Check');
+  expect(line()).toBe('1 waiting for approval · 2 steps · Command: Check');
   calls.splice(0, 2, { ...calls[0], name: '\u202eread', arguments: '{}' });
   expect(line()).toBe('\\u202eread');
 });

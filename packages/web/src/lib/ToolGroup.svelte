@@ -14,9 +14,9 @@
 {#if group.role === 'search'}
   <SearchActivity searches={group.searches} step={group.id} live={follow}/>
 {:else}
-  {#if start}<button onclick={() => start -= 100}>Show earlier calls</button>{/if}
+  {#if start}<button onclick={() => start -= 100}>Show earlier steps</button>{/if}
   {#each calls.slice(start, end) as call (call.key)}
     <ToolActivity {call} followLive={follow}/>
   {/each}
-  {#if end < calls.length}<button onclick={() => end += 100}>Show more calls</button>{/if}
+  {#if end < calls.length}<button onclick={() => end += 100}>Show more steps</button>{/if}
 {/if}
