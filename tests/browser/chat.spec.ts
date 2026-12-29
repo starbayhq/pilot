@@ -366,7 +366,7 @@ test('sign in, stream, refresh, manage conversation and sign out', { tag: '@laun
     await expect(menu).toBeFocused();
     await menu.click();
   }
-  await page.getByRole('button',{name:'New chat'}).click();
+  await page.getByRole('button',{name:'New chat',exact:true}).click();
   await expect(message).toHaveValue('');
   if (isMobile) await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('link',{name:'First run',exact:true}).click();
