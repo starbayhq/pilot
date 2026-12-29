@@ -13,8 +13,7 @@
 
   let { call, followLive }: { call: Step; followLive: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
-  let title = $derived(mcpTitle(call));
-  let purpose = $derived(toolPurpose(name, args, title));
+  let purpose = $derived(toolPurpose(name, args, mcpTitle(call)));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
   let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
@@ -22,7 +21,7 @@
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
-  let preview = $derived(!open && !title && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
+  let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box = $state<HTMLPreElement>();
   let follow = $state(true);
@@ -105,7 +104,9 @@
   .preview, .tool { color:var(--muted); }
   summary:not(.compact) .tool:has(+ .milestone), .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
   .compact .tool, .compact .milestone { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .compact .tool:not(:has(+ .milestone > strong)) { max-width:40%; font-weight:600; color:var(--pilot-foreground); }
+  .compact .tool:has(+ .milestone) { max-width:40%; }
+  .compact .tool:has(+ .milestone > strong) { max-width:33%; }
+  .compact .tool:not(:has(+ .milestone > strong)) { font-weight:600; color:var(--pilot-foreground); }
   .compact .milestone > * { display:inline; font-weight:400; }
   .compact strong + .preview::before { content:' · '; }
   .success { display:flex; flex:none; order:2; margin-inline-start:auto; color:var(--syntax-green); }

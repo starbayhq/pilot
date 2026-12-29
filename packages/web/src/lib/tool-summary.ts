@@ -102,6 +102,7 @@ export function splitDiagnostics(text: string): [output: string, notes: string[]
 
 /** Show actual output when an exit code is the only diagnostic. */
 export function toolOutcome(name: string, text: string, failed: boolean) {
+  if (!failed && name.startsWith('mcp__') && /^\s*[\[{]/.test(text)) return '';
   if (!failed && name === publicWebSearchTool) return text === '{"results":[]}' ? 'No results' : '';
   if (!failed && (name === 'read_url' || name === 'publish_web_artifact')) return '';
   let notes: string[];

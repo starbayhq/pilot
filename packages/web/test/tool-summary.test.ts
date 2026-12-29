@@ -77,6 +77,10 @@ it('names an MCP tool before its server and shows what a search looks for', () =
   expect(toolPurpose('mcp__discourse__discourse_search', '{"query":"sourdough starter"}')).toBe('sourdough starter');
   const call = { key: '2:0', name: 'mcp__docs__read', status: 'completed', arguments: '{"id":42}',
     output: JSON.stringify({ title: '<b>Guide</b>\n" · failed\u202e' + 'x'.repeat(150) }) };
+  expect(toolOutcome(call.name, ' \n' + call.output, false)).toBe('');
+  expect(toolOutcome(call.name, '\t[{"id":42}]', false)).toBe('');
+  expect(toolOutcome(call.name, 'First line\nSecond line', false)).toBe('First line');
+  expect(toolOutcome(call.name, '{"error":"Access denied"}', true)).toBe('{"error":"Access denied"}');
   const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls: [call] }).text;
   expect(line()).toBe('read on docs · ' + JSON.stringify('<b>Guide</b> " · failed\\u202e' + 'x'.repeat(110) + '…'));
   Object.assign(call, { name: 'mcp__discourse__discourse_read_topic', arguments: '{"topic_id":42,"start_post_number":21}',
