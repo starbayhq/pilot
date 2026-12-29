@@ -1,8 +1,10 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
+import { every } from 'hono/combine';
+import { compress } from 'hono/compress';
 import { nextOccurrence, RuntimeError, type PilotRuntime } from '@starbayhq/pilot-core';
 import { messageLimit, serviceNamePattern, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
 import { bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
-import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
+import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 
 const timezone = boundedText(1, 128, true);
 const scheduleFields = union([
@@ -26,7 +28,8 @@ function trimSchedule(input: RoutineSchedule): RoutineSchedule {
 }
 
 export function mountRoutines(api: Hono, runtime: PilotRuntime) {
-  api.get('/routines', async c => c.json(await runtime.routines.listAll(c.req.raw.signal)));
+  // Keep onError outside compression. Its small JSON replies have no Content-Length.
+  api.get('/routines', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.listAll(c.req.raw.signal))));
   api.post('/routines/preview', async c => {
     const input = trimSchedule(await body(c, schedule));
     const nextRunAt = nextOccurrence(input, Date.now());
@@ -35,7 +38,7 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
     return c.json({ nextRunAt, following: [second, nextOccurrence(input, second)] });
   });
   const routines = api.basePath('/conversations/:id/routines');
-  routines.get('/', async c => c.json(await runtime.routines.list(c.req.param('id'))));
+  routines.get('/', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.list(c.req.param('id')!))));
   routines.post('/', async c => {
     const { id, schedule, workspaceRevision, expectedModel, offline, ...input } = await body(c, createRoutine);
     return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision, { expectedModel, offline }), 201);

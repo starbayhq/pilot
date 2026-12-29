@@ -15,17 +15,11 @@ import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
 import { logbookPath, savedPath } from './logbook.ts';
 import { logbookExtensionName } from './extension-names.ts';
-import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
+import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
 import { mountTelegram, type Telegram } from './telegram-connection.ts';
 import { hostGuard, apiGuard } from './request-guards.ts';
 import { conversationEvents } from './conversation-events.ts';
-
-// Hono needs a byte length to skip compression below its 1 KiB threshold.
-function jsonBody(c: Context, value: object) {
-  const body = Buffer.from(JSON.stringify(value));
-  return c.body(body, 200, { 'Content-Type': 'application/json', 'Content-Length': String(body.length) });
-}
 
 const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });

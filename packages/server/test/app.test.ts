@@ -319,13 +319,16 @@ it('authenticates chat searches and validates the query and archive filter', asy
   expect(await (await request('GET', path + '?q=backup&archived=true')).json()).toEqual({ results: [] });
 });
 
-it('compresses large chat lists, search results, snapshots and history pages only when accepted', async () => {
+it('compresses large chat and routine lists, search results, snapshots and history pages only when accepted', async () => {
   const { id } = await runtime.create();
   const chat = '/conversations/' + id;
-  const paths = ['/conversations', '/conversations/search?q=東京', chat, chat + '/history?before=999'];
+  const paths = ['/conversations', '/conversations/search?q=東京', chat, chat + '/history?before=999', '/routines', chat + '/routines'];
   const get = (path: string, encoding = 'gzip') => request('GET', path, undefined, { 'Accept-Encoding': encoding });
-  for (const path of paths) expect((await get(path)).headers.has('Content-Encoding'), path).toBe(false);
+  for (const path of [...paths, '/conversations/999999/routines']) {
+    expect((await get(path)).headers.has('Content-Encoding'), path).toBe(false);
+  }
 
+  await runtime.routines.create(id, { ...report, prompt: 'Weekly news. '.repeat(100) });
   for (let i = 0; i < 12; i++) await runtime.create({ title: '東京 ' + i });
   await runtime.submit(id, '東京'.repeat(100), 'compression');
   for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
@@ -334,10 +337,14 @@ it('compresses large chat lists, search results, snapshots and history pages onl
   for (const path of paths) {
     const plain = await get(path, 'gzip;q=0');
     expect(plain.status, path).toBe(200);
+    expect(plain.headers.has('Content-Encoding'), path).toBe(false);
+    expect(plain.headers.get('Vary'), path).toBe('Accept-Encoding');
+    expect(plain.headers.get('Cache-Control'), path).toBe('no-store');
     const body = await plain.bytes();
     expect(plain.headers.get('Content-Length'), path).toBe(String(body.length));
     const zipped = await get(path);
     expect(zipped.headers.get('Content-Encoding'), path).toBe('gzip');
+    expect(zipped.headers.has('Content-Length'), path).toBe(false);
     expect(zipped.headers.get('Vary'), path).toBe('Accept-Encoding');
     expect(zipped.headers.get('Cache-Control'), path).toBe('no-store');
     expect(gunzipSync(await zipped.bytes()), path).toEqual(Buffer.from(body));

@@ -44,3 +44,9 @@ export async function body<T>(c: Context, schema: Validator<T>): Promise<T> {
   if (!schema.check(value)) throw new HTTPException(400, { message: 'Invalid request fields.' });
   return value;
 }
+
+// Hono needs a byte length to skip compression below its 1 KiB threshold.
+export function jsonBody(c: Context, value: object) {
+  const body = Buffer.from(JSON.stringify(value));
+  return c.body(body, 200, { 'Content-Type': 'application/json', 'Content-Length': String(body.length) });
+}
