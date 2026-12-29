@@ -355,7 +355,7 @@ export function createApp(options: {
     const configure = c.req.query('summary') === '1' ? runtime.configureSummary : runtime.configure;
     return c.json(await configure(c.req.param('id'), trimConversation(await body(c, patch))));
   });
-  chat.get('/files', compress(), async c => jsonBody(c, await runtime.files(c.req.param('id'), c.req.query('before'), c.req.raw.signal)));
+  chat.get('/files', compress(), async c => jsonBody(c, await runtime.files(c.req.param('id'), c.req.query('before'), c.req.raw.signal, c.req.query('sources') === '1')));
   chat.get('/history', compress(), async c => {
     const { before, from, around } = c.req.query();
     return jsonBody(c, await runtime.history(c.req.param('id'), Number(before), {

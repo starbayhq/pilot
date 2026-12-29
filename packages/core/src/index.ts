@@ -1833,9 +1833,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!data) throw new RuntimeError(404, 'Artifact not found.');
       return data;
     },
-    async files(id: string, before: string | undefined, signal: AbortSignal) {
+    async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false) {
       const chat = await find(id);
-      return chatFiles(chat, (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal);
+      return chatFiles(chat, sourcesOnly ? undefined : (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal, sourcesOnly);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {

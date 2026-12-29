@@ -11,7 +11,7 @@ import type {
 import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { questionTool, resumeLabel, timeLimitError } from './contracts.ts';
+import { chatSources, questionTool, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -166,13 +166,13 @@ export async function* readPages<T>(read: (cursor?: Cursor) => Promise<Page<T, C
 }
 
 // Read Pi's branch-aware history in small batches. Its entries can include large model images.
-// A cursor names the first entry still to examine and the first attachment still to show in it.
-export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal): Promise<ChatFiles> {
+// A cursor names the first entry still to examine and the first attachment or citation still to show in it.
+export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal, sourcesOnly = false): Promise<ChatFiles> {
   const [upper, offset] = before === undefined ? [Number.MAX_SAFE_INTEGER, 0] : before.split('.').map(Number);
   if (before !== undefined && (!/^[1-9]\d*\.\d+$/.test(before) || !Number.isSafeInteger(upper) || !Number.isSafeInteger(offset))) {
     throw new RuntimeError(400, 'Invalid files cursor.');
   }
-  const files: ChatFile[] = [];
+  const files: ChatFile[] = [], sources: ChatFiles['sources'] = sourcesOnly ? [] : undefined;
   const delegated = new Map<string, ChatFile>();
   for (const task of tasks ?? []) for (const artifact of task.artifacts ?? []) {
     delegated.set(artifact.id, { artifact, messageId: 'task:' + task.child, timestamp: artifact.timestamp });
@@ -181,10 +181,22 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   let scanned = 0, uploads = 0, older = 0;
   scan: for await (const batch of pages) for (const entry of batch) {
     if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
+    if (AttachmentMessage.is(entry) && entry.data.attachments.some(item => 'id' in item)) uploads++;
+    if (sources) {
+      let position = 0;
+      for (const [index, message] of (entry.model ?? []).entries()) {
+        if (message.role !== 'assistant') continue;
+        for (const source of chatSources(messageId(entry, index), readSearchMetadata(message).sources ?? [])) {
+          if (++position <= offset && entry.id === upper) continue;
+          if (sources.length === 200) return { files, sources, before: entry.id + '.' + (position - 1) };
+          sources.push(source);
+        }
+      }
+      continue;
+    }
     const artifact = artifactMetadata(entry, true);
     if (artifact) files.push({ artifact, messageId: messageId(entry, 0), timestamp: artifact.timestamp });
     if (AttachmentMessage.is(entry)) {
-      if (entry.data.attachments.some(item => 'id' in item)) uploads++;
       for (const [index, item] of entry.data.attachments.entries()) {
         if (entry.id === upper && index < offset) continue;
         files.push({ messageId: messageId(entry, 0), index, timestamp: entry.model?.[0]?.timestamp,
@@ -204,7 +216,7 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   const entry = (file: ChatFile) => 'artifact' in file ? Number(file.artifact.id) : parseInt(file.messageId, 10);
   files.sort((a, b) => entry(b) - entry(a));
   const next = files[200];
-  return { files: files.slice(0, 200), before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.0' : undefined };
+  return { files: files.slice(0, 200), sources, before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.0' : undefined };
 }
 
 export const chatPageSize = 100;

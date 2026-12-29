@@ -750,6 +750,8 @@ it('pages through just this chat’s files, including prior messages and its own
         const text = contentText(last.content);
         if (text.endsWith('Delegate')) return call('delegate', { task: 'Child' });
         if (text.endsWith('Pad')) return call('pad');
+        if (text.endsWith('Start')) return { ...fauxAssistantMessage('See https://example.org/other'), pilot: { version: 1,
+          sources: Array.from({ length: 201 }, (_, i) => ({ url: 'https://example.org/#' + i })) } };
         if (/Child$|Publish$/.test(text)) return call('publish_web_artifact', { title: text.endsWith('Child') ? 'Child' : 'Page', html: '<p>Hidden</p>' });
       }
       if (last?.role === 'toolResult') {
@@ -774,6 +776,10 @@ it('pages through just this chat’s files, including prior messages and its own
   expect((await request('GET', path + '?before=-1')).status).toBe(400);
   expect((await request('GET', '/conversations/999999/files')).status).toBe(404);
   const before = await send('Start');
+  const sources = async (cursor: string) => (await request('GET', path + '?sources=1&before=' + cursor)).json();
+  const firstSources = await sources(before);
+  expect(firstSources.sources).toHaveLength(200);
+  expect(await sources(firstSources.before)).toEqual({ files: [], sources: [{ url: 'https://example.org/#200', number: 201, messageId: before }] });
   const after = await send('Publish');
   await send('Delegate');
   const photo = { id: crypto.randomUUID(), name: 'same.png', mimeType: 'image/png' };
@@ -796,6 +802,7 @@ it('pages through just this chat’s files, including prior messages and its own
   const sparse = await list();
   expect(sparse).toEqual({ files: [], before: expect.any(String) });
   expect((await list(id, sparse.before)).files).toEqual(files);
+  expect(await sources(sparse.before)).toEqual(firstSources);
   const many = await runtime.create();
   await runtime.submit(many.id, 'Batch', 'batch', { attachments: Array.from({ length: 201 }, (_, i) => ({ name: String(i), text: '' })) });
   await vi.waitFor(async () => expect((await runtime.get(many.id)).status).toBe('idle'));

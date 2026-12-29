@@ -329,7 +329,13 @@ export type ChatFile = { messageId: string; timestamp?: number } & (
   | { artifact: WebArtifactRef }
   | { index: number; attachment: AttachmentInfo | { name: string } }
 );
-export type ChatFiles = { files: ChatFile[]; before?: string };
+export type ChatSource = WebSource & { messageId: string; number: number };
+export type ChatFiles = { files: ChatFile[]; sources?: ChatSource[]; before?: string };
+
+export function chatSources(messageId: string, sources: WebSource[]): ChatSource[] {
+  return sources.flatMap(({ url, title }, i) => isCitationUrl(url)
+    ? [{ messageId, number: i + 1, url, title: title?.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, '').trim() }] : []);
+}
 export type AttachmentInfo = {
   id: string;
   name: string;
