@@ -264,15 +264,3 @@ Put a failure between the first model request and the answer. Which of those rec
 - A submission can take several turns, and a parked tool can wait for a signal with its place saved.
 
 </Recap>
-
-<Quiz id="pi-quiz" questions={[
-  { q: 'The model asks to read a file with a tool supplied by the application. Who runs the call?',
-    options: ['The model provider', 'The Pi Durable harness through a tool task', 'The conversation watch'],
-    answer: 1, why: 'The model supplies a tool name and arguments. The harness owns the task that runs the tool and records its result.' },
-  { q: 'You change the model to use for the next turn. Which kind of record holds that setting?',
-    options: ['A transcript entry', 'A submission', 'A document'],
-    answer: 2, why: 'The model selection belongs to pi.agent, a document that can change without changing old entries.' },
-  { q: 'A conversation has been compacted. What happens to the original entries?',
-    options: ['They stay in storage', 'They become tool tasks', 'They are replaced in storage by the summary'],
-    answer: 0, why: 'Pi adds the compacted summary for model context and keeps the original transcript records.' }
-]} />

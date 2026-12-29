@@ -235,9 +235,3 @@ When Docker is your choice, what happens between approving a test run and seeing
 - Pilot creates disposable containers for the Docker project and keeps project files in a volume. In a development workspace it starts tools on the Pilot host or over SSH, and you can run an app as a separate service.
 
 </Recap>
-
-<Quiz id="project-choice-quiz" questions={[
-  { q: 'You want a reviewer to find callers of a function in a host checkout. Which tools fit?', options: ['The host project reader', 'The isolated Bash tool', 'The development project picker'], answer: 0, why: 'The project reader can search and open source files in the configured checkout without granting a shell.' },
-  { q: 'The tests need package downloads, and the app should still respond when you return in a new chat. Where should Pilot work?', options: ['A host notes folder', 'A Docker project with git_clone enabled', 'A development workspace with a managed service'], answer: 2, why: 'In a development workspace, Bash can download dependencies and start services managed by Docker or the account’s service manager. The Docker project’s clone feature fetches a checkout without giving Bash network access.' },
-  { q: 'You switch an idle chat from Docker to This machine. Where is the file Pilot wrote under /workspace yesterday?', options: ['In the local project folder', 'In the Docker volume', 'In a new chat attachment'], answer: 1, why: 'The switch changes where future project calls run. It leaves the file in the volume, even though the chat still shows how Pilot wrote it.' }
-]} />

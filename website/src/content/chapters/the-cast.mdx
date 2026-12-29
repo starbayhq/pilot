@@ -156,9 +156,3 @@ You know the jobs now. Where should you open the checkout if you want to see the
 - The manifests tell you which code comes from the checkout and which version of a library Pilot uses.
 
 </Recap>
-
-<Quiz questions={[
-  {q: 'An answer appears a little at a time. What carries those updates into the browser?', options: ['Hono’s event stream', 'The Node compile cache', 'The pnpm catalog'], answer: 0, why: 'Hono holds open a response and writes updates as the conversation changes.'},
-  {q: 'You see catalog: beside Pi Durable. Where do you find its version?', options: ['agents/', 'pnpm-workspace.yaml', 'The conversation store'], answer: 1, why: 'The workspace catalog supplies the pinned version shared across the package manifests.'},
-  {q: 'Which piece talks to the selected model?', options: ['Vite', 'SQLite', 'Pi AI'], answer: 2, why: 'Pi AI handles model calls. Pi Durable keeps track of the work in the conversation.'}
-]} />

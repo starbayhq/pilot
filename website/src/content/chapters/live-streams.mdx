@@ -288,24 +288,3 @@ How does a saved entry turn into a message with an ID the browser can recognize 
 - A message link can open a page around its entry. The browser joins pages by entry order.
 
 </Recap>
-
-<Quiz id="stream-quiz" questions={[
-  {
-    q: 'Wi-Fi drops during revision 12. Pilot is still writing when the connection returns. How does the browser get the words it missed?',
-    options: ['It gets the latest partial reply in a new snapshot.', 'It requests deltas starting at revision 13.', 'It pages backward using the last message ID.'],
-    answer: 0,
-    why: 'The new stream opens a fresh watch. Its first snapshot already contains the current partial reply.'
-  },
-  {
-    q: 'The browser gets revision 4 after applying revision 2. What should it do?',
-    options: ['Apply revision 4 to the current replica.', 'Keep waiting for revision 3 on the same stream.', 'Start a fresh stream for a full snapshot.'],
-    answer: 2,
-    why: 'Each delta assumes the previous revision. A gap makes the edits unsafe to apply and triggers a reconnect.'
-  },
-  {
-    q: 'You return to a busy chat after a long disconnect. The new window shares no message IDs with the old one. Where does Load earlier messages start?',
-    options: ['At the old history cursor.', 'At the new snapshot’s history cursor.', 'At the first missed stream revision.'],
-    answer: 1,
-    why: 'A gap may separate the old pages from the new window. Transcript discards the old pages and pages from the new window so the next page joins it.'
-  }
-]} />

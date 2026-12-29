@@ -296,9 +296,3 @@ If you need `npm install` to reach a registry, [switch the idle chat](/handbook/
 - Optional Git clones fetch with only a staging directory mounted, then publish to the volume offline.
 
 </Recap>
-
-<Quiz id="docker-project-quiz" questions={[
-  { q: 'One Bash call saves a report in /workspace and a cache in /tmp. What can the next container read?', options: ['Both files', 'The report in /workspace', 'The cache in /tmp'], answer: 1, why: 'Docker attaches the same named volume to the next container. The temporary filesystem belongs to the call that created it.' },
-  { q: 'A test program prints a message and the attached client returns code 124 long before the deadline. What does the Bash tool report?', options: ['Exit code 124', 'A timed-out project command', 'Success because the command finished early'], answer: 0, why: 'Pilot uses the elapsed time as well as the code to recognize GNU timeout exits. It reports the early 124 as a nonzero exit.' },
-  { q: 'git_clone reports success. Where can the next offline Bash call find the repository?', options: ['Only in the Git container’s memory', 'In the Pilot chat database', 'Under the chosen folder name in /workspace'], answer: 2, why: 'Git fills a staging directory in the volume. An offline helper renames it to the destination before the clone tool returns. Bash still runs offline when it opens the checkout.' }
-]} />

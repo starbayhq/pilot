@@ -313,15 +313,3 @@ Which checks would catch a regression in these paths before you ship a change? [
 - Back up the stopped data directory as a unit. Save project data outside it separately and verify the restored copy.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'The tab lost its connection just after Send. Why keep the outgoing text and attachments the same when retrying?',
-    options: ['The browser can reuse the request ID and retrieve an existing receipt.', 'The run deadline starts only once the tab sees the reply.', 'A retry uploads a second set of originals in every case.'],
-    answer: 0, why: 'The pending attempt is tied to the outgoing content. The host recognizes the same input under the same ID even if the original HTTP reply was lost.' },
-  { q: 'The agent delivered a patch but says tests remain pending. The chat shows “This response reached its turn limit.” and offers Resume response. What will the button do?',
-    options: ['Retry delivery of the original Send', 'Admit a new run from the saved conversation and results', 'Resume the same generation with the old round count'],
-    answer: 1, why: 'The reserved final request can deliver an answer and still leave a continuation. Resume starts a new run with a fresh deadline and round count.' },
-  { q: 'You restore a backup with a chat waiting for approval, and its original workspace is still enabled, reachable and matches the saved identity. What should you expect?',
-    options: ['The old browser cookie signs you in.', 'The approval becomes automatic on the restored host.', 'Sign in again and check the chat for the pending decision.'],
-    answer: 2, why: 'The approval is part of the saved work. Browser sessions were in the old process’s memory.' }
-]} />

@@ -221,15 +221,3 @@ What if a specialist needs the forum too? [Delegation](/handbook/delegation/) fo
 - After an interrupted change, check the service before trying again.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'You let Pilot write posts and manage a forum through its own MCP server. You left the private messages box clear. What access does Pilot request for drafts?',
-    options: ['None', 'Read drafts only', 'Read and write drafts'],
-    answer: 0, why: 'The first box covers private messages, drafts and chat. Leaving it clear excludes all three, even when you allow forum management.' },
-  { q: 'Pilot offers to run @discourse/mcp. You want it to post replies but never manage members. Your account can do both. What should you do?',
-    options: ['Allow writing and leave management off', 'Ask an admin to enable the forum’s own MCP server before granting writing access', 'Enable YOLO in one chat'],
-    answer: 1, why: 'The program’s write key allows everything your account can do. The forum’s own server can grant writing separately from management.' },
-  { q: 'A routine tries to post to the forum. The tool is marked as asking first and the chat has YOLO on. What happens?',
-    options: ['The post goes out immediately', 'The routine skips the post', 'The run waits for your decision'],
-    answer: 2, why: 'YOLO applies to project work. The forum’s tool still needs your approval.' }
-]} />

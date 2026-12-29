@@ -242,9 +242,3 @@ The checkout tells you where to read. Where do the conversation, the model, and 
 - Use the question you have to pick the file, then find a test at the same boundary.
 
 </Recap>
-
-<Quiz questions={[
-  {q: 'You want to change how the message route reads a request. Where do you start?', options: ['app.ts in server', 'App.svelte in web', 'agents/chat.md'], answer: 0, why: 'The Hono route reads the request and hands the input to core.'},
-  {q: 'You want to check whether a busy chat can accept another message. Which code decides?', options: ['The sidebar', 'Core’s admission rules', 'The Caddy configuration'], answer: 1, why: 'Core applies the conversation rules. Hono carries the result back to the browser.'},
-  {q: 'Where would you look for a test that kills Pilot during a reply?', options: ['The instruction file', 'The server manifest', 'tests/recovery.test.ts'], answer: 2, why: 'The recovery suite kills a child process and opens the same store in a fresh process.'}
-]} />

@@ -264,15 +264,3 @@ An approval can wait until you return, but the build you approve may need longer
 - Disabling a location interrupts pending requests there. Switching an idle chat clears YOLO.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'You reload the chat after Pilot has been offline overnight. The same workspace is available. What can you do with the pending card?',
-    options: ['Approve or deny the original request', 'Ask the model to repeat the command because the card expired', 'Read the card as a record of a command that already ran'],
-    answer: 0, why: 'Pi keeps the sleeping task and its signal key. The approval wait has no expiry of its own.' },
-  { q: 'The owner disables a location while a command is waiting. You still have the card open when the settings change finishes. What happens if you click Approve?',
-    options: ['The old card lets the command run', 'Core rejects the decision with 409', 'Pilot runs it at the new default location'],
-    answer: 1, why: 'Disabling the location aborts the waiting run. The old park can no longer accept a decision. Changing the default leaves that chat’s location alone.' },
-  { q: 'The workspace starts new chats in YOLO mode. In a new Pilot draft you choose Ask before edits and commands, reload the tab, then send. What happens when Pilot proposes publishing a file?',
-    options: ['The workspace default approves the call', 'Reloading the draft approves the call', 'The chat asks for approval'],
-    answer: 2, why: 'The draft remembers your explicit choice. The chat starts in Ask mode, and publishing a project file requires approval in that mode.' }
-]} />

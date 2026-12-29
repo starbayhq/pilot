@@ -254,9 +254,3 @@ Once the service is live, where does your browser’s trust end and a model’s 
 - systemd runs Pilot under its own account and manages state and cache directories. Enable and verify project locations in **Settings → Workspace**.
 
 </Recap>
-
-<Quiz id="deployment-quiz" questions={[
-  { q: 'The local health check works, but sign-in from the local HTTP page gets 403 after you configure HTTPS. What should you open?', options: ['The public HTTPS URL', 'The same loopback URL in a private tab', 'The cache directory'], answer: 0, why: 'The health route accepts the listener host. The API checks that the browser’s Origin on a write matches the public origin.' },
-  { q: 'You change the public path from /ai/ to /tools/ai/ on the same origin. What needs to change?', options: ['The passkey hostname', 'The build base and Caddy matcher', 'The storage directory'], answer: 1, why: 'The base sets the UI and API paths. The proxy must forward that path intact, and the origin stays the same.' },
-  { q: 'The service is healthy after startup, but an enabled Pilot location failed its probe. Where can you see why and retry?', options: ['The phone’s install menu', 'The certificate expiration date', 'Settings → Workspace'], answer: 2, why: 'The health route can respond even when a project location fails its probe. Settings shows the reason and lets you retry after fixing it.' }
-]} />

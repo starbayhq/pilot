@@ -282,15 +282,3 @@ Core can now tell the difference between work that is running, work that has sto
 - **Resume response**, or **Try again**, starts another run with a fresh budget. The previous result determines whether Pilot offers it.
 
 </Recap>
-
-<Quiz id="core-quiz" questions={[
-  { q: 'A chat waiting for approval is excluded from the host limit. Can you start another run with an ordinary message to that same chat?',
-    options: ['Yes, because its slot is free', 'Yes, the message waits behind the approval', 'No, the chat still has a live run'],
-    answer: 2, why: 'The per-chat busy check runs before the host capacity check. A paused run still occupies its chat.' },
-  { q: 'The deadline arrives while a normal timer check sees nonempty text in the live generation. The saved finishing window is unused and would still reach into the future. What can Core do?',
-    options: ['Add the saved finishing window once', 'Restart the full run on every new chunk', 'Switch the chat to idle without aborting'],
-    answer: 0, why: 'Core can extend the deadline once for live visible text. The commit that extends it clears the allowance.' },
-  { q: 'A reply used its reserved final request and the first Resume response POST committed, but the tab missed the 202. What happens if it repeats the request with the same task ID?',
-    options: ['It starts another continuation', 'It gets the first continuation’s receipt', 'It resumes the interrupted task in place'],
-    answer: 1, why: 'The task ID derives the same resume request ID, and the runtime checks that receipt before considering fresh admission.' }
-]} />

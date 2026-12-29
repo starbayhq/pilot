@@ -340,9 +340,3 @@ Your local configuration is ready to read. How do you keep the same workspace ru
 - `add` and `disabled` customize defaults. `enabled` pins an allowlist. TOML describes backends, and Settings enables locations.
 
 </Recap>
-
-<Quiz id="config-quiz" questions={[
-  { q: 'PILOT_CONFIG selects /etc/pilot/config.toml and data_dir is ./data. Where does Pilot look for state?', options: ['In /etc/pilot/data', 'In the checkout’s data folder', 'Beside the Node executable'], answer: 0, why: 'Local relative setting paths start at the directory containing the selected file.' },
-  { q: 'You uncomment max_turns, set it to 30, and restart. What cap does a new Pilot chat get?', options: ['50 because project tools are enabled', '30', '100'], answer: 1, why: 'An explicit runtime.max_turns overrides the defaults. The instruction file carries no turn-limit setting.' },
-  { q: 'You replace enabled = ["pilot.web-search"] with add = ["pilot.web-search"]. What changes?', options: ['Nothing changes', 'Only the warning text changes', 'The other default capabilities become available too'], answer: 2, why: 'enabled is a strict allowlist. add starts from the defaults, so preserve intentional exclusions when migrating.' }
-]} />

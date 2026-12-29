@@ -348,24 +348,3 @@ Once the tab has this JSON, how does it keep the transcript, sidebar and compose
 - Core turns chat records and live state into a conversation snapshot, with display-ready messages and references.
 
 </Recap>
-
-<Quiz id="data-model-quiz" questions={[
-  {
-    q: 'You rename a chat and leave its model unchanged. Which record receives the new title?',
-    options: ['The most recent reply', 'The pi.agent document', 'The pilot.chat document'],
-    answer: 2,
-    why: 'PATCH changes the chat’s metadata document. The transcript entries and selected model have separate records.'
-  },
-  {
-    q: 'One saved entry contributes two model messages to the transcript. How can the browser identify both?',
-    options: ['It uses the shared entry ID with a different index for each.', 'It uses the same ID and distinguishes them by their text.', 'It uses the upload UUID for the second one.'],
-    answer: 0,
-    why: 'The entry ID identifies the saved record. The index identifies the model message within that record.'
-  },
-  {
-    q: 'A file publish task replays after the project copy has been deleted. Where does it recover the published file’s ID?',
-    options: ['In the conversation title', 'In its own pilot.published-artifact document', 'In a new submission receipt from the browser'],
-    answer: 1,
-    why: 'The same commit saves the captured bytes in the entry and the entry ID under the task. Replay can recover the ID without opening the project file again.'
-  }
-]} />

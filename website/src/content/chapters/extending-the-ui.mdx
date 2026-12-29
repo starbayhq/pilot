@@ -295,24 +295,3 @@ A button can fill the draft before you ever send it. Once you do send it, where 
 - Themes change styles before Svelte starts. A replacement client can own the screen and still use Pilot’s HTTP API and event stream.
 
 </Recap>
-
-<Quiz id="extensions-quiz" questions={[
-  {
-    q: 'You enable a reviewed commit, then edit the extension’s local checkout. What does a rebuild use?',
-    options: ['Any files currently on disk in the extension checkout', 'The newest commit on its default branch', 'The copied Git files selected by the active pointer'],
-    answer: 2,
-    why: 'Enable copies the reviewed commit and writes a pointer to its snapshot. Choosing a different revision requires changing that pointer through the installer.'
-  },
-  {
-    q: 'You turn off Eclipse in Settings and reload. What happens when you open Pilot in another browser with Eclipse enabled?',
-    options: ['You can still open the same notebook', 'You see the welcome panel but the server has stopped serving notes', 'You start with an empty notebook for that browser'],
-    answer: 0,
-    why: 'The browser switch only affects imports and palettes in that browser. The host still serves the shared notebook to signed-in browsers.'
-  },
-  {
-    q: 'An extension imports successfully and passes the registry checks. What access does it have?',
-    options: ['Only the fields passed in UiContext', 'The workspace page and the API access of the signed-in browser', 'Direct operating-system privileges of the Pilot server account'],
-    answer: 1,
-    why: 'Registration validates contributions. The module starts running at import and shares the workspace page’s access. The browser sends the session cookie on matching requests.'
-  }
-]} />

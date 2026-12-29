@@ -449,24 +449,3 @@ When Pilot starts again, how does it decide whether to retry the model, leave an
 - The Docker project keeps files in a volume. A development workspace keeps files in an ordinary folder on the host or the SSH machine.
 
 </Recap>
-
-<Quiz id="places-quiz" questions={[
-  {
-    q: 'You close the tab while Pilot is answering an accepted message. Where can you find the answer later?',
-    options: ['The original tab’s session storage', 'The saved chat on the host', 'The project folder on disk'],
-    answer: 1,
-    why: 'The tab watches work owned by the host. When the run finishes, Pi Durable saves the answer with the conversation.'
-  },
-  {
-    q: 'A Bash call saves a dependency under /workspace in the Docker project. What will the next Bash call see?',
-    options: ['The same running container', 'A fresh, empty volume', 'New container, same files'],
-    answer: 2,
-    why: 'Each Bash call starts a fresh container. Docker mounts the same volume at /workspace, so files saved there are available to the next call.'
-  },
-  {
-    q: 'You restart Pilot on your laptop. In the example, who still runs the pantry preview?',
-    options: ['Docker on the Linux machine', 'The new Pilot process', 'The old chat in durable.sqlite'],
-    answer: 0,
-    why: 'The Linux machine and its Docker engine stayed up. The new chat selects the same project folder while Docker continues running the app.'
-  }
-]} />

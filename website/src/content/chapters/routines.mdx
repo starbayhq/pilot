@@ -238,15 +238,3 @@ Your [Telegram bot](/handbook/telegram/#a-channel-post-belongs-to-one-occurrence
 - A routine the agent makes waits for your approval. One that can’t start leaves the reason in its chat.
 
 </Recap>
-
-<Quiz id="routines-quiz" questions={[
-  { q: 'Pilot was off for three weekday occurrences. The chat can take a run when the host restarts. What does a routine set to run at each scheduled time send?',
-    options: ['One prompt for each missed day', 'One prompt for the most recent due occurrence', 'Only a prompt at the next future time'],
-    answer: 1, why: 'Pilot coalesces missed times into the latest due occurrence and calculates the next future one.' },
-  { q: 'After scheduling a local build you switch the chat to Docker and enable YOLO. What happens when the routine asks to run Bash?',
-    options: ['It runs in Docker automatically', 'It runs locally automatically', 'It asks for approval on This machine'],
-    answer: 2, why: 'The routine kept the local project. The later Docker grant cannot approve commands there.' },
-  { q: 'A service was active, then its status was unavailable. The next check says inactive. What happens?',
-    options: ['Pilot sends the prompt reporting a change from active to inactive', 'Pilot treats inactive as the first reading', 'Pilot reports two changes'],
-    answer: 0, why: 'An unavailable check leaves the last known state intact. The next stable reading differs from that state.' }
-]} />

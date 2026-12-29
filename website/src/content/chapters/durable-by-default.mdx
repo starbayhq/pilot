@@ -228,15 +228,3 @@ Pi can recover an interrupted task, but where do the deadline and the approval r
 - Model attempts, running tools, and parked approvals recover according to the state Pi and Pilot saved for each.
 
 </Recap>
-
-<Quiz id="recovery-quiz" questions={[
-  { q: 'Your Send request loses its response. What lets you retry without adding a second copy of the message?',
-    options: ['Reopen the event stream first', 'Send the identical input with the same request ID', 'Send it with a fresh request ID'],
-    answer: 1, why: 'Pilot can find a committed submission by its original request ID and return its receipt.' },
-  { q: 'The host dies just after a replay-unsafe tool’s remote service accepts a write. What does the model get on recovery?',
-    options: ['A result guaranteeing that nothing changed', 'A fresh result from repeating that invocation', 'An interrupted result warning that the call may have partially run'],
-    answer: 2, why: 'The service’s write and Pi’s tool result are separate events. Recovery reports the missing result without replaying that invocation.' },
-  { q: 'A workspace call is parked for approval when the host stops. Its location is still enabled and available at startup, after the original deadline. What happens?',
-    options: ['The call continues waiting for a decision', 'The tool runs automatically', 'The approval is turned into a denial'],
-    answer: 0, why: 'The recorded approval wait survives the restart, and Pilot treats time waiting for the user separately from running time.' }
-]} />

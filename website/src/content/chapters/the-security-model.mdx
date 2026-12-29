@@ -271,9 +271,3 @@ When that disk fails or the host stops mid-run, what do you need to recover the 
 - Host and UI extensions run with application privileges. Commands on This machine share the service user’s access to the data directory.
 
 </Recap>
-
-<Quiz id="security-quiz" questions={[
-  { q: 'You host an unrelated app at /notes/ and Pilot at /ai/ on the same origin. Can script in Notes make a signed-in request to Pilot?', options: ['Yes, the browser shares the origin and sends the cookie to matching Pilot paths', 'No, the cookie path confines the calling page', 'Only if the app knows the access token'], answer: 0, why: 'The cookie path applies to the request destination. Both pages have the same origin.' },
-  { q: 'An approved Bash call starts in a project on This machine. What bounds the files it can read?', options: ['The approval card’s displayed path', 'The Pilot service user’s permissions', 'A fresh Docker container'], answer: 1, why: 'The project gives Bash its starting directory. Bash runs as the service user and can read that user’s files, including the chat database.' },
-  { q: 'An artifact runs in its sandboxed preview. Which capability can still reach beyond the browser?', options: ['Reading the workspace cookie', 'Loading an external script', 'Using WebRTC if the browser permits it'], answer: 2, why: 'The opaque origin separates workspace storage, and the preview policy blocks ordinary fetches. That policy has no WebRTC restriction.' }
-]} />

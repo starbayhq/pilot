@@ -315,18 +315,3 @@ How can Pilot search your forum? [Connecting tools with MCP](/handbook/mcp-tools
 - Hosted search can leave activity and sources on the answer. Exa search and Jina Reader return ordinary tool results through the host. A chat with web access off has none of them.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'A saved project call wakes after its workspace binding changes. Which check prevents it from using the old approval?',
-    options: ['The original tool declaration', 'The wrapper when Pi re-enters execute()', 'The clock module when it formats its result'],
-    answer: 1,
-    why: 'The wrapper checks the binding and approval scope at execution. Pi can enter it again without running the earlier hook.' },
-  { q: 'You register example.clock under extensions.modules but do not select it with add or a strict enabled list. What happens?',
-    options: ['Pilot imports it because its path is known', 'Pilot imports it when the first chat asks for time', 'Pilot leaves it unloaded'],
-    answer: 2,
-    why: 'The path tells Pilot where to find an enabled module. The resolved extension selection determines what Pilot imports at startup.' },
-  { q: 'Pilot uses read_url in a Docker chat. Which process sends the page URL to Jina Reader?',
-    options: ['The Pilot host running the granted tool', 'The model provider during generation', 'Bash inside the Docker project'],
-    answer: 0,
-    why: 'read_url runs in the Pilot host. That request leaves the Docker shell offline. Hosted search runs separately during model generation.' }
-]} />

@@ -232,15 +232,3 @@ A closed tab can reconnect to work still running on the host. What happens if it
 - A matching retry can recover the receipt. Stop targets the reply the browser was showing when you clicked it.
 
 </Recap>
-
-<Quiz id="message-quiz" questions={[
-  { q: 'The 201 response contains a receipt and an empty snapshot. Should you send the question again?',
-    options: ['Yes, the snapshot proves the question was lost', 'No, look for the saved question on the events connection', 'Yes, this time use the messages route'],
-    answer: 1, why: 'Core took that snapshot before accepting your question. The receipt confirms the send, and the stream shows the latest state.' },
-  { q: 'You retry a message with the same request ID and payload in the same chat after losing the POST response. Pilot already accepted it. What happens?',
-    options: ['Pilot starts another run', 'Pilot returns the original receipt', 'Pilot creates another conversation'],
-    answer: 1, why: 'A matching payload and request ID in the same conversation identify the existing submission.' },
-  { q: 'In the illustrated sequential tool round, the model asks for two reads. When does the second call start?',
-    options: ['When the first call settles', 'As soon as the model names it', 'When you reopen the tab'],
-    answer: 0, why: 'Pilot configures sequential execution. Pi Durable finishes the first call before starting the next.' }
-]} />

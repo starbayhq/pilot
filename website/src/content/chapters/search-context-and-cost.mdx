@@ -232,15 +232,3 @@ A report can tell you how many tool calls a chat used, but where did those calls
 - **Info** reports recorded usage, with a separate row for delegated tasks and a cache re-billing estimate.
 
 </Recap>
-
-<Quiz id="search-quiz" questions={[
-  { q: 'You search for a number that occurs only in pages extracted from an attached PDF. What should you expect?',
-    options: ['A match because the model could read the number', 'A match only when the meter says reported', 'The PDF’s extracted input alone won’t produce a match'],
-    answer: 2, why: 'Search indexes selected user and assistant text and attached text files. Model-only PDF parts stay out.' },
-  { q: 'The model changes but no new reply has committed. How can the meter react?',
-    options: ['It can reuse the last count, apply the new limit, and label the count estimated', 'It must wait for a new reply before showing anything', 'It uses the new model’s exact token count immediately'],
-    answer: 0, why: 'Core caches the measurement for the newest entry. It reads the selected model separately for the limit and the reported label.' },
-  { q: 'Compaction happens after several cache misses. What should the re-billing estimate do?',
-    options: ['Clear all recorded misses from the report', 'Keep the accumulated misses but start a fresh prompt baseline', 'Treat the first prompt after compaction as a full miss'],
-    answer: 1, why: 'Compaction clears the previous prompt size and the cache-use flag. The report keeps the estimated misses it already counted.' }
-]} />

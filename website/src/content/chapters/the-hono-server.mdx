@@ -257,15 +257,3 @@ Once a signed-in message has passed the HTTP checks, what decides whether it can
 - A token or verified passkey issues a browser session. The session map lives in the process.
 
 </Recap>
-
-<Quiz id="hono-quiz" questions={[
-  { q: 'You refresh a saved chat URL after Pilot restarts. What can the old tab still load?',
-    options: ['The app shell, then it must sign in for the chat data', 'Private chat data using its pre-restart session', 'Only the health check'],
-    answer: 0, why: 'The shell is served from the build. Restart removes the map that made the old cookie a valid API session.' },
-  { q: 'The token is correct but its sign-in POST has a different Origin. How far does the request get?',
-    options: ['It creates a session', 'It fails before the token comparison', 'It waits for Core’s admission queue'],
-    answer: 1, why: 'The sign-in route is public for session purposes. The Origin check runs first and still applies to the POST.' },
-  { q: 'Two Pilot processes point at one data directory. When does the second discover the conflict?',
-    options: ['After both start listening', 'When its first message is sent', 'Before it loads host modules in the initializer'],
-    answer: 2, why: 'createRuntime acquires the store lock before calling the initializer.' }
-]} />

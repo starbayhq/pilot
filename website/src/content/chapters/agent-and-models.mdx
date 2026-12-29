@@ -265,9 +265,3 @@ When Pilot sees a capability such as `read`, where did that capability come from
 - ChatGPT sign-in returns through loopback on the host or through the checked return link you paste into Pilot.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'You edit agents/chat.md and restart. What happens to a saved chat on its next accepted input?', options: ['It gets the new instructions and keeps its model', 'It moves to the default workspace', 'It selects the newest model automatically'], answer: 0, why: 'Admission refreshes instructions, grants and the turn cap. The model and workspace stay put.' },
-  { q: 'You connect ChatGPT while viewing a saved Local echo chat. How do you use the connected account there?', options: ['Send again to switch providers automatically', 'Select an available OpenAI model in Runtime', 'Change Thinking to High'], answer: 1, why: 'Connecting changes the catalog. The saved conversation keeps its model until you choose another.' },
-  { q: 'After approving access on your phone, the browser cannot reach the return address. What can finish sign-in?', options: ['Start another attempt', 'Enter the workspace token at OpenAI', 'Paste the full return address into the original Pilot tab'], answer: 2, why: 'Loopback leads to the phone. Pilot relays the checked Return link to Pi on the host.' }
-]} />

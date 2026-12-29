@@ -152,9 +152,3 @@ A status or wait result reads the child’s saved `AssistantEntry` when its inpu
 - Wait, continue, and cancel are separate actions. Stopping the parent response leaves children running.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'Two children are working when you stop the parent response. What happens?', options: ['Both are canceled', 'They keep running until they settle or are canceled', 'They lose their transcripts'], answer: 1, why: 'Their supervisors belong to the parent conversation, not its current response task.' },
-  { q: 'A timed wait ends while a child is still running. How can you collect it later?', options: ['Wait again using the same ID', 'Launch a duplicate assignment', 'Send directly to the child’s message route'], answer: 0, why: 'The wait timeout leaves the assignment running. Its ID and saved state remain available.' },
-  { q: 'Two children need to edit a project. What should the parent assume?', options: ['Each child gets an isolated checkout', 'The second child cannot write', 'Both use the same workspace and need non-overlapping assignments'], answer: 2, why: 'prepareChild copies the binding. Both children work on the same files.' }
-]} />

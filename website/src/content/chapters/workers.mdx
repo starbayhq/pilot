@@ -143,9 +143,3 @@ When you disable a location, `interruptLocations()` checks each child’s own wo
 - A follow-up refreshes tools and limits and uses the parent’s current model. The supervisor handles saved cancellation requests.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'The assignment tool replays after a crash. What prevents a duplicate child?', options: ['The browser remembers its title', 'A task-scoped assignment receipt already contains the child ID', 'The model repeats the same wording'], answer: 1, why: 'assign checks the saved receipt before creating another supervisor or claiming a slot.' },
-  { q: 'A child finishes and you want one more check without switching workspaces. Which operation retains its context?', options: ['delegate with the original text', 'continue_delegate with the existing ID', 'Resume response directly on the child'], answer: 1, why: 'Continuation reuses the child conversation and workspace with a new assignment budget.' },
-  { q: 'The cancellation endpoint replies, then Pilot restarts. What keeps cancellation from being lost?', options: ['A browser retry is mandatory', 'Cancellation is only in memory', 'The marker and supervisor signal were committed together'], answer: 2, why: 'The supervisor sees the persisted cancellation and aborts the child before collecting the result.' }
-]} />

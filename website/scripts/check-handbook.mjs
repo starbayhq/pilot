@@ -130,7 +130,7 @@ for (const { path, slug, content, startLine } of documents) {
   const reference = chapterBySlug(slug)?.part === 'reference';
   const text = maskMdxData(markdown);
   let last = -1;
-  for (const tag of reference ? ['Lede', 'Recap'] : ['Lede', 'Learn', 'Recap', 'Quiz']) {
+  for (const tag of reference ? ['Lede', 'Recap'] : ['Lede', 'Learn', 'Recap']) {
     const index = text.search(new RegExp(`<${tag}(?=[\\s/>])`));
     if (index < 0) error(path, `<${tag}> is missing.`);
     else if (index < last) error(at(index), `<${tag}> is out of order.`);

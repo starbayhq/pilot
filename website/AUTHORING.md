@@ -86,11 +86,9 @@ The mechanism, with file names and quoted code.
 <Recap>
 - One sentence for each idea to keep.
 </Recap>
-
-<Quiz questions={[ … ]} />
 ```
 
-- **Order.** `<Lede>`, `<Learn>`, the text, `<Recap>`, `<Quiz>`. Reference pages have only the lede, the text and the recap.
+- **Order.** `<Lede>`, `<Learn>`, the text, `<Recap>`. Reference pages have only the lede, the text and the recap.
 - **Length.** 700 to 1,700 words in the tour and at most 1,300 in deep dives. When it is done at 800, it is done.
 - **Lede.** Start with a moment or a place. Not with a definition, and not with “in this chapter”.
 - **Headings.** `##` for sections, `###` rarely. State a fact or name a thing: “The receipt says Pilot has accepted the question”, not “Overview”.
@@ -99,7 +97,6 @@ The mechanism, with file names and quoted code.
 - **Last paragraph.** Say which question is left open and link to the chapter that answers it.
 - **Links.** `[admission](/handbook/the-core-runtime/#admission)`, with a slash at the end. Link a chapter the first time you lean on it.
 - **Terms.** Define a term once, in the `terms` of the chapter that explains it best. Mark its first use in any chapter with `<Term id="admission">`.
-- **Quiz.** Three questions about consequences, not about memory. “Your laptop sleeps for an hour in the middle of a reply. What do you see when you open it?” Each has three or four options, one of them right, and a `why` that teaches.
 
 | In the tour | In a deep dive |
 | --- | --- |
@@ -236,8 +233,7 @@ Then have somebody check it who didn’t write it. They assume that nothing is t
 
 1. **Text.** Every default, limit, unit, path, name and status code. Every “first” and “then”. Every “always”, “never” and “only”. Everything about failures and restarts.
 2. **Figures.** Most mistakes hide here: who calls whom, in which order, and every note and cell.
-3. **Quiz.** The marked answer is right, the others are wrong and the explanation is true.
-4. **Citations.** The file supports the sentence.
+3. **Citations.** The file supports the sentence.
 
 Fix a mistake with the smallest change that makes the sentence true.
 

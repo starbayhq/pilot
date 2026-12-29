@@ -207,9 +207,3 @@ The saved conversation is also where you can find an answer weeks after the bot 
 - Pilot remembers incoming message IDs and outgoing send attempts. It retries known temporary rejections and leaves uncertain deliveries for you to check against the web chat.
 
 </Recap>
-
-<Quiz id="telegram-quiz" questions={[
-  { q: 'You rename the Telegram chat in the browser, then send the bot another question after a restart. Where does it go?', options: ['Into a new chat titled Telegram', 'Into the renamed chat', 'Into the routine channel'], answer: 1, why: 'The saved creation receipt uses the bot and user IDs. The title is an editable chat setting.' },
-  { q: 'Your routine needs approval for a command. What will you see before you decide?', options: ['A completed channel post', 'An approval button in the channel', 'A pending request in the web chat'], answer: 2, why: 'The channel delivery follows the submission to its outcome. If your account is connected, the bot tells you privately that the chat is waiting, but you decide in Pilot.' },
-  { q: 'Telegram may have accepted a post, but Pilot lost the response. What happens next?', options: ['Pilot marks delivery unconfirmed and keeps the answer in the chat', 'Pilot repeats the post until Telegram replies', 'Pilot runs the original prompt again'], answer: 0, why: 'A second send could duplicate the first. The saved answer and the network delivery have separate outcomes.' }
-]} />

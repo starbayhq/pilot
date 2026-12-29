@@ -347,24 +347,3 @@ Where would you add a button that fills the message box? [Extending the UI](/han
 - Vite produces static files, and Hono serves them at the build’s base path.
 
 </Recap>
-
-<Quiz id="workspace-quiz" questions={[
-  {
-    q: 'You open a message link in a second signed-in browser. Where does that browser get the messages and the draft?',
-    options: ['The URL contains both', 'The host supplies the saved messages and the browser uses its own draft', 'The host supplies both from the chat record'],
-    answer: 1,
-    why: 'The URL identifies a conversation and a message within it. Saved messages come from the host, while App restores drafts from this tab’s session storage.'
-  },
-  {
-    q: 'You request earlier history while a reply is still arriving. Why does Transcript start retaining displaced messages before the request returns?',
-    options: ['The live window can advance while the page is in flight', 'The server stops streaming until history loads', 'The history endpoint sends the entire chat each time'],
-    answer: 0,
-    why: 'A recent message can fall out of the live window while the older page is still loading. Retaining it lets the page join the live window without a hole.'
-  },
-  {
-    q: 'Pilot runs a read, gets its result, and calls another read without writing any text. Where do you find the two results?',
-    options: ['In Tasks, through one activity line in the chat', 'In a new tool group for each model round', 'In Pilot’s next Markdown message'],
-    answer: 0,
-    why: 'Each result fills in its matching call. With no intervening visible row, the two calls share a group even across rounds.'
-  }
-]} />

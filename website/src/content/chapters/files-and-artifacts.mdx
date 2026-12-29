@@ -245,15 +245,3 @@ What happens when the prompt comes from a calendar instead of the composer? [Rou
 - Publishing a project file saves its bytes for download. Publishing a web artifact saves HTML you can download or run in a sandboxed preview.
 
 </Recap>
-
-<Quiz id="files-quiz" questions={[
-  { q: 'A PDF uploads, but Send fails on a text-only model. The PDF is a scan with no selectable text. What changes if you retry with an image-capable model?',
-    options: ['The upload now has selectable text', 'The PDF worker can supply page images from the same original', 'The browser sends the original PDF directly to the provider'],
-    answer: 1, why: 'The original can stay the same. The active model determines which parts the host prepares.' },
-  { q: 'Another chat sends a message while your PDF pages render. What lets that chat proceed?',
-    options: ['Preparation runs outside the admission queue', 'PDF messages bypass admission', 'The PDF worker admits messages itself'],
-    answer: 0, why: 'Core releases its place after the first check, then comes back to recheck the chat before committing the prepared input.' },
-  { q: 'Pilot publishes a patch, publishes a correction, then deletes the workspace file. What does the first card download?',
-    options: ['The corrected patch', 'The original patch', 'Nothing once the workspace file is gone'],
-    answer: 1, why: 'Publishing a revision appends a new entry. Each download uses the bytes saved with its own artifact ID.' }
-]} />

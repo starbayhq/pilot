@@ -373,9 +373,3 @@ What has to happen before a command gets the account’s permissions in the firs
 - A foreground command ends with its call. A local background job has its own ID and time limit. Docker or a service manager can keep an app running independently.
 
 </Recap>
-
-<Quiz id="development-workspace-quiz" questions={[
-  { q: 'You choose a new project name in a new chat draft. When does Pilot create the folder?', options: ['When you first type the name', 'When the first Send creates a chat with that name', 'When Bash first writes a file'], answer: 1, why: 'The browser holds the selection in the draft. For a new name, chat creation opens the directory before saving the chat.' },
-  { q: 'On SSH machine, Pilot starts the pantry app under Docker on Linux. You restart Pilot while Linux stays up. Where is the running service?', options: ['In the old SSH connection', 'In the new Pilot process', 'In Docker on the development machine'], answer: 2, why: 'Docker owns the service. A new chat can select SSH machine and the same project to check it.' },
-  { q: 'An old chat’s project directory is replaced by a different one at the same path. What makes the replacement usable?', options: ['Open a new chat with the replacement binding loaded', 'Reuse the old chat because the path still matches', 'Increase Bash’s timeout in the old chat'], answer: 0, why: 'The saved binding includes the directory’s identity. A new chat can open the replacement and save its identity.' }
-]} />

@@ -248,15 +248,3 @@ How do those records reach the screen after you send a message? [Follow one mess
 - Pilot’s durable chat state uses Pi’s record types, and Pilot projects those records into the browser’s JSON view.
 
 </Recap>
-
-<Quiz id="pilot-quiz" questions={[
-  { q: 'A project tool wakes after its workspace binding changes. What prevents it from acting in the replacement workspace?',
-    options: ['The original declaration is enough', 'Pilot rechecks the saved binding at execution', 'The browser decides from cached settings'],
-    answer: 1, why: 'The runtime wrapper checks the current workspace against the saved binding whenever execute runs, including a wake.' },
-  { q: 'Where can Pilot save a chat title and configure its model together?',
-    options: ['In one Pi commit touching two documents', 'In a browser session cookie', 'In a schema migration that makes a table for the chat'],
-    answer: 0, why: 'Pilot puts the title in pilot.chat and configures the model in pi.agent through the same transaction.' },
-  { q: 'The same edit tool is offered for Docker and This machine. Which piece changes with the location?',
-    options: ['Pi’s transcript entry format', 'The model provider’s tool protocol', 'Pilot’s implementation of the project operations'],
-    answer: 2, why: 'Pi supplies the edit schema. Pilot routes the same replacements to a local runner, a runner over SSH or a Docker container.' }
-]} />

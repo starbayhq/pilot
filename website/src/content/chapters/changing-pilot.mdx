@@ -199,15 +199,3 @@ Before changing an interface, what can an existing client send or expect to rece
 - Identify the code revision as well as the release when reporting a change.
 
 </Recap>
-
-<Quiz questions={[
-  { q: 'You tightened a rule about which settings a running chat may change. Where do you test that the rule also holds for a caller outside Hono?',
-    options: ['A direct runtime test', 'Only a Playwright visual check', 'Only the Vite build'],
-    answer: 0, why: 'A runtime test calls core directly and proves the semantic rule lives where every caller meets it.' },
-  { q: 'A new checkpoint passes a clean shutdown test. What additional test shows whether it survives a process dying without cleanup?',
-    options: ['Refresh the browser after a web rebuild.', 'Kill the worker at the checkpoint and open its store in a fresh process.', 'Check that the snapshot type includes the checkpoint.'],
-    answer: 1, why: 'A forced exit removes memory and skips orderly cleanup. The restarted process can only rely on what the old one persisted.' },
-  { q: 'A client works at the root but requests the wrong path when the UI is mounted under /ai/. Which check exercises that setup?',
-    options: ['Run pnpm check with the default build.', 'Run pnpm spike.', 'Build with --base=/ai/ and run the Playwright suite.'],
-    answer: 2, why: 'The host-backed fixtures use the base path written by the build, so those tests exercise the client and host under the mounted path.' }
-]} />
