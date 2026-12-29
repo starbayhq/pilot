@@ -3,6 +3,7 @@
     browserSupportsWebAuthn, startAuthentication, startRegistration,
     type PublicKeyCredentialCreationOptionsJSON, type PublicKeyCredentialRequestOptionsJSON
   } from '@simplewebauthn/browser';
+  import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
   import { api, Unreachable } from './api';
   import { passkeyError, type AccessMode } from './passkey';
@@ -21,11 +22,18 @@
   let recovery = $state(false);
   let busy = $state(false);
   let problem = $state('');
+  const local = location.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(location.hostname);
+  let picker = $state<HTMLInputElement>();
 
-  async function unlock(event: SubmitEvent) {
-    event.preventDefault();
+  async function unlock(file?: File) {
     busy = true;
-    try { await login(token); } finally { busy = false; }
+    problem = '';
+    try {
+      if (!file) return await login(token);
+      const key = file.name === 'access-token' && file.size <= 256 ? (await file.text().catch(() => '')).trim() : '';
+      if (/^[\w-]{43}$/.test(key)) await login(key);
+      else problem = 'Choose the access-token file from Pilot’s data folder.';
+    } finally { busy = false; }
   }
 
   async function usePasskey(enrollment = false) {
@@ -56,14 +64,24 @@
       <p role="status">Loading sign-in options…</p>
     {:then access}
       {#if access.mode === 'token'}
-        <form onsubmit={unlock}>
-          <p>Enter the access token from your Pilot server.</p>
+        <form onsubmit={event => { event.preventDefault(); void unlock(); }}>
+          {#if local}
+            <p>Choose your token file or paste its contents below. The default file is <code>data/access-token</code>.</p>
+            <input type="file" hidden bind:this={picker} onchange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void unlock(file);
+            }} />
+            <button type="button" disabled={busy} onclick={() => picker?.click()}>Choose token file <Icon name="folder" /></button>
+          {:else}
+            <p>Enter the access token from your Pilot server.</p>
+          {/if}
           <label for="token">Access token</label>
           <input id="token" type="password" bind:value={token} autocomplete="current-password" required spellcheck="false"
-            aria-describedby={error ? 'token-error' : undefined} {@attach input => input.focus()} />
-          {#if error}<p class="error" id="token-error" role="alert">{error}</p>{/if}
+            aria-describedby={problem || error ? 'token-error' : undefined} {@attach input => input.focus()} />
+          {#if problem || error}<p class="error" id="token-error" role="alert">{problem || error}</p>{/if}
           <button class="primary" disabled={busy || !token.trim()}>{busy ? 'Opening…' : 'Open workspace'} <span aria-hidden="true">→</span></button>
-          <div class="token-help">Find <code>access-token</code> in your server’s data directory.</div>
+          {#if !local}<div class="token-help">Find <code>access-token</code> in your server’s data directory.</div>{/if}
         </form>
       {:else}
         {#if !window.isSecureContext || !browserSupportsWebAuthn()}

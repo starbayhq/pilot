@@ -263,8 +263,21 @@ test('sign in, stream, refresh, manage conversation and sign out', { tag: '@laun
   await expect(logo).toBeVisible();
   await expect(logo).toHaveCSS('background-image', /logo-dark\.svg/);
   expect((await page.request.get(harness.url+'/brand/favicon.svg')).status()).toBe(200);
-  await signIn(page, harness.token);
+  let attempts = 0;
+  page.on('request', request => { if (request.url() === harness.url + '/api/v1/session') attempts++; });
+  const choose = async (name: string, text: string) => {
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Choose token file' }).click();
+    await (await picker).setFiles({ name, mimeType: '', buffer: Buffer.from(text) });
+  };
+  await choose('other', harness.token);
+  await expect(page.getByRole('alert')).toContainText('access-token');
+  await choose('access-token', 'a different file');
+  await expect(page.getByRole('alert')).toContainText('access-token');
+  expect(attempts).toBe(0);
+  await choose('access-token', harness.token + '\n');
   await expect(page.locator('[data-pilot-region="welcome"]')).toBeVisible();
+  expect(attempts).toBe(1);
   await expect(page).toHaveURL(harness.url + '/chats/new');
   await expect(page.getByRole('button', {name:'Conversation starters', exact:true})).toBeVisible();
   await expect(page.getByRole('button', {name:'Explain a concept'})).toBeHidden();
