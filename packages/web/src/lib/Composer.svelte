@@ -185,7 +185,7 @@
   function guardPress(event: MouseEvent) {
     const button = actionButton(event);
     const { x, y, timeStamp: at } = event;
-    // An attachment's Remove button can reappear under a double tap on Cancel.
+    // Remove can appear under Cancel, or the context ring under Stop, between taps.
     const repeat = lastCancel && at - lastCancel.at < 350 && Math.hypot(x - lastCancel.x, y - lastCancel.y) < 16;
     if (event.detail && (repeat || (pressed && pressed !== button))) {
       event.preventDefault();
@@ -193,7 +193,7 @@
       // Back can swap chats between touch-down and release. Only cancel the original upload.
       if (!repeat && button?.hasAttribute('data-cancel-upload')) pressedCancel?.();
     }
-    if (event.detail && pressedCancel) lastCancel = { x, y, at };
+    if (event.detail && (pressedCancel || pressed?.matches('.stop'))) lastCancel = { x, y, at };
     pressed = null;
     pressedCancel = undefined;
   }

@@ -23,6 +23,7 @@ test('a second tap on Stop cannot send the draft underneath it', async ({ page, 
     const sendButton = page.getByRole('button', { name: 'Send', exact: true });
     await expect(sendButton).toBeEnabled();
     await tap();
+    await expect(page.getByRole('dialog', { name: 'Info' })).toHaveCount(0);
     await expect(message).toHaveValue('Unsent draft');
     await expect(sendButton).toBeEnabled();
     expect((await sendButton.boundingBox())!.x).toBeGreaterThan(box.x + box.width);
