@@ -53,7 +53,7 @@ export function toolPurpose(name: string, args?: string) {
       case 'workspace_list': return excerpt('List ' + (field('path') || '.'));
       case 'find':
       case 'grep': return field('pattern') && excerpt('Find ' + field('pattern'));
-      default: return name.startsWith('mcp__') ? excerpt(field('query')) : '';
+      default: return name.startsWith('mcp__') ? excerpt(field('query') || field('path') || field('title')) : '';
     }
   } catch { return ''; } // Text that is not JSON has no summary.
 }
