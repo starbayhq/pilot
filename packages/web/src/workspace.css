@@ -89,9 +89,13 @@ h1,h2,p { margin:0; }
 :where(#workspace-navigation) > nav { overflow-y:auto; flex:1; min-height:0; }
 .chat-row { --chat-row-background:var(--sidebar); position:relative; display:flex; align-items:center; border-radius:var(--radius); background:var(--chat-row-background); }
 .chat-row > a { min-width:0; flex:1; }
-/* Leave the timestamp and the running mark clear of the menu when it appears over the row. */
+/* Keep the reply mark clear of the menu without rewrapping on hover. A timestamp or running dot shifts the whole link's contents. */
 @media (hover:hover) and (pointer:fine) {
-  .chat-row:is(:hover,:focus-within,:has(:popover-open)) > a:has(.nav-time,.nav-running) { padding-inline-end:38px; }
+  .nav-mark.fresh { margin-inline-end:calc(38px - .5rem); text-wrap:balance; }
+  .chat-row:is(:hover,:focus-within,:has(:popover-open)) > a:has(.nav-time,.nav-running) {
+    padding-inline-end:38px;
+    .nav-mark { margin-inline-end:0; }
+  }
 }
 .chat-row:hover,.chat-row:focus-within { --chat-row-background:var(--sidebar-fill); }
 .chat-row:has(> a[aria-current=page]) {

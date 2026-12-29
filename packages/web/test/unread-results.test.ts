@@ -71,13 +71,28 @@ it('hides a result once it was seen, until a server that has heard of it lists i
   expect(marks()).toEqual(['new', 'new']);
 });
 
+it('keeps a tool warning with its own reply while read reports are pending', async () => {
+  const { workspace } = open();
+  const chat = { id: '1', title: 'Trains' } as ConversationSummary;
+  workspace.updateActivity({ waiting: [], asking: [], running: [], unread: [
+    { ...chat, messageId: '9.0', replies: ['5.0', '7.0', '9.0'], toolErrors: ['7.0'] }
+  ] }, performance.now());
+  workspace.seen(chat.id, '9.0');
+  expect(workspace.unread(chat.id)).toEqual({ replies: 2, first: 5, toolError: true });
+  workspace.seen(chat.id, '7.0');
+  expect(workspace.unread(chat.id)).toEqual({ replies: 1, first: 5, toolError: false });
+  await sent(1);
+  expect(requests[0].chats).toEqual(['9.0', '7.0'].map(messageId => ({ id: chat.id, messageId })));
+  answer(0);
+});
+
 it('keeps a failure until its own message was on screen, and reports each place once', async () => {
   const { workspace, marks, poll } = open();
   const fail = (...failures: string[]) => poll('7.0', performance.now(), [], failures);
   fail('5.0', '6.0');
   workspace.seen('1', '7.0', '8');
   await sent(1);
-  expect([marks()[0], workspace.unread('1')]).toEqual(['failed', { replies: 0, first: 5 }]);
+  expect([marks()[0], workspace.unread('1')]).toEqual(['failed', { replies: 0, first: 5, toolError: false }]);
   workspace.seen('1', '5.0', '8');
   workspace.seen('1', '7.0');
   expect(workspace.unread('1')?.first).toBe(6);

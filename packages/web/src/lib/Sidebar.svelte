@@ -94,6 +94,10 @@
 
   const needsAttention = 'Needs attention';
   const markLabels = { approval: 'Needs approval', question: 'Has a question', failed: 'Failed', new: 'New reply' };
+  function replyLabel(count: number, toolError: boolean) {
+    const label = count > 1 ? count + ' new replies' : markLabels.new;
+    return toolError ? label + ' · tool error' : label;
+  }
   async function markAllRead({ currentTarget: button }: { currentTarget: HTMLElement }) {
     const list = button.closest('nav')!;
     void workspace.markAllRead();
@@ -273,7 +277,7 @@
             {/if}
           </span>
           {#if mark && mark !== 'running'}
-            <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'new' && unread && unread.replies > 1 ? unread.replies + ' new replies' : markLabels[mark]}</span>
+            <span class={['nav-mark', { fresh: mark === 'new' }]}>{mark === 'new' && unread ? replyLabel(unread.replies, unread.toolError) : markLabels[mark]}</span>
           {/if}
           {#if row.snippet}<span class="nav-snippet" dir="auto">{row.snippet}</span>{/if}
         </a>

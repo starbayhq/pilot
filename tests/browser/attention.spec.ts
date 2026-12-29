@@ -314,7 +314,12 @@ const soon = (ms = 700) => ({ kind: 'once', timezone: 'UTC', localTime: new Date
 
 test('lists a routine that could not start, and says why in its chat', async ({ page, isMobile }) => {
   const { machine, options } = sshMachine();
-  await withBrowserHost(options, async host => {
+  let failNextRead = false;
+  await withBrowserHost({ ...options, mockResponse: ctx => {
+    if (!failNextRead) return reply(ctx);
+    failNextRead = false;
+    return fauxAssistantMessage(fauxToolCall('unavailable', {}), { stopReason: 'toolUse' });
+  } }, async host => {
     await openWorkspace(page, host);
     const headers = { Origin: new URL(host.url).origin };
     const create = async (title: string) => (await (await page.request.post(host.url + 'api/v1/conversations',
@@ -354,18 +359,21 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect(page.getByRole('heading', { level: 1, name: 'Other' })).toBeVisible();
     const routines = `${host.url}api/v1/conversations/${trains}/routines`;
     const evening = (await (await page.request.get(routines)).json()).find((routine: { name: string }) => routine.name === 'Evening');
+    failNextRead = true;
     for (const count of [1, 2]) {
       await expect(await page.request.post(`${routines}/${evening.id}/run`, { headers, data: {} })).toBeOK();
       await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(count);
     }
     await openList(page, isMobile);
-    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: 2 new replies', '# Today', 'Other']);
+    await expect.poll(async () => { await refresh(page); return outline(page); }).toEqual(['# Needs attention', 'Trains: 2 new replies · tool error', '# Today', 'Other']);
     await list(page).getByRole('link', { name: /^Trains/ }).click();
     await expect(page.getByText('Line 1', { exact: true }).nth(1)).toBeInViewport();
     expect((await activity()).unread[0].replies).toHaveLength(2);
     if (isMobile) await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveAccessibleDescription('1 chat needs attention');
     await page.getByText('Line 80').nth(1).scrollIntoViewIfNeeded();
     await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(1);
+    await openList(page, isMobile);
+    await expect(list(page).getByRole('link', { name: 'Trains New reply', exact: true })).toBeVisible();
     // A reload does not lead back to what has been read.
     await page.reload();
     await expect(page.getByText('Line 80').nth(2)).toBeInViewport();
