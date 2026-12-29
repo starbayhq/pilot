@@ -284,7 +284,7 @@ it.each(['before output', 'after text', 'after OpenAI search', 'after DeepSeek s
         if (hosted) {
           expect(state.partial).toBe('');
           expect(state.liveTools).toEqual([]);
-          expect(state.liveSearches).toEqual([{ id: 'search_1', status: 'running' }]);
+          expect(state.liveSearches).toEqual([{ id: 'search_1', status: 'running', startedAt: expect.any(Number) }]);
         } else expect(state.partial).toBe('First words');
       }, { timeout: 4000 });
       first!.destroy();
