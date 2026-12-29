@@ -805,11 +805,13 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   const prompt = (await Promise.all(sections.map(s => s.render({} as never, {} as never)))).join(' ');
   expect(prompt).toContain(site + '/t/{topic_id}');
   expect(prompt).toContain(site + '/p/{post_id}');
-  expect(tools.find(t => t.name.endsWith('__discourse_create_post'))).toMatchObject({ approval: { discourse: true, serverUrl: site + '/mcp' } });
+  expect(tools.find(t => t.name.endsWith('__discourse_create_post'))).toMatchObject({
+    callers: ['model'], replay: 'unsafe', approval: { discourse: true, serverUrl: site + '/mcp', onlyOnChange: false }
+  });
   expect(tools.filter(t => !t.deferred).map(t => t.name)).toEqual(basics.map(n => 'mcp__discourse__' + n));
   const resources = tools.at(-1)!;
   expect(tools.slice(0, -1).map(t => t.name)).toContain('mcp__discourse__resources');
-  expect(resources).toMatchObject({ approval: { onlyOnChange: true } });
+  expect(resources).toMatchObject({ callers: ['model'], approval: { onlyOnChange: true } });
   const names = host.mcp.list()[0].tools.map(tool => tool.name);
   expect(new Set(names).size).toBe(names.length);
   expect(tools.map(t => t.name).filter(n => /__other.0/.test(n))).toEqual(['mcp__discourse__other_0', 'mcp__discourse__other-0',

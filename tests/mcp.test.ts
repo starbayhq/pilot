@@ -393,17 +393,19 @@ it.each([
 
 it('asks a server again only if it was down, not if it refused or sent a bad catalog, and gives up at shutdown', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
-  const server = await serveMcp({ authorization: 'Bearer other-token' });
+  const server = await serveMcp({ authorization: 'Bearer other-token', choices: { properties: [] } });
   try {
     const config = await loadConfig(await writeMcpConfig(root.path, {
-      docs: { url: server.url + '/mcp' }, offline: { url: server.url + '/offline' }
-    }, ['mcp.docs', 'mcp.offline']));
+      docs: { url: server.url + '/mcp' }, offline: { url: server.url + '/offline' },
+      bad: { url: server.url + '/bad', headers: { Authorization: 'Bearer other-token' } }
+    }, ['mcp.docs', 'mcp.offline', 'mcp.bad']));
     using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const mcp = await open(config.mcpServers);
     const install = vi.fn();
     await mcp.start(install);
-    expect(Object.fromEntries(mcp.issues().map(({ name, reason }) => [name, reason]))).toEqual({ docs: 'denied', offline: 'down' });
+    expect(Object.fromEntries(mcp.issues().map(({ name, reason }) => [name, reason]))).toEqual({ docs: 'denied', offline: 'down', bad: 'failed' });
     expect(warn.mock.calls.flat().sort()).toEqual([
+      'MCP mcp.bad: invalid or duplicate tool definition.',
       'MCP mcp.docs: access denied (HTTP 401). Check the credentials and permissions for this server.',
       'MCP mcp.offline: server unavailable (HTTP 503). Check that it is running.'
     ]);
@@ -412,7 +414,7 @@ it('asks a server again only if it was down, not if it refused or sent a bad cat
     await mcp.close();
     expect(install).not.toHaveBeenCalled();
     expect(server.requests.slice(asked).every(request => request.path === '/offline')).toBe(true);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(3);
   } finally { await server.close(); }
 }, 20_000);
 
@@ -576,6 +578,11 @@ it('passes on only pictures that every provider accepts', async () => {
   expect(output).toEqual([
     { type: 'image', mimeType: 'image/png', data: expect.any(String) }, ...Array<object>(10).fill(picture), ...notes.map(text => ({ type: 'text', text }))
   ]);
+  const timeout = AbortSignal.timeout;
+  using deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 20_000 ? AbortSignal.abort() : timeout(ms));
+  const late = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
+  expect(deadline.mock.calls.filter(([ms]) => ms === 20_000)).toHaveLength(1);
+  expect(late.output).not.toContainEqual(expect.objectContaining({ type: 'image' }));
 });
 
 const pdfBlock = (name: string, data: Buffer) =>
@@ -596,7 +603,14 @@ it('pages a resource-only HTTP server without templates and reads its PDF like a
   expect(server.requests.filter(r => r.method === 'resources/list')).toHaveLength(1);
   expect(await call({ uri: 'notes:///unknown' })).toEqual([{ type: 'text', text: expect.stringMatching(/list resources/i) }]);
   expect(server.requests.some(r => r.method === 'resources/read')).toBe(false);
+  const reader = await import('../packages/server/src/pdf.ts');
+  const { processPdf } = reader;
+  using read = vi.spyOn(reader, 'processPdf').mockImplementation(async (path, vision) => {
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    return processPdf(path, vision);
+  });
   expect(await call({ uri: file.uri })).toContainEqual({ type: 'text', text: 'Page 1\nResource text' });
+  await expect(stat(read.mock.calls[0][0])).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 it.each([
