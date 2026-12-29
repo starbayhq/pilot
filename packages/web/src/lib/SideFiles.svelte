@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatNotes, chatSources, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
+  import { chatNotes, chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
   import { readText } from './attachments';
   import { excerpt } from './tool-summary';
   import { api, apiPath, getUnauthorizedHandler } from './api';
@@ -117,7 +117,9 @@
     fetch(url, { signal }).then(res => {
       if (!res.ok) throw new Error();
       return readText(res, name);
-    }).then(text => { if (!signal.aborted) content = text; }).catch(() => { if (!signal.aborted) failed = true; });
+    }).then(text => {
+      if (!signal.aborted) content = visibleArguments(text.replaceAll('\r\n', '\n')).arguments;
+    }).catch(() => { if (!signal.aborted) failed = true; });
   });
 
   // A page can take the focus by itself and read what is typed next. While a text field has the focus, the frame is

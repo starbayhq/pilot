@@ -2055,19 +2055,20 @@ test('keeps steering of an earlier reply apart from what Resume sends', async ({
 test('previews a lone source file as text and keeps binary downloads available', async ({page,harness}) => {
   const [chat] = await seedChats(page.request, harness, ['Published files']);
   const file = { id:'12', conversationId:chat.id, kind:'file' as const, title:'hello.blood' };
-  const source = '<script>throw new Error()</script>\nfn main() {}';
+  const source = '<script>throw new Error()</script>\r\n\tfn main() {} 👩‍💻 العربية עברית \u202e1234\u202c';
+  const shown = '<script>throw new Error()</script>\n\tfn main() {} 👩‍💻 العربية עברית \\u202e1234\\u202c';
   chat.messages = [{id:'12.0', role:'tool', text:'', artifact:file}];
   await page.route('**/conversations/*/files', route => route.fulfill({json:{files:[{messageId:'12.0', artifact:file}]}}));
   await page.route('**/artifacts/12/download', route => route.fulfill({body:source}));
   await openSnapshot(page, harness, chat);
   const files = page.getByRole('tabpanel', {name:'Files'});
   await page.getByRole('button', {name:'Show sidebar'}).click();
-  await expect(files.locator('pre')).toHaveText(source);
+  await expect(files.locator('pre')).toHaveJSProperty('textContent', shown);
   await expect(files.locator('script,iframe')).toHaveCount(0);
   await expect(files.getByRole('link', {name:'Download'})).toHaveAccessibleDescription('hello.blood');
   const open = files.getByRole('button', {name:/hello.blood/});
   await open.click();
-  await expect(files.locator('.viewer pre')).toHaveText(source);
+  await expect(files.locator('.viewer pre')).toHaveJSProperty('textContent', shown);
   await files.getByRole('button', {name:'‹ Files'}).click();
   await expect(open).toBeFocused();
   await page.getByRole('tab', {name:'Tasks'}).click();
