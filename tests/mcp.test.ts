@@ -1195,11 +1195,11 @@ it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that ne
     if (method === 'initialize') return reply({ protocolVersion: '2025-11-25', capabilities, serverInfo: { name: 'test', version: '1' } });
     lists++;
     if (mode === 'resources') {
-      const description = 'x'.repeat(3 * 1024 * 1024);
+      const description = 'x'.repeat(1.5 * 1024 * 1024);
       return reply(method === 'resources/list' ? { resources: [{ name: 'Page', uri: 'docs://page', description }] }
         : { resourceTemplates: [{ name: 'Page', uriTemplate: 'docs://{id}', description }], nextCursor: 'page-' + lists });
     }
-    reply({ tools: [{ name: 'read', description: mode === 'pages' ? 'x'.repeat(3 * 1024 * 1024) : '', inputSchema: {} }],
+    reply({ tools: [{ name: 'read', description: mode === 'pages' ? 'x'.repeat(1.5 * 1024 * 1024) : '', inputSchema: {} }],
       ...mode === 'pages' && { nextCursor: 'page-' + lists } });
     if (mode === 'changes') setImmediate(() => event({ method: 'notifications/tools/list_changed' }));
   });
@@ -1215,6 +1215,7 @@ it.each(['pages', 'resources', 'changes', 'pings'])('bounds a web server that ne
     } else await new Promise(resolve => setTimeout(resolve, 1000));
     expect(unread).toBeLessThanOrEqual(8);
     expect(lists).toBeLessThanOrEqual(8);
+    if (mode === 'pages') expect(lists).toBe(3); // Preparing more than 4 MiB would block Pilot for seconds.
     expect(mcp.list()[0]).toMatchObject(mode === 'pages' || mode === 'resources' ? { state: 'failed', message: expect.stringContaining('exceeds') } : { state: 'ready' });
   } finally { await mcp.close(); server.closeAllConnections(); server.close(); }
 }, 15_000);

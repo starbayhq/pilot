@@ -15,6 +15,8 @@ import { record, redact, type McpServer } from './mcp-config.ts';
 
 // Base64 and JSON around the 5 MiB of pictures and PDFs that Logbook puts in one answer.
 const maxMessageBytes = 8 * 1024 * 1024;
+// Preparing a list blocks Pilot, for about a second at this size.
+const maxListBytes = 4 * 1024 * 1024;
 const idleMs = 10 * 60_000;
 const connectionLimit = 8;
 export type Catalog = { tools: Tool[]; instructions?: string; resources?: true };
@@ -31,10 +33,10 @@ export class RateLimit extends McpHttpError {
     this.seconds = seconds;
   }
 }
-const catalogLimit = 'tool catalog exceeds 1,024 tools or 8 MiB';
+const catalogLimit = 'tool catalog exceeds 1,024 tools or 4 MiB';
 export const uncertainOutcome = ' The action may already have happened. Check before you try again.';
 
-/** Pi reads up to 1,000 pages before anyone sees one. Together they get the room of one message. */
+/** Pi reads up to 1,000 pages before anyone sees one. Together they get the room of one list. */
 class CatalogClient extends McpClient {
   private room = 0;
   private remaining = 0;
@@ -44,7 +46,7 @@ class CatalogClient extends McpClient {
     const key = method === 'tools/list' ? 'tools' : method === 'resources/list' ? 'resources'
       : method === 'resources/templates/list' ? 'resourceTemplates' : undefined;
     // The two resource lists run in order and share one budget, even if the first method is unsupported.
-    if (key && key !== 'resourceTemplates' && !params) { this.room = maxMessageBytes; this.remaining = 1024; }
+    if (key && key !== 'resourceTemplates' && !params) { this.room = maxListBytes; this.remaining = 1024; }
     const result = await super.request<T>(method, params, options);
     if (key) {
       const items = record(result) && result[key];
@@ -55,7 +57,7 @@ class CatalogClient extends McpClient {
         if (typeof ttl === 'number' && ttl >= 0) this.toolsExpireAt = Math.min(this.toolsExpireAt, Date.now() + ttl);
       }
       this.room -= Buffer.byteLength(JSON.stringify(result));
-      if (this.room < 0 || this.remaining < 0) throw new CatalogError(key === 'tools' ? catalogLimit : 'resource list exceeds 1,024 entries or 8 MiB');
+      if (this.room < 0 || this.remaining < 0) throw new CatalogError(key === 'tools' ? catalogLimit : 'resource list exceeds 1,024 entries or 4 MiB');
     }
     return result;
   }
