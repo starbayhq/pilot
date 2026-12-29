@@ -240,22 +240,6 @@ type Managed = {
 };
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
-function view({ server, entry, state, message, catalog }: Managed, unconfined: boolean, discourse: McpServer['discourse']): McpServerView {
-  const program = 'command' in server;
-  const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
-  const secrets = Object.keys((program ? server.env : server.headers) ?? {});
-  const safe = (value: unknown) => typeof value === 'string' ? redact(server, value) : undefined;
-  return {
-    name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
-    target: redact(server, target), state, message, discourse, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
-    ...(secrets.length && { secrets }), ...(program && unconfined && { unconfined }),
-    tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
-      name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
-      asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
-    }))
-  };
-}
-
 const settingsLimit = 2 * 1024 * 1024;
 const cacheLimit = 32 * 1024 * 1024;
 async function read(path: string, limit: number) {
@@ -421,16 +405,25 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
   }
 
-  function describe(m: Managed) {
-    const { server } = m;
-    const result = view(m, programs.unconfined, oauth.forumAccess(server) ?? discourse.access(server));
-    if (result.discourse) {
-      const forum = 'command' in server ? server.args?.[2] === '--site' && server.args[3]
-        : oauth.connected(server.name) && server.url.endsWith('/mcp') && server.url.slice(0, -4);
-      // Not for an address that is partly masked: Change access could not fill it in again.
-      if (forum && redact(server, forum) === forum) result.connectedForum = forum;
-    }
-    return result;
+  function describe({ server, entry, state, message, catalog }: Managed): McpServerView {
+    const program = 'command' in server;
+    const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
+    const secrets = Object.keys((program ? server.env : server.headers) ?? {});
+    const safe = (value: unknown) => typeof value === 'string' ? redact(server, value) : undefined;
+    const access = oauth.forumAccess(server) ?? discourse.access(server);
+    const forum = access && (program ? server.args?.[2] === '--site' && server.args[3]
+      : oauth.connected(server.name) && server.url.endsWith('/mcp') && server.url.slice(0, -4));
+    return {
+      name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
+      target: redact(server, target), state, message, discourse: access, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
+      ...(secrets.length && { secrets }), ...(program && programs.unconfined && { unconfined: true }),
+      tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
+        name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
+        asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
+      })),
+      // Change access can only fill in an address that is not partly masked.
+      ...(forum && redact(server, forum) === forum && { connectedForum: forum })
+    };
   }
   function find(name: string) {
     const m = managed.get(name);

@@ -1248,9 +1248,9 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
   const { loadMcpExtensions } = await import('../src/mcp.ts');
   const { parseMcpServer } = await import('../src/mcp-config.ts');
   const { serveMcp } = await import('../../../tests/mcp-fixture.ts');
-  const server = await serveMcp();
+  const server = await serveMcp({ annotations: { readOnlyHint: true, title: 'Find a page' } });
   const url = server.url + '/mcp';
-  const mcp = await loadMcpExtensions(dir, [parseMcpServer('docs', { url: url + '?key=secret-query', headers: { Authorization: 'Bearer secret-key' } })]);
+  const mcp = await loadMcpExtensions(dir, [parseMcpServer('docs', { url: url + '?key=secret-query&v=page', headers: { Authorization: 'Bearer secret-key' } })]);
   try {
     await mcp.start(runtime.installExtension);
     app = createApp({ dataDir: dir, runtime, origin, token, mcp });
@@ -1268,7 +1268,8 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
     const text = await (await request('GET', path)).text();
     expect(text).not.toContain('secret-');
     expect(JSON.parse(text).servers).toMatchObject([
-      { name: 'docs', kind: 'web', source: 'file', secrets: ['Authorization'] },
+      { name: 'docs', kind: 'web', source: 'file', secrets: ['Authorization'],
+        tools: [{ name: 'lookup-•••', title: 'Find a •••', description: 'Look up a documentation •••.' }] },
       { name: 'news', source: 'settings', tools: [{ name: 'lookup-page', asks: false }] }
     ]);
     const news = path + '/news';
