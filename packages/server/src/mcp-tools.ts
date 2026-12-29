@@ -89,6 +89,17 @@ function checkInTime(name: string, parameters: object, args: unknown): Record<st
   }
 }
 
+// SQLite refuses a record with 1,000 levels, which stops Pilot. A provider refuses every request of a chat over half an emoji.
+function fitSchema(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return value.toWellFormed();
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) return depth > 100 ? [] : value.map(item => fitSchema(item, depth + 1));
+  if (depth > 100) return {};
+  const copy = Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== 'pattern' || typeof item !== 'string' || !/\(\?<?[=!]/.test(item))
+    .map(([key, item]) => [key.toWellFormed(), fitSchema(item, depth + 1)]));
+  return [copy.type].flat().includes('array') && !copy.items ? { ...copy, items: {} } : copy;
+}
+
 /**
  * What the model sees of the arguments. OpenAI and Anthropic refuse every request of a chat over one tool with a choice at the
  * top, OpenAI also over a list without items, and some services over a pattern that looks ahead. Calls are checked against the original.
@@ -102,9 +113,7 @@ function declaration(input: Record<string, unknown>) {
   const choices = Object.fromEntries(Array.from(fields, ([name, all]) => [name, all.length > 1 ? { anyOf: all } : all[0]]));
   const root = Object.entries({ ...input, properties: { ...choices, ...input.properties as object } })
     .filter(([key]) => !/^(anyOf|oneOf|allOf|not|if|then|else|enum)$/.test(key));
-  return JSON.parse(JSON.stringify(Object.fromEntries(root), (key, value) =>
-    key === 'pattern' && typeof value === 'string' && /\(\?<?[=!]/.test(value) ? undefined
-      : record(value) && [value.type].flat().includes('array') && !value.items ? { ...value, items: {} } : value));
+  return fitSchema(Object.fromEntries(root)) as Record<string, unknown>;
 }
 
 const resources: Tool = {
@@ -146,7 +155,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     const toolName = plain ? raw : createMcpToolName(server.name, remoteName, () => true);
     if (!readOnly) writes.add(toolName);
     return {
-      name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
+      name: toolName, description: typeof description === 'string' && description.trim() ? description.toWellFormed() : 'Call this MCP tool.',
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
@@ -215,7 +224,8 @@ export const mcpDeclarations: HostExtension = { name: 'pilot.mcp-declarations', 
     const refused = new Set<string>();
     return { messages: messages.map(msg => msg.role !== 'system' ? msg : { ...msg,
       toolsRemoved: msg.toolsRemoved?.filter(tool => !refused.delete(tool.name)),
-      toolsAdded: msg.toolsAdded?.map(tool => tool.name.startsWith(mcpToolPrefix) ? { ...tool, parameters: declaration(tool.parameters as Record<string, unknown>) } : tool)
+      toolsAdded: msg.toolsAdded?.map(tool => !tool.name.startsWith(mcpToolPrefix) ? tool
+        : { ...tool, description: tool.description.toWellFormed(), parameters: declaration(tool.parameters as Record<string, unknown>) })
         .filter(tool => !anthropic || isMcpInputSchemaDeclarable(tool.parameters) || !refused.add(tool.name)) }) };
   }
 })] };

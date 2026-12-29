@@ -433,17 +433,19 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   for (const name of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(name, 'test-key');
   const topic = { type: 'string', pattern: '^(?!-)' }, id = { type: 'integer' };
+  // SQLite can't store a chat with this many levels. Providers refuse half an emoji, which cutting a text can leave.
+  const deep = JSON.parse('{"not":'.repeat(1000) + '{}' + '}'.repeat(1000)), half = 'Look it up \ud83d';
   // Discourse's status tool repeats a field in its choices. Others name some fields only there.
   const choices = { not: { required: ['all'] }, oneOf: [
     { properties: { topic: { const: 'all' }, kind: { const: 'post' }, id }, required: ['id'] },
-    { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] } }, required: ['tags'] }
+    { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] }, size: { const: half } }, required: ['tags'] }
   ] };
-  const plain = await serveMcp({ schema: topic, choices });
-  const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic } } });
+  const plain = await serveMcp({ schema: topic, choices, description: half });
+  const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic, deep } } });
   const extensions = await discover([{ name: 'docs', url: plain.url + '/mcp' }, { name: 'odd', url: odd.url + '/mcp' }]);
   // Pilot 0.5.1 gave chats the original, and requests to newer models repeat it for as long as the chat goes on.
   const [docs, ...others] = extensions, older = { type: 'object', properties: { topic }, required: ['topic'], ...choices };
-  const saved = [{ ...docs, tools: docs.tools!.map(tool => ({ ...tool, parameters: older })) }, ...others];
+  const saved = [{ ...docs, tools: docs.tools!.map(tool => ({ ...tool, description: half, parameters: older })) }, ...others];
   const bodies: string[] = [];
   using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     bodies.push(await new Request(input, init).text());
@@ -467,9 +469,10 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
       .filter((tool: { name: string }) => tool.name.startsWith('mcp__')));
     expect(gpt.map((tool: { name: string }) => tool.name)).toEqual([modelTool, 'mcp__odd__lookup-page']);
     expect(gpt[0].parameters).toEqual({ type: 'object', required: ['topic'], properties: {
-      topic: { type: 'string' }, kind: { anyOf: [{ const: 'post' }, { const: 'tag' }] }, id, tags: { type: ['array', 'null'], items: {} }
+      topic: { type: 'string' }, kind: { anyOf: [{ const: 'post' }, { const: 'tag' }] }, id, tags: { type: ['array', 'null'], items: {} },
+      size: { const: half.toWellFormed() }
     } });
-    expect(docs.tools![0].parameters).toEqual(gpt[0].parameters);
+    expect(docs.tools![0]).toMatchObject({ description: half.toWellFormed(), parameters: gpt[0].parameters });
     // Anthropic refuses a field name such as `$filter`.
     expect(claude).toEqual([expect.objectContaining({ name: modelTool, input_schema: gpt[0].parameters })]);
     const prepare = extensions[0].tools![0].prepareArguments!;
