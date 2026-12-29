@@ -2596,15 +2596,18 @@ test('loads older chats by keyboard and scroll and counts duplicate titles acros
   await expect(selected).toHaveText('Fixture 1');
   expect(await options.count()).toBeLessThan(rows.length - 2);
   await search.press('ArrowUp');
+  await expect(selected).toHaveText('Search messages for “fixture”');
+  await search.press('ArrowUp');
   await expect(selected).toHaveText('Fixture 218');
   const lastBatch = await options.count();
   expect(lastBatch).toBeLessThan(rows.length - 2);
   await dialog.getByRole('listbox').evaluate(list => { list.scrollTop = 0; });
   await expect(options.nth(lastBatch)).toBeAttached();
   await search.press('ArrowDown');
+  await search.press('ArrowDown');
   await expect(selected).toHaveText('Fixture 1');
   await search.fill('fixture 218');
-  await expect(options).toHaveCount(1);
+  await expect(options.locator('.label')).toHaveText(['Fixture 218', 'Search messages for “fixture 218”']);
 });
 
 test('duplicate chats share one line with a compact time and expose their exact creation date', async ({page,harness,isMobile}) => {
@@ -2816,10 +2819,14 @@ test('sidebar search filters chats in the current view and survives opening the 
   await search.fill('design');
   await expect(rows).toHaveCount(0);
   await page.getByRole('button', {name:'Back to recent', exact:true}).click();
-  // The quick switcher passes on what no title has, keeping the quotation marks.
+  // Search is last even with a matching title, and keeps the quotation marks.
   await switcher.click();
   await dialog.getByRole('combobox').fill('"design notes"');
-  await expect(dialog.getByRole('option', { name: /Design notes/ })).toBeVisible();
+  await expect(dialog.getByRole('option').locator('.label')).toHaveText(['Design notes', 'Search messages for “design notes”']);
+  await dialog.getByRole('combobox').press('ArrowUp');
+  await dialog.getByRole('combobox').press('Enter');
+  await expect(search).toHaveValue('"design notes"');
+  await switcher.click();
   await dialog.getByRole('combobox').fill('“fallback palette”');
   await dialog.getByRole('option', {name:'Search messages for “fallback palette”'}).click();
   await expect(search).toHaveValue('“fallback palette”');
@@ -2930,7 +2937,7 @@ test('quick switcher finds recent and archived chats and preserves per-chat draf
   await search.fill('');
   await expect(dialog.getByRole('option', {name:/Iteration 1/})).toHaveCount(0);
   await search.fill('iteration');
-  await expect(dialog.getByRole('option')).toHaveCount(7);
+  await expect(dialog.getByRole('group', {name:'Chats'}).getByRole('option')).toHaveCount(7);
   await search.press('ArrowDown');
   await search.press('Enter');
   await expect(page.getByRole('heading', {name:'Iteration 6'})).toBeVisible();
@@ -2982,6 +2989,7 @@ test('quick switcher opens actions and slash commands without submitting the dra
 
   await openSwitcher();
   await search.fill('settings');
+  await expect(dialog.getByRole('option').last()).toHaveText('Search messages for “settings”');
   await dialog.getByRole('option', {name:'Open settings /settings', exact:true}).click();
   await expect(page.getByRole('dialog', {name:'Settings', exact:true})).toBeVisible();
   await page.keyboard.press('Escape');

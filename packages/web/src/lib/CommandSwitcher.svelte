@@ -1,14 +1,14 @@
 <script module lang="ts">
   export interface SwitcherItem {
     id: string;
-    group: 'Chats' | 'Actions' | 'Extensions';
+    group: 'Chats' | 'Actions' | 'Extensions' | 'Search';
     label: string;
     detail?: string;
     createdAt?: number;
     run: () => void | Promise<void>;
   }
 
-  const icons = { Chats: 'chats', Actions: 'action', Extensions: 'action' } as const;
+  const icons = { Chats: 'chats', Actions: 'action', Extensions: 'action', Search: 'search' } as const;
 </script>
 
 <script lang="ts">
@@ -43,8 +43,8 @@
   // Keyboard navigation uses the full group order, including unmounted matches.
   let found = $derived(extra.length ? ranked.concat(extra) : ranked);
   // Chats are listed by title. The sidebar also searches their messages.
-  let visible = $derived<SwitcherItem[]>(found.length || !needle || needle.startsWith('/') ? found : [{ id: 'search', group: 'Actions',
-    label: `Search messages for “${searchPhrase(query.trim()) ?? query.trim()}”`, run: () => searchMessages(query.trim()) }]);
+  let visible = $derived(!needle || needle.startsWith('/') ? found : found.concat({ id: 'search', group: 'Search',
+    label: `Search messages for “${searchPhrase(query.trim()) ?? query.trim()}”`, run: () => searchMessages(query.trim()) }));
   const batchSize = 48;
   let start = $state(0);
   let end = $state(batchSize);
