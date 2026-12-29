@@ -660,25 +660,91 @@ it.each([403, 503])('accepts a newer Read again after HTTP %i unless a retry was
 });
 
 it('restarts a paged tool list after a short rate limit instead of calling a withdrawn tool', async () => {
+  const listeners: (() => void)[] = [], retry = Promise.withResolvers<object[]>();
   const replacement = { ...readTool, name: 'replacement' };
   let lists = 0;
   using fetch = mockCatalog(async () => {
     if (++lists === 1) return { tools: [readTool], ttlMs: 0 };
     if (lists === 2) return { tools: [replacement], nextCursor: 'page2' };
     if (lists === 3) return limit(1);
-    return [replacement];
-  });
+    return retry.promise;
+  }, { listeners });
   const mcp = await startCatalog({ fakeNodeBuiltins: true });
   const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
   const refused = expect(call).rejects.toThrow('permissions changed');
   await vi.advanceTimersByTimeAsync(0);
+  listeners[0](); // The retry will see this change. A second list could hit the limit again.
   vi.setSystemTime(Date.now() - 1); // The timer fires a millisecond before Retry-After ends.
   await vi.advanceTimersByTimeAsync(1000);
   expect(lists).toBe(3);
   await vi.advanceTimersByTimeAsync(1);
+  retry.resolve([replacement]);
   await refused;
   expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
-  expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
+  expect(lists).toBe(4);
+  expect(listeners).toHaveLength(1);
+  expect(toolCalls(fetch)).toHaveLength(0);
+});
+
+it.each(['retry', 'archive', 'pending', 'early reply', 'late reply'])('shares a short list retry across chats hearing the same change (%s)', async action => {
+  const listeners: (() => void)[] = [], retry = Promise.withResolvers<object[]>(), older = Promise.withResolvers<object[]>();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } };
+  const replies = [[tool], { tools: [tool], ttlMs: 0 }, action.endsWith('reply') ? older.promise : [tool], limit(1)];
+  let lists = 0;
+  using fetch = mockCatalog(() => replies[lists++] ?? retry.promise, { listeners });
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const read = mcp.extensions()[0].tools![0];
+  const call = (conversationId: number) => read.execute({}, { conversationId } as never, {} as never);
+  await call(1);
+  await call(2);
+  listeners[0](); // The first chat has already seen an earlier change.
+  await vi.advanceTimersByTimeAsync(1);
+  if (action === 'pending') listeners[0](); // Its delayed refresh is still pending when the broadcast arrives.
+  const refused = expect(call(2)).rejects.toThrow(action === 'archive' ? 'aborted' : 'permissions changed');
+  await vi.advanceTimersByTimeAsync(0);
+  listeners.forEach(notify => notify());
+  await vi.advanceTimersByTimeAsync(500);
+  if (action === 'early reply') older.resolve([tool]);
+  if (action === 'archive') mcp.archive('2');
+  await vi.advanceTimersByTimeAsync(499);
+  expect(lists).toBe(replies.length);
+  await vi.advanceTimersByTimeAsync(1);
+  retry.resolve([readTool]);
+  await refused;
+  if (action === 'late reply') older.resolve([tool]); // Must not renew the first chat's old permissions.
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(replies.length + 1);
+  expect(mcp.list()[0].tools[0].asks).toBe(true);
+  await expect(call(1)).rejects.toThrow('permissions changed');
+  expect(lists).toBe(replies.length + 2);
+  expect(toolCalls(fetch)).toHaveLength(2);
+});
+
+it.each(['finish', 'stop', 'stop reconnecting'])('keeps a change while a second chat retries its handshake (%s)', async action => {
+  const listeners: (() => void)[] = [], stop = new AbortController();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } };
+  let lists = 0;
+  using fetch = mockCatalog(() => ++lists === 1 ? [tool] : [readTool], { listeners });
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const read = mcp.extensions()[0].tools![0];
+  await read.execute({}, { conversationId: 1 } as never, {} as never);
+  fetch.mockResolvedValueOnce(limit(1)); // server/discover, before the second chat has a subscription.
+  const call = read.execute({}, { conversationId: 2 } as never, { abortSignal: stop.signal } as never);
+  const refused = expect(call).rejects.toThrow(action === 'finish' ? 'permissions changed' : 'aborted');
+  await vi.advanceTimersByTimeAsync(50);
+  listeners[0]();
+  await vi.advanceTimersByTimeAsync(949);
+  expect(lists).toBe(1);
+  if (action === 'stop reconnecting') {
+    fetch.mockImplementationOnce(() => new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(1);
+  }
+  if (action !== 'finish') stop.abort();
+  await vi.advanceTimersByTimeAsync(5000);
+  await refused;
+  expect(lists).toBe(2);
+  expect(mcp.list()[0].tools[0].asks).toBe(true);
+  expect(toolCalls(fetch)).toHaveLength(1);
 });
 
 it.each(['read', 'stopped read', 'archived read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
