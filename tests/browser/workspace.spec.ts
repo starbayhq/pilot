@@ -1577,6 +1577,45 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   });
 });
 
+test('opens the published file first and only hides Changes after a confirmed non-repository', async ({ page }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
+  let reads = 0;
+  options.workspaceApproval.locations.binding('local')!.changes = async () =>
+    ({ files: [], omitted: false, noGit: ++reads === 1 ? true : undefined });
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    const response = await page.request.post(host.url + 'api/v1/conversations', {
+      headers: { Origin: new URL(host.url).origin }, data: { title: 'New project' }
+    });
+    const chat: ConversationSnapshot = await response.json();
+    chat.messages = [{ id: '12.0', role: 'tool', text: '', artifact: { id: '12', conversationId: chat.id, title: 'Counter' } }];
+    await streamSnapshot(page, chat);
+    await page.goto(host.url + 'chats/' + chat.id);
+    await expect(page.getByRole('region', { name: 'Counter' })).toBeVisible();
+    const open = page.getByRole('button', { name: 'Show sidebar' });
+    const close = page.getByRole('button', { name: 'Close sidebar' });
+    const changes = page.getByRole('tab', { name: 'Changes' });
+    await open.click();
+    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+    expect(reads).toBe(0);
+    await changes.press('Enter');
+    await expect(page.getByText(/isn’t a Git repository/)).toBeVisible();
+    await expect(changes).toBeFocused();
+    await close.click();
+    await open.click();
+    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+    await expect(changes).toHaveCount(0);
+    expect(reads).toBe(1);
+    await close.click();
+    await send(page, '/changes');
+    await expect(page.getByText('Nothing changed since the last commit.')).toBeVisible();
+    await close.click();
+    await open.click();
+    await expect(changes).toBeFocused();
+  });
+});
+
 test('keeps project changes beside the chat and refreshes after a command @desktop', async ({ page }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();

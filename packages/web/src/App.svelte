@@ -76,6 +76,9 @@
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
   const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
     ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
+  // Only a read the owner requested can rule out Git. Keep the strip stable until the panel closes.
+  const revision = $derived(changesUrl + '#' + current?.messages.at(-1)?.id);
+  let noGit = $state<string>(), hiddenChanges = $state<string>();
   const panelKey = 'pilot.panel:' + import.meta.env.BASE_URL;
   const desktop = new MediaQuery('(min-width: 961px)');
   const saved = $state({ open: false, view: '', width: 420 });
@@ -87,6 +90,7 @@
   } catch { /* Preferences are optional. */ }
   let shownPanel = $state<string | null>(null);
   let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
+  $effect(() => { if (!sideOpen) hiddenChanges = noGit === revision ? changesUrl : undefined; });
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
   let fileView = $state<ReturnType<typeof SideFiles>>();
   let taskView = $state<ReturnType<typeof SideTasks>>();
@@ -147,6 +151,7 @@
     taskTarget = target;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
     sideOpen = id !== null;
+    if (id === '/changes') hiddenChanges = undefined; // /changes can always check again.
     if (id) shownPanel = saved.view = id;
     rememberPanel();
     await tick();
@@ -183,8 +188,19 @@
     else if (workspace.question) document.querySelector<HTMLElement>('.questions input')?.focus();
     else thread?.scrollToLatest();
   }
-  // A phone's sheet is a new visit each time: while Pilot works, the first question is what it is doing. The dock returns to its view.
-  const togglePanel = () => showPanel(sideOpen ? null : !desktop.current && current?.status === 'running' ? '/tasks' : sideView?.id ?? '');
+  // Inspect the loaded window once on opening. Arriving files or steps never switch the view.
+  function togglePanel() {
+    if (sideOpen) return showPanel(null);
+    const remembered = waitingForPanel || sideView?.id === saved.view;
+    if (current?.status === 'running' && (!desktop.current || !remembered)) return showPanel('/tasks');
+    if (!remembered && current) {
+      if (delegations?.some(task => task.artifacts?.length) || current.messages.some(m => m.artifact || m.attachments?.length || m.sources?.length))
+        return showPanel('/files');
+      if (delegations?.length || current.messages.some(m => m.calls?.length || m.searches?.length || m.role === 'tool'))
+        return showPanel('/tasks');
+    }
+    return showPanel(sideView?.id ?? '');
+  }
   let currentTitle = $derived(current?.title);
   let origin = $derived(current?.branchedFrom);
   let parent = $derived(origin && workspace.byId.get(origin.id));
@@ -280,7 +296,7 @@
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
     if (selected) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
     views.unshift({ id: '/files', title: 'Files', content: files });
-    if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
+    if (changesUrl && changesUrl !== hiddenChanges) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
   const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view)) ?? views[0]);
@@ -562,7 +578,7 @@
   {#if changesUrl && current}
     {#key changesUrl}
       {#await loadChanges() then Changes}
-        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'}
+        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => noGit = missing ? revision : undefined}
           review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
       {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}

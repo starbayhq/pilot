@@ -212,7 +212,7 @@
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
   {:else if before}<p><button onclick={() => read = { id: chatId!, before }}>Look further back</button></p>
-  {:else if !files.length && !notes.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
+  {:else if !files.length && !notes.length && !groups.length && !sourceBefore}<p>Attach a file to a message or ask Pilot to create one. Sources from replies also appear here.</p>{/if}
   {#if logbook}
     {#if notes.length}<h2>Notes in Logbook</h2>{/if}
     {#each notes as { path, saved, timestamp } (path)}

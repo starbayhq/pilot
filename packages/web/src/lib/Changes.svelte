@@ -6,10 +6,11 @@
   import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
 
-  let { url, chat, visible, review }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; review?: (text: string) => void;
+  let { url, chat, visible, review, onRead }: {
+    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; review?: (text: string) => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
+  const skipped = 'Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.';
   const expanded = new SvelteSet<string>();
   let result = $state.raw<ProjectChanges>(), error = $state('');
   let pending = $state(true), busy = $state(false), nextRead = 0;
@@ -35,6 +36,7 @@
       if (signal.aborted) return;
       if (!result?.files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
       result = data;
+      onRead(!!data.noGit);
       error = '';
     } catch (cause) {
       if (!signal.aborted && !unauthorized(cause)) { result = undefined; error = (cause as Error).message; }
@@ -61,19 +63,19 @@
   }
 </script>
 
-<header>
-  {#if result?.files.length}
+<header class={{ empty: !result?.files.length }}>
+  {#if error}<p role="status">{error}</p>
+  {:else if !result}<p role="status">Checking for changes…</p>
+  {:else if result.noGit}<p>This project isn’t a Git repository.</p>
+  {:else if !result.files.length}<p>{result.omitted ? skipped : 'Nothing changed since the last commit.'}</p>
+  {:else}
     <button disabled={!review} onclick={() => review?.('Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}>Ask for a review</button>
   {/if}
   <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
 <div class="files">
-  {#if error}<p role="status">{error}</p>
-  {:else if !result}<p role="status">Checking for changes…</p>
-  {:else if result.noGit}<p>This project isn’t a Git repository.</p>
-  {:else if result.omitted}<p>Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.</p>
-  {:else if !result.files.length}<p>Nothing changed since the last commit.</p>{/if}
+  {#if result?.omitted && result.files.length}<p>{skipped}</p>{/if}
   {#each result?.files ?? [] as file (file.path)}
     {const path = $derived(visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments)}
     <details open={expanded.has(file.path)} ontoggle={e => e.currentTarget.open ? expanded.add(file.path) : expanded.delete(file.path)}>
@@ -119,6 +121,8 @@
 
 <style>
   header { display:flex; align-items:center; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
+  .empty { border:0; }
+  header p { margin:1rem .5rem 1rem 0; overflow-wrap:anywhere; }
   header button { font-size:.8125rem; min-height:32px; }
   .dialog-close { margin-left:auto; color:var(--muted); }
   .files { overflow:auto; overscroll-behavior:contain; }
