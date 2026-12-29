@@ -963,6 +963,14 @@ it('keeps a stopped answer and its sources in context when the user types a foll
   expect(JSON.stringify(requests[0])).not.toMatch(/Private reasoning|External title|Continue the previous request/);
   expect(inputText(requests[0][2])).toBe(question);
   expect(await reopened.search('interrupted')).toEqual([]);
+
+  const branch = await reopened.branch(id, done.messages[2].id, crypto.randomUUID());
+  await reopened.submit(branch.id, question, 'edited');
+  await settled(reopened, branch.id);
+  expect(requests[1].slice(0, 2)).toEqual(requests[0].slice(0, 2));
+  let markdown = '';
+  for await (const part of (await reopened.exportChat(id, '', AbortSignal.timeout(5000))).markdown) markdown += part;
+  expect(markdown.match(/cut off/g)).toHaveLength(1);
 });
 
 it.each(['before', 'after'])('resumes the stopped reply when a background summary finishes %s Stop', async when => {
@@ -3480,6 +3488,10 @@ it('adds tools after the first routine and delegation and keeps discoveries acro
   const scheduled = [...discovered, 'update_routine', 'pause_routine', 'delete_routine'];
   const all = [...scheduled, 'continue_delegate', 'delegation_status', 'wait_delegate', 'cancel_delegate'];
   expect(seen).toEqual([initial, discovered, scheduled, all, all]);
+  const branch = await runtime.branch(id, (await runtime.get(id)).messages.at(-1)!.id, crypto.randomUUID());
+  await runtime.submit(branch.id, 'Continue', 'branch');
+  await settled(runtime, branch.id);
+  expect(seen.at(-1)).toEqual(discovered);
 });
 
 it('creates and manages routines from chat without a workspace or enabled extensions', async () => {

@@ -828,7 +828,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const change = settings({ model: selectedModel(agent, expected.expectedModel), thinkingLevel: agent.thinkingLevel ?? null },
         boundWorkspace(parent), parent.location, parent.offline);
       const child = await tx.forkConversation(source.id, at.id, { ownership: { kind: 'ownerless' } });
+      // Keep the tools that tool_search had loaded by then.
+      const childAgent = await tx.doc(AgentDoc, child.id), filter = childAgent.modelTools;
+      const loaded = filter && !Array.isArray(filter) ? [...filter.add ?? []] : [];
       await configure(tx, child.id, change);
+      if (loaded.length) childAgent.modelTools = { ...childAgent.modelTools, add: loaded };
       const meta = await tx.doc(Chat, child.id);
       Object.assign(meta, workspacePin(parent));
       if (parent.offline) meta.offline = true;
@@ -1543,7 +1547,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         }
         const message = attachments.length ? attachmentMessage(text, attachments, files) : undefined;
         // A typed follow-up can refer to the same visible text as Resume, with its own instructions.
-        const partial = meta.interactive && live.runFailure ? (await lastAttempt(tx, conv.id, meta, live))?.partial : undefined;
+        const last = meta.branchedFrom && await latestEntry(tx, conv.id);
+        const cut = last && last.conversationId !== conv.id ? last.model?.[0] : undefined;
+        const partial = cut?.role === 'assistant' && (cut.stopReason === 'aborted' || cut.stopReason === 'error') ? cut
+          : meta.interactive && live.runFailure ? (await lastAttempt(tx, conv.id, meta, live))?.partial : undefined;
         const content = response ? questionInput(model, response.context, text) : followUpInput(partial, message?.prompt ?? text);
         // Persist the original prompt separately whenever there is model-only context.
         const entry = response?.entry ?? (content !== text
