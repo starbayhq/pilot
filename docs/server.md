@@ -1,8 +1,10 @@
 # Running Pilot
 
-After [installing dependencies](../README.md#try-it), stop `pnpm dev` with Ctrl+C if it’s running. From the repository root, run `pnpm build` followed by `pnpm start`. Open the exact `url` on the `ready` line (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed.
+The [first start](../README.md#try-it) installs dependencies, builds Pilot and starts the server. If you’re already inside the cloned `pilot` folder, run `node scripts/first-start.mjs` there. Press **Ctrl+C** to stop Pilot. From then on, run `pnpm start` in that folder. For development, use `pnpm dev` to watch for changes. Stop one before starting the other.
 
-In the default token mode, Pilot creates a 256-bit token in `data/access-token` at first startup. Read it locally and paste it into the sign-in field. The startup log gives the file path. Treat the token as a password.
+Open the address printed in the terminal (default `http://127.0.0.1:1969/`). Keep the hostname and any path such as `/ai/` as printed. In a service log, look for `url` on the `ready` line.
+
+In the default token mode, Pilot creates a 256-bit token in `data/access-token` on first start. The terminal shows the full path. At the local HTTP address, click **Choose token file** and select that file to sign in. You can also open the file in a text editor, paste its contents into **Access token** and choose **Open workspace**. Treat the token as a password. Use the same file after a restart.
 
 The web build writes Brotli and gzip sidecar files for JavaScript, CSS and HTML assets of at least 1 KiB. Vite uses Brotli quality 4 in watch mode for faster rebuilds and quality 11 for one-off builds. The server negotiates precompressed files when available. Hashed assets are cached as immutable, and other static files use `no-cache`. The model catalog, chat list, activity, search results, chat snapshots and history pages support gzip or deflate for responses of at least 1 KiB. API responses use `no-store`. Event streams compress only their first frame, the chat snapshot, for clients that accept deflate.
 

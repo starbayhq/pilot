@@ -42,22 +42,27 @@ a public page through Jina Reader.
 ## Try it
 
 You need Node.js 26 LTS (26.13.1 or newer) and pnpm 12.30.1.
+If you don’t have pnpm, run `npm install --global pnpm@12.30.1`.
+
+Run both commands in the same folder. The second installs dependencies,
+builds Pilot and starts it.
 
 ```sh
 git clone https://github.com/starbayhq/pilot.git
-cd pilot
-pnpm install --frozen-lockfile
-pnpm dev
+node pilot/scripts/first-start.mjs
 ```
 
-1. Leave the terminal running. Look for `ready` in the build output, then open **http://127.0.0.1:1969**. ([Why 1969?](docs/server.md#why-port-1969))
-2. Open `data/access-token` in the cloned `pilot` folder with a text editor. Paste its contents into **Access token** and choose **Open workspace**. Keep it private.
-3. Open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or [add an API key](docs/server.md#api-models).
+1. Leave the terminal running. Open the address it prints, usually **http://127.0.0.1:1969/**. ([Why 1969?](docs/server.md#why-port-1969))
+2. Click **Choose token file** and select `pilot/data/access-token`. Keep this file private.
+3. Choose **Connect ChatGPT** below the message box, or [add an API key](docs/server.md#api-models).
 4. Ask “How does a passkey work?”
 5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
 
 No model account at hand? Skip step 3. **Local echo** repeats your
-message for testing. Connect a model to get an answer.
+message for testing. After you connect a model, choose **New chat** to get an answer.
+
+Press **Ctrl+C** to stop Pilot. To start it again, run `pnpm --dir pilot start`
+from the same folder.
 
 <details>
 <summary>Sign in with a passkey</summary>
