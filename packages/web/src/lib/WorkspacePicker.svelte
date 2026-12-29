@@ -113,7 +113,7 @@
               </details>
             {/each}
             {#if result.files.length}
-              <button type="button" {disabled} onclick={() => { dialog.close(); review(); }}>Draft review request</button>
+              <button type="button" {disabled} onclick={() => { dialog.close(); review(); }}>Ask for a review</button>
             {/if}
           </details>
         {/if}

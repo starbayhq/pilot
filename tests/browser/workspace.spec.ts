@@ -1447,7 +1447,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     const file = dialog.locator('summary').filter({ hasText: '\\u202e<img>.ts' });
     await file.press('Enter');
     await expect(dialog.getByRole('region', { name: 'Changed lines' })).toContainText('after\\u200b');
-    await dialog.getByRole('button', { name: 'Draft review request' }).click();
+    await dialog.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(message).toBeFocused();
     await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes since the last commit[^<]*files\.$/);
     await chip.click();
