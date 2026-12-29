@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import type { McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, getUnauthorizedHandler, setUnauthorizedHandler } from './api';
   import { confirmDiscard } from './lazy-dialog';
   import { confirmPasskey, passkeyError } from './passkey';
   import Icon from './Icon.svelte';
@@ -12,7 +12,6 @@
 
   let { adding, forms, passkeyMode, dirty = $bindable() }: { adding: boolean; forms: readonly string[]; passkeyMode: boolean; dirty: boolean } = $props();
 
-  const handleUnauthorized = getUnauthorizedHandler();
   const states: Record<McpState, { icon: 'check' | 'dots' | 'alert' | 'minus'; label: string }> = {
     ready: { icon: 'check', label: 'Ready' },
     starting: { icon: 'dots', label: 'Starting…' },
@@ -41,10 +40,21 @@
   let section: HTMLElement;
   let timer: ReturnType<typeof setTimeout>;
 
+  // Settings can already be closed while its close event is still waiting to unmount this list.
+  const current = () => !!section?.closest('dialog:modal');
+  const unauthorized = getUnauthorizedHandler();
+  const handleUnauthorized = setUnauthorizedHandler(error => !current() || unauthorized(error));
+
+  // Several rows can be waiting for a client ID at the same time.
+  const clientEdits = $state<Record<string, boolean>>({});
+  $effect(() => { if (view === 'list') dirty = Object.values(clientEdits).some(Boolean); });
+
   async function load() {
+    if (!current()) return;
     clearTimeout(timer);
     try {
       ({ servers, unconfined } = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers'));
+      if (!current()) return;
       // A first install can take a minute. A forum's approval arrives from another tab.
       if (servers.some(server => server.state === 'starting' || server.state === 'signin' && forumSignIn(server))) timer = setTimeout(load, 2000);
     } catch (e) {
@@ -63,6 +73,7 @@
   });
 
   async function show(next: typeof view, name = '', forum?: McpServerView) {
+    if (view === 'list' && !confirmDiscard(dirty)) return;
     if (next === 'discourse') {
       // Load the form before disconnecting a forum to change its access.
       busy = true;
@@ -74,6 +85,7 @@
         if (feedback?.role === 'alert' && !forumSignIn(forum)) return; // The forum may still have the key.
       }
     }
+    if (!current()) return;
     dirty = false;
     view = next;
     opened = { [name]: true };
@@ -81,7 +93,7 @@
     feedback = name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, chats with web access can use its tools from the next message.' } : undefined;
     if (next === 'list') await load();
     await tick();
-    section.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
+    section?.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
   }
 
   /** `confirm`: the change gives the server more access, so a passkey confirms it. */
@@ -90,7 +102,8 @@
     feedback = undefined;
     let result: Feedback | undefined = done ? { role: 'status', text: done } : undefined;
     try {
-      if (confirm && passkeyMode) await confirmPasskey({ mcp: true }, () => true);
+      if (confirm && passkeyMode) await confirmPasskey({ mcp: true }, current);
+      if (!current()) return;
       await request('mcp/servers/' + encodeURIComponent(name));
     } catch (e) {
       if (handleUnauthorized(e)) return;
@@ -101,7 +114,18 @@
     const kept = servers?.some(server => server.name === name);
     feedback = result && { ...result, name: kept ? name : undefined };
     busy = false;
-    if (!kept) { await tick(); section.querySelector('h3')?.focus(); }
+    if (!kept) { await tick(); section?.querySelector('h3')?.focus(); }
+  }
+
+  // Even a refresh can replace this row's unfinished sign-in while Pilot reads the tools.
+  async function restart(server: McpServerView, change?: { enabled?: boolean; offline?: boolean; approval?: 'never' | null }) {
+    // Before its first grant a native forum stays in sign-in unless turned off.
+    // A masked address can hide an existing grant from the list.
+    const unsigned = server.discourse && !server.connectedForum && server.target.endsWith('/mcp') && !server.target.includes('•••');
+    if ((!unsigned || change?.enabled === false) && !confirmDiscard(clientEdits[server.name] === true)) return;
+    if (!change) return act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + server.name + ' again.');
+    if (change.approval && !window.confirm('Let Pilot use every tool of ' + server.name + ' without asking you?')) return;
+    await act(server, path => api(path, 'PATCH', change), '', !!(change.enabled || change.offline || change.approval));
   }
 
   async function changeFolder(server: McpServerView, path: string, remove = false) {
@@ -115,7 +139,7 @@
   <h3 id="mcp-title" tabindex="-1">{titles[view]}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'discourse' ? McpDiscourse! : McpAdd)}
-    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
+    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
@@ -156,7 +180,7 @@
             {#if state === 'signin' && server.kind === 'web' && server.discourse && server.target.endsWith('/mcp')}
               <p>If Discourse says “That page is private”, ask an admin to allow your group at <code>{server.target.slice(0, -4)}/admin/config/mcp/access</code>.</p>
             {/if}
-            {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode}/>{/if}
+            {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode} {current} disabled={busy} bind:dirty={clientEdits[name]}/>{/if}
             <h4>{forum ? 'Forum' : server.kind === 'program' ? 'Program on Pilot’s machine' : 'Web address'}</h4>
             <code>{server.target}</code>
             {#if server.unconfined}<p>On this system it can read everything that Pilot can, such as your chats and keys.</p>{/if}
@@ -164,13 +188,8 @@
             {#if own}
               <label class="option">
                 <input type="checkbox" checked={server.approval !== 'never'} disabled={busy} aria-describedby={'mcp-ask-' + name}
-                  onchange={({ currentTarget: box }) => {
-                    if (box.checked || window.confirm('Let Pilot use every tool of ' + name + ' without asking you?')) {
-                      // A change that failed must not look saved.
-                      void act(server, path => api(path, 'PATCH', { approval: box.checked ? null : 'never' }), '', !box.checked)
-                        .then(() => box.checked = server.approval !== 'never');
-                    } else box.checked = true;
-                  }}>Ask before changes
+                  onchange={({ currentTarget: box }) => restart(server, { approval: box.checked ? null : 'never' })
+                    .then(() => box.checked = server.approval !== 'never')}>Ask before changes
               </label>
               <p id={'mcp-ask-' + name} class="metadata">
                 {server.approval === 'never' ? 'Pilot can use every tool on this server without asking, including tools that change data.'
@@ -179,7 +198,7 @@
               </p>
               <label class="option">
                 <input type="checkbox" checked={!!server.offline} disabled={busy} aria-describedby={'mcp-offline-' + name}
-                  onchange={({ currentTarget: box }) => act(server, path => api(path, 'PATCH', { offline: box.checked }), '', box.checked)
+                  onchange={({ currentTarget: box }) => restart(server, { offline: box.checked })
                     .then(() => box.checked = !!server.offline)}>Keep in chats without web access
               </label>
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
@@ -217,9 +236,9 @@
                 <!-- The link and the code of a sign-in are shown once. A new start gives new ones. -->
                 <button type="button" disabled={busy} onclick={() => show('discourse', '', server)}>Start again</button>
               {:else}
-                <button type="button" disabled={busy || state === 'off'} onclick={() => act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + name + ' again.')}>Read again</button>
+                <button type="button" disabled={busy || state === 'off'} onclick={() => restart(server)}>Read again</button>
               {/if}
-              {#if own}<button type="button" disabled={busy} onclick={() => act(server, path => api(path, 'PATCH', { enabled: state === 'off' }), '', state === 'off')}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
+              {#if own}<button type="button" disabled={busy} onclick={() => restart(server, { enabled: state === 'off' })}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
               {#if own && server.connectedForum}
                 <button type="button" disabled={busy} onclick={() => {
                   if (window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) void show('discourse', '', server);

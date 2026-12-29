@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { getAbortSignal, onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../../package.json';
   import type { ChatRuntime } from './chat-runtime.svelte';
@@ -41,6 +41,7 @@
   let workspaceDirty = $state(false);
   let mcpDirty = $state(false);
   let dirty = $derived(workspaceDirty || mcpDirty);
+  let applying = false;
   let signingOut = $state(false);
   let signOutError = $state('');
   let extensionError = $state('');
@@ -70,6 +71,26 @@
     void runtime.refreshTelegram().catch(() => {});
     return () => { if (visited.MCP) void extensions.refresh(); };
   });
+
+  $effect(() => {
+    if (!dirty) return;
+    const signal = getAbortSignal();
+    // Reload to apply has its own confirmation. A different unsaved draft can still cancel the reload.
+    window.addEventListener('beforeunload', event => {
+      if (!applying) event.preventDefault();
+      applying = false;
+    }, { signal });
+    // Back and Forward between chats close Settings without unloading the page.
+    window.navigation?.addEventListener('navigate', event => {
+      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && !confirmDiscard(true)) event.preventDefault();
+    }, { signal });
+  });
+
+  function reload() {
+    if (!confirmDiscard(dirty)) return;
+    applying = dirty;
+    window.location.reload();
+  }
 
   function toggleExtension(id: string, input: HTMLInputElement) {
     try {
@@ -153,7 +174,7 @@
             {#if needsReload}
               {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
               {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
-              <button type="button" disabled={busy} onclick={() => { if (confirmDiscard(dirty)) window.location.reload(); }}>Reload to apply</button>
+              <button type="button" disabled={busy} onclick={reload}>Reload to apply</button>
             {/if}
             {#if extensions.registry.errors.length}
               <details><summary>Browser extension errors ({extensions.registry.errors.length})</summary>

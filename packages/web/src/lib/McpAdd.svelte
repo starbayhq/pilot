@@ -5,11 +5,12 @@
   import { commandLine, discourseHint, finishMcpEntry, logbookAddress, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
 
-  let { logbook, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { logbook, servers, unconfined, passkeyMode, current, reload, done, cancel, dirty = $bindable() }: {
     logbook: boolean;
     servers: McpServerView[];
     unconfined?: boolean;
     passkeyMode: boolean;
+    current: () => boolean;
     reload: () => Promise<void>;
     done: (name: string) => void;
     cancel: () => void;
@@ -59,8 +60,10 @@
     for (const draft of [...chosen]) {
       if (servers.some(server => server.name === draft.name)) { draft.error = 'This name is taken. Choose another one.'; continue; }
       try {
-        if (passkeyMode) await confirmPasskey({ mcp: true }, () => true);
+        if (passkeyMode) await confirmPasskey({ mcp: true }, current);
+        if (!current()) return;
         await api('mcp/servers', 'POST', { name: draft.name, entry: finishMcpEntry($state.snapshot(draft)) });
+        if (!current()) return; // Don't start another add after Settings closed.
         added = draft.name;
         draft.skip = true;
       } catch (e) {

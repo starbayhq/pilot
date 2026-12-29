@@ -1,6 +1,6 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { ConversationSnapshot, McpServerView } from '@starbayhq/pilot-core/contracts';
-import { openWorkspace, streamSnapshot } from './actions.ts';
+import { openWorkspace, signIn, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -22,6 +22,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
   await page.route('**/conversations/activity', route => route.fulfill({ json: { waiting: [], asking: [], running: [], unread: [], mcpIssues: [{ name: 'logbook', reason: 'down' }] } }));
   await page.route('**/api/v1/extensions', async route => {
     const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
     const enabled = servers.filter(s => s.state !== 'off').map(s => 'mcp.' + s.name);
     await route.fulfill({ response, json: [...await response.json(), 'pilot.mcp', 'eclipse', ...enabled] });
   });
@@ -458,6 +459,11 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await page.clock.fastForward(2000);
   await expect(settings.getByRole('alert')).toContainText('The forum sign-in has expired.');
   await expect(link).toHaveCount(0);
+  const failDelete = () => page.route('**/mcp/servers/discourse', route => route.abort(), { times: 1 });
+  await failDelete();
+  await again.click();
+  await expect(settings.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  expect(servers).toHaveLength(1);
   await again.click();
   await expect(link).toBeVisible();
   expect(calls(2)).toEqual(['DELETE servers/discourse', 'POST discourse']);
@@ -525,6 +531,11 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await address.fill('old.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   await answer.fill('unfinished');
+  await failDelete();
+  page.once('dialog', dialog => dialog.accept());
+  await cancel.click();
+  await expect(settings.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await expect(answer).toHaveValue('unfinished');
   page.once('dialog', dialog => dialog.accept());
   await cancel.click();
   await expect(settings.getByText('No server yet.')).toBeVisible();
@@ -578,10 +589,16 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum).toHaveCount(0);
 });
 
-test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness }) => {
-  const { sent } = await standIn(page, [], () => ({ json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }));
+test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness, isMobile }) => {
+  let unavailable = true;
+  const { sent } = await standIn(page, [], body => unavailable ? { status: 503, json: { error: 'Try later.' } }
+    : body?.clientId ? { json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }
+    : { json: { clientRequired: true, redirectUrl: harness.url + '/api/v1/mcp/callback', hint: 'Ask a forum admin for a client ID.' } });
   await page.clock.install();
   await openWorkspace(page, harness);
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  if (isMobile) await page.keyboard.press('Escape');
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await open(page);
   await setExtension(settings, 'Discourse', true);
@@ -591,11 +608,25 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await expect(settings.getByText(/Ask a forum admin/)).toContainText('https://manual.example.com/admin/config/mcp/clients/new');
   await expect(settings.getByText(harness.url + '/api/v1/mcp/callback')).toBeVisible();
   await expect(settings.getByLabel('Client secret')).toHaveCount(0);
-  await settings.getByLabel('Client ID').fill('mine');
+  const client = settings.getByLabel('Client ID'), back = settings.getByRole('button', { name: 'Back to servers' });
+  const canLeave = () => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await client.fill('mine');
+  expect(await canLeave()).toBe(false);
+  await page.evaluate(() => window.navigation?.back().finished?.catch(() => {}));
+  await expect(page).toHaveURL(/view=archived/);
+  await expect(client).toHaveValue('mine');
+  await back.click(); // Playwright declines the discard.
+  await expect(client).toHaveValue('mine');
   const start = settings.getByRole('button', { name: 'Sign in', exact: true });
+  await start.click();
+  await expect(settings.getByRole('alert')).toBeVisible();
+  await back.click();
+  await expect(client).toHaveValue('mine');
+  unavailable = false;
   await start.click();
   const link = settings.getByRole('link', { name: 'Continue to manual.example.com' });
   await expect(link).toBeVisible();
+  expect(await canLeave()).toBe(true);
   expect(sent.at(-1)).toEqual({ method: 'POST', path: 'servers/discourse/sign-in', body: { clientId: 'mine' } });
   await page.clock.fastForward(600_001);
   await expect(settings.getByRole('alert')).toContainText('sign-in link has expired');
@@ -603,6 +634,73 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await start.click();
   await expect(link).toBeVisible();
   expect(sent.at(-1)!.body).toEqual({ clientId: 'mine' });
+  await back.click();
+  await expect(settings.locator('summary')).toContainText('Sign-in needed');
+
+  // Until this forum has a grant it stays in sign-in, even on refresh.
+  await settings.locator('summary').click();
+  await start.click();
+  await client.fill('mine');
+  await settings.getByRole('button', { name: 'Read again' }).click();
+  await expect.poll(() => sent.at(-1)?.path).toBe('servers/discourse/refresh');
+  await settings.getByLabel('Keep in chats without web access').check();
+  await settings.getByRole('button', { name: 'Turn off' }).click(); // Playwright declines the discard.
+  await expect(client).toHaveValue('mine');
+  expect(await canLeave()).toBe(false);
+});
+
+test('late setup replies cannot discard a new draft or lock a new session', async ({ page, harness }) => {
+  const { sent } = await standIn(page);
+  await openWorkspace(page, harness);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const button = (name: string) => settings.getByRole('button', { name, exact: true });
+  const loading = Promise.withResolvers<Route>();
+  await page.route('**/mcp/servers', route => loading.resolve(route), { times: 1 });
+  await open(page);
+  const oldList = await loading.promise;
+  await settings.getByRole('tab', { name: 'Account' }).click();
+  await button('Sign out').click();
+  await signIn(page, harness.token);
+  await open(page);
+  await setExtension(settings, 'Discourse', true);
+  await oldList.fulfill({ status: 401, json: { error: 'Expired.' } });
+  for (const status of [200, 401]) {
+    await button('Discourse').click();
+    await settings.getByLabel('Forum address').fill('manual-' + status + '.example.com');
+    await button('Connect').click();
+    await settings.getByLabel('Client ID').fill('mine');
+    const held = Promise.withResolvers<Route>(), path = '**/mcp/servers/*/sign-in';
+    await page.route(path, route => held.resolve(route), { times: 1 });
+    await button('Sign in').click();
+    const request = await held.promise;
+    page.once('dialog', dialog => dialog.accept());
+    await button('Back to servers').click();
+    await button('Add a server').click();
+    const paste = settings.getByLabel('Web address, command or JSON');
+    await paste.fill('https://docs.example/mcp');
+    const response = page.waitForResponse(path);
+    await request.fulfill({ status, json: status === 200 ? { url: 'https://forum.example/authorize' } : { error: 'Expired.' } });
+    await (await response).finished();
+    await button('Cancel').click(); // Playwright declines the discard.
+    await expect(paste).toHaveValue('https://docs.example/mcp');
+    await paste.clear();
+    await button('Cancel').click();
+  }
+
+  // The first add is already on its way. Closing Settings must stop the next one.
+  await button('Add a server').click();
+  await settings.getByLabel('Web address, command or JSON').fill('{"one":{"url":"https://one.example"},"two":{"url":"https://two.example"}}');
+  const held = Promise.withResolvers<Route>();
+  await page.route('**/mcp/servers', route => held.resolve(route), { times: 1 });
+  await button('Add 2 servers').click();
+  const first = await held.promise;
+  page.once('dialog', dialog => dialog.accept());
+  await button('Close settings').click();
+  await expect(settings).toHaveCount(0);
+  await first.fallback();
+  await open(page);
+  await expect(settings.locator('summary').filter({ hasText: 'one' })).toBeVisible();
+  expect(sent.filter(item => item.path === 'servers')).toHaveLength(1);
 });
 
 test('signs in to web servers that use another sign-in address or need a client, and shows the result on the way back', async ({ page, harness }) => {
@@ -639,12 +737,42 @@ test('signs in to web servers that use another sign-in address or need a client,
 
   // A service that registers no apps gets the redirect address, and takes a client together with the confirmed address.
   await expect(row('docs').getByText(redirectUrl)).toBeVisible();
-  await row('docs').getByLabel('Client ID').fill('pilot-1');
-  await row('docs').getByLabel('Client secret').fill('s3cret');
+  const docs = row('docs'), offline = docs.getByLabel('Keep in chats without web access'), ask = docs.getByLabel('Ask before changes');
+  await docs.getByLabel('Client ID').fill('pilot-1');
+  await docs.getByLabel('Client secret').fill('s3cret');
+  // Refreshing another row can replace its sign-in without affecting this one.
+  servers[1].state = 'ready';
+  await row('linear').locator('summary').click();
+  await row('linear').getByRole('button', { name: 'Read again' }).click();
+  await expect(row('linear').locator('summary')).toContainText('Ready');
+  await settings.getByRole('button', { name: 'Add a server' }).click();
+  for (const action of [docs.getByRole('button', { name: 'Turn off' }), docs.getByRole('button', { name: 'Read again' }), ask, offline]) {
+    let prompt = '';
+    page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+    await action.click();
+    expect(prompt).toBe('Discard changes?');
+  }
+  await expect(ask).toBeChecked();
+  await expect(offline).not.toBeChecked();
+  const change = Promise.withResolvers<Route>();
+  await page.route('**/mcp/servers/docs', route => change.resolve(route), { times: 1 });
+  page.once('dialog', dialog => dialog.accept());
+  await offline.click();
+  // Don't take new input while a restart can replace the form.
+  await expect(docs.getByLabel('Client ID')).toBeDisabled();
+  await expect(docs.getByLabel('Client secret')).toBeDisabled();
+  await expect(signIn('docs')).toBeDisabled();
+  await (await change.promise).fulfill({ status: 503, json: { error: 'Try later.' } });
+  await expect(docs.getByRole('alert')).toHaveText('Try later.');
+  await expect(docs.getByLabel('Client ID')).toBeEditable();
+  await expect(offline).not.toBeChecked();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(docs.getByLabel('Client ID')).toHaveValue('pilot-1');
+  await expect(docs.getByLabel('Client secret')).toHaveValue('s3cret');
   await signIn('docs').click();
   await expect(row('docs').getByText('Pilot asks for these rights: read \\u202eadmin')).toBeVisible();
-  expect(sent.slice(-5).map(item => item.body)).toEqual([null, { authorizationServer: 'https://login.example' }, null,
-    { authorizationServer: 'https://login.example' }, { clientId: 'pilot-1', clientSecret: 's3cret', authorizationServer: 'https://login.example' }]);
+  expect(sent.map(item => item.body)).toEqual([null, { authorizationServer: 'https://login.example' }, null,
+    { authorizationServer: 'https://login.example' }, null, { clientId: 'pilot-1', clientSecret: 's3cret', authorizationServer: 'https://login.example' }]);
 
   // The end of a long host name tells whose it is, so it stays in view. A tool's title cannot turn Pilot's own mark around.
   await row('far').locator('summary').click();

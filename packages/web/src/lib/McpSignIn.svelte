@@ -1,11 +1,17 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
   import MessageActions from './MessageActions.svelte';
 
   type Answer = { url?: string; clientRequired?: true; redirectUrl?: string; hint?: string };
-  let { name, passkeyMode, initial }: { name: string; passkeyMode: boolean; initial?: Answer } = $props();
+  let { name, passkeyMode, current: panelOpen, initial, disabled, dirty = $bindable() }: {
+    name: string; passkeyMode: boolean; current: () => boolean; initial?: Answer; disabled?: boolean; dirty: boolean;
+  } = $props();
+  let closed = false;
+  const current = () => !closed && panelOpen();
+  onDestroy(() => { closed = true; dirty = false; });
 
   const handleUnauthorized = getUnauthorizedHandler();
   // svelte-ignore state_referenced_locally
@@ -23,13 +29,18 @@
     busy = true;
     error = '';
     try {
-      if (passkeyMode) await confirmPasskey({ mcp: true }, () => true);
+      if (passkeyMode) await confirmPasskey({ mcp: true }, current);
+      if (!current()) return;
       const data = { ...clientId.trim() && { clientId: clientId.trim() }, ...clientSecret && { clientSecret }, ...host && { authorizationServer: host } };
-      answer = await api('mcp/servers/' + encodeURIComponent(name) + '/sign-in', 'POST', Object.keys(data).length ? data : undefined);
+      const result = await api<Answer>('mcp/servers/' + encodeURIComponent(name) + '/sign-in', 'POST', Object.keys(data).length ? data : undefined);
+      // Back to servers can leave this request running while another form owns the discard prompt.
+      if (!current()) return;
+      answer = result;
+      if (answer.url) dirty = false;
       authorizationServer = host;
       named = '';
     } catch (e) {
-      if (handleUnauthorized(e)) return;
+      if (closed || handleUnauthorized(e)) return;
       named = e instanceof ApiError && URL.canParse(e.authorizationServer ?? '') ? e.authorizationServer! : '';
       // The server's own words for a named address repeat what the page says below.
       error = named ? '' : passkeyError(e);
@@ -57,11 +68,12 @@
 {:else if named}
   <p><strong>{name} signs you in at {new URL(named).host}</strong>, not at its own address. Go on only if you know that this address belongs to the service.</p>
   <div class="actions">
-    <button type="button" class="primary" disabled={busy} onclick={() => start(named)}>Sign in at {new URL(named).host}</button>
+    <button type="button" class="primary" disabled={busy || disabled} onclick={() => start(named)}>Sign in at {new URL(named).host}</button>
   </div>
 {:else}
-  <form onsubmit={event => { event.preventDefault(); void start(); }}>
-    <fieldset disabled={busy}>
+  <form onsubmit={event => { event.preventDefault(); void start(); }}
+    oninput={() => dirty = !!(clientId.trim() || clientSecret || askHost && authorizationServer.trim())}>
+    <fieldset disabled={busy || disabled}>
       {#if askHost}
         <label>Sign-in address of the service
           <input bind:value={authorizationServer} required inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://auth.example.com">

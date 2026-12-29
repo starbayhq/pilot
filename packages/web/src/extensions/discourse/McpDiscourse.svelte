@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, getUnauthorizedHandler } from '../../lib/api';
+  import { api, ApiError, getUnauthorizedHandler } from '../../lib/api';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
   import { confirmDiscard } from '../../lib/lazy-dialog';
@@ -8,13 +8,14 @@
   import McpSignIn from '../../lib/McpSignIn.svelte';
   import MessageActions from '../../lib/MessageActions.svelte';
 
-  let { address, level, privateMessages = false, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { address, level, privateMessages = false, servers, unconfined, passkeyMode, current, reload, done, cancel, dirty = $bindable() }: {
     address: string;
     level?: McpServerView['discourse'];
     privateMessages?: boolean;
     servers: McpServerView[];
     unconfined?: boolean;
     passkeyMode: boolean;
+    current: () => boolean;
     reload: () => Promise<void>;
     done: (name?: string) => void;
     cancel: () => void;
@@ -52,7 +53,8 @@
     busy = true;
     error = '';
     try {
-      if (passkeyMode) await confirmPasskey({ mcp: true }, () => true);
+      if (passkeyMode) await confirmPasskey({ mcp: true }, current);
+      if (!current()) return;
       return await api<T>(path, 'POST', data);
     } catch (e) {
       if (!handleUnauthorized(e)) error = passkeyError(e);
@@ -62,24 +64,33 @@
     }
   }
   // A sign-in that is over keeps its name for some minutes.
-  const drop = () => signIn && api('mcp/servers/' + signIn.name, 'DELETE').catch(() => {});
-  async function cancelSignIn() {
-    if (!confirmDiscard(dirty)) return;
+  async function drop() {
+    if (!current()) return false;
     busy = true;
-    await drop();
-    done();
+    try {
+      if (signIn) await api('mcp/servers/' + signIn.name, 'DELETE');
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return true; // A rejected answer already ended it.
+      if (!handleUnauthorized(e)) error = passkeyError(e);
+      busy = false;
+      return false;
+    }
+  }
+  async function cancelSignIn() {
+    if (confirmDiscard(dirty) && await drop() && current()) done();
   }
   async function connect() {
-    await drop();
+    if (!await drop() || !current()) return;
     signIn = await send('mcp/discourse', { site: forum, write, privateMessages, ...write && admin && { admin } }) ?? signIn;
     payload = '';
   }
 </script>
 
 {#if signIn && native}
-  <McpSignIn name={signIn.name} {passkeyMode} initial={signIn}/>
+  <McpSignIn name={signIn.name} {passkeyMode} {current} initial={signIn} bind:dirty/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
-{:else if signIn?.url && pending?.state === 'signin' && !error}
+{:else if signIn?.url && pending?.state === 'signin'}
   <p>Pilot will run <code>@discourse/mcp</code> on its machine. Its key can read everything that your account can, including private messages, drafts and chat.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
@@ -95,6 +106,7 @@
         <p id="mcp-forum-hint">After you approve, the forum shows a long text. Copy all of it and paste it here.</p>
         <textarea id="mcp-forum-answer" bind:value={payload} required rows="3" aria-describedby="mcp-forum-hint" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
       {/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="actions">
         <button type="button" onclick={cancelSignIn}>Cancel</button>
         {#if signIn.paste}<button class="primary" disabled={!payload.trim()}>{busy ? 'Checking…' : 'Finish'}</button>{/if}
