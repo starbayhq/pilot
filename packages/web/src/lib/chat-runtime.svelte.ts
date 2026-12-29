@@ -4,7 +4,7 @@ import type { ProviderStatus } from './ChatGPTLogin.svelte';
 import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
-import { api, ApiError, controlTimeout } from './api';
+import { api, ApiError, controlTimeout, request as get } from './api';
 import { messageDigest, pendingDelivery } from './drafts';
 import { locationOptions, preferredProject, projectAccess, rememberProject } from './workspace-choice';
 
@@ -176,10 +176,11 @@ export class ChatRuntime {
   async refreshCatalog(next?: ProviderStatus) {
     const request = ++this.#catalogRequest;
     const metadata = ++this.#agentRequest;
-    const signal = controlTimeout();
+    // Chromium can queue a fresh GET behind another tab's stalled request until its headers arrive.
+    const init: RequestInit = { cache: 'no-store', signal: controlTimeout() };
     const result = await Promise.all([
-      api<ModelInfo[]>('models', 'GET', undefined, signal), api<AgentInfo>('agent', 'GET', undefined, signal),
-      next ?? api<ProviderStatus>('providers/openai/status', 'GET', undefined, signal)
+      get<ModelInfo[]>('models', init), get<AgentInfo>('agent', init),
+      next ?? get<ProviderStatus>('providers/openai/status', init)
     ]).catch(error => { if (request === this.#catalogRequest) throw error; });
     if (!result || request !== this.#catalogRequest) return;
     [this.models, , this.provider] = result;
@@ -198,7 +199,7 @@ export class ChatRuntime {
 
   async refreshAgent(applyDefault = false) {
     const request = ++this.#agentRequest;
-    const agent = await api<AgentInfo>('agent').catch(error => {
+    const agent = await get<AgentInfo>('agent', { cache: 'no-store' }).catch(error => {
       if (request === this.#agentRequest && (applyDefault || (error instanceof ApiError && error.status === 401))) this.#workspace.report(error);
     });
     if (agent && request === this.#agentRequest) this.#applyAgent(agent, applyDefault);
