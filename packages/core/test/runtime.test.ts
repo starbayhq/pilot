@@ -1107,6 +1107,26 @@ it('keeps the run ID as sequential tools start and changes it between rounds', a
   }
 }, 15_000);
 
+it('lets other work in between tool calls that never wait', async () => {
+  let turn = 0;
+  const count = () => { turn++; next = setImmediate(count); };
+  let next = setImmediate(count);
+  onTestFinished(() => clearImmediate(next));
+  const turns = new Set<number>();
+  const extension = defineExtension({ name: 'test.busy', tools: [defineTool({
+    name: 'step', description: 'Take one step.', parameters: obj({}), async execute() { turns.add(turn); return {}; }
+  })] });
+  const runtime = await open({
+    extensions: [extension], agent: { model: 'faux/faux-1', instructions: '' },
+    mockResponse: ctx => ctx.messages.some(message => message.role === 'toolResult') ? fauxAssistantMessage('Done.')
+      : fauxAssistantMessage(Array.from({ length: 40 }, () => fauxToolCall('step', {})), { stopReason: 'toolUse' })
+  });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Take 40 steps', 'one');
+  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Done.');
+  expect(turns.size).toBe(40);
+});
+
 it('sends attachment content to the model and retains only display metadata in history and snapshots', async () => {
   const image = { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' };
   const page = { type: 'text' as const, text: 'Page 1: original PDF text' };

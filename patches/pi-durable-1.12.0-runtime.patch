@@ -479,6 +479,18 @@ diff --git a/dist/session/transaction.js b/dist/session/transaction.js
      scanConversations(query, limit, cursor) {
          return this.#read("scanConversations", () => this.#host.storage.scanConversations(query, limit, cursor, this.#context));
      }
+diff --git a/dist/session/writer.js b/dist/session/writer.js
+--- a/dist/session/writer.js
++++ b/dist/session/writer.js
+@@ -82,6 +82,8 @@ export class Writer {
+         catch (error) {
+             this.#abandon(parts, error);
+         }
++        // Hundreds of tool calls that never wait would otherwise commit in one go and hold up everything else.
++        await hop();
+         this.#flight = false;
+         this.#pump();
+     }
 diff --git a/dist/storage/sqlite/storage.js b/dist/storage/sqlite/storage.js
 --- a/dist/storage/sqlite/storage.js
 +++ b/dist/storage/sqlite/storage.js
