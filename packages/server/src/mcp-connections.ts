@@ -207,7 +207,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   failed: (server: McpServer, issue: McpIssue | 'signin', message: string, retryMs?: number) => void,
   oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir)) {
   const connections = new Set<Connection>();
-  const retryAt = new WeakMap<McpServer, number>();
+  const limits = new WeakMap<McpServer, { until: number }>();
   const removed = new WeakSet<McpServer>();
   let closed = false;
 
@@ -250,7 +250,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           if (res.status !== 429) return res;
           await res.body?.cancel();
           const limit = new RateLimit(res.headers.get('retry-after'));
-          retryAt.set(server, Math.max(retryAt.get(server) ?? 0, limit.retryAt));
+          limits.set(server, { until: Math.max(limits.get(server)?.until ?? 0, limit.retryAt) });
           throw limit;
         } });
     }
@@ -326,7 +326,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   async function request(c: Connection, call?: Call, abort?: AbortSignal, retry = false, shared = false): Promise<CallToolResult | undefined> {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
-    if (call && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
+    const wait = limits.get(server);
+    if (call && wait && Date.now() < wait.until) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.
@@ -352,6 +353,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     let sent = false;
     try {
       signal.throwIfAborted();
+      // A session without either capability needs a new handshake to advertise tools.
+      if (c.client && !c.client.serverCapabilities?.tools && !c.client.serverCapabilities?.resources) c.stale = true;
       if (c.stale || c.client?.connectionState === 'closed') await disconnect(c);
       if (!c.client) await open(c, signal, timeout);
       const client = c.client!;
@@ -363,7 +366,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
         checkReply(server, catalog);
         listed(server, catalog);
-        retryAt.delete(server);
+        // Read again can clear the wait it started with, never a newer 429 from another chat.
+        if (wait && limits.get(server) === wait) limits.delete(server);
         c.tools = tools;
         if (!call) return;
         if (toolChanged(c, call)) {
@@ -404,7 +408,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       return result;
     } catch (error) {
       if (error instanceof ToolChanged) throw error;
-      if (!retry && (!sent || call?.readOnly) && (error instanceof McpSessionExpiredError || error instanceof RateLimit && error.seconds <= 2)) {
+      // Discovery uses the manager's cancellable backoff even for a short rate limit.
+      if (!retry && (!sent || call?.readOnly) && (error instanceof McpSessionExpiredError || call && error instanceof RateLimit && error.seconds <= 2)) {
         c.stale ||= error instanceof McpSessionExpiredError;
         throw error; // run() tries once more.
       }
@@ -433,7 +438,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
           : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
           error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
-        if (shared) c.stale = true;
+        // Keep the session but require a fresh list. Further notifications can wait for that check.
+        if (!call && error instanceof RateLimit && c.client?.connectionState === 'connected') c.changed = true;
+        else if (shared) c.stale = true;
         else await disconnect(c);
       }
       if (uncertain) throw new Error(message + uncertainOutcome);
@@ -495,6 +502,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   return {
+    retryAt: (server: McpServer) => limits.get(server)?.until ?? 0,
     refresh(server: McpServer) {
       // A chat can have its own tools. Read them on its next call without losing the session.
       for (const c of connections) if (c.server === server && c.client) c.client.toolsExpireAt = 0;

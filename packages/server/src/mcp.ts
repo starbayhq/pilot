@@ -105,12 +105,16 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function listed(server: McpServer, catalog: Catalog) {
     const m = managed.get(server.name);
     if (!m || m.server !== server || closed) return;
+    const hadTools = m.extension.tools?.length;
     if (JSON.stringify(m.catalog) !== JSON.stringify(catalog)) {
       build(m, catalog);
       publish(m.extension);
       save();
     }
-    clearTimeout(m.retry);
+    // Keep the pending check or backoff when another chat returns a late empty list.
+    if (m.extension.tools?.length) cancelRetry(m);
+    else if (m.retry) return;
+    else if (hadTools) retry(m, 5000);
     m.backoff = undefined;
     m.message = oauth.forumNotice(server);
     m.state = 'ready';
@@ -122,15 +126,27 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (m.state !== issue) console.warn('command' in server ? `MCP mcp.${server.name}: ${issue}. See Settings.` : message);
     m.state = issue;
     m.message = message;
-    clearTimeout(m.retry);
+    cancelRetry(m);
     if (issue === 'down') {
       m.backoff = Math.min((m.backoff ?? 2500) * 2, 300_000);
-      m.retry = setTimeout(() => void refresh(m), Math.max(retryMs, m.backoff)).unref();
+      retry(m, Math.max(retryMs, m.backoff));
     }
+  }
+  function cancelRetry(m: Managed) {
+    clearTimeout(m.retry);
+    m.retry = undefined;
+  }
+  function retry(m: Managed, ms: number) {
+    m.retry = setTimeout(() => {
+      // Another chat may have received Retry-After while this timer was waiting.
+      const wait = pool.retryAt(m.server) - Date.now();
+      if (wait > 0) retry(m, wait);
+      else void refresh(m);
+    }, ms).unref();
   }
   function refresh(m: Managed) {
     if (closed || m.state === 'off') return;
-    clearTimeout(m.retry);
+    cancelRetry(m);
     if (m.server.discourse && !oauth.connected(m.server.name)) {
       m.state = 'signin';
       m.message = 'Sign in to the forum to connect. If the link expired, choose Sign in again.';
@@ -258,7 +274,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (!await replacePrivateFile(path, contents, forum)) {
         throw new RuntimeError(409, 'Forum sign-in cancelled.');
       }
-      clearTimeout(old?.retry);
+      if (old) cancelRetry(old);
       const retiring = old && pool.remove(old.server, next?.server);
       if (next) managed.set(name, next);
       else managed.delete(name);
@@ -328,7 +344,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     async close() {
       closed = true;
       discourse.close();
-      for (const m of managed.values()) clearTimeout(m.retry);
+      for (const m of managed.values()) cancelRetry(m);
       await changes;
       await pool.close();
       await oauth.close();
