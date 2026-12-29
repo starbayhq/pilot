@@ -32,11 +32,11 @@ export function silenceFirstStream(page: Page) {
   });
 }
 
-export function streamSnapshot(page: Page, snapshot: ConversationSnapshot) {
+export function streamSnapshot(page: Page, snapshot: ConversationSnapshot, times?: number) {
   return page.route('**/conversations/' + snapshot.id + '/events?delta=1', route => route.fulfill({
     contentType: 'text/event-stream',
     body: 'retry: 100\nevent: snapshot\ndata: ' + JSON.stringify({ version: 1, snapshot }) + '\n\n'
-  }));
+  }), { times });
 }
 
 // The fixture closes the stream after each snapshot. Reconnect when the next one is ready.

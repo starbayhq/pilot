@@ -2923,7 +2923,8 @@ test('the first Tab offers a way past chat history without opening the keyboard 
 
 test('quick switcher finds recent and archived chats and preserves per-chat drafts', async ({page,harness,message,isMobile}) => {
   const titles = ['Deployment notes', ...Array.from({ length: 7 }, (_, i) => 'Iteration ' + (i + 1))];
-  const [archived] = await seedChats(page.request, harness, titles, 'Deployment notes');
+  const chats = await seedChats(page.request, harness, titles, 'Deployment notes');
+  const archived = chats[0], target = chats.at(-2)!;
   await page.goto(harness.url);
   await expect(page.getByRole('heading', {name:'Iteration 7'})).toBeVisible();
   const dialog = page.getByRole('dialog', {name:'Quick switcher'});
@@ -2939,9 +2940,19 @@ test('quick switcher finds recent and archived chats and preserves per-chat draf
   await search.fill('iteration');
   await expect(dialog.getByRole('group', {name:'Chats'}).getByRole('option')).toHaveCount(7);
   await search.press('ArrowDown');
-  await search.press('Enter');
-  await expect(page.getByRole('heading', {name:'Iteration 6'})).toBeVisible();
-  await expect(message).toHaveValue('');
+  // Block every request except the selected chat's first event snapshot.
+  const release = Promise.withResolvers<void>();
+  await page.route('**/*', async route => { await release.promise; await route.continue(); });
+  await streamSnapshot(page, { ...target, messages: [{ id: '1.0', role: 'user', text: 'Check the timetable.' },
+    { id: '2.0', role: 'assistant', text: 'The train leaves at noon.' }] }, 1);
+  try {
+    await search.press('Enter');
+    await expect(page.getByRole('heading', {name:'Iteration 6'})).toBeVisible();
+    await expect(page.getByRole('article')).toContainText(['Check the timetable.', 'The train leaves at noon.']);
+    await expect(message).toHaveValue('');
+    await message.fill('Which platform?');
+    await expect(page.getByRole('button', {name:'Send', exact:true})).toBeEnabled();
+  } finally { release.resolve(); }
 
   await page.keyboard.press('Control+k');
   await search.fill('deployment');
