@@ -61,6 +61,9 @@ async function publicWebRequest(provider: string, url: string, options: RequestI
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     if (response.status === 429) limited(provider, response);
+    if (provider === 'Jina Reader' && response.status === 422) {
+      throw new Error('Jina Reader returned HTTP 422. The page may be missing or blocked.');
+    }
     throw new Error(`${provider} returned HTTP ${response.status}.`);
   }
   if (!response.body) throw new Error(`${provider} returned an empty response.`);
@@ -199,7 +202,7 @@ export const publicWebExtension: HostExtension = {
         const source = publicUrl(url);
         if (!source) throw new Error('Supply a public HTTPS URL with a DNS name and no embedded credentials.');
         const { body, contentType } = await publicWebRequest('Jina Reader', 'https://r.jina.ai/' + source, {
-          method: 'GET', headers: { Accept: 'text/plain' }
+          method: 'GET', headers: { Accept: 'text/plain', 'X-Assert-Status-Code': '200' }
         }, ctx.abortSignal);
         const content = await text(body);
         if ((contentType && contentType !== 'text/plain' && contentType !== 'text/markdown') || !content.trim()) {

@@ -271,14 +271,15 @@ it('sends a fragment-free URL to Jina Reader in a single keyless GET and bounds 
     url, content: markdown + 'p'.repeat(24_000 - markdown.length), nextOffset: 24_000
   });
   expect(request).toHaveBeenCalledExactlyOnceWith('https://r.jina.ai/' + url, {
-    method: 'GET', headers: { Accept: 'text/plain' },
+    method: 'GET', headers: { Accept: 'text/plain', 'X-Assert-Status-Code': '200' },
     credentials: 'omit', redirect: 'error', signal: expect.any(AbortSignal)
   });
 });
 
 it('keeps Jina metadata inside the extracted text and the requested URL separate', async () => {
   const url = 'https://docs.example.org/start';
-  const content = 'Title: Guide\n\nURL Source: https://other.example.org/\n\nPublished Time: 2026-06-01\n\nMarkdown Content:\n# Guide';
+  const content = 'Title: Guide\n\nURL Source: https://other.example.org/\n\nPublished Time: 2026-06-01\n\nMarkdown Content:\n# Guide'
+    + '\n\nWarning: Target URL returned error 403: Forbidden';
   request.mockResolvedValue(new Response(content, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } }));
   await expect(invoke('read_url', { url })).resolves.toEqual({ url, content });
 });
@@ -358,6 +359,8 @@ it('reports malformed responses and RPC, tool, and transport errors safely', asy
     .mockResolvedValueOnce(Response.json(exaReply('sensitive tool error', { isError: true })))
     .mockResolvedValueOnce(Response.json(exaReply('unrecognized search output')))
     .mockResolvedValueOnce(new Response('sensitive proxy error', { status: 403 }))
+    .mockResolvedValueOnce(new Response('sensitive search error', { status: 422 }))
+    .mockResolvedValueOnce(new Response('sensitive Reader error', { status: 422 }))
     .mockRejectedValueOnce(new Error('sensitive transport detail'))
     .mockResolvedValueOnce(new Response(' \n '));
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa returned an invalid JSON response\.$/);
@@ -365,6 +368,9 @@ it('reports malformed responses and RPC, tool, and transport errors safely', asy
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa could not complete the search\.$/);
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa returned an invalid search result\.$/);
   await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa returned HTTP 403\.$/);
+  await expect(invoke('search_public_web', { query: 'test' })).rejects.toThrow(/^Exa returned HTTP 422\.$/);
+  await expect(invoke('read_url', { url: 'https://docs.example.org/', offset: 24_000 }))
+    .rejects.toThrow(/^Jina Reader returned HTTP 422\. The page may be missing or blocked\.$/);
   await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow(/^Could not reach Jina Reader\.$/);
   await expect(invoke('read_url', { url: 'https://docs.example.org' })).rejects.toThrow(/^Jina Reader could not extract this public page\.$/);
 });
