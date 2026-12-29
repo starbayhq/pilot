@@ -13,6 +13,8 @@ const discourseTools = [...['search', 'read_topic', 'read_post', 'list_categorie
 async function standIn(page: Page, servers: McpServerView[] = [],
   signIn: (body: Record<string, string> | null, name: string) => { status?: number; json: object } = () => ({ json: { url: 'https://auth.example/authorize' } })) {
   const sent: { method: string; path: string; body?: unknown }[] = [];
+  const view = (item: McpServerView) => item.approval === 'never'
+    ? { ...item, tools: item.tools.map(tool => ({ ...tool, asks: false })) } : item;
   let asked = 0;
   const approve = (name: string) => {
     const forum = servers.find(item => item.name === name)!;
@@ -77,7 +79,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
       Object.assign(server!, rest, enabled !== undefined && { state: enabled ? 'starting' : 'off' },
         approval !== undefined && { approval: approval ?? undefined });
     }
-    return route.fulfill({ json: { servers, unconfined: true } });
+    return route.fulfill({ json: method === 'PATCH' ? view(server!) : { servers: servers.map(view), unconfined: true } });
   });
   return { servers, sent, approve };
 }
@@ -376,10 +378,34 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(notes.getByRole('alert')).toHaveText('Could not reach Pilot.');
   await expect(ask).toBeChecked();
   await expect(row('logbook')).toHaveAttribute('open');
+  // The change succeeded, even though the next list did not arrive.
+  await page.route('**/mcp/servers', route => route.abort(), { times: 1 });
   page.once('dialog', dialog => dialog.accept());
   await ask.uncheck();
+  await expect(ask).toBeEnabled();
+  await expect(ask).not.toBeChecked();
   await expect(notes.locator('summary')).toContainText('11 tools · never asks');
+  await expect(notes.getByRole('listitem').filter({ hasText: 'asks first' })).toHaveCount(0);
   await expect(ask).toHaveAccessibleDescription(/every tool on this server without asking/);
+  await expect(settings.getByRole('alert')).toContainText('Could not reach Pilot.');
+  const retry = settings.getByRole('button', { name: 'Retry', exact: true });
+  await Promise.all([page.waitForResponse('**/mcp/servers'), retry.click()]);
+
+  // If both answers are lost, neither the old nor the requested approval can be trusted.
+  await page.route('**/mcp/servers/notes', route => route.abort(), { times: 1 });
+  await page.route('**/mcp/servers', route => route.fulfill({ status: 503, json: { error: 'Try later.' } }), { times: 1 });
+  await ask.click();
+  await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot.');
+  await expect(settings.getByText(/Try later/)).toBeVisible();
+  await expect(ask).toBeHidden();
+  await expect(notes.locator('summary')).toContainText('Settings unconfirmed');
+  await expect(row('logbook')).toHaveAttribute('open');
+  const writes = sent.length;
+  await retry.click();
+  await expect(ask).not.toBeChecked();
+  await expect(ask).toBeEnabled();
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  expect(sent).toHaveLength(writes);
   await notes.getByLabel('Keep in chats without web access').check();
   await notes.getByRole('button', { name: 'Turn off' }).click();
   await expect(notes.locator('summary')).toContainText('Turned off');
@@ -591,7 +617,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
 
 test('asks only for the Discourse client ID and lets the owner replace an expired sign-in link', async ({ page, harness, isMobile }) => {
   let unavailable = true;
-  const { sent } = await standIn(page, [], body => unavailable ? { status: 503, json: { error: 'Try later.' } }
+  const { servers, sent } = await standIn(page, [], body => unavailable ? { status: 503, json: { error: 'Try later.' } }
     : body?.clientId ? { json: { url: 'https://manual.example.com/oauth2/mcp/authorize' } }
     : { json: { clientRequired: true, redirectUrl: harness.url + '/api/v1/mcp/callback', hint: 'Ask a forum admin for a client ID.' } });
   await page.clock.install();
@@ -634,7 +660,10 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await start.click();
   await expect(link).toBeVisible();
   expect(sent.at(-1)!.body).toEqual({ clientId: 'mine' });
+  const old = Promise.withResolvers<Route>(), snapshot = structuredClone(servers);
+  await page.route('**/mcp/servers', route => old.resolve(route), { times: 1 });
   await back.click();
+  const first = await old.promise;
   await expect(settings.locator('summary')).toContainText('Sign-in needed');
 
   // Until this forum has a grant it stays in sign-in, even on refresh.
@@ -643,7 +672,16 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await client.fill('mine');
   await settings.getByRole('button', { name: 'Read again' }).click();
   await expect.poll(() => sent.at(-1)?.path).toBe('servers/discourse/refresh');
-  await settings.getByLabel('Keep in chats without web access').check();
+  const offline = settings.getByLabel('Keep in chats without web access');
+  await offline.check();
+  await expect(offline).toBeEnabled();
+  // The list requested by Back must not undo the saved access or move focus out of the editor.
+  await client.focus();
+  const response = page.waitForResponse('**/mcp/servers');
+  await first.fulfill({ json: { servers: snapshot } });
+  await (await response).finished();
+  await expect(client).toBeFocused();
+  await expect(offline).toBeChecked();
   await settings.getByRole('button', { name: 'Turn off' }).click(); // Playwright declines the discard.
   await expect(client).toHaveValue('mine');
   expect(await canLeave()).toBe(false);

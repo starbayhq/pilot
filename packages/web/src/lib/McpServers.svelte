@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import type { McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler, setUnauthorizedHandler } from './api';
   import { confirmDiscard } from './lazy-dialog';
@@ -34,6 +35,9 @@
   let folder = $state('');
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
+  let loadError = $state('');
+  const unconfirmed = new SvelteSet<string>();
+  let reads = 0, applied = 0;
   let opened = $state<Record<string, boolean>>({});
   let retry = $state.raw<McpServerView>();
   let allTools = $state<Record<string, true>>({});
@@ -51,15 +55,24 @@
 
   async function load() {
     if (!current()) return;
+    // Slow forum polls can overlap. Accept each answer until a newer one has arrived.
+    const id = ++reads;
     clearTimeout(timer);
     try {
-      ({ servers, unconfined } = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers'));
-      if (!current()) return;
+      const list = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers');
+      if (id < applied || !current()) return;
+      ({ servers, unconfined } = list);
+      loadError = '';
+      if (feedback?.name && unconfirmed.has(feedback.name)) feedback = undefined;
+      unconfirmed.clear();
       // A first install can take a minute. A forum's approval arrives from another tab.
+      clearTimeout(timer);
       if (servers.some(server => server.state === 'starting' || server.state === 'signin' && forumSignIn(server))) timer = setTimeout(load, 2000);
     } catch (e) {
-      if (!handleUnauthorized(e)) feedback = { role: 'alert', text: passkeyError(e) };
+      if (id < applied || handleUnauthorized(e)) return;
+      loadError = passkeyError(e);
     }
+    applied = id;
   }
   onMount(() => {
     // The way back from a sign-in opens the server that the owner left for.
@@ -93,6 +106,7 @@
     feedback = name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, chats with web access can use its tools from the next message.' } : undefined;
     if (next === 'list') await load();
     await tick();
+    if (view !== next || section?.contains(document.activeElement)) return;
     section?.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
   }
 
@@ -109,12 +123,26 @@
       if (handleUnauthorized(e)) return;
       result = { role: 'alert', text: passkeyError(e) };
     }
+    // A poll or Back to servers can still have a list from before this change.
+    applied = reads + 1;
     await load();
     // A forum can be removed here although it did not confirm that the key is gone. The answer says so.
     const kept = servers?.some(server => server.name === name);
     feedback = result && { ...result, name: kept ? name : undefined };
     busy = false;
     if (!kept) { await tick(); section?.querySelector('h3')?.focus(); }
+  }
+
+  async function patch(server: McpServerView, change: object, confirm: boolean) {
+    let unanswered = false;
+    await act(server, async path => {
+      unanswered = true;
+      const saved = await api<McpServerView>(path, 'PATCH', change);
+      unanswered = false;
+      // PATCH returns the whole row. Keep it even if refreshing the list fails.
+      servers = servers?.map(row => row.name === saved.name ? saved : row);
+    }, '', confirm);
+    if (unanswered && loadError) unconfirmed.add(server.name);
   }
 
   // Even a refresh can replace this row's unfinished sign-in while Pilot reads the tools.
@@ -125,12 +153,12 @@
     if ((!unsigned || change?.enabled === false) && !confirmDiscard(clientEdits[server.name] === true)) return;
     if (!change) return act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + server.name + ' again.');
     if (change.approval && !window.confirm('Let Pilot use every tool of ' + server.name + ' without asking you?')) return;
-    await act(server, path => api(path, 'PATCH', change), '', !!(change.enabled || change.offline || change.approval));
+    await patch(server, change, !!(change.enabled || change.offline || change.approval));
   }
 
   async function changeFolder(server: McpServerView, path: string, remove = false) {
     const logbookFolder = { id: server.newNotes!.id, folder: path, remove };
-    await act(server, url => api(url, 'PATCH', { logbookFolder }), '', !remove);
+    await patch(server, { logbookFolder }, !remove);
     if (!remove && !feedback) folder = '';
   }
 </script>
@@ -154,15 +182,16 @@
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
         {const { name, state, message } = $derived(server)}
-        {const tools = $derived(server.tools.toSorted((a, b) => +b.asks - +a.asks))}
+        {const unknown = $derived(unconfirmed.has(name))}
+        {const tools = $derived(unknown ? [] : server.tools.toSorted((a, b) => +b.asks - +a.asks))}
         {const asking = $derived(tools.filter(tool => tool.asks).length)}
         {const forum = $derived(forumSignIn(server))}
-        {const own = $derived(server.source === 'settings' && !forum)}
+        {const own = $derived(server.source === 'settings' && !forum && !unknown)}
         <details bind:open={opened[name]} class={state}>
           <summary>
             <span class="mark"><Icon name={states[state].icon}/></span>
             <span class="title"><strong>{name}</strong>
-              <span>{[forum && state === 'failed' ? 'Sign-in failed' : states[state].label,
+              <span>{unknown ? 'Settings unconfirmed' : [forum && state === 'failed' ? 'Sign-in failed' : states[state].label,
                 ...server.discourse ? [access[server.discourse] + (server.privateMessages || server.kind === 'program' ? ', with private messages' : '')] : [],
                 ...tools.length ? [tools.length + (tools.length === 1 ? ' tool' : ' tools'),
                 server.approval === 'never' ? 'never asks' : (asking || 'none') + (asking === 1 ? ' asks first' : ' ask first')] : [], ...server.source === 'file' ? ['from Pilot’s configuration'] : []].join(' · ')}</span>
@@ -180,7 +209,7 @@
             {#if state === 'signin' && server.kind === 'web' && server.discourse && server.target.endsWith('/mcp')}
               <p>If Discourse says “That page is private”, ask an admin to allow your group at <code>{server.target.slice(0, -4)}/admin/config/mcp/access</code>.</p>
             {/if}
-            {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode} {current} disabled={busy} bind:dirty={clientEdits[name]}/>{/if}
+            {#if state === 'signin' && !forum}<McpSignIn {name} {passkeyMode} {current} disabled={busy || unknown} bind:dirty={clientEdits[name]}/>{/if}
             <h4>{forum ? 'Forum' : server.kind === 'program' ? 'Program on Pilot’s machine' : 'Web address'}</h4>
             <code>{server.target}</code>
             {#if server.unconfined}<p>On this system it can read everything that Pilot can, such as your chats and keys.</p>{/if}
@@ -202,10 +231,10 @@
                     .then(() => box.checked = !!server.offline)}>Keep in chats without web access
               </label>
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
-            {:else if !forum}
+            {:else if !forum && !unknown}
               <p>This server is set in the file that <code>[mcp] config</code> names in Pilot’s configuration. Change it there, then restart Pilot.</p>
             {/if}
-            {#if server.newNotes && !server.approval}
+            {#if !unknown && server.newNotes && !server.approval}
               <h4>New notes without asking</h4>
               <p>Pilot can add notes here and in subfolders, then correct notes it added in the same chat, even after you edited them. It still asks to change other notes or to move or delete any note.</p>
               <p>A web page Pilot reads could get it to add an unwanted note here.</p>
@@ -235,7 +264,7 @@
               {#if forum}
                 <!-- The link and the code of a sign-in are shown once. A new start gives new ones. -->
                 <button type="button" disabled={busy} onclick={() => show('discourse', '', server)}>Start again</button>
-              {:else}
+              {:else if !unknown}
                 <button type="button" disabled={busy || state === 'off'} onclick={() => restart(server)}>Read again</button>
               {/if}
               {#if own}<button type="button" disabled={busy} onclick={() => restart(server, { enabled: state === 'off' })}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
@@ -255,8 +284,11 @@
           </div>
         </details>
       {/each}
-    {:else if !feedback}<p role="status">Loading servers…</p>
-    {:else}<button type="button" class="retry" onclick={() => { feedback = undefined; void load(); }}>Retry</button>{/if}
+    {:else if !loadError}<p role="status">Loading servers…</p>{/if}
+    {#if loadError}
+      <p class="error" role="alert">Could not refresh the list. {loadError}</p>
+      <button type="button" class="retry" disabled={busy} onclick={() => { loadError = ''; void load(); }}>Retry</button>
+    {/if}
     {#if feedback && !feedback.name}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
   {/if}
 </section>
