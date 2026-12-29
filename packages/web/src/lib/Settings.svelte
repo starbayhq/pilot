@@ -30,6 +30,8 @@
   } = $props();
 
   let { provider, telegram } = $derived(runtime);
+  let grokConnected = $derived(runtime.models.some(model => model.provider === 'xai'));
+  let showGrok = $state(false);
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   // Without the server's list, keep the tab. It can hold unsaved text.
@@ -143,6 +145,10 @@
             </div>
           {/if}
           <div class="setting-row">
+            <div><h3>Grok connection</h3><span>{grokConnected ? 'Connected' : 'Not connected'}</span></div>
+            <button aria-haspopup="dialog" onclick={() => showGrok = true}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
+          </div>
+          <div class="setting-row">
             <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
               : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>
             <button aria-haspopup="dialog" onclick={openTelegram}>{telegram?.connected ? 'Manage Telegram' : 'Set up Telegram'}</button>
@@ -201,6 +207,17 @@
   </fieldset>
 </dialog>
 
+{#if showGrok}
+  {#await import('./GrokLogin.svelte') then { default: GrokLogin }}
+    <GrokLogin connected={grokConnected} updated={() => runtime.refreshCatalog()} close={() => showGrok = false}/>
+  {:catch}
+    <dialog class="workspace-dialog" aria-label="Loading failed" {@attach el => el.showModal()} onclose={() => showGrok = false}>
+      <p role="alert">Could not load Grok sign-in. Reload the page to try again.</p>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+  {/await}
+{/if}
+
 <style>
   .settings { width:min(48rem,calc(100% - 2rem)); padding:0; overflow:hidden; }
   .settings[open] { display:flex; flex-direction:column; height:min(30rem,85dvh); }
@@ -214,8 +231,8 @@
   [role="tab"]:focus-visible { outline-offset:-2px; }
   [role="tabpanel"] { min-width:0; overflow:auto; overscroll-behavior:contain; padding:1.2rem 1.4rem; }
   .setting-row { flex-wrap:wrap; overflow-wrap:anywhere; }
-  .setting-row:not(:first-child) { border-top:1px solid var(--line); padding-top:1rem; }
-  .setting-row:not(:last-child) { padding-bottom:1rem; }
+  .setting-row:not(:first-child) { border-top:1px solid var(--line); padding-top:var(--row-gap,1rem); }
+  .setting-row:not(:last-child) { padding-bottom:var(--row-gap,1rem); }
   h3 { margin:0; font-size:.95rem; font-weight:600; }
   .setting-row span { display:block; margin-top:.2rem; color:var(--muted); font-size:.78rem; }
   .setting-row button { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
@@ -233,6 +250,7 @@
   .extensions button { margin-top:.4rem; font-size:.8rem; }
   .extensions .error { color:var(--danger); }
   @media (max-width:760px) {
+    .setting-row { --row-gap:.5rem; }
     .settings { width:100%; }
     .settings[open] { height:min(32rem,calc(100dvh - 2.5rem)); }
     .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }

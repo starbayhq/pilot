@@ -3597,6 +3597,131 @@ test('offers ChatGPT credit settings only for a connected plan that reached its 
   await expect(usage).toHaveCount(0);
 });
 
+test('connects and manages Grok from Account without changing a draft', async ({page,harness,isMobile,message}) => {
+  const base = harness.url + '/api/v1/providers/xai/';
+  const userCode = 'W7KD-P4QM';
+  const url = 'https://auth.x.ai/device?user_code=' + userCode;
+  const model = {id:'xai/test',name:'Test Grok',provider:'xai',reasoning:false,thinkingLevels:[]};
+  const started: string[] = [];
+  page.on('request', request => {
+    if (request.url().startsWith(base) || request.url().includes('/GrokLogin-')) started.push(request.url());
+  });
+  await page.context().route('https://**', route => route.abort());
+  let connected = false, attempts = 0, expired = false;
+  await page.route('**/api/v1/models', route => route.fulfill({json:[
+    {id:'faux/faux-1',name:'Local echo',provider:'faux',reasoning:false,thinkingLevels:[]}, ...(connected ? [model] : [])
+  ]}));
+  await page.route(base+'status', route => route.fulfill({json:{
+    connected, model:connected ? model.id : '', ...(!connected && attempts && {attempt:expired
+      ? {id:'test',status:'failed',error:'Sign-in expired.'} : {id:'test',status:'ready',userCode,url}})
+  }}));
+  await page.route(base+'login', route => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toEqual({});
+    attempts++;
+    expired = false;
+    return route.fulfill({status:202,json:{connected:false,model:'',attempt:{id:'test',status:'pending'}}});
+  });
+  await page.route(base+'connection', route => {
+    expect(route.request().method()).toBe('DELETE');
+    connected = false;
+    return route.fulfill({json:{connected,model:''}});
+  });
+  await openWorkspace(page,harness);
+  const copied = await captureClipboard(page);
+  await message.fill('Keep this draft.');
+  if (isMobile) await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  const settings = page.getByRole('dialog',{name:'Settings',exact:true});
+  const connect = settings.getByRole('button',{name:'Connect Grok'});
+  const manage = settings.getByRole('button',{name:'Manage Grok'});
+  await expect(connect).toBeVisible();
+  await expect(settings.getByRole('button',{name:'Sign out'})).toBeInViewport({ratio:1});
+  expect(started).toEqual([]);
+  await connect.press('Enter');
+  const dialog = page.getByRole('dialog',{name:/Grok/});
+  const copy = dialog.getByRole('button',{name:'Copy code'});
+  await expect(copy).toBeFocused();
+  await expect(copy).toHaveAccessibleDescription(userCode);
+  await expect(dialog.getByText(/Anyone using this Pilot/)).toBeVisible();
+  await expect(dialog.getByRole('link',{name:/Open auth.x.ai/})).toHaveAttribute('href',url);
+  expect(page.context().pages()).toHaveLength(1);
+  await copy.press('Enter');
+  await expect(dialog.getByRole('status')).toContainText('Code copied');
+  expect(copied()).toBe(userCode);
+  await page.route(base+'status',route => route.fulfill({status:503,json:{error:'Temporary failure.'}}),{times:1});
+  await expect(dialog.getByRole('alert')).toHaveText('Temporary failure.');
+  expired = true;
+  await dialog.getByRole('button',{name:'Refresh status'}).click();
+  await expect(dialog.getByRole('alert')).toContainText('expired');
+  await expect(dialog.getByText(userCode)).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Try again'}).click();
+  await expect(copy).toBeVisible();
+  connected = true;
+  await dialog.getByRole('button',{name:'Done'}).click();
+  await expect(manage).toBeFocused();
+  await manage.click();
+  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  await expect(connect).toBeFocused();
+  // Another tab connected Grok. Disconnect it before its models arrive.
+  const models = Promise.withResolvers<Route>();
+  await page.route('**/api/v1/models',route => models.resolve(route),{times:1});
+  connected = true;
+  await connect.click();
+  const late = await models.promise;
+  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  await expect(connect).toBeFocused();
+  await late.fulfill({json:[model]});
+  expect(attempts).toBe(2);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+  if (isMobile) await page.getByRole('button',{name:'Close navigation'}).click();
+  await expect(message).toHaveValue('Keep this draft.');
+  await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
+});
+
+test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
+  const base = harness.url + '/api/v1/providers/xai/';
+  let url = 'https://grok.com.example/device', cancelled = 0;
+  await page.route('**/api/v1/providers/openai/status',route => route.fulfill({json:{enabled:false,connected:false}}));
+  await page.route(base+'status', route => route.fulfill({json:{
+    connected:false, model:'', attempt:{id:'existing',status:'ready',url,userCode:'TEST-CODE'}
+  }}));
+  await page.route(base+'login/existing', route => {
+    expect(route.request().method()).toBe('DELETE');
+    cancelled++;
+    return route.fulfill({json:{ok:true}});
+  });
+  await openWorkspace(page,harness);
+  await message.fill('/settings');
+  await message.press('Enter');
+  const connect = page.getByRole('button',{name:'Connect Grok'});
+  const dialog = page.getByRole('dialog',{name:/Grok/});
+  await connect.click();
+  await expect(dialog.getByRole('alert')).toContainText('verify');
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await expect(dialog.getByText('TEST-CODE')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(connect).toBeFocused();
+  url = 'https://login.grok.com/device';
+  await connect.click();
+  await expect(dialog.getByRole('link')).toHaveAttribute('href',url);
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; });
+  await dialog.getByRole('button',{name:'Copy code'}).click();
+  await expect(dialog.getByRole('status')).toContainText('copy it manually');
+  await dialog.getByRole('button',{name:'Cancel sign-in'}).click();
+  await expect(connect).toBeFocused();
+  expect(cancelled).toBe(2);
+  await page.route(base+'status', route => route.fulfill({json:{
+    connected:false, model:'', problem:'Unset OPENAI_CUSTOM_HEADERS on the Pilot host and restart Pilot to use Grok.'
+  }}),{times:1});
+  await connect.click();
+  await expect(dialog.getByRole('alert')).toContainText('OPENAI_CUSTOM_HEADERS');
+  await expect(dialog.getByRole('link')).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(connect).toBeFocused();
+});
+
 test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,isMobile,message}) => {
   let connected = false;
   let started = false;

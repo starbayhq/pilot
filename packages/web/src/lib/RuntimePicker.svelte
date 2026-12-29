@@ -3,7 +3,7 @@
   import { dockerShellHint, localShellHint, projectAccess, workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import Icon from './Icon.svelte';
-  import { defaultDevelopmentProject, developmentProjectName } from '@starbayhq/pilot-core/contracts';
+  import { defaultDevelopmentProject, developmentProjectName, interactivePlan } from '@starbayhq/pilot-core/contracts';
   import type { ConversationPatch, ModelInfo, AgentInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 
   type Choice = { id: string; name: string; disabled?: boolean };
@@ -57,10 +57,9 @@
       case 'openai': return chatGPT ? 'ChatGPT' : 'OpenAI API';
       case 'anthropic': return 'Claude API';
       case 'google': return 'Gemini API';
-      case 'opencode-go': return 'OpenCode Go';
       case 'openrouter': return 'OpenRouter';
       case 'deepseek': return 'DeepSeek API';
-      default: return provider;
+      default: return interactivePlan(provider) ?? provider;
     }
   }
   async function selectModel(id: string) {
@@ -168,8 +167,9 @@
     <div class="review">
       <h2>Switch to {target.name}?</h2>
       <p id={panelId + '-hint'}>
-        {target.provider === 'opencode-go' ? 'Future replies' : 'Future replies and scheduled prompts'} can send earlier messages, files and tool results to {account(target.provider)}.
+        {interactivePlan(target.provider) ? 'Future replies' : 'Future replies and scheduled prompts'} can send earlier messages, files and tool results to {account(target.provider)}.
         {#if target.provider === 'opencode-go'}{@render goNotice()}{/if}
+        {#if target.provider === 'xai'}Choose another model for scheduled work.{/if}
       </p>
       <div>
         <button type="button" bind:this={cancel} onclick={() => finishReview()}>Cancel</button>
@@ -249,6 +249,8 @@
   {/if}
   {#if activeModel?.provider === 'openai' && chatGPT}
     <p class="plan-usage">Using ChatGPT plan · <ChatGPTUsage/></p>
+  {:else if activeModel?.provider === 'xai'}
+    <p class="plan-usage">Grok subscription<br/>Choose another model for scheduled work.</p>
   {:else if activeModel?.provider === 'opencode-go'}
     <div class="plan-usage">
       {#await import('./OpenCodeUsage.svelte') then { default: OpenCodeUsage }}

@@ -18,7 +18,7 @@ export function describeCompaction(task: ChatCompaction, now = Date.now()) {
   return activity + (task.attempt > 1 ? ` (attempt ${task.attempt})…` : '…');
 }
 
-// One thing to do about each failure. The ChatGPT reasons already say it.
+// Account connection errors already include a next step.
 const nextSteps: Partial<Record<ModelFailureReason, string>> = {
   rate_limit: 'Try again later or choose another model.',
   quota: 'Check your plan with the provider or choose another model.',
