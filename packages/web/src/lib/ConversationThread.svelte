@@ -292,7 +292,7 @@
           {#snippet work(group)}
             {const line = $derived(activitySummary(group))}
             <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity(line.key)}>
-              <Icon name="chevron"/><span><bdi>{line.text}</bdi>{#if line.problem}<span class="error"> · {line.problem}</span>{/if}</span>
+              <Icon name="chevron"/><span><bdi>{line.text}</bdi>{#if line.problem}<span class="error">{" · "}{line.problem}</span>{/if}</span>
             </button>
           {/snippet}
           {#snippet seam(seen: string)}
