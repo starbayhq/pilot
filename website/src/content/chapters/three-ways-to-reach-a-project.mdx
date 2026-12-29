@@ -163,11 +163,13 @@ A project reply and each [delegated assignment](/handbook/delegation/) start wit
 
 ## Review the whole project
 
-Choose **Changes** in the right sidebar or enter `/changes`. Open a file to compare the working copy with the last Git commit. This includes staged and unstaged edits, new files Git doesn’t ignore and work from other chats or people. The list updates as Pilot works. Choose **Refresh changes** after editing elsewhere. <Source file="packages/web/src/lib/Changes.svelte" />
+Open the sidebar and choose **Changes**. Pilot hides the tab if the project has no `.git` entry. After adding Git, reopen the sidebar or enter `/changes`. <Source file="packages/web/src/App.svelte" />
 
-**Ask for a review** adds an editable request to your draft. Opening the list sends nothing to the model. The request leaves out the file list and code. Select a changed line number to add the file and line to your draft. Or press <Kbd>Tab</Kbd> to reach the first change, move with the up and down arrows and press <Kbd>Enter</Kbd>. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/App.svelte" />
+Open a file to compare staged and unstaged edits with the last commit, including other people’s work. Pilot also lists new files unless Git ignores them. The list updates as Pilot works. Choose **Refresh changes** after editing elsewhere. <Source file="packages/web/src/lib/Changes.svelte" />
 
-Pilot needs Git, a `.git` directory at the project root and a commit. It skips hidden paths, links and submodules. The view holds up to 40 files and 128 KiB. It can’t tell you everything a command did. <Source file="packages/server/src/project-changes.mjs" />
+Opening **Changes** sends nothing to the model. **Ask for a review** adds a request to your draft without filenames or code. Select a line number to add its file and line. Or press <Kbd>Tab</Kbd> to reach the first change, then use the up and down arrows and <Kbd>Enter</Kbd>. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/App.svelte" />
+
+The comparison needs Git, a `.git` directory at the project root and a commit. Pilot skips hidden paths, links and submodules and shows at most 40 files and 128 KiB. <Source file="packages/server/src/project-changes.mjs" />
 
 ## Switch locations in the same chat
 

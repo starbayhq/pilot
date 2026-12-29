@@ -23,22 +23,24 @@ Pilot is planning a train trip. You want to check the timetable it read, ask wha
 
 ## Open the right sidebar
 
-Choose **Show sidebar** beside **Appearance**, or press <Kbd>Ctrl .</Kbd> or <Kbd>Cmd .</Kbd> on a Mac. Find a tab with the left and right arrows and press <Kbd>Enter</Kbd>.
+Choose **Show sidebar** beside **Appearance**, or press <Kbd>Ctrl .</Kbd> (<Kbd>Cmd .</Kbd> on a Mac). Use the left and right arrows and <Kbd>Enter</Kbd> to switch tabs.
 
-On a wide screen, drag the sidebar’s left edge to resize it. Your browser remembers the width and tab. On a phone, **Show sidebar** opens **Tasks** while Pilot replies. **Close sidebar** stays at the top. The tabs sit at the bottom when there’s room. Swipe back to return to a list or the chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
+On first opening, Pilot shows **Tasks** during a reply. Otherwise it opens **Files** for files or sources in the loaded messages, **Tasks** for steps alone and **Files** by default. It remembers your choice. <Source file="packages/web/src/App.svelte" />
+
+On desktop, drag the left edge to resize it. On a phone, opening the sidebar during a reply always shows **Tasks**. Tabs sit at the bottom when there’s room. **Close sidebar** stays on top. Swipe back for the list or chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
 | Tab | Try it |
 | --- | --- |
-| **Files** | Enter `/files` for [attachments, published files and sources](/handbook/files-and-artifacts/), including forum topics. With Logbook connected, see when Pilot saved or read each note in this chat. |
-| **Tasks** | Select an activity line to see the steps, newest first. Enter `/tasks` for [delegated work](/handbook/delegation/) too. |
-| **Ask** | Enter `/side` to ask about the reservation while work continues. The model sees the reply so far and part of a long chat. It uses no tools. Neither question nor answer enters the chat. |
-| **Info** | Check context, cost and the next routine. The ring by **Send** and `/session` open [Info](/handbook/search-context-and-cost/). |
-| **Notes** | Keep a packing list across chats. If you [connect Logbook](/handbook/mcp-tools/#connect-logbook), use **Open Logbook** in **Files** instead. |
-| **Changes** | In a project chat, enter `/changes` to [compare files with the last Git commit](/handbook/three-ways-to-reach-a-project/#review-the-whole-project). Edits from outside the chat count too. |
+| **Files** | Enter `/files` for [attachments, published files and sources](/handbook/files-and-artifacts/), including forum topics. See when Pilot saved or read each Logbook note. |
+| **Tasks** | In a saved chat, select an activity line for steps, newest first. Enter `/tasks` for [delegated work](/handbook/delegation/) too. |
+| **Ask** | In a saved chat with a model, enter `/side` to ask about reservations. The model sees the reply so far and part of a long chat. It uses no tools. The exchange stays separate. |
+| **Info** | Check context, cost and the next routine with `/session` or the [ring by **Send**](/handbook/search-context-and-cost/). |
+| **Notes** | Keep a packing list in [Eclipse](/handbook/extending-the-ui/). [Connecting Logbook](/handbook/mcp-tools/#connect-logbook) replaces **Notes** with **Open Logbook** in **Files**. |
+| **Changes** | In a Git project, use `/changes` to [compare files with the last commit](/handbook/three-ways-to-reach-a-project/#review-the-whole-project). |
 
-[Extensions](/handbook/extending-the-ui/) can add tabs.
+**Files** and **Info** are always available. [Extensions](/handbook/extending-the-ui/) can add tabs.
 
-In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Open it to see the tool’s inputs and output. Select a picture to open it in a new tab. After a minute, running steps show elapsed time unless they waited for approval. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+In **Tasks**, press <Kbd>Tab</Kbd> to reach a step. Open it for output and expand **Arguments** for inputs. Pictures open in new tabs. After a minute, running steps show elapsed time unless they waited for approval. Approve actions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
 
 <Figure caption="Pilot saved the trip plan and read the packing list. The forum topic appears under Sources.">
   <McpScreenshot step="files" alt="Files lists two PDFs, when Pilot saved or read each Logbook note and a forum topic about seat reservations." />
