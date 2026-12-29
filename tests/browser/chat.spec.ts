@@ -4061,6 +4061,11 @@ test.describe('conversation settings', () => {
       return route.fulfill({ json: { rolling: window, weekly: { ...window, percent: 100, limited: true }, monthly: window } });
     });
     const [chat] = await seedChats(page.request, harness, ['Review code']);
+    const routines = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+    const headers = { Origin: harness.origin };
+    const { id, revision } = await (await page.request.post(routines, { headers, data: {
+      name: 'Report', prompt: 'Report progress', schedule: { kind: 'once', localTime: '2099-01-01T09:00', timezone: 'UTC' }
+    } })).json();
     await page.goto(harness.url + '/chats/' + chat.id);
     const trigger = page.getByRole('button', {name:/Runtime settings/});
     await trigger.click();
@@ -4069,8 +4074,19 @@ test.describe('conversation settings', () => {
     await model.selectOption('opencode-go/kimi-k3');
     await expect(panel).toContainText('Use balance');
     await expect(panel).not.toContainText('scheduled prompts');
+    await panel.getByRole('button', {name:'Switch to OpenCode Go'}).press('Enter');
+    const refusal = page.getByRole('alert').filter({ hasText: 'Pause this chat’s routines' });
+    // Even a fully covered alert passes toBeVisible().
+    await expect(refusal).toBeInViewport({ ratio: 1 });
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(await page.request.patch(routines + '/' + id, { headers, data: { paused: true, revision } })).toBeOK();
+    await page.keyboard.press('Enter');
+    await expect(model).toHaveValue(chat.model);
+    await model.selectOption('opencode-go/kimi-k3');
     await panel.getByRole('button', {name:'Switch to OpenCode Go'}).click();
     await expect(model).toHaveValue('opencode-go/kimi-k3');
+    await expect(refusal).toHaveCount(0);
     await expect(panel).toContainText('overage charges');
     const check = panel.getByRole('button', {name:'Check usage'});
     await expect(check).toBeVisible();

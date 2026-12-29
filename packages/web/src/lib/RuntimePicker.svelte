@@ -17,7 +17,7 @@
   ];
   let {
     agent, models, activeModel, model, thinkingLevel, disabled, chatGPT,
-    location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change, onopen
+    location, locations, workspaceUnavailable, project, selected, yolo, offline, offlineByDefault, keepWebAccess, change: save, onopen
   }: {
     agent?: AgentInfo;
     models: ModelInfo[];
@@ -36,7 +36,7 @@
     /** New chats in this workspace and project start without web access. */
     offlineByDefault: boolean;
     keepWebAccess: () => Promise<void>;
-    change: (patch: ConversationPatch) => Promise<void>;
+    change: (patch: ConversationPatch, onFailure: () => void) => Promise<void>;
     onopen: () => void;
   } = $props();
 
@@ -62,6 +62,14 @@
       default: return interactivePlan(provider) ?? provider;
     }
   }
+  function change(patch: ConversationPatch) {
+    return save(patch, () => {
+      // The picker can cover the error above the composer.
+      if (!panel?.matches(':popover-open')) return;
+      panel.hidePopover();
+      trigger.focus({ preventScroll: true });
+    });
+  }
   async function selectModel(id: string) {
     const provider = id.split('/', 1)[0];
     if (!selected || provider === 'faux' || provider === model.split('/', 1)[0]) {
@@ -77,7 +85,7 @@
     review = undefined;
     if (next) await change({ model: next.id });
     await tick();
-    if (panel.matches(':popover-open')) await open();
+    if (panel?.matches(':popover-open')) await open();
   }
   let access = $derived(projectAccess(agent, location));
   let canName = $derived(!selected && !!access?.canCreateProjects);

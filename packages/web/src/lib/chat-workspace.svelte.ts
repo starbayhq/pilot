@@ -483,7 +483,7 @@ export class ChatWorkspace {
     else if (project !== undefined) void this.change({ project });
   };
 
-  change = async (patch: ConversationPatch) => {
+  change = async (patch: ConversationPatch, onFailure?: () => void) => {
     if (!this.active.id) {
       this.runtime.changeDraft(patch);
       if (patch.location !== undefined) this.error = '';
@@ -495,7 +495,8 @@ export class ChatWorkspace {
     if (patch.location !== undefined || ((patch.yolo !== undefined || patch.offline !== undefined) && this.runtime.managed)) {
       patch = { ...patch, workspaceRevision: this.runtime.row?.workspaceRevision ?? 0 };
     }
-    await this.saveConversation(this.active.id, patch);
+    const owner = this.active;
+    if (!await this.saveConversation(owner.id, patch) && owner === this.active) onFailure?.();
   };
 
   saveConversation = async (id: string, patch: ConversationPatch) => {
