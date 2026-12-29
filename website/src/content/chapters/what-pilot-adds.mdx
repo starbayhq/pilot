@@ -200,9 +200,11 @@ One tool ends a turn by asking you for a choice. With `pilot.questions` enabled,
 
 Choose **Continue in new chat** beside a finished reply. Pilot asks Pi to fork the conversation at that entry. For **Edit in new chat** it forks just before the prompt. Editing the first prompt opens a fresh draft instead. Pilot records `branchedFrom` for the link home. The new chat shares the workspace files, while the original keeps its approvals and delegated tasks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
+In **Ask**, [**Use in new chat**](/handbook/using-pilot/#bring-the-finding-into-your-next-question) puts the side answer in a fresh draft as quoted text. The new chat starts without the earlier transcript. <Source file="packages/web/src/App.svelte" />
+
 <DeepDive title="How broader state fits into the same record types">
 
-The sidebar uses several views of those records. **Tasks** groups calls from the loaded transcript. **Files** can page back through older attachments, publications and sources. **Info** counts only work done in this branch. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/session-info.ts" />
+The sidebar uses several views of those records. **Tasks** groups calls from the loaded transcript. For pictures, the browser reads `pictureCount` and fetches the images when you open a step. **Files** can page back through attachments, publications, Logbook notes and sources, including forum topics. <Source file="packages/web/src/lib/ToolActivity.svelte" /> **Info** counts only work done in this branch. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/session-info.ts" />
 
 Pilot builds its own search index from transcript entries. For session statistics, it reads Pi’s usage ledger and assembles the numbers it exposes to the client. The context meter comes from a separate calculation in the snapshot, using the model’s context limit and a measurement that combines reported usage and Pi AI’s token estimates as available. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/core/src/context-window.ts" />
 

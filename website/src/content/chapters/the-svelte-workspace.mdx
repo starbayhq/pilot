@@ -199,7 +199,7 @@ If the browser can’t save your draft for reload, Pilot tells you. If your mess
 
 `ChatRuntime` reads defaults and locations from `/api/v1/agent`. `RuntimePicker` offers location choices for drafts. For a saved chat, `WorkspacePicker` opens a dialog and refreshes the choices. **Manage workspaces** opens Settings. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
-The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width, selected view and open state under `pilot.panel:<base>`. Below 961 pixels it starts closed. Both dividers use `SidebarResizer`. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidebarResizer.svelte" />
+The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width, selected view and open state under `pilot.panel:<base>`. Below 961 pixels wide, the panel starts closed. Its tabs move to the bottom at 600 pixels of height or more. Both dividers use `SidebarResizer`. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidebarResizer.svelte" />
 
 Pilot asks mobile browsers to resize the page when the keyboard opens. Touch controls grow to 44 pixels. In a composer up to 38rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
 

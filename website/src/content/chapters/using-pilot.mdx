@@ -23,20 +23,20 @@ Pilot is planning a train trip. You want to check the timetable it read, ask wha
 
 Choose **Show sidebar** beside **Appearance**, or press <Kbd>Ctrl .</Kbd> or <Kbd>Cmd .</Kbd> on a Mac. Find a tab with the left and right arrows and press <Kbd>Enter</Kbd>.
 
-On a wide screen, drag the sidebar’s left edge to resize it. Your browser remembers the width and tab. On a phone, tabs sit at the bottom and **Close sidebar** at the top. On the phone, **Show sidebar** opens **Tasks** while Pilot replies. Swipe back to return to a list or the chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
+On a wide screen, drag the sidebar’s left edge to resize it. Your browser remembers the width and tab. On a phone, **Show sidebar** opens **Tasks** while Pilot replies. **Close sidebar** stays at the top. The tabs sit at the bottom when there’s room. Swipe back to return to a list or the chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
 | Tab | Try it |
 | --- | --- |
 | **Files** | Enter `/files` for [attachments, published files and sources](/handbook/files-and-artifacts/), including forum topics. With Logbook connected, see when Pilot saved or read each note in this chat. |
 | **Tasks** | Select an activity line to see the steps, newest first. Enter `/tasks` for [delegated work](/handbook/delegation/) too. |
-| **Ask** | Type `/side` and ask about the reservation while work continues. The model sees the reply so far and part of a long chat. It uses no tools. Neither question nor answer enters the chat. |
+| **Ask** | Enter `/side` to ask about the reservation while work continues. The model sees the reply so far and part of a long chat. It uses no tools. Neither question nor answer enters the chat. |
 | **Info** | Check context, cost and the next routine. The ring by **Send** and `/session` open [Info](/handbook/search-context-and-cost/). |
 | **Notes** | Keep a packing list across chats. If you [connect Logbook](/handbook/mcp-tools/#connect-logbook), use **Open Logbook** in **Files** instead. |
 | **Changes** | In a project chat, enter `/changes` to [compare files with the last Git commit](/handbook/three-ways-to-reach-a-project/#review-the-whole-project). Edits from outside the chat count too. |
 
 [Extensions](/handbook/extending-the-ui/) can add tabs.
 
-In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Expand one for **Arguments** and output. Select a picture below the output to open it full size in a new tab. Running steps and delegated tasks show elapsed time after a minute. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Expand one for **Arguments** and output. Select a picture below the output to open it full size in a new tab. After a minute, running steps show elapsed time unless they waited for approval. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
 
 ## Find the line you remember
 
@@ -56,7 +56,7 @@ Editing the very first message opens **New chat** instead. Pilot asks before rep
 
 Branches keep the model, reasoning effort and web access. YOLO starts off. Routines, active tasks, approvals and earlier costs stay with the original. <Source file="packages/core/src/index.ts" />
 
-**Chat options → Save as Markdown** or `/export` saves even messages you haven’t loaded. It names tools and marks failed or denied calls, omitting arguments and output. Attachment links require sign-in. Check for private details before sharing. <Source file="packages/core/src/chat-export.ts" />
+Choose **Chat options → Save as Markdown** or enter `/export`. The file includes earlier messages, tool names and marks for failed or denied calls. It omits arguments and output. Attachment links require sign-in. Check for private details before sharing. <Source file="packages/core/src/chat-export.ts" />
 
 ## Bring the finding into your next question
 

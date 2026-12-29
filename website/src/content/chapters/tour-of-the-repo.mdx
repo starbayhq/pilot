@@ -68,7 +68,11 @@ export const checkout = [
   {name: 'docs/', kind: 'dir', note: 'Operator guides and decisions'},
   {name: 'deploy/', note: 'Deployment examples', children: [{name: 'linux/', kind: 'dir', note: 'Caddy and systemd files'}]},
   {name: 'examples/', note: 'Code to read or adapt', children: [{name: 'tools/', children: [{name: 'clock.mjs', note: 'A host tool example'}]}]},
-  {name: 'scripts/', note: 'Project utilities', children: [{name: 'telegram-id.mjs', note: 'Finds your Telegram user ID'}, {name: 'ui-extension.mjs', note: 'Manages external UI extensions'}]},
+  {name: 'scripts/', note: 'Project utilities', children: [
+    {name: 'first-start.mjs', note: 'Installs dependencies, builds Pilot and starts it'},
+    {name: 'telegram-id.mjs', note: 'Finds your Telegram user ID'},
+    {name: 'ui-extension.mjs', note: 'Manages external UI extensions'}
+  ]},
   {name: 'tests/', note: 'Across package boundaries', children: [
     {name: 'browser/', kind: 'dir', note: 'Browser flows'},
     {name: 'recovery.test.ts', note: 'Process-death recovery'},

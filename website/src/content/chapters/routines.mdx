@@ -204,7 +204,7 @@ If admission returns a runtime error other than a busy rejection, the alarm reco
 
 **Completed with a tool error** means a tool reported an error, even if a retry worked. Check the steps in **Tasks**. Denied approvals and errors inside delegated tasks don’t count. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" />
 
-A completed one-off leaves **Routines**. Find the reply in its chat. If it failed or you stopped it, look under **Finished** for the reason. Empty replies and replies cut short at the model’s output limit count as failures. <Source file="packages/web/src/lib/RoutineStatus.svelte" /> <Source file="packages/core/src/routines.ts" />
+A completed one-off leaves **Routines**. Find the reply in its chat. If it failed or you stopped it, the row says **Finished**. Check **Last run** for the reason. Empty replies and replies cut short at the model’s output limit count as failures. <Source file="packages/web/src/lib/RoutineStatus.svelte" /> <Source file="packages/core/src/routines.ts" />
 
 </Callout>
 
