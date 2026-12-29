@@ -6,10 +6,9 @@
 
   let { searches, step, live }: { step: string; searches: WebSearchActivity[]; live: boolean } = $props();
 
-  function action(search: WebSearchActivity) {
-    if (search.action === 'open_page') return 'Open page';
-    if (search.action === 'find' || search.action === 'find_in_page') return 'Find on page';
-    return 'Search';
+  function pageAction({ action }: WebSearchActivity) {
+    if (action === 'open_page') return 'Open page';
+    if (action === 'find' || action === 'find_in_page') return 'Find on page';
   }
 
   let open = $derived(live);
@@ -25,7 +24,7 @@
 <details bind:open data-step={step} class="search-activity">
   <summary class="activity-heading">
     <span class="caret"><Icon name="chevron" /></span>
-    <span class="label">{single && action(sample) !== 'Search' ? action(sample) : 'Web search'}</span>
+    <span class="label">{(single && pageAction(sample)) || 'Web search'}</span>
     {#if !open && hint}<bdi class="preview">“{hint}”</bdi>{/if}
     <span class="group-status">
       <span class={{ 'visually-hidden': single || !complete }}>{searches.length} {single ? 'step' : 'steps'}</span>
@@ -40,7 +39,7 @@
       {const inputs = $derived(new Set([search.query, ...(search.queries ?? []), search.pattern, search.url]
         .filter((input): input is string => !!input)))}
       <li>
-        {#if !single || !inputs.size}<strong>{action(search)}</strong>{/if}
+        {#if !single || !inputs.size}<strong>{pageAction(search) ?? 'Search'}</strong>{/if}
         {#if !single && search.status !== 'completed'}
           <span class={{ failed: search.status !== 'running' }}>{search.status === 'running' ? runningTime(search.startedAt, $now) : search.status}</span>
         {/if}
