@@ -4158,7 +4158,18 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   await expect(composer).toHaveValue('Unsent in the other chat');
 });
 
-test('retries a lost Run now receipt after reload and starts a new run only on request', async ({ page, harness, message }) => {
+// Let the run start while its confirmation is still in transit.
+async function holdRunReceipt(page: Page, url: string) {
+  const held = Promise.withResolvers<Route>();
+  await page.route(url + '/*/run', route => held.resolve(route), { times: 1 });
+  await page.getByRole('dialog').getByRole('button', { name: 'Run now', disabled: false }).press('Enter');
+  const route = await held.promise;
+  const response = await route.fetch();
+  expect(response.status()).toBe(202);
+  return () => route.fulfill({ response });
+}
+
+test('retries a lost Run now receipt after reload and starts a new run only on request', async ({ page, harness, message, isMobile }) => {
   const [chat] = await seedChats(page.request, harness, ['Reports']);
   const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
   await expect(await page.request.post(url, { headers: { Origin: harness.origin }, data: {
@@ -4189,6 +4200,29 @@ test('retries a lost Run now receipt after reload and starts a new run only on r
   await expect(run).toBeEnabled();
   expect(receipts.bodies[2].requestId).not.toBe(receipts.bodies[0].requestId);
   await expect(page.getByText('Local echo: Report', { exact: true })).toHaveCount(2);
+
+  // A confirmation from the closed dialog can arrive while Retry run is pressed.
+  const posts = conversationPosts(page);
+  const release = await holdRunReceipt(page, url);
+  await dialog.getByRole('button', { name: 'Close routines' }).click();
+  await expect(page.getByText('Local echo: Report', { exact: true })).toHaveCount(3);
+  await message.fill('/routines');
+  await message.press('Enter');
+  await expect(retry).toBeEnabled();
+  await retry.focus();
+  if (isMobile) await retry.dispatchEvent('pointerdown', { pointerType: 'touch' });
+  else await page.keyboard.down('Space');
+  await release();
+  await expect(run).toBeEnabled();
+  // A touch browser can send the click to the new button under the finger.
+  if (isMobile) await run.dispatchEvent('click', { detail: 1, pointerType: 'touch' });
+  else await page.keyboard.up('Space');
+  await expect(run).toBeEnabled();
+  expect(posts).toHaveLength(1);
+  await expect(dialog.getByRole('button', { name: 'Edit' })).toBeFocused();
+  if (isMobile) await run.tap(); else await run.click();
+  await expect(page.getByText('Local echo: Report', { exact: true })).toHaveCount(4);
+  expect(posts).toHaveLength(2);
 });
 
 test('schedules draft text directly without losing attached files or sending the draft', async ({ page, harness, message }) => {
@@ -4425,6 +4459,87 @@ test('keeps routine errors and keyboard focus beside the affected action on refr
   await expect(row).toContainText('Retitled');
   await expect(row.getByRole('button', { name: 'Confirm delete' })).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Edit' })).toBeFocused();
+});
+
+test('keeps focus on the selected routine report as new runs arrive', async ({ page, harness, isMobile, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const headers = { Origin: harness.origin };
+  const { id } = await (await page.request.post(url, { headers, data: {
+    name: 'Weekly news', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' }
+  }})).json();
+  const latest = async () => (await (await page.request.get(url)).json())[0].lastRun;
+  const run = async () => {
+    await expect(await page.request.post(url + '/' + id + '/run', { headers, data: {} })).toBeOK();
+    await expect.poll(async () => (await latest()).status).toBe('completed');
+  };
+  for (let i = 0; i < 4; i++) await run();
+  const selected = (await latest()).messageId;
+  await run();
+  await page.clock.install();
+  await page.goto(harness.url + '/chats/' + chat.id);
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('button', { name: 'All routines', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const previous = dialog.getByText('Previous runs');
+  const links = dialog.getByRole('button', { name: 'View in chat' });
+  await previous.click();
+  await links.nth(1).focus();
+  await run();
+  await page.clock.fastForward(30_000);
+  await expect(links.nth(2)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`article[data-message-id="${selected}"]`)).toBeFocused();
+
+  await message.fill('/routines');
+  await message.press('ControlOrMeta+Enter');
+  await links.first().focus();
+  await run();
+  await page.clock.fastForward(5000);
+  await expect(links.nth(1)).toBeFocused();
+  await expect(links.nth(1)).toBeInViewport();
+  // An in-flight poll still has the old list. Run now must update it even if the refetch fails.
+  let fail = false;
+  await page.route(url, route => fail ? route.abort() : route.continue());
+  const poll = Promise.withResolvers<Route>();
+  await page.route(url, route => poll.resolve(route), { times: 1 });
+  await page.clock.fastForward(5000);
+  const route = await poll.promise;
+  const old = await route.fetch();
+  await run(); // Another client finishes a run the list hasn't shown yet.
+  const release = await holdRunReceipt(page, url);
+  await expect.poll(async () => (await latest()).status).toBe('completed');
+  await route.fulfill({ response: old });
+  // The owner can move back to a report before Run now answers.
+  await links.first().focus();
+  fail = true;
+  await release();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(links.nth(2)).toBeFocused();
+  fail = false;
+  await page.clock.fastForward(2500);
+  await expect(dialog.getByRole('button', { name: 'Run now' })).toBeEnabled();
+  // A poll that already shows a newer report must keep it when the receipt arrives.
+  const late = await holdRunReceipt(page, url);
+  await expect.poll(async () => (await latest()).status).toBe('completed');
+  await links.first().focus();
+  await run();
+  await page.clock.fastForward(5000);
+  await expect(links.nth(2)).toBeFocused();
+  fail = true;
+  await late();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(links.nth(2)).toBeFocused();
+  fail = false;
+  // The oldest of the five reports drops out on the next refresh.
+  await links.last().focus();
+  await run();
+  await page.clock.fastForward(5000);
+  await expect(previous).toBeFocused();
+  await links.first().focus();
+  await expect(await page.request.delete(url + '/' + id, { headers })).toBeOK();
+  await page.clock.fastForward(5000);
+  await expect(dialog.getByRole('button', { name: 'New routine' })).toBeFocused();
 });
 
 test('sidebar routines shows schedules across recent and archived chats and opens the owning chat', async ({ page, harness, isMobile }) => {

@@ -27,7 +27,9 @@
     {:else}
       {describeRoutineRun(run)}
       {#if run.messageId}
-        <button class="message-link" aria-describedby={labelId} onclick={() => open(run.messageId)}>View in chat</button>
+        <button class="message-link" aria-describedby={labelId}
+          data-report={history && run.status !== 'running' ? run.scheduledAt + ':' + run.messageId : undefined}
+          onclick={() => open(run.messageId)}>View in chat</button>
       {/if}
     {/if}
   </p>

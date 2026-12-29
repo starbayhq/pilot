@@ -37,6 +37,7 @@
   let deleting = $state.raw<Routine>();
   let busy = $state(false);
   let starting = $state('');
+  let pressedRun: HTMLButtonElement | undefined;
   let dirty = $state(false);
   let error = $state.raw<Error>();
   let occupied = $state.raw<{ item: Routine; attempt?: RoutineAttempt }>();
@@ -48,7 +49,9 @@
   let fetches = $state(0);
   let path = $derived('conversations/' + id + '/routines');
   let runPrefix = $derived('run:' + id + ':');
-  const pendingOnOpen = untrack(() => [...drafts.keys()].filter(key => key.startsWith(runPrefix)));
+  // An earlier dialog can still receive a reply after this one has shown the retry.
+  const keysOnOpen = untrack(() => [...drafts.keys()].filter(key => key.startsWith(runPrefix)));
+  const pendingOnOpen = $derived(keysOnOpen.map(key => drafts.get(key)));
   onMount(() => dialog.showModal());
 
   $effect(() => {
@@ -67,8 +70,7 @@
   $effect(() => {
     if (editor || !documentVisible) return;
     void fetches;
-    // An earlier dialog can still receive a reply after this one has shown the retry.
-    for (const key of pendingOnOpen) void drafts.get(key);
+    void pendingOnOpen;
     const chat = { conversationId: id, title, archived };
     const url = id ? path : 'routines';
     const signal = getAbortSignal();
@@ -81,10 +83,6 @@
           ? [{ ...chat, routines: await request<Routine[]>(url, init) }]
           : await request<RoutineGroup[]>(url, init);
         if (signal.aborted) return;
-        // A refresh can push the focused action offscreen or detach its row while reordering.
-        const focused = dialog.querySelector<HTMLElement>('section :focus, .foot :focus');
-        const row = focused?.closest<HTMLElement>('[data-routine]');
-        const top = focused?.offsetTop;
         groups = result.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
           .filter(group => group.routines.length);
         // Drop a retry only after seeing a new definition or the routine's removal.
@@ -99,13 +97,6 @@
           if (signal.aborted) return;
           focusRoutine(target);
           target = undefined;
-        } else if (focused) {
-          await tick();
-          if (signal.aborted) return;
-          if (document.activeElement === document.body) {
-            if (focused.isConnected) focused.focus();
-            else focusRoutine(row?.dataset.routine);
-          } else if (document.activeElement === focused && focused.offsetTop !== top) focused.scrollIntoView({ block: 'nearest' });
         }
       } catch (e) {
         if (signal.aborted || handleUnauthorized(e)) return;
@@ -121,6 +112,27 @@
     }
     void refresh();
     return () => clearTimeout(timer);
+  });
+  // A poll or a Run now receipt can move the focused report into Previous runs or out of the list.
+  $effect.pre(() => {
+    if (!groups || editor) return;
+    void pendingOnOpen;
+    const focused = dialog.querySelector<HTMLElement>('section :focus, .foot :focus');
+    if (!focused) return;
+    const row = focused.closest<HTMLElement>('[data-routine]');
+    const report = focused.dataset.report;
+    const top = focused.offsetTop;
+    void tick().then(() => {
+      if (!dialog?.open || (document.activeElement !== focused && document.activeElement !== document.body)) return;
+      const link = report ? row?.querySelector<HTMLElement>(`[data-report="${report}"]`) : undefined;
+      const next = report ? link ?? row?.querySelector('summary') : focused;
+      if (!next?.isConnected) focusRoutine(row?.dataset.routine);
+      else if (document.activeElement !== next) {
+        const history = link?.closest('details');
+        if (history) history.open = true;
+        next.focus();
+      } else if (next.offsetTop !== top) next.scrollIntoView({ block: 'nearest' });
+    });
   });
   // Keyboard focus stays in the dialog: on a routine's Edit button, or on New routine once the routine is gone.
   function focusRoutine(routine?: string) {
@@ -148,17 +160,27 @@
     dialog.querySelector<HTMLElement>(`[data-routine="${item.id}"] .${visible ? 'keep' : 'delete'}`)?.focus();
   }
   // The server's copy shows at once. The refetch that follows drops any older poll still in flight.
-  async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual = false) {
+  async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual?: Routine) {
     if (busy) return false;
     const trigger = document.activeElement;
     busy = true; error = undefined; occupied = undefined;
     try {
-      const before = groups;
       const result = await action();
       if (result && editor && !editor.initial) routine = result.id;
-      // A slow receipt can be older than a poll that already showed the outcome.
-      if (manual && before !== groups) { fetches++; return true; }
       const current = groups?.[0]?.routines ?? [];
+      // A poll can miss several runs. Trust the receipt's history even for equal timestamps.
+      // If the report has fallen out of history, only advance it when unchanged since the click.
+      if (manual && result?.lastRun) {
+        const shown = current.find(item => item.id === routine);
+        const last = shown?.lastRun;
+        const matches = (run: Routine['lastRun']) =>
+          last?.scheduledAt === run?.scheduledAt && last?.messageId === run?.messageId && last?.status === run?.status;
+        const advances = !last || result.previousRuns?.some(matches) ||
+          (matches(manual.lastRun) && result.lastRun.scheduledAt > last.scheduledAt);
+        if (!shown || shown.revision !== result.revision || (shown.nextRunAt ?? 0) > (result.nextRunAt ?? 0) || !advances) {
+          fetches++; return true;
+        }
+      }
       const routines = !result ? current.filter(item => item.id !== routine)
         : current.some(item => item.id === result.id) ? current.map(item => item.id === result.id ? result : item) : [...current, result];
       groups = routines.length ? [{ conversationId: id, title, archived, routines }] : [];
@@ -378,8 +400,15 @@
                         onclick={() => mutate(item.id, () => api(path + '/' + item.id + '?revision=' + item.revision, 'DELETE', undefined, controlTimeout()).then(() => undefined))}>Confirm delete</button>
                     {:else}
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
-                      <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
-                        aria-describedby={labelId} onclick={() => mutate(item.id, () => runNow(item), true)}>{retry ? 'Retry run' : 'Run now'}</button>
+                      <!-- Releasing a held retry after confirmation must never start a fresh run. -->
+                      {#key retry}
+                        <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
+                          aria-describedby={labelId} onpointerdown={event => pressedRun = event.currentTarget}
+                          onclick={event => {
+                            // Touch can retarget the click to the replacement button.
+                            if (!event.detail || pressedRun === event.currentTarget) void mutate(item.id, () => runNow(item), item);
+                          }}>{retry ? 'Retry run' : 'Run now'}</button>
+                      {/key}
                       {#if item.state !== 'finished'}
                         <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
                           onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', {
