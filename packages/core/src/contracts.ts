@@ -289,7 +289,9 @@ export interface Delegation {
   approvals?: { name: string; approval: WorkspaceApprovalRequest }[];
 }
 export interface ProjectChanges {
-  files: { path: string; plus: number; minus: number; binary: boolean; edits: { oldText: string; newText: string }[] }[];
+  files: { path: string; plus: number; minus: number; binary: boolean; edits: { oldText: string; newText: string }[];
+    lines: [oldLine: number, newLine: number, prefixedText: string][] }[];
+  noGit?: true;
   omitted: boolean;
 }
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */

@@ -140,7 +140,7 @@ localTest('enables local execution through Settings, revokes outstanding approva
   const changes = '/conversations/' + id + '/changes';
   expect((await app.request(origin + '/api/v1' + changes)).status).toBe(401);
   expect((await request('GET', changes + '?workspaceRevision=1')).status).toBe(409);
-  expect(await (await request('GET', changes)).json()).toEqual({ files: [], omitted: false });
+  expect(await (await request('GET', changes)).json()).toEqual({ files: [], omitted: false, noGit: true });
   await start(id, 'bash', { command: 'printf hello > marker.txt' });
   const first = await approval(id);
   expect(first).toMatchObject({ location: 'local', workspaceName: 'This machine · Example App' });
@@ -152,11 +152,12 @@ localTest('enables local execution through Settings, revokes outstanding approva
 
   const git = (...args: string[]) => execute('git', args, { cwd: project, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
   await git('init', '-q');
+  await writeFile(file, 'context\nhello');
   await git('add', 'marker.txt');
   await git('-c', 'user.name=Pilot', '-c', 'user.email=test@example.org', 'commit', '-qm', 'initial');
   await writeFile(file, 'staged\n');
   await git('add', 'marker.txt');
-  await writeFile(file, 'latest\nline two\n');
+  await writeFile(file, 'context\nlatest\nline two\n');
   await writeFile(join(project, 'new\nname'), 'new');
   await writeFile(join(project, '.env'), 'secret');
   await symlink(file, join(project, 'link'));
@@ -164,8 +165,10 @@ localTest('enables local execution through Settings, revokes outstanding approva
   for (const key of ['core.fsmonitor', 'filter.bad.clean', 'diff.bad.textconv', 'diff.external']) await git('config', key, 'touch ran; exit 1');
   const index = join(project, '.git/index'), before = await readFile(index);
   expect(await (await request('GET', changes)).json()).toEqual({ omitted: true, files: [
-    { path: 'marker.txt', plus: 2, minus: 1, binary: false, edits: [{ oldText: 'hello', newText: 'latest\nline two\n' }] },
-    { path: 'new\nname', plus: 1, minus: 0, binary: false, edits: [{ oldText: '', newText: 'new' }] }
+    { path: 'marker.txt', plus: 2, minus: 1, binary: false, edits: [{ oldText: 'hello', newText: 'latest\nline two\n' }],
+      lines: [[1, 1, ' context'], [2, 0, '-hello'], [0, 0, '\\ No newline at end of file'], [0, 2, '+latest'], [0, 3, '+line two']] },
+    { path: 'new\nname', plus: 1, minus: 0, binary: false, edits: [{ oldText: '', newText: 'new' }],
+      lines: [[0, 1, '+new'], [0, 0, '\\ No newline at end of file']] }
   ] });
   expect(existsSync(join(project, 'ran'))).toBe(false);
   expect(await readFile(index)).toEqual(before);

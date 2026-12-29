@@ -42,22 +42,35 @@ function changes(dir) {
       if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
       const info = stat(path);
       if (info && (!info.isFile() || info.nlink !== 1 || info.size > 2 ** 21 || realpathSync(path) !== join(root, path))) throw Error();
-      const flags = ['-U0', '--no-ext-diff', '--no-textconv'];
+      const flags = ['-U3', '--no-ext-diff', '--no-textconv'];
       const patch = added.has(path) ? git('diff', '--no-index', ...flags, '--', '/dev/null', './' + path)
         : git(...tracked, ...flags, 'HEAD', '--', path);
       if (!patch) continue; // A timestamp alone can put a file on the list.
       if (!patch.startsWith('diff --git ') || patch.includes('\ndiff --git ')) throw Error();
-      const edits = [];
-      let plus = 0, minus = 0, side;
+      const edits = [], lines = [];
+      let plus = 0, minus = 0, side, old, next;
       for (const line of patch.split('\n')) {
-        if (line.startsWith('@@ ')) edits.push({ oldText: '', newText: '' });
-        else if (edits.length && (line[0] === '+' || line[0] === '-')) {
-          side = line[0] === '+' ? 'newText' : 'oldText';
-          if (side === 'newText') plus++; else minus++;
-          edits.at(-1)[side] += line.slice(1) + '\n';
-        } else if (line.startsWith('\\ ') && side) edits.at(-1)[side] = edits.at(-1)[side].slice(0, -1);
+        const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+        if (hunk) {
+          if (lines.length) lines.push([0, 0, '…']);
+          old = +hunk[1]; next = +hunk[2]; side = undefined;
+          continue;
+        }
+        if (old === undefined || !line) continue;
+        const sign = line[0];
+        if (sign === '\\') {
+          if (side) edits.at(-1)[side] = edits.at(-1)[side].slice(0, -1);
+          lines.push([0, 0, line]);
+          continue;
+        }
+        lines.push([sign === '+' ? 0 : old++, sign === '-' ? 0 : next++, line]);
+        if (sign === ' ') { side = undefined; continue; }
+        if (!side) edits.push({ oldText: '', newText: '' });
+        side = sign === '+' ? 'newText' : 'oldText';
+        if (side === 'newText') plus++; else minus++;
+        edits.at(-1)[side] += line.slice(1) + '\n';
       }
-      const file = { path, plus, minus, edits, binary: /^Binary files /m.test(patch) };
+      const file = { path, plus, minus, edits, lines, binary: /^Binary files /m.test(patch) };
       const size = Buffer.byteLength(JSON.stringify(file));
       if (size > remaining || edits.length > 100 || patch.includes('\0')) throw Error();
       remaining -= size;
@@ -66,10 +79,11 @@ function changes(dir) {
   }
 }
 
-if (stat('.git')) {
-  if (!stat('.git').isDirectory()) throw Error();
+const repo = stat('.git');
+if (repo) {
+  if (!repo.isDirectory()) throw Error();
   const dir = mkdtempSync(join(tmpdir(), 'pilot-changes-'));
   try { changes(dir); }
   finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log(JSON.stringify({ files, omitted }));
+console.log(JSON.stringify({ files, omitted, noGit: repo ? undefined : true }));
