@@ -2268,7 +2268,7 @@ it('allows project work past twenty minutes and gives a resumed run its own boun
   });
   const { id } = await runtime.create({ yolo: true });
   await runtime.submit(id, 'Check notes', 'notes');
-  await running(runtime, id);
+  expect((await running(runtime, id)).startedAt).toEqual(expect.any(Number));
   await clock.advance(20 * 60_000);
   expect((await runtime.get(id)).status).toBe('running');
   await clock.advance(20 * 60_000);

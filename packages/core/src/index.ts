@@ -630,11 +630,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
     }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier, kept);
     // Pi's start includes any wait for approval. A step that waited says only that it is running.
+    // A step is running shortly before Pi stores its `execute` phase, and a quiet one has no later snapshot.
     for (const [i, tool] of state.liveTools.entries()) {
       const id = live?.tools?.[i].taskId;
       const task = id && tool.status === 'running' ? await harness.getTask(id, context) : undefined;
       const step = task?.state.checkpoint as ToolTaskCheckpoint | undefined;
-      if (step?.phase === 'execute' && !step.wake) tool.startedAt = task?.startedAt;
+      if (step?.phase === 'call' || (step?.phase === 'execute' && !step.wake)) tool.startedAt = task?.startedAt;
     }
     // A follow-up reuses the child, but each assignment has its own delegate call.
     for (const task of state.delegations ?? []) if (task.status === 'running') {
