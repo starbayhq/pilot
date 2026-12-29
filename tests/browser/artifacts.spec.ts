@@ -86,7 +86,8 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(row).toHaveAccessibleDescription(/can send data over WebRTC/);
     await row.click();
     await expect(preview.getByRole('button', { name: 'Count 0' })).toBeVisible();
-    await panel.getByRole('tab', { name: 'Files' }).press('Escape');
+    if (isMobile) await page.goBack();
+    else await panel.getByRole('tab', { name: 'Files' }).press('Escape');
     await expect(row).toBeFocused();
     await row.click();
     expect(reads).toHaveLength(1);
@@ -107,6 +108,13 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     if (!isMobile) await panel.getByRole('button', { name: /^Close/ }).click();
     await expect(panel).toHaveCount(0);
     await expect(iframe).toHaveCount(0);
+    if (isMobile) {
+      const open = card.getByRole('button', { name: 'Open preview' });
+      await open.click();
+      await expect(iframe).toBeVisible();
+      await page.goBack();
+      await expect(open).toBeFocused();
+    }
     expect((await page.request.get(previewUrl)).status()).toBe(403);
     expect((await request.get(previewUrl)).status()).toBe(401);
 

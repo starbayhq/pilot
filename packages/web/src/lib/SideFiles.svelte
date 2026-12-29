@@ -8,15 +8,17 @@
   import { previewNotice } from './WebArtifact.svelte';
   import Icon from './Icon.svelte';
 
-  let { transcript, show }: { transcript: Transcript; show: (file: ChatFile | ChatSource) => void } = $props();
+  let { transcript, modal, show }: { transcript: Transcript; modal: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
   const chat = $derived(transcript.snapshot);
   let selected = $state.raw<ChatFile>(), answer = $state.raw<ChatSource[]>();
+  let direct = false;
   export function open(target: WebArtifactRef | ChatSource[]) {
+    direct = true;
     answer = Array.isArray(target) ? target : undefined;
     selected = Array.isArray(target) ? undefined : { artifact: target, messageId: target.id + '.0' };
   }
   export function beforeLeave(escape: boolean) {
-    if (!escape || (!selected && !answer)) return true;
+    if (!escape || (!selected && !answer) || (direct && modal)) return true;
     void back();
     return false;
   }
@@ -111,6 +113,7 @@
 
   async function back() {
     const id = selected ? 'file-' + key(selected) : 'sources';
+    direct = false;
     selected = answer = undefined;
     await tick();
     document.getElementById(id)?.focus();

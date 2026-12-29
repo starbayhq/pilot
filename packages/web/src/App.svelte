@@ -93,8 +93,10 @@
   setOpenFile(async target => {
     const owner = active;
     try {
+      if (!await showPanel('/files')) return;
       await loadFiles();
-      if (owner === active && await showPanel('/files')) fileView?.open(target);
+      await tick();
+      if (owner === active) fileView?.open(target);
     } catch (error) { report(error); }
   });
   let opener: Element | null, panelButton = $state<HTMLButtonElement>();
@@ -103,6 +105,22 @@
     saved.width = width;
     try { localStorage.setItem(panelKey, JSON.stringify(saved)); } catch { /* Keep it for this visit. */ }
   }
+  // One entry for the whole sheet. Native dialog cancel, X and links must finish
+  // unwinding it before a caller can navigate to another message or chat.
+  let unwinding: PromiseWithResolvers<void> | undefined;
+  function removeSheetEntry() {
+    if (history.state?.sheet && !unwinding) {
+      unwinding = Promise.withResolvers();
+      history.back();
+    }
+    return unwinding?.promise;
+  }
+  $effect(() => {
+    if (stage === 'loading') return;
+    if (sideOpen && !desktop.current && stage === 'ready') {
+      if (!history.state?.sheet) history.pushState({ sheet: true }, '');
+    } else void removeSheetEntry();
+  });
   let taskTarget = $state.raw<TaskTarget>();
   async function showPanel(id: string | null, back = false, target?: TaskTarget) {
     const owner = active;
@@ -112,13 +130,18 @@
       if (back && desktop.current) { focusChat(chatArchived, false); return false; }
     }
     if (target && owner !== active) return false;
+    if (!sideOpen && id !== null) {
+      const focused = document.activeElement;
+      if (!desktop.current && (focused instanceof HTMLTextAreaElement || focused instanceof HTMLInputElement)) focused.blur();
+      opener = document.activeElement;
+    }
     taskTarget = target;
-    if (!sideOpen && id !== null) opener = document.activeElement;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
     sideOpen = id !== null;
     if (id) shownPanel = saved.view = id;
     rememberPanel();
     await tick();
+    if (id === null) await removeSheetEntry();
     if (owner !== active) return false;
     if (active.follow && !active.jump) thread?.scrollToLatest();
     if (sideOpen) sidePanel?.focus();
@@ -396,9 +419,24 @@
     focusChat(row.archived, fromDrawer || touch.matches);
   }
   async function restoreHistory() {
+    if (unwinding) { unwinding.resolve(); unwinding = undefined; return; }
     if (stage !== 'ready') return;
-    const previous = selected;
+    if (history.state?.sheet) {
+      if (desktop.current) void removeSheetEntry();
+      else if (!sideOpen) await showPanel(saved.view);
+      return;
+    }
     const popover = document.querySelector<HTMLElement>(':popover-open');
+    if (sideOpen && !desktop.current) {
+      const nested = document.querySelector<HTMLDialogElement>('dialog:modal:not(#side-panel)');
+      if (popover) popover.hidePopover();
+      else if (nested) nested.requestClose?.();
+      else if (await showPanel(null, true)) return;
+      // A detail used Back, or an editor refused to leave. Keep the same entry.
+      if (sideOpen) history.forward();
+      return;
+    }
+    const previous = selected;
     const closing = popover || drawer || document.querySelector('dialog[open]');
     // The runtime picker would otherwise stay open and start editing the next chat.
     popover?.hidePopover();
@@ -476,7 +514,7 @@
 {#snippet files()}
   {#key active}
     {#await loadFiles() then Files}
-      <Files bind:this={fileView} transcript={active.transcript} show={async file => {
+      <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} show={async file => {
         const owner = active;
         const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
         if (child && !document.getElementById('task:' + child.conversationId)) {

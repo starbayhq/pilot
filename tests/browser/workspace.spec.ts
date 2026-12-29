@@ -1483,6 +1483,10 @@ test('switches workspaces in one conversation, keeps the draft and history and r
       await page.keyboard.press('Escape');
       await expect(show).toBeFocused();
       await show.click();
+      await page.goBack();
+      await expect(show).toBeFocused();
+      await page.goForward();
+      await expect(changes).toBeVisible();
     }
     await changes.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(message).toBeFocused();

@@ -300,9 +300,13 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await editor.fill('Private note');
   await insert.click();
   await page.goBack();
-  await page.locator('.transcript .markdown').waitFor();
+  // Back belongs to Notes while the save is pending. Insert still belongs to New chat.
+  await expect(page).toHaveURL(/\/chats\/new$/);
   await (await save.promise).continue();
   await notes.waitFor({ state: 'hidden' });
+  await expect(message).toHaveValue('Private note');
+  await page.goBack();
+  await page.locator('.transcript .markdown').waitFor();
   await expect(message).toHaveValue('');
 });
 

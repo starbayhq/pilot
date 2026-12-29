@@ -1220,6 +1220,29 @@ test('opens a shared chat after sign-in and restores chat and archive views thro
   await expect(page.getByRole('heading', {name:recent.title})).toBeVisible();
   await expect(page).toHaveURL(recentUrl);
 
+  if (isMobile) {
+    const show = page.getByRole('button', {name:'Show sidebar'});
+    await show.click();
+    await page.getByRole('tab', {name:'Ask', exact:true}).click();
+    const question = page.getByRole('textbox', {name:'Question', exact:true});
+    await question.fill('Unsent question');
+    await page.goBack();
+    await expect(show).toBeFocused();
+    await expect(page).toHaveURL(recentUrl);
+    await page.goForward();
+    await expect(question).toHaveValue('Unsent question');
+    await page.getByRole('button', {name:'Close sidebar'}).click();
+    await page.goBack();
+    await expect(page).toHaveURL(url);
+    await page.goForward();
+    await show.click();
+    await page.reload();
+    await expect(show).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(url);
+    await page.goForward();
+  }
+
   await page.goto(harness.url + '/index.html');
   await expect(page).toHaveURL(recentUrl);
   await expect(page.getByRole('heading', {name:recent.title})).toBeVisible();
@@ -3138,7 +3161,7 @@ test('/session opens session info without adding a conversation or message', asy
   await message.press('Enter');
   await expect(dialog).toContainText('Send a message to start a session.');
   await page.keyboard.press('Escape');
-  await expect(message).toBeFocused();
+  await expect(isMobile ? page.getByRole('button', {name:'Show sidebar'}) : message).toBeFocused();
   await expect(message).toHaveValue('');
   expect(posts).toHaveLength(0);
 

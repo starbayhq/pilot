@@ -56,7 +56,8 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       await failed.click();
       await expect(page.getByRole('region', { name: 'Check insurance transcript' })).toContainText('The provider’s usage limit was reached.');
       const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
-      await page.getByRole('button', { name: /Back/ }).click();
+      if (isMobile) await page.goBack();
+      else await page.getByRole('button', { name: /Back/ }).click();
       if (isMobile) {
         await expect(failed).toBeFocused();
         await page.getByRole('button', { name: 'Show sidebar' }).click();
@@ -89,8 +90,13 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
         await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Also trains']);
         expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
       }
-      await page.getByRole('button', { name: /Back/ }).click();
+      if (isMobile) await page.goBack();
+      else await page.getByRole('button', { name: /Back/ }).click();
       await expect(completed).toBeFocused();
+      if (isMobile) {
+        await page.goBack();
+        await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeFocused();
+      }
       await expect(page.locator('.delegation')).toHaveCount(2);
     });
   } finally { release.resolve(); }

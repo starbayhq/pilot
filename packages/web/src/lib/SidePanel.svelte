@@ -48,6 +48,10 @@
 </script>
 
 <dialog id="side-panel" bind:this={dialog} aria-label={active?.title ?? 'Sidebar'} oncancel={cancel}
+  onclose={() => {
+    // A repeated platform close request can be non-cancelable, even during a save.
+    if (dialog?.isConnected && !dialog.open && modal) dialog.showModal();
+  }}
   onkeydown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
     if (event.repeat) event.preventDefault(); else cancel(event);

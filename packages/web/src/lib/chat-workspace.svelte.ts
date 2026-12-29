@@ -357,7 +357,10 @@ export class ChatWorkspace {
     // The way to an unread result must not lead there again after a reload.
     if (!hash.startsWith('#end-')) path += hash;
     if (location.pathname + location.search + location.hash === path) return;
-    window.history[replace ? 'replaceState' : 'pushState'](null, '', path);
+    // A pending first send or branch can finish while the phone sheet is open.
+    const sheet = history.state?.sheet;
+    history[replace || sheet ? 'replaceState' : 'pushState'](null, '', path);
+    if (sheet) history.pushState({ sheet }, '');
   }
 
   restore(initial = false) {
