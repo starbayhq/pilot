@@ -129,8 +129,9 @@ export async function start(file?: ConfigFile) {
     };
     void runtime.closed.then(end => {
       if (end.kind === 'failed') {
-        // SQLite's own text for the error code, such as “database or disk is full”.
-        console.error(JSON.stringify({ event: 'storage_failed', reason: (end.error as { errstr?: string } | undefined)?.errstr }));
+        // If rollback failed too, Pi puts the original SQLite error first. Log only SQLite's text for the code.
+        const error = end.error instanceof AggregateError ? end.error.errors[0] : end.error;
+        console.error(JSON.stringify({ event: 'storage_failed', reason: (error as { errstr?: string } | undefined)?.errstr }));
         process.exitCode = 1;
         stop();
       }

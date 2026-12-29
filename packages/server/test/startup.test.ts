@@ -126,7 +126,7 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
   expect(closeSandbox).toHaveBeenCalledOnce();
 });
 
-it('lets running work finish before it closes the store, and ends a stop that hangs before systemd does', async () => {
+it.each(['SIGTERM', 'storage failure'])('drains work on %s and ends a stuck shutdown before systemd does', async trigger => {
   vi.stubEnv('PILOT_PASSKEY_RECOVERY', '0');
   vi.spyOn(process, 'umask').mockReturnValue(0o077);
   vi.spyOn(console, 'info').mockImplementation(() => {});
@@ -147,7 +147,8 @@ it('lets running work finish before it closes the store, and ends a stop that ha
   const drain = vi.fn(() => drained.promise);
   // A tool that ignores its cancellation keeps the store open.
   const close = vi.fn(() => closed.promise);
-  createRuntime.mockResolvedValue({ chatgpt: { status: () => ({ connected: false }) }, closed: new Promise(() => {}), drain, close });
+  const end = Promise.withResolvers<{ kind: 'failed'; error: Error }>();
+  createRuntime.mockResolvedValue({ chatgpt: { status: () => ({ connected: false }) }, closed: end.promise, drain, close });
 
   const { start } = await import('../src/host.ts');
   const running = start();
@@ -155,7 +156,18 @@ it('lets running work finish before it closes the store, and ends a stop that ha
   // A browser keeps the connection of an event stream that has ended.
   http.get({ port: (server.address() as AddressInfo).port, agent: new http.Agent({ keepAlive: true }) }, response => response.resume());
   const response = await stream.promise;
-  handle.mock.calls.find(([event]) => event === 'SIGTERM')![1]();
+  const events = [];
+  if (trigger === 'SIGTERM') handle.mock.calls.find(([event]) => event === 'SIGTERM')![1]();
+  else {
+    const previous = process.exitCode;
+    const full = Object.assign(new Error('private details'), { errstr: 'database or disk is full' });
+    events.push({ event: 'storage_failed', reason: full.errstr });
+    try {
+      end.resolve({ kind: 'failed', error: new AggregateError([full, new Error('cannot rollback')]) });
+      await end.promise;
+      expect(process.exitCode).toBe(1);
+    } finally { process.exitCode = previous; }
+  }
   expect(drain).toHaveBeenCalledExactlyOnceWith(15_000);
   response.end();
   await vi.waitFor(() => expect(disconnected).toHaveBeenCalled());
@@ -167,8 +179,9 @@ it('lets running work finish before it closes the store, and ends a stop that ha
   const limit = limits.mock.calls.findIndex(([, delayMs]) => delayMs === 28_000);
   (limits.mock.calls[limit][0] as () => void)();
   expect(exit).toHaveBeenCalledExactlyOnceWith(1);
-  expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'shutdown_timeout' })]]);
   clearTimeout(limits.mock.results[limit].value);
   closed.resolve();
   await running;
+  events.push({ event: 'shutdown_timeout' });
+  expect(log.mock.calls).toEqual(events.map(event => [JSON.stringify(event)]));
 });
