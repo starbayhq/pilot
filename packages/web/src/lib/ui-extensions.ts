@@ -10,7 +10,8 @@ export interface UiContext {
   refreshHostExtensions?(): Promise<void>;
   readonly assistantName?: string;
   renameAssistant?(): void;
-  openSidePanel?(close?: () => Promise<boolean>): void;
+  readonly panel: string | null;
+  showPanel(id: string | null): void;
   readonly conversationId: string | null;
   readonly model: string;
   /** Catalog entry for the active model, if it is available. */
@@ -45,7 +46,13 @@ export interface UiSearchResult {
   run(): void | Promise<void>;
 }
 
+export type PanelComponent = Component<{ context: UiContext }, { beforeLeave?(back: boolean): boolean | Promise<boolean> }>;
+export type UiPanel = { title: string } & (
+  { component: PanelComponent } | { load: () => PanelComponent | Promise<PanelComponent> } | { href: string }
+);
+
 export interface UiExtension {
+  panel?(context: UiContext): UiPanel | undefined;
   /** Request the shared list of host capabilities for components, commands and search. */
   usesHostExtensions?: boolean;
   headerActions?: UiComponent;

@@ -121,7 +121,7 @@ Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context
 
 Set `usesHostExtensions: true` on the UI extension to request the shared list of enabled host extension IDs. Pilot fetches it after sign-in and updates `context.hostExtensions` when it arrives. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
 
-Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.includes('eclipse')` before [mounting Notes](../packages/web/src/extensions/eclipse/HeaderActions.svelte), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
+Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.includes('eclipse')` before [offering Notes](../packages/web/src/extensions/eclipse/index.ts), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
 
 ## Add a component
 
@@ -134,6 +134,9 @@ Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.in
 | `headerActions` | Immediately before the Appearance button in the workspace header |
 | `sidebar` | Above the workspace navigation footer |
 | `appearance` | Inside the Appearance picker |
+| `panel(context)` | A tab or link in the right sidebar |
+
+Return `{ title, component }` from `panel(context)` for a tab, `{ title, href }` for a link that opens in a new browser tab, or `undefined` to hide it. For a lazy tab, use `{ title, load: () => import('./View.svelte').then(m => m.default) }`. Pilot mounts only the selected view and supplies the frame, divider and close button. Use `context.showPanel(id)` with your extension ID to open the view, check `context.panel` for the active ID and call `context.showPanel(null)` to close the sidebar. A view can export an async `beforeLeave(back)` function. Return `false` to stay in the view, for example after a failed save or when Escape (`back === true`) returns from a detail to the list.
 
 On small screens, including when a phone keyboard is open, the welcome region scrolls and stays anchored to its end next to the composer. Put content that must stay visible last.
 

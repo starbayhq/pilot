@@ -1,5 +1,5 @@
 import type { bundledUiExtensions } from './bundled-ui-extensions';
-import type { UiCommand, UiComponent, UiExtension } from './ui-extensions';
+import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel } from './ui-extensions';
 
 const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
 export type UiSlotEntry = { id: string; component: UiComponent };
@@ -9,12 +9,29 @@ export class UiRegistry {
   usesHostExtensions = false;
   commands: UiCommand[] = [];
   search: { id: string; search: NonNullable<UiExtension['search']> }[] = [];
+  panel: { id: string; panel: NonNullable<UiExtension['panel']> }[] = [];
   sidebar: UiSlotEntry[] = [];
   headerActions: UiSlotEntry[] = [];
   appearance: UiSlotEntry[] = [];
   newConversation: UiSlotEntry[] = [];
   composerActions: UiSlotEntry[] = [];
   errors: string[] = [];
+
+  panels(context: UiContext) {
+    const views: (UiPanel & { id: string })[] = [];
+    for (const { id, panel } of this.panel) {
+      try {
+        const view = panel(context);
+        if (!view) continue;
+        if (typeof view.title !== 'string' || !view.title.trim() || ('href' in view ? typeof view.href !== 'string'
+          : typeof ('load' in view ? view.load : view.component) !== 'function')) throw new Error('Invalid panel.');
+        views.push({ ...view, id });
+      } catch (error) {
+        views.push({ id, title: id, component: () => { throw error; } });
+      }
+    }
+    return views;
+  }
 }
 
 type Loader = () => Promise<UiExtension>;
@@ -67,8 +84,8 @@ export async function loadUiExtensions(
           throw new Error(`Expected a Svelte component for ${slot}.`);
         }
       }
-      if (extension.search !== undefined && typeof extension.search !== 'function') {
-        throw new Error('Expected a function for search.');
+      for (const field of ['search', 'panel'] as const) {
+        if (extension[field] !== undefined && typeof extension[field] !== 'function') throw new Error(`Expected a function for ${field}.`);
       }
       if (extension.usesHostExtensions !== undefined && typeof extension.usesHostExtensions !== 'boolean') {
         throw new Error('Expected a boolean for usesHostExtensions.');
@@ -88,6 +105,7 @@ export async function loadUiExtensions(
       // Commit the whole contribution after validation, so a broken extension claims no names.
       for (const name of names) commands.add(name);
       if (extension.usesHostExtensions === true) registry.usesHostExtensions = true;
+      if (extension.panel) registry.panel.push({ id, panel: extension.panel });
       if (extension.search) registry.search.push({ id, search: extension.search });
       registry.commands.push(...entries);
       for (const slot of slots) {
