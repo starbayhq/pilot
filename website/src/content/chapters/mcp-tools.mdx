@@ -2,13 +2,13 @@ import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 <Lede>
 
-“Find the topic about feeding a sourdough starter. What did the bakers suggest?” Give Pilot the address of your Discourse forum and it can look there for you. The forum tells Pilot which tools it offers through the <Term id="mcp">Model Context Protocol (MCP)</Term>.
+“How do the bakers on my forum feed their sourdough starters?” Connect a Discourse forum so Pilot can search it. The forum offers tools through the <Term id="mcp">Model Context Protocol (MCP)</Term>.
 
 </Lede>
 
 <Learn>
 
-- [Connect a Discourse forum](#connect-a-discourse-forum) or [paste a server from a README](#paste-a-server-from-a-readme).
+- Connect [Discourse](#connect-a-discourse-forum), [Logbook](#connect-logbook) or [another service](#add-a-server-by-name).
 - See what the server and your model provider receive.
 - Check which calls ask first and what to do if a server stops answering.
 
@@ -16,7 +16,7 @@ import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 ## Connect a Discourse forum
 
-Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the forum address. Check the address Pilot shows below it. You’re connecting the whole forum. <Source file="packages/web/src/lib/McpDiscourse.svelte" />
+In **Settings → Extensions**, turn on **Discourse**. Discourse and Logbook are off by default in each browser. Choose **MCP servers → Discourse**. Paste a topic link or forum address. Check the address. You’re connecting the whole forum. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
 
 **Read only** is the default. Pilot asks to read topics, posts, profiles, groups, calendars and documentation indexes. The forum receives Pilot’s queries. What Pilot reads goes to your model provider and can enter a web search. <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -28,13 +28,13 @@ Open **Settings → MCP servers → Discourse forum**. Paste a topic link or the
 
 Choose **Connect**. For **Open**, read the warning below first. For **Client ID**, [register a client](#sign-in-to-a-web-server). Check the address on **Continue to** and follow the link. Sign in, review the permissions and choose **Authorize**. <Source file="packages/web/src/lib/McpSignIn.svelte" /> <Source file="packages/server/src/mcp.ts" />
 
-Back in Settings, expand `discourse`. If sign-in stopped, choose **Sign in**. Once **Ready** appears, check the tools. The forum can grant less than you asked for. <Source file="packages/server/src/mcp-oauth.ts" />
+Expand `discourse` in Settings. If interrupted, choose **Sign in**. Once **Ready** appears, check which tools the forum granted. Turning off the browser extension hides the setup button. You can still finish signing in, use the forum and change access. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
-**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, enter the forum address again and choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpDiscourse.svelte" />
+**Change access** disconnects the forum first. Choose the new permissions and sign in again. Canceling leaves it disconnected. For a second account, enter the forum address again and choose **Add another connection**. <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" />
 
 <Callout type="gotcha" title="If Pilot offers a program instead">
 
-Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. Choose **Open** and approve on the forum. Enter the short code there if asked. If you get an encrypted reply, paste it into **Answer from the forum** and choose **Finish**. For an expired sign-in, choose **Start again**. <Source file="packages/web/src/lib/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
+Pilot runs `@discourse/mcp` on its own machine. **Even the read-only key can read everything your account can, including private messages, drafts and chat.** With writing on, the key allows everything your account can do, even if you left management off. Choose **Open** and approve on the forum. Enter the short code there if asked. If you get an encrypted reply, paste it into **Answer from the forum** and choose **Finish**. For an expired sign-in, choose **Start again**. <Source file="packages/web/src/extensions/discourse/McpDiscourse.svelte" /> <Source file="packages/server/src/mcp-discourse.ts" />
 
 To leave private messages out, ask an admin to enable [the forum’s own MCP server](https://meta.discourse.org/t/connecting-your-apps-to-discourse-mcp-server/411637) at `/admin/config/mcp/settings`. On new forums only admins have access by default. If Discourse says “That page is private” or tools are missing, ask an admin to check your group at `/admin/config/mcp/access`. <Source file="docs/server.md" />
 
@@ -44,13 +44,17 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
   <McpScreenshot step="connect" alt="The Discourse form in Settings shows three empty boxes. Private messages, drafts and chat are off. Writing is off and the management box is disabled." />
 </Figure>
 
-## Paste a server from a README
+## Add a server by name
 
-Choose **Settings → MCP servers → Add a server**. Paste a URL, command, JSON, `claude mcp add` or `codex mcp add` line. Check what Pilot will run or contact. Keep only the servers you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
+Choose **Settings → MCP servers → Add a server**. Type Airtable, Cloudflare, Linear, Miro, Netlify, Notion, PostHog, Sentry, Stripe or Supabase and Pilot fills in the address. Check it and choose **Add server**. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
-Pilot runs the command on its machine to list tools, before any chat uses them. Check the publisher, the package version and references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+### Paste a server from a README
 
-Fill in any missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep a server in chats without web access. You choose those settings yourself. <Source file="packages/web/src/lib/mcp-entry.ts" />
+In **Add a server**, paste a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. Check what Pilot will run or contact. Keep only the servers you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
+
+Pilot runs commands on its machine to list tools before a chat uses them. Check the publisher, version and references like `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. These can give the server a key from Pilot’s environment. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
+
+Fill in missing values and choose **Add server**. Pasted JSON can’t turn off approvals or keep tools in chats without web access. <Source file="packages/web/src/lib/mcp-entry.ts" />
 
 For **Sign-in needed**, choose **Sign in**. Once **Ready** appears, chats with web access can use the tools from the next message. **Turn off** keeps the setup and credentials. <Source file="packages/web/src/lib/McpServers.svelte" />
 
@@ -161,22 +165,36 @@ To allow only servers from your file, disable `pilot.mcp` in [the extension sett
 
 ## Connect Logbook
 
-Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. In Pilot, choose **Add a server** and paste this example. Use the address where you open Logbook, followed by `/mcp`. Enter your key in the field Pilot shows. Keep the name `logbook` so that Logbook [takes the place of Notes](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks). <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp.ts" />
+In **Settings → Extensions**, turn on **Logbook**. Choose **MCP servers → Logbook**. Pilot uses one [Logbook connection](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) named `logbook`. If it’s already listed, open that entry instead. <Source file="packages/web/src/lib/McpServers.svelte" />
 
-```json title="Example · Paste in Settings"
+Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. Allow search and read to check for duplicates, and write to save passages. <Source file="packages/web/src/lib/McpAdd.svelte" />
+
+In Pilot, enter your **Logbook address** and **Agent key**. Pilot adds `/mcp` to the address. Check where the key will go, then choose **Connect**. Turning off the browser extension hides the button and keeps Logbook connected. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
+
+**Save to Logbook** sends the passage, chat title and link directly, even with web access off. No model or approval is involved. The agent’s changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
+
+<DeepDive title="Configure Logbook in a file">
+
+To [manage the connection yourself](#connect-a-server-and-grant-its-tools-to-pilot), set `LOGBOOK_KEY` in Pilot’s environment. Save this file beside `config.toml`. If you already have an `mcpServers` object, add the `logbook` entry to it. <Source file="docs/server.md" />
+
+```json title="Example · mcp.json"
 {
-  "logbook": {
-    "url": "https://notes.example.com/mcp",
-    "headers": { "Authorization": "Bearer <your key>" }
+  "mcpServers": {
+    "logbook": {
+      "url": "https://notes.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" }
+    }
   }
 }
 ```
 
-**Save to Logbook** sends the passage, chat title and link directly to Logbook, even with web access off. No model or approval is involved. The key needs search and read access to check for duplicates, and write access to save. The agent’s own changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
+In `config.toml`, set `config = "mcp.json"` under `[mcp]`. Add `"mcp.logbook"` to `extensions.add` or your strict `extensions.enabled` list and restart Pilot. To disconnect, remove it from the list, restart and reload the page. <Source file="packages/server/src/config.ts" />
 
-**Let a routine add notes without asking.** On a request to create a note, check **Don’t ask again** and approve. Or add a folder under **Settings → MCP servers → logbook → New notes without asking**. Remove it there too. Adding a folder requires your passkey if you use one. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+</DeepDive>
 
-Any chat can create notes there and in subfolders. The same chat can correct or replace a note it created, even after you edit it or put another note at that path. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
+**Let a routine save notes.** To allow new notes without approval, check **Don’t ask again** when approving one. Or add a folder under **Settings → MCP servers → logbook → New notes without asking**. Remove it there too. Adding a folder requires your passkey if you use one. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+
+Any chat can add notes there and in subfolders. That chat can replace its own notes even after you edit them or reuse their paths. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
 
 <DeepDive title="What survives a restart">
 

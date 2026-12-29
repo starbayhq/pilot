@@ -392,10 +392,11 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'mcp-tools', part: 'abilities', title: 'Connecting tools with MCP', level: 'intermediate',
-    summary: 'Connect your Discourse forum or paste a server from a README. See what it can reach and when Pilot asks first.',
+    summary: 'Connect Discourse, Logbook or another MCP server. See what it can reach and when Pilot asks first.',
     sources: [
       'packages/web/src/lib/McpServers.svelte',
-      'packages/web/src/lib/McpDiscourse.svelte',
+      'packages/web/src/extensions/discourse/McpDiscourse.svelte',
+      'packages/web/src/lib/mcp-entry.ts',
       'packages/web/src/lib/McpAdd.svelte',
       'packages/server/src/mcp-discourse.ts',
       'packages/server/src/mcp-oauth.ts',
