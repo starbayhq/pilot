@@ -97,7 +97,7 @@ const keywords: [RegExp, (value: unknown) => boolean][] = [
   [/^(const|default)$/, () => true],
   [/^(required|enum|examples|anyOf|oneOf|allOf|prefixItems)$/, Array.isArray],
   [fieldMaps, record],
-  [/^type$/, value => [value].flat().every(type => /^(string|number|integer|boolean|object|array|null)$/.test(type as string))],
+  [/^type$/, value => [value].flat().every(type => typeof type === 'string' && /^(string|number|integer|boolean|object|array|null)$/.test(type))],
   // Some services refuse a pattern that looks ahead.
   [/^pattern$/, value => typeof value === 'string' && !/\(\?<?[=!]/.test(value)],
   [/^(exclusive|multipleOf|m(in|ax)[A-Zi])/, value => typeof value === 'number'],
