@@ -1959,9 +1959,22 @@ test('keeps steering of an earlier reply apart from what Resume sends', async ({
 
 test('offers source links and a permalink when a saved reply has only citations', async ({page,harness}) => {
   const [snapshot] = await seedChats(page.request, harness, ['Saved sources']);
-  snapshot.messages = [{id:'1.0', role:'assistant', timestamp:10, text:'', sources:[{url:'https://example.org/report'}]}];
+  const sources = [{url:'https://example.org/report'}, {url:'https://example.org/report#map', title:'Map\u202e\x01'},
+    {url:'https://example.org/review', title:'<img> review'}, {url:'http://example.org/details', title:'x'.repeat(400)}];
+  snapshot.before = 9;
+  snapshot.messages = [
+    {id:'10.0', role:'assistant', text:'[Other link](https://example.org/other)', sources:[...sources].reverse()},
+    {id:'11.0', role:'assistant', timestamp:10, text:'', sources}
+  ];
+  let reads = 0;
+  await page.route('**/files?sources=1&before=9.0', route => {
+    reads++;
+    return route.fulfill({json:{files:[], sources:[{url:'https://example.org/archive', messageId:'3.0', number:1}]}});
+  });
   await openSnapshot(page, harness, snapshot);
-  const saved = page.locator('[data-message-id="1.0"]');
+  const saved = page.locator('[data-message-id="11.0"]');
+  await expect(saved.getByRole('link')).toHaveCount(1);
+  await expect(saved.getByRole('link')).toHaveAttribute('href', sources[0].url);
   await expect(saved.getByRole('button', {name:'Copy Markdown'})).toHaveCount(0);
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; });
   const links = saved.getByRole('button', {name:'Copy source links'});
@@ -1969,10 +1982,32 @@ test('offers source links and a permalink when a saved reply has only citations'
   await expect(saved.getByRole('status')).toHaveText('Copy unavailable');
   const copied = await captureClipboard(page);
   await links.click();
-  await expect.poll(copied).toBe('https://example.org/report');
+  await expect.poll(copied).toBe(sources.map(source => source.url).join('\n'));
   await expect(saved.getByRole('status')).toHaveText('Links copied');
   await saved.getByRole('button', {name:/^Replied /}).click();
   await expect(saved.getByRole('button', {name:'Copy message link'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  const first = page.locator('[data-message-id="10.0"]');
+  await expect(first.getByRole('link')).toHaveAccessibleName('Other link');
+  await first.getByRole('button', {name:'4 sources'}).click();
+  const files = page.getByRole('tabpanel', {name:'Files'});
+  await expect(files.getByRole('heading')).toHaveText('Sources for this answer');
+  const urls = () => files.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')));
+  expect(await urls()).toEqual(sources.map(source => source.url).reverse());
+  await expect(files.getByText('Map', {exact:true})).toBeVisible();
+  await expect(files.getByText('<img> review', {exact:true})).toBeVisible();
+  await expect(files.getByText('example.org', {exact:true})).toHaveCount(4);
+  expect(await files.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await files.getByRole('button', {name:'‹ Files'}).click();
+  await expect(files.getByRole('heading')).toHaveText('Sources');
+  expect(await urls()).toEqual(sources.map(source => source.url));
+  expect(reads).toBe(0);
+  await files.getByRole('button', {name:'Look for older sources'}).click();
+  await expect(files.getByRole('link')).toHaveCount(5);
+  const report = files.getByRole('link').first().locator('..');
+  await expect(report.getByRole('button')).toHaveText(['Show in chat [1]', 'Show in chat [4]']);
+  await report.getByRole('button').last().click();
+  await expect(first).toBeFocused();
 });
 
 test('keeps the reading position when scrolling during a history request', async ({page,harness}) => {

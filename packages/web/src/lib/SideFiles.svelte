@@ -1,23 +1,40 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
-  import type { ChatFile, ChatFiles, ConversationSnapshot, WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import type { Transcript } from './transcript.svelte';
+  import { chatSources, type ChatFile, type ChatFiles, type ChatSource, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
   import { previewNotice } from './WebArtifact.svelte';
   import Icon from './Icon.svelte';
 
-  let { chat, show }: { chat?: ConversationSnapshot; show: (file: ChatFile) => void } = $props();
-  let selected = $state.raw<ChatFile>();
-  export function open(artifact: WebArtifactRef) { selected = { artifact, messageId: artifact.id + '.0' }; }
+  let { transcript, show }: { transcript: Transcript; show: (file: ChatFile | ChatSource) => void } = $props();
+  const chat = $derived(transcript.snapshot);
+  let selected = $state.raw<ChatFile>(), answer = $state.raw<ChatSource[]>();
+  export function open(target: WebArtifactRef | ChatSource[]) {
+    answer = Array.isArray(target) ? target : undefined;
+    selected = Array.isArray(target) ? undefined : { artifact: target, messageId: target.id + '.0' };
+  }
   export function beforeLeave(escape: boolean) {
-    if (!escape || !selected) return true;
+    if (!escape || (!selected && !answer)) return true;
     void back();
     return false;
   }
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
-  let read = $state.raw<{ id: string; before?: string }>(), busy = $state(false);
+  let older = $state.raw<ChatFiles>();
+  const sourceBefore = $derived(older ? older.before : transcript.tailBefore ? transcript.tailBefore + '.0' : undefined);
+  const groups = $derived.by(() => {
+    if (answer) return answer.map(source => [source]);
+    const loaded = transcript.rows.toReversed().flatMap(row =>
+      row.role === 'assistant' && row.sources ? chatSources(row.id, row.sources) : []);
+    // A jump or a history read can load an answer that was also on a sources page.
+    const seen = new Set(loaded.map(source => source.messageId));
+    for (const source of older?.sources ?? []) if (!seen.has(source.messageId)) loaded.push(source);
+    loaded.sort((a, b) => parseInt(b.messageId) - parseInt(a.messageId));
+    return [...Map.groupBy(loaded, source => source.url).values()];
+  });
+  let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
   const chatId = $derived(chat?.id);
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
@@ -35,11 +52,16 @@
 
   $effect(() => {
     if (!read) return;
-    const { id, before: cursor } = read, signal = getAbortSignal();
+    const { id, before: cursor, sources } = read, signal = getAbortSignal();
+    const query = cursor ? (sources ? '?sources=1&before=' : '?before=') + cursor : '';
     busy = true;
     error = '';
-    api<ChatFiles>('conversations/' + id + '/files' + (cursor ? '?before=' + cursor : ''), 'GET', undefined, signal).then(page => {
+    api<ChatFiles>('conversations/' + id + '/files' + query, 'GET', undefined, signal).then(page => {
       if (signal.aborted) return;
+      if (page.sources) {
+        older = { ...page, sources: [...(older?.sources ?? []), ...page.sources] };
+        return;
+      }
       const merged = new Map(files.map(file => [key(file), file]));
       for (const file of page.files) merged.set(key(file), file);
       files = [...merged.values()].sort((a, b) => parseInt(key(b)) - parseInt(key(a)));
@@ -88,10 +110,10 @@
   }
 
   async function back() {
-    const id = selected && key(selected);
-    selected = undefined;
+    const id = selected ? 'file-' + key(selected) : 'sources';
+    selected = answer = undefined;
     await tick();
-    document.getElementById('file-' + id)?.focus();
+    document.getElementById(id)?.focus();
   }
 </script>
 
@@ -127,6 +149,11 @@
       <pre tabindex="0">{content}</pre>
     {/if}
   </div>
+{:else if answer}
+  <div class="bar">
+    <button {@attach el => { el.focus(); }} onclick={back}>‹ Files</button>
+    <button class="jump-link" onclick={() => show(answer![0])}>Show in chat</button>
+  </div>
 {:else}
   {#if files.some(file => 'artifact' in file && !file.artifact.kind)}{@render warning()}{/if}
   {#each files as file (key(file))}
@@ -149,12 +176,32 @@
     </div>
   {/each}
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
-  {:else if busy}<p role="status">Loading files…</p>
+  {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
   {:else if before}<p><button onclick={() => read = { id: chat!.id, before }}>Look further back</button></p>
-  {:else if !files.length}<p>Files and pages from this chat appear here.</p>{/if}
+  {:else if !files.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
+{/if}
+{#if !selected && (groups.length || sourceBefore)}
+  <h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>
+  {#each groups as group}
+    {const source = $derived(group[0])}
+    <div class="row citation">
+      <a href={source.url} target="_blank" rel="noopener noreferrer">
+        {#if answer}[{source.number}]{/if}
+        <span><bdi>{source.title || source.url}</bdi><small dir="ltr">{new URL(source.url).host}</small></span>
+      </a>
+      {#if !answer}
+        {#each group as ref}
+          <button class="jump-link" onclick={() => show(ref)}>Show in chat [{ref.number}]</button>
+        {/each}
+      {/if}
+    </div>
+  {/each}
+  {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chat!.id, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}
 {/if}
 
 <style>
+  h2 { font-size:.875rem; margin:1rem 1rem .25rem; }
+  .row.citation a { color:var(--accent-text); overflow-wrap:anywhere; line-height:1.4; }
   .viewer { height:100%; display:flex; flex-direction:column; }
   .row, .bar { display:flex; align-items:center; gap:.5rem; padding:0 .75rem; font-size:.8125rem; }
   .row { flex-wrap:wrap; gap:0; }
@@ -164,7 +211,7 @@
   .bar button, .row button, .row a { background:none; border:0; text-decoration:none; color:inherit; }
   .row > :first-child { flex:1 1 12rem; min-width:0; gap:.5rem; padding-block:.55rem; }
   .row:hover { background:var(--tint); }
-  .row .jump-link { margin-left:auto; }
+  .jump-link { margin-left:auto; }
   .row span { flex:1; min-width:0; }
   strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button.jump-link, small, p { color:var(--muted); font-size:.75rem; }

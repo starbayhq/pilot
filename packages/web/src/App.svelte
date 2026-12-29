@@ -11,7 +11,7 @@
   import type SideFiles from './lib/SideFiles.svelte';
   import { setOpenSummary } from './lib/ChatEntry.svelte';
   import type SideTasks from './lib/SideTasks.svelte';
-  import { setOpenArtifact } from './lib/WebArtifact.svelte';
+  import { setOpenFile } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
   import type { TaskTarget } from './lib/transcript.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
@@ -90,11 +90,11 @@
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
   let fileView = $state<ReturnType<typeof SideFiles>>();
   let taskView = $state<ReturnType<typeof SideTasks>>();
-  setOpenArtifact(async artifact => {
+  setOpenFile(async target => {
     const owner = active;
     try {
       await loadFiles();
-      if (owner === active && await showPanel('/files')) fileView?.open(artifact);
+      if (owner === active && await showPanel('/files')) fileView?.open(target);
     } catch (error) { report(error); }
   });
   let opener: Element | null, panelButton = $state<HTMLButtonElement>();
@@ -476,12 +476,12 @@
 {#snippet files()}
   {#key active}
     {#await loadFiles() then Files}
-      <Files bind:this={fileView} chat={current} show={async file => {
+      <Files bind:this={fileView} transcript={active.transcript} show={async file => {
         const owner = active;
         const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
         if (child && !document.getElementById('task:' + child.conversationId)) {
           await showPanel('/tasks', false, { child, direct: true });
-        } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file });
+        } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file: 'url' in file ? undefined : file });
       }}/>
     {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
   {/key}

@@ -18,18 +18,19 @@
 </script>
 
 <script lang="ts">
-  import { isCitationUrl, type ChatMessage } from '@starbayhq/pilot-core/contracts';
+  import { chatSources, type ChatMessage } from '@starbayhq/pilot-core/contracts';
   import Mark from './Mark.svelte';
+  import Icon from './Icon.svelte';
   import MessageActions from './MessageActions.svelte';
   import SentMessage from './SentMessage.svelte';
-  import WebArtifact from './WebArtifact.svelte';
+  import WebArtifact, { getOpenFile } from './WebArtifact.svelte';
   import { chatTime } from './dates';
   import { linkTargetHint } from './link-target';
 
   let { msg, anchor, branch, assistantName, userName }: {
     msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; branch?: () => void; assistantName: string; userName: string;
   } = $props();
-  const openSummary = getOpenSummary();
+  const openSummary = getOpenSummary(), openFile = getOpenFile();
   let messageId = $derived(anchor ? msg.id : undefined);
 </script>
 
@@ -64,14 +65,20 @@
       {:else if msg.text}
         <div class="plain" dir="auto">{msg.text}</div>
       {/if}
-      {const sources = $derived(msg.sources?.filter(source => isCitationUrl(source.url)))}
-      {#if sources?.length}
+      {const sources = $derived(msg.sources && chatSources(msg.id ?? '', msg.sources))}
+      {const long = $derived(messageId && sources && sources.length > 3 ? sources : undefined)}
+      {#if sources?.length && (!long || !msg.text.trim())}
         <div class="sources">
           <strong>Sources</strong>
-          <ul>{#each sources as source}
+          <ul>{#each long ? sources.slice(0, 1) : sources as source}
             <li><a href={source.url} target="_blank" rel="noopener noreferrer"><bdi>{source.title || source.url}</bdi>{source.title && linkTargetHint(source.title, source.url)}</a></li>
           {/each}</ul>
         </div>
+      {/if}
+      {#if long}
+        <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => openFile(long!)}>
+          <Icon name="chevron"/>{long.length} sources
+        </button>
       {/if}
       {#if msg.outputLimited}
         <small role="status">The model reached its output limit.</small>

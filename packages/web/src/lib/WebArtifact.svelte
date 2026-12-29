@@ -1,8 +1,8 @@
 <script module lang="ts">
   import { createContext } from 'svelte';
-  import type { WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import type { ChatSource, WebArtifactRef } from '@starbayhq/pilot-core/contracts';
 
-  export const [getOpenArtifact, setOpenArtifact] = createContext<(artifact: WebArtifactRef) => void>();
+  export const [getOpenFile, setOpenFile] = createContext<(target: WebArtifactRef | ChatSource[]) => void>();
   export const previewNotice = 'This preview can send data over WebRTC. Don’t enter sensitive information. Downloaded HTML runs outside Pilot’s sandbox.';
 </script>
 
@@ -11,7 +11,7 @@
 
   let { artifact, anchor = false }: { artifact: WebArtifactRef; anchor?: boolean } = $props();
   const noticeId = $props.id();
-  const open = getOpenArtifact();
+  const open = getOpenFile();
   const messageId = $derived(anchor ? artifact.id + '.0' : undefined);
   const path = $derived(apiPath(`conversations/${artifact.conversationId}/artifacts/${artifact.id}`));
 </script>

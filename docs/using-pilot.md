@@ -78,6 +78,8 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. **Look further back** checks older messages. Select a name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
 
+If an answer cites more than three sources, select the source count below it to see the numbered list in **Files**. **Copy source links** copies all the addresses for that answer. Open **Files** directly for the sources in the messages you’ve loaded. Each address appears once, with a **Show in chat** link for each answer that cited it. Choose **Look for older sources** to check earlier messages.
+
 Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. Both get the selectable text by page. A text-only model also gets filled form fields and typed annotations. An image-capable model gets a picture of each page. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
 The model gets a photo without the details that phones and cameras save in it, such as the place, the time, the camera and any embedded video. The original in Pilot keeps them, and so does a photo that Pilot publishes from a project.

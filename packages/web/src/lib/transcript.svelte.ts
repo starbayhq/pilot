@@ -45,8 +45,8 @@ export class Transcript {
   #history = $state.raw<Page & { temporary?: boolean }>();
   // A distant message link can open a second range before the continuous live window.
   #excerpt = $state.raw<Page & { next: number }>();
-  get #edge() { return (this.#history ?? this.snapshot)?.before; }
-  get before() { return this.#excerpt ? this.#excerpt.before : this.#edge; }
+  get tailBefore() { return (this.#history ?? this.snapshot)?.before; }
+  get before() { return this.#excerpt ? this.#excerpt.before : this.tailBefore; }
   #tail = $derived(this.#history?.messages.length ? [...this.#history.messages, ...this.#recent] : this.#recent);
 
   partialKey = $state.raw<symbol>();
@@ -231,7 +231,7 @@ export class Transcript {
     if ((this.#history || retainDisplaced) && next.before !== this.snapshot.before) {
       // A wider reconnect can cover the missing range, or part of either loaded page.
       const joined = this.#excerpt && (next.before ?? 0) < this.#excerpt.next ? this.#excerpt : undefined;
-      const edge = joined ? joined.before : this.#edge;
+      const edge = joined ? joined.before : this.tailBefore;
       if (joined) this.#excerpt = undefined;
       this.#history = { before: earliest(next.before, edge), messages: outsideWindow(joined?.messages ?? this.#tail, incoming),
         temporary: !this.#history || this.#history.temporary };
@@ -263,7 +263,7 @@ export class Transcript {
     const entry = extend?.next ?? Number(target?.split('.')[0]);
     // Stop at the first loaded entry when following a link above the excerpt.
     const above = !extend && entry <= (this.before ?? 0);
-    const boundary = () => above ? this.before : this.#edge;
+    const boundary = () => above ? this.before : this.tailBefore;
     const edge = boundary();
     if (!edge || !Number.isSafeInteger(entry) || entry > edge) return;
     const range = (extend ? 'from=' : 'around=') + entry;
