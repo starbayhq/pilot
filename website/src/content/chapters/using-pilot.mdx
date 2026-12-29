@@ -5,6 +5,8 @@ terms:
     definition: Sending a correction while a reply is in progress. Pilot queues it for the next step of the work.
 ---
 
+import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
+
 <Lede>
 
 Pilot is planning a train trip. You want to check the timetable it read, ask what “reservation optional” means and keep an eye on the answer as it arrives.
@@ -37,6 +39,10 @@ On a wide screen, drag the sidebar’s left edge to resize it. Your browser reme
 [Extensions](/handbook/extending-the-ui/) can add tabs.
 
 In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Open it to see the tool’s inputs and output. Select a picture to open it in a new tab. After a minute, running steps show elapsed time unless they waited for approval. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+
+<Figure caption="Pilot saved the trip plan and read the packing list. The forum topic appears under Sources.">
+  <McpScreenshot step="files" alt="Files lists two PDFs, when Pilot saved or read each Logbook note and a forum topic about seat reservations." />
+</Figure>
 
 ## Find the line you remember
 

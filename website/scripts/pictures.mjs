@@ -2,7 +2,7 @@
 // Photograph the built client with invented API responses. No Pilot server or account is needed.
 //
 //   (cd .. && pnpm install --frozen-lockfile && pnpm --filter @starbayhq/pilot-web build)
-//   pnpm pictures                    all 26 pictures
+//   pnpm pictures                    all pictures
 //   pnpm pictures nord notes         only files with either word in the name
 //
 // Set PILOT_REPO to use another checkout's build. For the dots on the welcome screen,
@@ -87,6 +87,28 @@ const answers = {
   }
 };
 
+/* The Files tab in the handbook’s train trip. Only the sidebar is in view. */
+const trip = { ...rows[1], title: 'Plan a train trip', status: 'idle', partial: '', liveTools: [], contextWindow: chat.contextWindow, messages: [
+  { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18) },
+  { id: '9.0', role: 'assistant', text: 'I saved the trip plan in Logbook.', timestamp: minutes(2) }
+] };
+const travel = {
+  ...common, extensions: [...common.extensions, 'pilot.mcp', 'mcp.logbook', 'mcp.discourse'],
+  models: [model], agent, conversations: [trip], [`conversations/${trip.id}`]: trip,
+  'conversations/activity': { waiting: [], running: [], asking: [], unread: [] },
+  [`conversations/${trip.id}/files`]: {
+    files: [
+      { messageId: '7.0', artifact: { id: '7', conversationId: trip.id, kind: 'file', title: 'Itinerary.pdf' }, timestamp: minutes(3) },
+      { messageId: '1.0', index: 0, attachment: { id: 'timetable', name: 'Timetable.pdf', mimeType: 'application/pdf' }, timestamp: minutes(18) }
+    ],
+    notes: [
+      { path: 'Travel/Trip plan.md', saved: true, timestamp: minutes(2) },
+      { path: 'Travel/Packing list.md', saved: false, timestamp: minutes(16) }
+    ],
+    topics: [{ url: 'https://forum.example.org/t/42', title: 'Do I need a seat reservation?' }]
+  }
+};
+
 /* A new workspace, with the same saved note in the light picture. */
 const echo = { id: 'faux/faux-1', name: 'Local echo', provider: 'faux', reasoning: false, thinkingLevels: [] };
 const note = {
@@ -125,6 +147,10 @@ const pictures = [
   ...palettes.map(palette => ({ file: `chat/${palette.id}.webp`, palette, options: desktop, view: '/changes' })),
   ...palettes.map(palette => ({ file: `chat-phone/${palette.id}.webp`, palette, options: phone(780), start: true })),
   ...[day, dawn].map(palette => ({ file: `approval-${palette.scheme}.webp`, palette, options: phone(915) })),
+  ...[day, dawn].flatMap(palette => [
+    { file: `mcp/files-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/files' },
+    { file: `mcp/files-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/files' }
+  ]),
   { file: 'welcome.png', palette: dawn, options: gallery },
   { file: 'notes.png', palette: day, options: gallery, view: 'eclipse' }
 ].filter(({ file }) => process.argv.length < 3 || process.argv.slice(2).some(word => file.includes(word)));
@@ -134,7 +160,9 @@ async function take(browser, { file, palette, options, view, start }) {
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => { throw error; });
   await page.clock.setFixedTime(now);
-  const responses = options === gallery ? home : answers;
+  const files = view === '/files';
+  const responses = files ? travel : options === gallery ? home : answers;
+  const snapshot = files ? trip : chat;
   await page.route('**/*', route => {
     const request = route.request();
     if (!request.url().startsWith(url) || request.method() !== 'GET') return route.abort();
@@ -149,7 +177,7 @@ async function take(browser, { file, palette, options, view, start }) {
   await page.addInitScript(({ base, palette, view, last, snapshot }) => {
     const { scheme, id } = palette;
     localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: 'eclipse-' + id }));
-    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: 360 }));
+    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: view === '/files' ? 520 : 360 }));
     if (view === 'eclipse') {
       localStorage.setItem(`pilot.eclipse.${base}.notes.last`, last);
       localStorage.setItem(`pilot.eclipse.${base}.notes.preview`, '1');
@@ -163,11 +191,15 @@ async function take(browser, { file, palette, options, view, start }) {
       }
       close() {}
     };
-  }, { base, palette, view, last: note.id, snapshot: chat });
+  }, { base, palette, view, last: note.id, snapshot });
 
-  await page.goto(url + 'chats/' + (options === gallery ? 'new' : chat.id));
+  await page.goto(url + 'chats/' + (options === gallery ? 'new' : snapshot.id));
   await expect(page.locator('html')).toHaveAttribute('data-palette', `eclipse-${palette.id}`);
-  if (options === gallery) {
+  if (files) {
+    if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Notes in Logbook' })).toBeVisible();
+    await expect(page.getByText('Do I need a seat reservation?')).toBeVisible();
+  } else if (options === gallery) {
     await expect(page.getByRole('button', { name: 'Enabled features' })).toContainText('10 server');
     if (view) await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible();
   } else {
@@ -185,7 +217,8 @@ async function take(browser, { file, palette, options, view, start }) {
   const path = join(out, file);
   await mkdir(dirname(path), { recursive: true });
   const screenshot = { animations: 'disabled', caret: 'hide' };
-  if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
+  if (files) await page.locator('#side-panel').screenshot({ ...screenshot, path });
+  else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
   else await sharp(await page.screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   await page.close();
   console.log(path);

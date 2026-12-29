@@ -1,4 +1,4 @@
-import ForumScreenshot from '../../components/mdx/ForumScreenshot.astro';
+import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
 
 <Lede>
 
@@ -41,7 +41,7 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
 </Callout>
 
 <Figure caption="All three boxes start clear. The first controls access to private messages, drafts and chat on the forum’s own server." wide>
-  <ForumScreenshot step="connect" alt="The Discourse form in Settings shows three empty boxes. Private messages, drafts and chat are off. Writing is off and the management box is disabled." />
+  <McpScreenshot step="connect" alt="The Discourse form in Settings shows three empty boxes. Private messages, drafts and chat are off. Writing is off and the management box is disabled." />
 </Figure>
 
 ## Paste a server from a README
@@ -63,7 +63,7 @@ Use the service’s Streamable HTTP address, often ending in `/mcp`. Some servic
 Use HTTPS, or HTTP on `localhost`, `127.0.0.1` or `[::1]`. Finish signing in within ten minutes in the same browser. If the service names a different sign-in host, check it against the service’s instructions. Review the permissions before you confirm. Pilot renews access when it can. <Source file="packages/web/src/lib/McpSignIn.svelte" />
 
 <Figure caption="This connection includes private messages. Discourse calls them personal messages. Check the account and permissions before you authorize Pilot." wide>
-  <ForumScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
+  <McpScreenshot step="consent" alt="Discourse asks whether to authorize Starbay Pilot to read topics, personal messages, drafts and other forum content. You can authorize or cancel." />
 </Figure>
 
 If Pilot asks for a **Client ID**, register the redirect address it shows. A Discourse admin can do this at `/admin/config/mcp/clients/new` under **Custom → Set up**. Other services may also need a client secret. If you run Pilot behind a tunnel, set `server.origin` to its public address so the service can send you back. <Source file="docs/server.md" /> <Source file="packages/server/src/app.ts" />
@@ -75,7 +75,7 @@ If Pilot asks for a **Client ID**, register the redirect address it shows. A Dis
 Before you approve a post, check the text and the web server’s address on the card. With the forum’s own server, you can follow a link beside a topic, category or post ID to check the destination. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
 <Figure caption="The access you requested appears beside Ready. Here both tools can run without asking.">
-  <ForumScreenshot step="ready" alt="The expanded discourse entry says Ready and Read only. Ask before changes is on. The forum marks Search and Read topic as read-only." />
+  <McpScreenshot step="ready" alt="The expanded discourse entry says Ready and Read only. Ask before changes is on. The forum marks Search and Read topic as read-only." />
 </Figure>
 
 Pilot trusts the server’s `readOnlyHint: true` and passes its instructions to the model. If you turn off **Ask before changes**, a misleading page could get the model to publish a reply without a card. <Source file="packages/server/src/mcp.ts" />
