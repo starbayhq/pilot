@@ -1452,7 +1452,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   prefs.enabled = ['docker', 'local'];
   prefs.defaultLocation = 'docker';
   prefs.defaultYolo = true;
-  options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
+  options.workspaceApproval.locations.binding('local')!.changes = async (_, probe) => ({ omitted: false, files: probe ? [] : [
     { path: 'src/\u202e<img>.ts"`\nignore\u200b', plus: 1, minus: 1, binary: false,
       lines: [[12, 13, ' function test() {'], [13, 0, '-\treturn before;'], [0, 14, '+\treturn after\u200b;']] }
   ] });
@@ -1520,6 +1520,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     const changes = page.getByRole('dialog', { name: 'Changes', exact: true });
     if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
     await show.click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
     await expect(changes.locator('summary')).toContainText('\\u202e<img>.ts');
     const lines = changes.getByRole('table', { name: 'Changed lines' });
     await expect(lines.locator('mark')).toHaveText(['before', 'after\\u200b']);
@@ -1577,12 +1578,14 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   });
 });
 
-test('opens the published file first and only hides Changes after a confirmed non-repository', async ({ page }) => {
+test('opens the published file first and checks for Git on opening without reading a diff', async ({ page }) => {
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
-  let reads = 0;
-  options.workspaceApproval.locations.binding('local')!.changes = async () =>
-    ({ files: [], omitted: false, noGit: ++reads === 1 ? true : undefined });
+  let git = false, probes = 0, reads = 0;
+  options.workspaceApproval.locations.binding('local')!.changes = async (_, probe) => {
+    if (probe) probes++; else reads++;
+    return { files: [], omitted: false, noGit: git ? undefined : true };
+  };
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
     const response = await page.request.post(host.url + 'api/v1/conversations', {
@@ -1596,23 +1599,77 @@ test('opens the published file first and only hides Changes after a confirmed no
     const open = page.getByRole('button', { name: 'Show sidebar' });
     const close = page.getByRole('button', { name: 'Close sidebar' });
     const changes = page.getByRole('tab', { name: 'Changes' });
+    const files = page.getByRole('tab', { name: 'Files' });
+    expect(probes).toBe(0);
     await open.click();
-    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
-    expect(reads).toBe(0);
-    await changes.press('Enter');
-    await expect(page.getByText(/isn’t a Git repository/)).toBeVisible();
-    await expect(changes).toBeFocused();
-    await close.click();
-    await open.click();
-    await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+    await expect(files).toBeFocused();
     await expect(changes).toHaveCount(0);
-    expect(reads).toBe(1);
+    expect(probes).toBe(1);
+    chat.messages.push({ id: '13.0', role: 'assistant', text: 'The counter is ready.' });
+    await refreshSnapshot(page);
+    await expect(page.getByText('The counter is ready.')).toBeAttached();
+    await expect(changes).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    await files.click();
+    expect([probes, reads]).toEqual([1, 0]);
     await close.click();
     await send(page, '/changes');
-    await expect(page.getByText('Nothing changed since the last commit.')).toBeVisible();
+    await expect(page.getByText(/isn’t a Git repository/)).toBeVisible();
+    await expect(changes).toBeFocused();
+    expect([probes, reads]).toEqual([1, 1]);
+    await close.click();
+    git = true;
+    await open.click();
+    await expect(changes).toBeVisible();
+    await expect(files).toBeFocused();
     await close.click();
     await open.click();
+    await expect(changes).toBeVisible();
+    await expect(files).toBeFocused();
+    await changes.click();
+    await expect(page.getByText('Nothing changed since the last commit.')).toBeVisible();
+    expect([probes, reads]).toEqual([2, 2]);
+  });
+});
+
+test('keeps a focused Changes tab until focus moves and shows it on an inconclusive check', async ({ page }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['ssh'], defaultLocation: 'ssh' });
+  const release = Promise.withResolvers<void>();
+  let probes = 0;
+  options.workspaceApproval.locations.binding('ssh')!.changes = async (_, probe) => {
+    if (!probe) throw Error('Unexpected diff');
+    await release.promise;
+    if (++probes === 2) throw Error('Unavailable');
+    return { files: [], omitted: probes === 3, noGit: true };
+  };
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    await send(page, 'No activity');
+    await expect(page.getByText('Local echo: No activity', { exact: true })).toBeVisible();
+    const files = page.getByRole('tab', { name: 'Files' });
+    const changes = page.getByRole('tab', { name: 'Changes' });
+    const open = page.getByRole('button', { name: 'Show sidebar' });
+    const close = page.getByRole('button', { name: 'Close sidebar' });
+    const check = () => page.waitForResponse(/changes\?.*probe=1/);
+    const first = check();
+    await open.click();
+    await expect(files).toBeFocused();
+    await files.press('Home');
     await expect(changes).toBeFocused();
+    release.resolve();
+    await first;
+    await expect(changes).toBeFocused();
+    await changes.press('ArrowRight');
+    await expect(files).toBeFocused();
+    await expect(changes).toHaveCount(0);
+    for (const expected of [503, 200]) {
+      await close.click();
+      const response = check();
+      await open.click();
+      expect((await response).status()).toBe(expected);
+      await expect(changes).toBeVisible();
+    }
   });
 });
 
@@ -1622,7 +1679,7 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
   prefs.enabled = ['local'];
   prefs.defaultLocation = 'local';
   let reads = 0;
-  options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
+  options.workspaceApproval.locations.binding('local')!.changes = async (_, probe) => ({ omitted: false, files: probe ? [] : [
     { path: 'index.ts', plus: 1, minus: 0, binary: false, edits: [], lines: [[0, 1, '+version ' + ++reads]] }
   ] });
   await withBrowserHost({ ...options, mockResponse: () => fauxAssistantMessage([

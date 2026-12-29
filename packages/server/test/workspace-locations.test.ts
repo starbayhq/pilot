@@ -83,6 +83,7 @@ read -r request
 case "$request" in
   *'"operation":"inspect"'*) echo '{"identity":"test"}' ;;
   *'"operation":"listProjects"'*) echo '[]' ;;
+  *'"operation":"probeGit"'*) echo '{"files":[],"omitted":false,"noGit":true}' ;;
   *'"rules":true'*) echo '{"error":"missing","code":"not_found"}' ;;
   *'"command":"fatal"'*) exit 250 ;;
   *'"content":"killed"'*) exit 137 ;;
@@ -94,6 +95,7 @@ esac`, { mode: 0o700 });
   await open({ developmentWorkspace: { host: 'build', user: 'dev', projects: { app: '/app' } } });
   expect((await save(['ssh'], 'ssh')).status).toBe(200);
   const { id } = await runtime.create({ project: 'app', yolo: true });
+  expect(await runtime.projectChanges(id, 0, AbortSignal.timeout(5000), true)).toMatchObject({ noGit: true });
   const result = await run(id, 'bash', { command: 'deploy' }, { failed: true });
   expect(result).toContain('before retrying');
   expect(result).not.toContain('Project command exited');
@@ -141,6 +143,8 @@ localTest('enables local execution through Settings, revokes outstanding approva
   expect((await app.request(origin + '/api/v1' + changes)).status).toBe(401);
   expect((await request('GET', changes + '?workspaceRevision=1')).status).toBe(409);
   expect(await (await request('GET', changes)).json()).toEqual({ files: [], omitted: false, noGit: true });
+  const probe = async () => (await request('GET', changes + '?probe=1')).json();
+  expect(await probe()).toEqual({ files: [], omitted: false, noGit: true });
   await start(id, 'bash', { command: 'printf hello > marker.txt' });
   const first = await approval(id);
   expect(first).toMatchObject({ location: 'local', workspaceName: 'This machine · Example App' });
@@ -152,6 +156,7 @@ localTest('enables local execution through Settings, revokes outstanding approva
 
   const git = (...args: string[]) => execute('git', args, { cwd: project, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
   await git('init', '-q');
+  expect(await probe()).toEqual({ files: [], omitted: false }); // No HEAD to diff yet.
   await writeFile(file, 'context\nhello');
   const hidden = join(project, '.yarn');
   await mkdir(hidden);
@@ -169,6 +174,7 @@ localTest('enables local execution through Settings, revokes outstanding approva
   await writeFile(join(project, '.gitattributes'), '* filter=bad diff=bad\n');
   for (const key of ['core.fsmonitor', 'filter.bad.clean', 'diff.bad.textconv', 'diff.external']) await git('config', key, 'touch ran; exit 1');
   const index = join(project, '.git/index'), before = await readFile(index);
+  expect(await probe()).toEqual({ files: [], omitted: false });
   expect(await (await request('GET', changes)).json()).toEqual({ omitted: true, files: [
     { path: 'marker.txt', plus: 2, minus: 1, binary: false, lines: [[1, 1, ' context'], [2, 0, '-hello'], [0, 0, '\\ No newline at end of file'], [0, 2, '+latest'], [0, 3, '+line two']] },
     { path: 'new\nname', plus: 1, minus: 0, binary: false, lines: [[0, 1, '+new'], [0, 0, '\\ No newline at end of file']] }

@@ -235,11 +235,12 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       return result;
     }
   });
-  async function changes(ctx: Context) {
+  async function changes(ctx: Context, probe = false) {
     const { directory, identity } = binding(ctx);
     // Several open tabs must share just one of the four file workers.
     return locks.request(fileLock, { signal: ctx.abortSignal }, async () =>
-      invokeInTurn({ directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal));
+      invokeInTurn(probe ? { directory, identity, operation: 'probeGit', timeout: 6 } :
+        { directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal));
   }
   return { shell, coding, scope: 'development', projects: bindings, openProject, changes };
 }

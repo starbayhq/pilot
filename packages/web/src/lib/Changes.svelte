@@ -36,7 +36,7 @@
       if (signal.aborted) return;
       if (!result?.files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
       result = data;
-      onRead(!!data.noGit);
+      onRead(!!data.noGit && !data.omitted);
       error = '';
     } catch (cause) {
       if (!signal.aborted && !unauthorized(cause)) { result = undefined; error = (cause as Error).message; }

@@ -1,7 +1,7 @@
 // Run by Node on the selected machine. The open input stream is the foreground command's lease.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { constants, mkdtempSync, rmSync } from 'node:fs';
+import { constants, lstatSync, mkdtempSync, rmSync } from 'node:fs';
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { constants as os, tmpdir, userInfo } from 'node:os';
 import { resolve, relative, isAbsolute, join } from 'node:path';
@@ -85,6 +85,10 @@ async function run(request) {
     return changedDirectory();
   }
   if (process.stdin.readableEnded || process.stdin.destroyed) return;
+  if (operation === 'probeGit') {
+    const repo = lstatSync('.git', { throwIfNoEntry: false });
+    return console.log(JSON.stringify({ files: [], omitted: false, noGit: repo ? undefined : true }));
+  }
   if (operation === 'read' || operation === 'change') {
     // A local runner already owns a pinned cwd for this one request.
     process.stdin.once('end', () => process.exit(1));

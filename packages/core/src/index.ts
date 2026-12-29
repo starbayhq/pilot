@@ -94,7 +94,7 @@ export interface WorkspaceBinding {
   scope: string;
   projects?: readonly { id: string; directory: string; scope: string }[];
   openProject?(name: string): Promise<void>;
-  changes?(ctx: Context): Promise<ProjectChanges>;
+  changes?(ctx: Context, probe?: boolean): Promise<ProjectChanges>;
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
   fileState?(path: string, ctx: Context): Promise<JsonValue>;
@@ -1869,7 +1869,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async sessionInfo(id: string, signal?: AbortSignal) {
       return readSessionInfo(await find(id), signal);
     },
-    async projectChanges(id: string, revision: number, signal: AbortSignal): Promise<ProjectChanges> {
+    async projectChanges(id: string, revision: number, signal: AbortSignal, probe = false): Promise<ProjectChanges> {
       const conv = await writable(id);
       const current = async () => {
         const meta = (await harness.snapshot(Chat, conv.id, context))!;
@@ -1879,7 +1879,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const meta = await current(), backend = boundWorkspace(meta), scope = projectScope(meta, backend);
       if (!scope || !backend?.changes) throw new RuntimeError(409, 'This project is unavailable.');
       const ctx = withContextValue(developmentProject, scope, withAbortSignal(signal, context));
-      const result = await awaitWithContext(backend.changes(ctx), ctx).catch(() => undefined);
+      const result = await awaitWithContext(backend.changes(ctx, probe), ctx).catch(() => undefined);
       if (boundWorkspace(await current()) !== backend) throw new RuntimeError(409, 'The workspace changed.');
       if (!result || signal.aborted) throw new RuntimeError(503, 'Could not read changes. Check that the project has a .git directory and a commit, or try again.');
       return result;

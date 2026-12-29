@@ -1,6 +1,6 @@
 // Runs in the pinned project, never in Pilot's server process.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, lstatSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -70,7 +70,7 @@ function changes(dir) {
 }
 
 const repo = stat('.git');
-if (repo) {
+if (repo && !JSON.parse(readFileSync(0, 'utf8')).probe) {
   if (!repo.isDirectory()) throw Error();
   const dir = mkdtempSync(join(tmpdir(), 'pilot-changes-'));
   try { changes(dir); }

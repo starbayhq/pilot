@@ -251,6 +251,6 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
     file: (path, ctx, change) => runWorker(source, path, change, 15, ctx),
     search: ({ path = '.', ...request }, ctx) => runWorker(searchSource, path, request, searchTimeout, ctx)
   });
-  const changes = async (ctx: Context) => runWorker(await readFile(changesWorker, 'utf8'), '.', undefined, 6, ctx);
+  const changes = async (ctx: Context, probe = false) => runWorker(await readFile(changesWorker, 'utf8'), '.', { probe }, 6, ctx);
   return { shell, coding, scope, changes };
 }

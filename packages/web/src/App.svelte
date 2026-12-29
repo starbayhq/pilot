@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
-  import { handoverIntro, requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
+  import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+  import { handoverIntro, requiresInteractiveSession, searchQueryLimit, workspaceKey, type ConversationSummary, type ProjectChanges, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
   import { ChatWorkspace, chatPath } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
@@ -76,9 +76,10 @@
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
   const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
     ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
-  // Only a read the owner requested can rule out Git. Keep the strip stable until the panel closes.
-  const revision = $derived(changesUrl + '#' + current?.messages.at(-1)?.id);
-  let noGit = $state<string>(), hiddenChanges = $state<string>();
+  const repositories = new SvelteMap<string, boolean>();
+  const projectKey = $derived(workspaceKey(workspaceChoice ?? 'none', project));
+  let focusedElement = $state<Element | null>();
+  let probe: AbortController | undefined;
   const panelKey = 'pilot.panel:' + import.meta.env.BASE_URL;
   const desktop = new MediaQuery('(min-width: 961px)');
   const saved = $state({ open: false, view: '', width: 420 });
@@ -90,7 +91,20 @@
   } catch { /* Preferences are optional. */ }
   let shownPanel = $state<string | null>(null);
   let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
-  $effect(() => { if (!sideOpen) hiddenChanges = noGit === revision ? changesUrl : undefined; });
+  const keepChanges = $derived(shownPanel === '/changes' || focusedElement?.id === 'side-tab-/changes');
+  // Check once per opening or workspace switch. A full read takes precedence over an outstanding probe.
+  $effect(() => {
+    const url = changesUrl, key = projectKey;
+    if (!sideOpen || stage !== 'ready' || !url || untrack(() => repositories.get(key) || sideView?.id === '/changes')) return;
+    const request = probe = new AbortController();
+    const { signal } = request;
+    void api<ProjectChanges>(url + '&probe=1', 'GET', undefined, signal).then(data => {
+      if (!signal.aborted) repositories.set(key, !data.noGit || data.omitted);
+    }, error => {
+      if (!signal.aborted && !handleUnauthorized(error)) repositories.delete(key);
+    });
+    return () => request.abort();
+  });
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
   let fileView = $state<ReturnType<typeof SideFiles>>();
   let taskView = $state<ReturnType<typeof SideTasks>>();
@@ -151,7 +165,6 @@
     taskTarget = target;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
     sideOpen = id !== null;
-    if (id === '/changes') hiddenChanges = undefined; // /changes can always check again.
     if (id) shownPanel = saved.view = id;
     rememberPanel();
     await tick();
@@ -296,10 +309,10 @@
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
     if (selected) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
     views.unshift({ id: '/files', title: 'Files', content: files });
-    if (changesUrl && changesUrl !== hiddenChanges) views.unshift({ id: '/changes', title: 'Changes', content: changes });
+    if (changesUrl && (keepChanges || repositories.get(projectKey) !== false)) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
-  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view)) ?? views[0]);
+  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view)) ?? views.find(view => view.id === '/files'));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
@@ -578,7 +591,7 @@
   {#if changesUrl && current}
     {#key changesUrl}
       {#await loadChanges() then Changes}
-        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => noGit = missing ? revision : undefined}
+        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
           review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
       {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}
@@ -604,7 +617,7 @@
   onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !menuButton?.getClientRects().length) drawer = false;
 }} />
-<svelte:document bind:visibilityState={visibility} onvisibilitychange={() => { if (document.hidden) void workspace.flush(); }} onbeforetogglecapture={event => {
+<svelte:document bind:activeElement={focusedElement} bind:visibilityState={visibility} onvisibilitychange={() => { if (document.hidden) void workspace.flush(); }} onbeforetogglecapture={event => {
   // Chromium can return focus to the composer but leave the caret in a closing dialog.
   if (event.newState !== 'closed' || !(event.target instanceof HTMLDialogElement)) return;
   const selection = document.getSelection();

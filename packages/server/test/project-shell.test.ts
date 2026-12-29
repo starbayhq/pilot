@@ -170,7 +170,12 @@ it.skipIf(!existsSync('/bin/bash'))('keeps Docker bound after failure and stop, 
   const runtime = await workspace.open(join(root, '.data'), { projectShell: config });
   onTestFinished(() => runtime.close());
   await runtime.setWorkspaceSettings({ revision: 0, enabled: ['docker'], defaultLocation: 'docker' });
-  await workspace.checkCommands(await runtime.create({ location: 'docker', yolo: true }), 'docker marker');
+  const chat = await runtime.create({ location: 'docker', yolo: true });
+  const probe = () => runtime.projectChanges(chat.id, 0, AbortSignal.timeout(5000), true);
+  expect(await probe()).toEqual({ files: [], omitted: false, noGit: true });
+  await mkdir(join(root, '.git'));
+  expect(await probe()).toEqual({ files: [], omitted: false });
+  await workspace.checkCommands(chat, 'docker marker');
   // Cleanup must run independently of the command's abort signal, even on stop.
   for (const [, , name] of creates()) {
     expect(docker).toHaveBeenCalledWith(['rm', '--force', '--volumes', name], expect.objectContaining({ signal: undefined }));

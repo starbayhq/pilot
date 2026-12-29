@@ -100,7 +100,7 @@ export async function loadWorkspaceLocations(config: Config) {
       }
       return { binding: { ...binding, toolNames: [...tools.keys()],
         ...(tools.has('read') && { projectRules: ctx => coding.projectRules(withAbortSignal(lifetime.signal, ctx)) }),
-        changes: async ctx => JSON.parse((await backend.changes(withAbortSignal(lifetime.signal, ctx))).stdout),
+        changes: async (ctx, probe) => JSON.parse((await backend.changes(withAbortSignal(lifetime.signal, ctx), probe)).stdout),
         fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime };
     } catch (error) {
       lifetime.abort();
