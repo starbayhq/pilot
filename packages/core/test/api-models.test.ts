@@ -179,6 +179,45 @@ it.each([go, gemini])('continues after %s sends tool arguments nested too deeply
   expect(await new Request(url, init).text()).toMatch(/"arguments":"{}"|"args":{}/);
 });
 
+it('builds requests that providers accept after odd replies', async () => {
+  const sse = (events: { type?: string }[]) => new Response(events.map(event =>
+    (event.type ? `event: ${event.type}\n` : '') + 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+  const kimi = (delta: object, finish_reason = 'stop') => sse([{ choices: [{ index: 0, delta, finish_reason }] } as object]);
+  // Another model name than the requested one keeps Pi from continuing a thread, so each request holds the whole chat.
+  const anthropic = (content_block: object, stop_reason: string) => sse([
+    { type: 'message_start', message: { id: 'msg_1', model: 'other', usage: {} } }, { type: 'content_block_start', index: 0, content_block },
+    { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason } }, { type: 'message_stop' }
+  ] as object[]);
+  const call = (index: number, id: string, name: string) => ({ index, id, type: 'function', function: { name, arguments: '{"a":"\\ud83d","b":"\\\\ud83d 😀"}' } });
+  const bodies: { messages: { role: string; content: Record<string, unknown>[]; tool_calls?: { id: string; function: { name: string } }[]; tool_call_id?: string }[] }[] = [];
+  using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    bodies.push(JSON.parse(String(init!.body)));
+    return String(url).includes('anthropic') ? anthropic({ type: 'text', text: 'Done.' }, 'end_turn') : kimi({ content: 'Done.' });
+  });
+  const runtime = await open({ apiModels: [go, claude] });
+  const { id } = await runtime.create({ model: go });
+  const send = async (text: string, model: string) => {
+    await runtime.submit(id, text, text, { expectedModel: model });
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    return bodies.at(-1)!.messages;
+  };
+  post.mockImplementationOnce(async () => kimi({ tool_calls: [call(0, '', 'multi_tool_use.parallel'), call(1, '', '')] }, 'tool_calls'));
+  const calls = (await send('one', go)).flatMap(m => m.tool_calls ?? []);
+  expect(calls.map(c => c.function.name)).toEqual(['multi_tool_use_parallel', 'unknown_tool']);
+  expect(calls.map(c => c.id)).toEqual(bodies.at(-1)!.messages.flatMap(m => m.tool_call_id ?? []));
+  expect(new Set(calls.map(c => c.id)).size).toBe(2);
+  for (const text of ['two', 'three']) {
+    post.mockImplementationOnce(async () => kimi({ tool_calls: [call(0, 'read:0', 'read')] }, 'tool_calls'));
+    await send(text, go);
+  }
+  await runtime.configure(id, { model: claude });
+  const blocks = (await send('four', claude)).filter(m => Array.isArray(m.content)).flatMap(m => m.content);
+  const used = blocks.filter(block => block.type === 'tool_use');
+  expect(used.map(block => block.input)).toEqual(Array(4).fill({ a: '\ufffd', b: '\\ud83d 😀' }));
+  expect(new Set(used.map(block => block.id)).size).toBe(4);
+  expect(blocks.filter(block => block.type === 'tool_result').map(block => block.tool_use_id)).toEqual(used.map(block => block.id));
+});
+
 it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
   const apiModels = [go];
   let runtime = await open({ apiModels });

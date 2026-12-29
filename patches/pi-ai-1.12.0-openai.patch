@@ -104,6 +104,86 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
  }
  /**
   * Record the replayed reasoning items the API withheld from the model, with the reason for each.
+diff --git a/dist/api/transform-messages.js b/dist/api/transform-messages.js
+--- a/dist/api/transform-messages.js
++++ b/dist/api/transform-messages.js
+@@ -55,14 +55,22 @@ function downgradeUnsupportedImages(messages, model) {
+         return msg;
+     });
+ }
++// A provider refuses every later request that repeats a name it does not allow, such as `multi_tool_use.parallel` or none.
++const replayedName = (name) => name.replace(/[^\w-]/g, "_").slice(0, 64) || "unknown_tool";
++// Half an emoji in the arguments makes the whole request invalid JSON for Anthropic and Google.
++const replayedArguments = (args) => {
++    const json = JSON.stringify(args);
++    return /\\ud[89a-f]/.test(json) ? JSON.parse(json.replace(/(?<!\\)((?:\\\\)*)\\ud[89a-f][0-9a-f]{2}/g, "$1\ufffd")) : args;
++};
+ /**
+  * Normalize tool call ID for cross-provider compatibility.
+  * OpenAI Responses API generates IDs that are 450+ chars with special characters like `|`.
+  * Anthropic APIs require IDs matching ^[a-zA-Z0-9_-]+$ (max 64 chars).
+  */
+ export function transformMessages(messages, model, normalizeToolCallId) {
+-    // Build a map of original tool call IDs to normalized IDs
+-    const toolCallIdMap = new Map();
++    // The IDs sent for the calls of the latest reply, by original ID. Its results follow in the same order.
++    let replayedIds = new Map();
++    const usedIds = new Set();
+     // Normalize null/undefined content from untyped callers (custom tools, hand-built
+     // histories, old session files) so downstream code can rely on the type contract.
+     const normalizedMessages = messages.map((msg) => (msg.content == null ? { ...msg, content: [] } : msg));
+@@ -75,11 +83,8 @@ export function transformMessages(messages, model, normalizeToolCallId) {
+         }
+         // Handle toolResult messages - normalize toolCallId if we have a mapping
+         if (msg.role === "toolResult") {
+-            const normalizedId = toolCallIdMap.get(msg.toolCallId);
+-            if (normalizedId && normalizedId !== msg.toolCallId) {
+-                return { ...msg, toolCallId: normalizedId };
+-            }
+-            return msg;
++            const toolCallId = replayedIds.get(msg.toolCallId)?.shift() ?? msg.toolCallId;
++            return { ...msg, toolCallId, toolName: replayedName(msg.toolName) };
+         }
+         // Assistant messages need transformation check
+         if (msg.role === "assistant") {
+@@ -87,6 +92,7 @@ export function transformMessages(messages, model, normalizeToolCallId) {
+             const isSameModel = assistantMsg.provider === model.provider &&
+                 assistantMsg.api === model.api &&
+                 assistantMsg.model === model.id;
++            replayedIds = new Map();
+             const transformedContent = assistantMsg.content.flatMap((block) => {
+                 if (block.type === "thinking") {
+                     // Thinking from another model is dropped. Signatures and encrypted reasoning are
+@@ -112,19 +118,16 @@ export function transformMessages(messages, model, normalizeToolCallId) {
+                 }
+                 if (block.type === "toolCall") {
+                     const toolCall = block;
+-                    let normalizedToolCall = toolCall;
+-                    if (!isSameModel && toolCall.thoughtSignature) {
+-                        normalizedToolCall = { ...toolCall };
+-                        delete normalizedToolCall.thoughtSignature;
+-                    }
+-                    if (!isSameModel && normalizeToolCallId) {
+-                        const normalizedId = normalizeToolCallId(toolCall.id, model, assistantMsg);
+-                        if (normalizedId !== toolCall.id) {
+-                            toolCallIdMap.set(toolCall.id, normalizedId);
+-                            normalizedToolCall = { ...normalizedToolCall, id: normalizedId };
+-                        }
+-                    }
+-                    return normalizedToolCall;
++                    let id = isSameModel || !normalizeToolCallId ? toolCall.id : normalizeToolCallId(toolCall.id, model, assistantMsg);
++                    // Some services send no ID or count from zero in each reply. Others require one, and only once per chat.
++                    if (!id.split("|")[0] || (!isSameModel && usedIds.has(id.split("|")[0])))
++                        id = `call_pi_${usedIds.size}`;
++                    usedIds.add(id.split("|")[0]);
++                    replayedIds.set(toolCall.id, [...(replayedIds.get(toolCall.id) ?? []), id]);
++                    const replayed = { ...toolCall, id, name: replayedName(toolCall.name), arguments: replayedArguments(toolCall.arguments) };
++                    if (!isSameModel)
++                        delete replayed.thoughtSignature;
++                    return replayed;
+                 }
+                 return block;
+             });
 diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
 --- a/dist/auth/oauth/openai-chatgpt.js
 +++ b/dist/auth/oauth/openai-chatgpt.js
