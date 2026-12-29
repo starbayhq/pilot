@@ -102,7 +102,7 @@
     color:var(--muted); background:transparent; border:0; outline-offset:-2px; white-space:nowrap; }
   [role=tab] { display:block; overflow:hidden; text-overflow:ellipsis; max-width:100cqi; }
   [role=tab][aria-selected=true] { color:var(--accent-text); font-weight:600; box-shadow:inset 0 -2px; border-radius:0; }
-  strong { display:none; padding:0 .5rem; }
+  strong { display:none; padding:0 .5rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   [role=status] button { width:100%; min-height:44px; color:var(--accent-text); font-size:.8125rem; }
   p { margin:1rem; font-size:.85rem; }
   @media (min-width:961px) { :global(.shell):has(> dialog) { margin-right:var(--panel-width); } }
