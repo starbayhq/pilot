@@ -12,11 +12,11 @@
   import { connectionDialog } from './connection-dialog.svelte';
   import { parseChatGPTCallback } from '@starbayhq/pilot-core/chatgpt-callback';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
-  import { api } from './api';
+  import { api, controlTimeout, Unreachable } from './api';
   let { initial, close, updated }: {
     initial: ProviderStatus;
     close: () => void;
-    updated: (state: ProviderStatus) => Promise<void>;
+    updated: (state?: ProviderStatus) => Promise<void>;
   } = $props();
   const base = 'providers/openai/';
   // An earlier Account refresh can arrive after the dialog has started a sign-in.
@@ -66,14 +66,24 @@
       if (action === 'start') next = await api(base+'login', 'POST', {profile});
       else if (action === 'forget') next = await api(base+'profiles/'+profile, 'DELETE');
       else if (action === 'callback') next = await api(base+'login/'+status.attempt!.id+'/callback', 'POST', {callback:callback.trim()});
-      else if (action === 'disconnect') next = await api(base+'connection', 'DELETE');
-      else {
+      else if (action === 'disconnect') {
+        const reply = await api<ProviderStatus>(base+'connection', 'DELETE', undefined, controlTimeout()).catch(error => {
+          if (!(error instanceof Unreachable)) throw error;
+        });
+        // A lost reply or Back can hide a completed disconnect. Read the account with its models
+        // in case another sign-in has already replaced it. Never repeat the disconnect.
+        if (!reply || !current()) await updated();
+        next = reply ?? initial;
+      } else {
         if (action === 'cancel') await api(base+'login/'+status.attempt!.id, 'DELETE');
         if (!current()) return;
         next = await api(base+'status');
       }
       if (!current()) return;
       const first = next.profiles?.[0]?.id;
+      if (action === 'disconnect' && next.connected && first === active?.id) {
+        request.error = 'ChatGPT is still connected. Try disconnecting again.';
+      }
       if (next.connected || (profile === null ? first !== active?.id : !next.profiles?.some(entry => entry.id === profile))) {
         profile = first ?? null;
       }
@@ -83,7 +93,7 @@
         callbackError = '';
       }
       if (pending) poll();
-      if (action === 'disconnect' || next.connected !== initial.connected) await updated(next);
+      if (next.connected !== initial.connected || (action === 'disconnect' && next !== initial)) await updated(next);
       if (action === 'cancel' && current()) dialog.close();
     } catch (e) {
       if (!current() || handleUnauthorized(e)) return;

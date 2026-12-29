@@ -3832,6 +3832,44 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
   await expect.poll(() => cancelled).toBe(3);
 });
 
+for (const interruption of ['Back', 'a lost reply']) {
+  test('refreshes the ChatGPT account and default model when '+interruption+' interrupts disconnect', async ({page,harness,message}) => {
+    const base = harness.url + '/api/v1/providers/openai/';
+    const model = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:false,thinkingLevels:[]};
+    let connected = true, changes = 0;
+    const status = () => ({enabled:true,connected,profiles:[{id:1}]});
+    const disconnect = Promise.withResolvers<Route>();
+    await page.route(base+'status',route => route.fulfill({json:status()}));
+    await page.route(base+'connection',route => { changes++; disconnect.resolve(route); });
+    await page.route('**/api/v1/models',route => connected ? route.fulfill({json:[model]}) : route.fallback());
+    await page.route('**/api/v1/agent',route => connected ? route.fulfill({json:{model:model.id}}) : route.fallback());
+    await openWorkspace(page,harness);
+    await expect(page.getByRole('button',{name:/Runtime settings, Test plan/})).toBeVisible();
+    await page.evaluate(() => history.pushState(null,'',location.href));
+    await message.fill('/settings');
+    await message.press('Enter');
+    await page.getByRole('button',{name:'Manage connection'}).click();
+    await page.getByRole('button',{name:'Disconnect from Pilot'}).click();
+    const reply = await disconnect.promise;
+    expect(reply.request().method()).toBe('DELETE');
+    connected = false;
+    if (interruption === 'Back') {
+      await page.goBack();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await reply.fulfill({json:status()});
+    } else {
+      await reply.abort();
+      await expect(page.getByRole('radio',{name:'Connection 1'})).toBeChecked();
+      await page.getByRole('button',{name:'Close connection dialog'}).click();
+      await page.getByRole('button',{name:'Close settings'}).click();
+    }
+    await expect(page.getByRole('button',{name:'Connect ChatGPT'})).toBeVisible();
+    await sendMessage(page,'Use the new default.');
+    await expect(message).toHaveValue('');
+    expect(changes).toBe(1);
+  });
+}
+
 test('keeps ChatGPT sign-in active when an older Account refresh finishes', async ({page,harness,message}) => {
   await openWorkspace(page,harness);
   await expect(message).toBeVisible();
