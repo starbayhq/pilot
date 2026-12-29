@@ -12,6 +12,7 @@ export interface UiContext {
   renameAssistant?(): void;
   readonly panel: string | null;
   showPanel(id: string | null): void;
+  revealChat(): Promise<boolean>;
   readonly conversationId: string | null;
   readonly model: string;
   /** Catalog entry for the active model, if it is available. */

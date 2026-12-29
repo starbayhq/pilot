@@ -436,7 +436,7 @@ test('saves one note on retry after a lost response and scrolling the selection 
   expect((await (await page.request.get(endpoint)).json()).total).toBe(1);
 });
 
-test('saving a selection preserves tables, code and the link to the source message', async ({ page, harness }) => {
+test('saving a selection preserves tables, code and the link to the source message', async ({ page, harness, isMobile }) => {
   await openWorkspace(page, harness);
   const text = 'Remember this\n\n| Step | Command |\n| --- | --- |\n| Test | `pnpm test` |\n\n```bash\npnpm build  # Build the UI\n```';
   await send(page, text);
@@ -452,6 +452,9 @@ test('saving a selection preserves tables, code and the link to the source messa
   await expect(notes.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Local echo: ' + text);
   await expect(notes.getByRole('textbox', { name: 'Note', exact: true })).toBeFocused();
   await expect(notes.getByRole('link')).toHaveAttribute('href', source);
+  await notes.getByRole('link').click();
+  await expect(page).toHaveURL(source);
+  await expect(notes).toBeVisible({ visible: !isMobile });
 });
 
 test('saves a selection to Logbook when Pilot is connected to it', async ({ page, harness, message }) => {

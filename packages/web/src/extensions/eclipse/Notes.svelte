@@ -308,7 +308,7 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         const href = e.currentTarget.href;
-        if (await settle() && !disposed) location.assign(href);
+        if (await context.revealChat()) location.assign(href);
       }}>↩ From {draft.source.title || 'conversation'}</a>
     {/if}
     <div class="modes">

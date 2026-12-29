@@ -110,7 +110,7 @@
     : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
     : ['Reconnecting', 'Disconnected'].includes(active.connection) ? 'Connection lost. Return to chat' : '');
   async function returnToChat() {
-    if (!await showPanel(null)) return;
+    if (!await uiContext.revealChat()) return;
     if (approvalNotice) workspace.jumpTo('approval');
     else if (workspace.question) document.querySelector<HTMLElement>('.questions input')?.focus();
     else thread?.scrollToLatest();
@@ -180,6 +180,7 @@
     return {
       uiExtensions: uiRegistry.ids,
       panel: shownPanel, showPanel,
+      async revealChat() { return desktop.current ? sidePanel?.mayLeave(false) ?? true : showPanel(null); },
       assistantName: agent?.assistantName, renameAssistant,
       hostExtensions: extensions.host, refreshHostExtensions: extensions.refresh,
       conversationId: selected || null, model, modelInfo: activeModel, thinkingLevel, draft: draft.text,
