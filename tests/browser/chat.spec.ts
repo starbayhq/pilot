@@ -1234,6 +1234,12 @@ test('opens a shared chat after sign-in and restores chat and archive views thro
     await page.getByRole('button', {name:'Close sidebar'}).click();
     await page.goBack();
     await expect(page).toHaveURL(url);
+    // Quick presses can arrive as one step across the sheet.
+    await page.evaluate(() => history.go(2));
+    await expect(question).toBeVisible();
+    await expect(page).toHaveTitle(/Release notes/);
+    await page.evaluate(() => history.go(-2));
+    await expect(page.getByRole('heading', {name:shared.title})).toBeVisible();
     await page.goForward();
     await show.click();
     await page.reload();
@@ -1980,7 +1986,7 @@ test('keeps steering of an earlier reply apart from what Resume sends', async ({
   await expect(page.getByText(/includes undelivered messages/)).toHaveCount(0);
 });
 
-test('offers source links and a permalink when a saved reply has only citations', async ({page,harness}) => {
+test('offers source links and a permalink when a saved reply has only citations', async ({page,harness,isMobile}) => {
   const [snapshot] = await seedChats(page.request, harness, ['Saved sources']);
   const sources = [{url:'https://example.org/report'}, {url:'https://example.org/report#map', title:'Map\u202e\x01'},
     {url:'https://example.org/review', title:'<img> review'}, {url:'http://example.org/details', title:'x'.repeat(400)}];
@@ -2031,6 +2037,14 @@ test('offers source links and a permalink when a saved reply has only citations'
   await expect(report.getByRole('button')).toHaveText(['Show in chat [1]', 'Show in chat [4]']);
   await report.getByRole('button').last().click();
   await expect(first).toBeFocused();
+  if (isMobile) return;
+  // A long run moves the loaded messages past the pages read so far.
+  snapshot.before = 10;
+  snapshot.messages = [snapshot.messages[1], {id:'12.0', role:'assistant', text:'Latest answer'}];
+  await streamSnapshot(page, snapshot);
+  await refreshSnapshot(page);
+  await expect(page.getByText('Latest answer', {exact:true})).toBeVisible();
+  await expect(files.getByRole('button', {name:'Look for older sources'})).toBeVisible();
 });
 
 test('keeps the reading position when scrolling during a history request', async ({page,harness}) => {

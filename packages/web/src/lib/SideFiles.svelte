@@ -24,7 +24,9 @@
   }
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
-  let older = $state.raw<ChatFiles>();
+  let pages = $state.raw<ChatFiles & { from: number }>();
+  // A long run moves the loaded messages on. Then look again instead of leaving out the answers in between.
+  const older = $derived(pages && pages.from >= (transcript.tailBefore ?? 0) ? pages : undefined);
   const sourceBefore = $derived(older ? older.before : transcript.tailBefore ? transcript.tailBefore + '.0' : undefined);
   const groups = $derived.by(() => {
     if (answer) return answer.map(source => [source]);
@@ -61,7 +63,7 @@
     api<ChatFiles>('conversations/' + id + '/files' + query, 'GET', undefined, signal).then(page => {
       if (signal.aborted) return;
       if (page.sources) {
-        older = { ...page, sources: [...(older?.sources ?? []), ...page.sources] };
+        pages = { ...page, from: older?.from ?? parseInt(cursor!), sources: [...(older?.sources ?? []), ...page.sources] };
         return;
       }
       const merged = new Map(files.map(file => [key(file), file]));
