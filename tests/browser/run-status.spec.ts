@@ -274,10 +274,10 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
     await expect(line).toContainText('5 steps');
     await line.click();
     const rows = page.getByRole('tabpanel', { name: 'Tasks' }).locator('.tool-activity');
-    await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running'));
+    await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running'));
     await page.clock.setSystemTime(Date.now() + 120_000);
     await page.clock.fastForward(15_000);
-    await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running · 2 min'));
+    await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running · 2 min'));
     await expect(rows.locator('.milestone strong')).toHaveText(urls.toReversed());
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await page.getByRole('button', { name: 'Stop response', exact: true }).click();
@@ -310,7 +310,7 @@ test('labels calls skipped at the model output limit after a reload', { tag: '@d
     const group = page.locator('.activity-line').last();
     await expect(group).toContainText('2 not run');
     await group.click();
-    await expect(page.locator('.tool-activity .status')).toHaveText(['· not run', '· not run', '· not run', '· not run']);
+    await expect(page.locator('.tool-activity .status')).toHaveText(['not run', 'not run', 'not run', 'not run']);
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
     await resume.click();

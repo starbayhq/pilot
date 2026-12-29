@@ -56,7 +56,7 @@
     <span class={['tool', { 'visually-hidden': redundant }]} title={name}>{open ? name : toolLabel(name)}
       <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' || status === 'outcome unknown',
         running: status === 'running', waiting: status === 'waiting for approval' }]}>
-        · {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
+        {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
       </span>
     </span>
     {#if purpose || preview}

@@ -82,7 +82,7 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       await expect(second).toHaveCount(0);
       await page.getByRole('button', { name: 'Show sidebar' }).click();
       const completed = tasks.getByRole('button', { name: /Check availability transcript/ });
-      await expect(completed).toContainText('completed');
+      await expect(completed.locator('.delegate-status')).toHaveText('completed');
       await completed.click();
       const transcript = page.getByRole('region', { name: 'Check availability transcript' });
       await expect(transcript.getByText('Check availability is finished.', { exact: true })).toBeVisible();

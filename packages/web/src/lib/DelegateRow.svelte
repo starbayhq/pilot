@@ -33,7 +33,7 @@
     <span class="disclosure"><Icon name="chevron"/></span>
     <span class="delegate-title" title={name}>{name}<span class="visually-hidden"> transcript</span></span>
     <span class={['delegate-status', { attention: waiting, failed: status === 'failed' }]}>
-      · {waiting ? 'waiting for approval' : status === 'running' ? runningTime(child.startedAt, $now) : status}
+      {expanded === undefined ? '' : '· '}{waiting ? 'waiting for approval' : status === 'running' ? runningTime(child.startedAt, $now) : status}
     </span>
   </button>
   {#if (status === 'running' || status === 'waiting') && assignmentId}

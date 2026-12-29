@@ -73,7 +73,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await expect(toggle).toContainText('Running Check Node version');
       await toggle.click();
       await expect(first).toContainText('Check Node version');
-      await expect(first).toContainText('bash · running');
+      await expect(first).toContainText('bash running');
       await expect(rows.last().locator(':scope > pre')).toContainText(process.version);
       await first.click();
       await expect(first).toContainText(process.version);
@@ -89,9 +89,9 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     await expect(rows).toHaveCount(2);
     await expect(first).toContainText('Check Node version');
     await expect(first).toContainText(process.version);
-    await expect(first).toContainText('bash · completed');
+    await expect(first).toContainText('bash completed');
     await expect(second).toContainText(command); // Calls without a description keep the actual command.
-    await expect(second).toContainText('bash · failed');
+    await expect(second).toContainText('bash failed');
     await expect(rows.first().locator(':scope > pre')).toHaveText(printed + 'Missing fixture dependency');
     await expect(rows.first().locator(':scope > p')).toHaveText('Project command exited with code 7.');
     await second.click();

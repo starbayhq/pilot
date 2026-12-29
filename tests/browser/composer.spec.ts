@@ -205,7 +205,7 @@ test('names the Stop button in full and describes waiting tools in words', async
   const group = page.locator('.activity-line');
   await expect(group).toContainText('1 waiting for approval · 2 waiting');
   await group.click();
-  await expect(page.locator('.tool-activity .status')).toHaveText(['· waiting', '· waiting', '· waiting for approval']);
+  await expect(page.locator('.tool-activity .status')).toHaveText(['waiting', 'waiting', 'waiting for approval']);
 });
 
 test('a press on Stop still counts after a tool round, but not for the next reply', async ({ page, harness }) => {
