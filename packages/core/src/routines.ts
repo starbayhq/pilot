@@ -107,6 +107,7 @@ function find(state: RoutineState, id: string, revision?: number) {
 }
 /** A change of a routine's definition or state, which an editor that loaded an earlier revision must not overwrite. */
 function revise(item: StoredRoutine) {
+  if (item.pausedRun?.revision === item.revision) item.pausedRun.revision++;
   if (item.lastSlot?.revision === item.revision) item.lastSlot.revision++;
   item.revision++;
 }
@@ -479,10 +480,11 @@ export function createRoutines(options: {
       const definition = validate(update(item));
       if (!sameSchedule(item.schedule, definition.schedule)) {
         const at = nextOccurrence(definition.schedule, Date.now());
-        delete item.pausedRun;
+        if (item.state === 'paused' && definition.schedule.kind === 'cron') item.pausedRun = { at, revision: item.revision };
+        else delete item.pausedRun;
         item.lastSlot = null;
         if (item.state !== 'paused') { checkActive(archived); item.state = 'active'; item.nextRunAt = at; }
-      } else if (item.pausedRun?.revision === item.revision) item.pausedRun.revision++;
+      }
       if (!sameRoutineCondition(item.condition, definition.condition)) {
         if (definition.condition && !options.checkService) throw new RuntimeError(400, 'Local service checks are unavailable on this host.');
         delete item.serviceState;

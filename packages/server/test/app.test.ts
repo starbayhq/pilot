@@ -1155,18 +1155,21 @@ it.each([
   expect(await response.json()).toEqual({ nextRunAt, following });
 });
 
-it('previews the same spring clock change as resuming a paused routine', async () => {
+it.each([
+  ['30 2 * * *', false, ['2027-03-15T06:30Z', '2027-03-16T06:30Z']],
+  ['30 2 * * 7', true, ['2027-03-21T06:30Z', '2027-03-28T06:30Z']]
+] as const)('previews the same spring clock change as resuming a paused routine %s (edited: %s)', async (expression, edited, following) => {
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-12T07:00Z'));
   const { id: conversationId } = await runtime.create();
-  const schedule = { kind: 'cron' as const, expression: '30 2 * * *', timezone: 'America/New_York' };
-  const { id } = await runtime.routines.create(conversationId, { ...report, schedule });
-  const { revision } = await runtime.routines.setPaused(conversationId, id, true);
+  const schedule = { kind: 'cron' as const, expression, timezone: 'America/New_York' };
+  const { id } = await runtime.routines.create(conversationId, edited ? report : { ...report, schedule });
+  const paused = await runtime.routines.setPaused(conversationId, id, true);
+  const { revision } = edited ? await runtime.routines.edit(conversationId, id, { ...report, schedule }, paused.revision) : paused;
   clock.mockReturnValue(Date.parse('2027-03-14T07:10Z'));
   cookie = await signIn(app);
   const preview = (revision: number) => request('POST', '/routines/preview', { schedule, routine: { conversationId, id, revision } });
   const nextRunAt = Date.parse('2027-03-14T07:30Z');
-  expect(await (await preview(revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt,
-    following: ['2027-03-15T06:30Z', '2027-03-16T06:30Z'].map(Date.parse) });
+  expect(await (await preview(revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt, following: following.map(Date.parse) });
   const resumed = await runtime.routines.setPaused(conversationId, id, false, revision);
   expect(resumed.nextRunAt).toBe(nextRunAt);
   expect(await (await preview(resumed.revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt });
