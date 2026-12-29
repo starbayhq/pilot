@@ -26,12 +26,12 @@
   .meter { position:relative; }
   .trigger { display:flex; align-items:center; gap:.4rem; height:var(--composer-control); padding:0 .5rem; background:transparent; border-color:transparent; color:var(--muted); white-space:nowrap; font:600 .75rem var(--pilot-font); }
   .trigger:focus-visible { border-color:var(--control-border); color:var(--accent-text); }
-  .trigger i { position:relative; width:1rem; height:1rem; }
+  .trigger i { position:relative; font-style:normal; width:1rem; height:1rem; }
   .trigger i::before { content:''; position:absolute; inset:0; border-radius:50%; background:conic-gradient(var(--pilot-accent) var(--fill), var(--control-border) 0); mask:radial-gradient(closest-side,transparent 57%,black 62%); }
   .hint { position:absolute; z-index:1; bottom:calc(100% + .4rem); right:0; padding:.4rem .65rem; width:max-content; max-width:min(17rem,60vw); color:var(--pilot-foreground); border:1px solid var(--control-border); background:var(--surface); font-size:.72rem; pointer-events:none; visibility:hidden; }
   .trigger:focus-visible + .hint { visibility:visible; }
   @media (hover:hover) { .trigger:hover + .hint { visibility:visible; } }
-  .failed::after { content:'!'; position:absolute; inset:0; color:var(--danger); line-height:1rem; font-style:normal; }
+  .failed::after { content:'!'; position:absolute; inset:0; color:var(--danger); line-height:1rem; }
   @container (max-width:22rem) {
     .trigger { min-width:44px; padding-inline:0; justify-content:center; }
   }
