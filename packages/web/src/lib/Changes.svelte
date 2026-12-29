@@ -122,7 +122,10 @@
   header button { font-size:.8125rem; min-height:32px; }
   .dialog-close { margin-left:auto; color:var(--muted); }
   .files { overflow:auto; overscroll-behavior:contain; }
-  @media (pointer:coarse), (max-width:760px) { header button { min-width:44px; min-height:44px; } }
+  @media (pointer:coarse), (max-width:760px) {
+    header button { min-width:44px; min-height:44px; }
+    td button { min-height:24px; }
+  }
   p { margin:1rem; font-size:.85rem; color:var(--muted); }
   details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; }
   summary { display:flex; align-items:center; gap:.5rem; min-height:44px; padding:.4rem 1rem; list-style:none; font-variant-numeric:tabular-nums; }
