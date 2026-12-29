@@ -67,6 +67,15 @@ it('relays only the device link and user code, and only to the initiating Pilot 
   expect(await (await unlink()).json()).toEqual(disconnected);
 });
 
+it('reports a host configuration problem without opening a device sign-in', async () => {
+  const { provider, status, start, calls } = fixture();
+  const problem = 'Unset OPENAI_CUSTOM_HEADERS on the Pilot host.';
+  Object.assign(provider.status(), { problem });
+  expect(await status()).toEqual({ ...disconnected, problem });
+  expect((await start()).status).toBe(409);
+  expect(calls).toHaveLength(0);
+});
+
 it('cancels on request or session expiry and ignores late events and stale cancellation', async () => {
   const { start, cancel, owner, calls, status } = fixture();
   const { attempt } = await (await start()).json();

@@ -104,7 +104,7 @@ export async function start(file?: ConfigFile) {
     server.listen(config.port, config.host);
     await listening;
     telegram.listen(runtime, app.uploads);
-    if (config.openaiModel || runtime.chatgpt.status().connected) {
+    if (config.openaiModel || runtime.chatgpt.status().connected || runtime.grok.status().connected) {
       void import('@earendil-works/pi-ai/api/openai-responses').catch(() => {});
     }
     if (config.deepseekModel) void import('@earendil-works/pi-ai/api/openai-completions').catch(() => {});

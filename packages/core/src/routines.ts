@@ -704,8 +704,8 @@ export function createRoutines(options: {
         }, context);
       }
     },
-    async requirePaused(tx: Tx, id: ConversationId) {
-      if (earliest(await tx.doc(Routines, id))) throw new RuntimeError(409, 'Pause this chat’s routines before switching to OpenCode Go.');
+    async requirePaused(tx: Tx, id: ConversationId, plan: string) {
+      if (earliest(await tx.doc(Routines, id))) throw new RuntimeError(409, `Pause this chat’s routines before switching to ${plan}.`);
     },
     /** Pause the routines of an archived chat. Only for a chat with routines (`hasRoutines()`): this creates the document. */
     async archive(tx: Tx, id: ConversationId) {

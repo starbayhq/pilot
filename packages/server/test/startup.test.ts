@@ -45,7 +45,8 @@ afterEach(() => {
 it.each([
   { models: { openaiModel: 'gpt-5.5', deepseekModel: 'deepseek-flash' }, connected: false, expected: [1, 1] },
   { models: { deepseekModel: 'deepseek-flash' }, connected: false, expected: [0, 1] },
-  { models: {}, connected: true, expected: [1, 0] },
+  { models: {}, connected: 'ChatGPT', expected: [1, 0] },
+  { models: {}, connected: 'Grok', expected: [1, 0] },
   { models: {}, connected: false, expected: [0, 0], terminal: true }
 ])('reports readiness and preloads only configured transports after listening ($models, connected=$connected)', async ({ models, connected, expected, terminal }) => {
   const responses = vi.fn(() => ({}));
@@ -65,7 +66,9 @@ it.each([
     ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
   });
   createRuntime.mockResolvedValue({
-    chatgpt: { status: () => ({ connected }) }, closed: new Promise(() => {}), close: () => closed.resolve()
+    chatgpt: { status: () => ({ connected: connected === 'ChatGPT' }) },
+    grok: { status: () => ({ connected: connected === 'Grok' }) },
+    closed: new Promise(() => {}), close: () => closed.resolve()
   });
 
   const { start } = await import('../src/host.ts');
@@ -154,7 +157,8 @@ it.each(['SIGTERM', 'storage failure'])('drains work on %s and ends a stuck shut
   // A tool that ignores its cancellation keeps the store open.
   const close = vi.fn(() => closed.promise);
   const end = Promise.withResolvers<{ kind: 'failed'; error: Error }>();
-  createRuntime.mockResolvedValue({ chatgpt: { status: () => ({ connected: false }) }, closed: end.promise, drain, close });
+  const provider = { status: () => ({ connected: false }) };
+  createRuntime.mockResolvedValue({ chatgpt: provider, grok: provider, closed: end.promise, drain, close });
 
   const { start } = await import('../src/host.ts');
   const running = start();

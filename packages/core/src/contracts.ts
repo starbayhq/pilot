@@ -156,8 +156,12 @@ export const thinkingLevels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh
 export type ThinkingLevel = typeof thinkingLevels[number];
 
 /** Keep unattended work off interactive subscriptions. */
+export function interactivePlan(provider?: string) {
+  if (provider === 'opencode-go') return 'OpenCode Go';
+  if (provider === 'xai') return 'Grok';
+}
 export function requiresInteractiveSession(provider?: string) {
-  return provider === 'opencode-go';
+  return !!interactivePlan(provider);
 }
 
 export type GoUsage = Record<'rolling' | 'weekly' | 'monthly', { percent: number; limited: boolean; resetsAt: number }>;
@@ -405,6 +409,8 @@ export const modelFailureReasons = {
   authentication: 'The provider rejected the credentials.',
   chatgpt_reconnect: 'Reconnect ChatGPT in Settings to restore access.',
   chatgpt_refresh: 'The ChatGPT connection could not be refreshed. Try again, or reconnect ChatGPT in Settings.',
+  grok_reconnect: 'Disconnect Grok in Settings, then connect again to restore access.',
+  grok_refresh: 'The Grok connection could not be refreshed. Try again, or reconnect Grok in Settings.',
   conversation_state: 'The provider rejected saved reasoning data in this chat.',
   tool_rejected: 'The provider rejected the description of a tool.',
   request_rejected: 'The provider rejected this request.',

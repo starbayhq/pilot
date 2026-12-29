@@ -8,6 +8,7 @@ import { questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starba
 import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
+import { grokLogin, mountGrokLogin } from './grok-login.ts';
 import { cookieName, sessions, sessionSeconds } from './auth.ts';
 import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
@@ -122,6 +123,7 @@ export function createApp(options: {
   const uploads = createUploads(options.dataDir);
   const auth = sessions(passkeys ? undefined : options.token);
   const login = providerLogin(runtime.chatgpt, shutdown);
+  const grok = grokLogin(runtime.grok, shutdown);
   function session(c: Context) {
     const owner = auth.signal(getCookie(c, cookieName));
     if (!owner) throw new HTTPException(401, { message: 'Sign in to Pilot.' });
@@ -167,6 +169,7 @@ export function createApp(options: {
   });
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
   mountProviderLogin(api, login, session);
+  mountGrokLogin(api, grok, session);
   if (telegram) mountTelegram(api, telegram, session, confirm);
   if (mcp) {
     const entry = obj({}, { open: true });
@@ -449,5 +452,5 @@ export function createApp(options: {
     console.error(JSON.stringify({ event: 'request_failed', method: c.req.method }));
     return c.json({ error: isDiskFull(error) ? 'The disk of the Pilot server is full. Free some space and try again.' : 'Internal server error.' }, 500);
   });
-  return Object.assign(app, { closeProviderLogin: login.close, uploads });
+  return Object.assign(app, { async closeProviderLogin() { await Promise.all([login.close(), grok.close()]); }, uploads });
 }

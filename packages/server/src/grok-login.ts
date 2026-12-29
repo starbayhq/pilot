@@ -5,7 +5,7 @@ import { HTTPException } from 'hono/http-exception';
 import { body, emptyBody } from './request.ts';
 
 interface GrokProvider {
-  status(): { connected: boolean; model: string };
+  status(): { connected: boolean; model: string; problem?: string };
   login(interaction: AuthInteraction): Promise<void>;
   logout(): Promise<void>;
 }
@@ -44,8 +44,8 @@ export function grokLogin(provider: GrokProvider, shutdown?: AbortSignal) {
   let pending: Promise<void> | undefined;
 
   function status(owner: AbortSignal) {
-    const { connected, model } = provider.status();
-    if (!attempt || attempt.owner !== owner || owner.aborted || closing.aborted) return { connected, model };
+    const { connected, model, problem } = provider.status();
+    if (!attempt || attempt.owner !== owner || owner.aborted || closing.aborted) return { connected, model, problem };
     const { id, error, device } = attempt;
     const status = error ? 'failed' : device ? 'ready' : 'pending';
     return { connected, model, attempt: { id, status, error, ...device } };
@@ -93,7 +93,9 @@ export function grokLogin(provider: GrokProvider, shutdown?: AbortSignal) {
 
   function start(owner: AbortSignal) {
     available(owner, attempt);
-    if (pending || provider.status().connected) return status(owner);
+    const { connected, problem } = provider.status();
+    if (problem) throw new HTTPException(409, { message: problem });
+    if (pending || connected) return status(owner);
     attempt = { id: randomUUID(), owner, cancel: new AbortController() };
     pending = run(attempt).finally(() => { pending = undefined; });
     return status(owner);

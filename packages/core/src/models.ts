@@ -1,11 +1,12 @@
 import type { Api, AuthInteraction, Model, ModelThinkingLevel, StreamOptions } from '@earendil-works/pi-ai';
 import { revokeChatGPT, verifyChatGPT } from './chatgpt-session.ts';
-import { ChatGPTStore, type PlanModel } from './credentials.ts';
+import { ChatGPTStore, PilotCredentials, type PlanModel } from './credentials.ts';
 import { createModels, getSupportedThinkingLevels, type Provider } from '@earendil-works/pi-ai/models';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
+import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
 import { readGoUsage } from './api-models.ts';
 import { withHostedSearch } from './hosted-search.ts';
 import { withoutRequestTime } from './request-time.ts';
@@ -83,7 +84,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   // Explicit API-key mode uses its own Pi credential context. A stored ChatGPT grant
   // takes precedence over ambient keys in Pi, so only OAuth mode opens that store.
   const credentials = openaiModel ? undefined : new ChatGPTStore(dataDir);
-  const models = createModels({ credentials, identity: clientIdentity });
+  const store = new PilotCredentials(dataDir, credentials);
+  const models = createModels({ credentials: store, identity: clientIdentity });
   const faux = fauxProvider({ tokensPerSecond: 160, tokenSize: { min: 4, max: 4 } });
   models.setProvider({
     ...faux.provider,
@@ -197,6 +199,45 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedDeepSeek) : selectedDeepSeek);
   }
   for (const item of extra) models.setProvider(item);
+  // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
+  const xai = xaiProvider(), subscription = xai.auth.oauth!;
+  const grokModels = xai.getModels();
+  const available = () => store.grokConnected ? grokModels : [];
+  const grokProblem = () => process.env.OPENAI_CUSTOM_HEADERS?.trim()
+    ? 'Unset OPENAI_CUSTOM_HEADERS on the Pilot host and restart Pilot to use Grok.' : undefined;
+  models.setProvider({
+    ...xai, getModels: available, getAllModels: available,
+    auth: { oauth: {
+      ...subscription,
+      async toAuth(credential) {
+        // Pi uses the OpenAI SDK for xAI. Keep the host's OpenAI settings out of these requests.
+        const problem = grokProblem();
+        if (problem) throw new Error(problem);
+        return { ...await subscription.toAuth(credential), headers: { 'OpenAI-Organization': null, 'OpenAI-Project': null } };
+      }
+    } }
+  });
+  let grokLogin: AbortController | undefined;
+  const grok = {
+    status() {
+      const model = available().find(model => model.id === 'grok-4.7') ?? available()[0];
+      return { connected: store.grokConnected, model: model ? 'xai/' + model.id : '', problem: grokProblem() };
+    },
+    async login(interaction: AuthInteraction) {
+      const problem = grokProblem();
+      if (problem) throw new Error(problem);
+      if (grokLogin || store.grokDisconnecting || store.grokConnected) throw new Error('A Grok connection is already active.');
+      grokLogin = new AbortController();
+      const signals = [lifetime.signal, grokLogin.signal];
+      if (interaction.signal) signals.push(interaction.signal);
+      try { await models.login('xai', 'oauth', { ...interaction, signal: AbortSignal.any(signals) }); }
+      finally { grokLogin = undefined; }
+    },
+    async logout() {
+      grokLogin?.abort();
+      await models.logout('xai', { signal: lifetime.signal });
+    }
+  };
   function modelName(model: Model<Api>) {
     switch (model.provider) {
       case 'faux': return 'Local echo';
@@ -264,7 +305,7 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   async function close() {
     lifetime.abort();
     cancelCatalogRefresh();
-    await credentials?.drain();
+    await store.drain();
   }
   /** One request outside the chats, with the least thinking that the model offers. */
   function complete(model: Model<Api>, systemPrompt: string, content: string, timeoutMs: number, options: StreamOptions & { signal: AbortSignal }) {
@@ -286,7 +327,13 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   // Saved conversations can still reference a model after its credential is removed.
   function recordedModel(provider: string, id: string) {
     if (provider === 'deepseek') return deepseekModels.get(id);
+    if (provider === 'xai') return grokModels.find(model => model.id === id);
     return provider === 'openai' ? supported.get(id) : models.getModel(provider, id);
+  }
+  // Pi sets summary policy once at startup. Grok can be connected later from Settings.
+  function compactionModels() {
+    const registered = models.getModels();
+    return store.grokConnected ? registered : [...registered, ...grokModels];
   }
   function defaultModel() {
     const account = accountModel(accountCatalog());
@@ -296,5 +343,5 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     const first = extra.find(provider => !requiresInteractiveSession(provider.id))?.getModels()[0];
     return first ? `${first.provider}/${first.id}` : 'faux/faux-1';
   }
-  return { models, catalog, defaultModel, recordedModel, complete, generateTitle, chatgpt, goUsage, close };
+  return { models, catalog, defaultModel, recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

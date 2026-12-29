@@ -26,7 +26,7 @@ import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   ProjectChanges, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
-import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
+import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
@@ -423,6 +423,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function getModel(id: string) {
     const slash = id.indexOf('/');
     const model = slash > 0 ? providers.models.getModel(id.slice(0, slash), id.slice(slash + 1)) : undefined;
+    if (id.startsWith('xai/')) {
+      const { connected, problem } = providers.grok.status();
+      if (!connected) throw new RuntimeError(400, 'Reconnect Grok in Settings or choose another model.');
+      if (problem) throw new RuntimeError(409, problem);
+    }
     if (!model) throw new RuntimeError(400, 'Select a configured model.');
     return model;
   }
@@ -441,7 +446,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const selected: Extension[] = enabled.filter(ext => !(offline && ext.online) && (ext.available?.() ?? true)
       && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name)));
     let instructions = agent.instructions;
-    if (provider === 'opencode-go') {
+    if (requiresInteractiveSession(provider)) {
       instructions += '\n\nWork directly in this chat. Scheduling and delegation are unavailable.';
     } else if (isChild) {
       instructions += '\n\nReturn your result, evidence and any blockers to the parent. Leave scheduling to the parent chat.';
@@ -471,7 +476,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice, offline?: boolean): AgentChange {
     const selection = modelSettings(input.model ?? agent.model ?? providers.defaultModel(), input.thinkingLevel, agent.thinkingLevel);
-    if (!input.model && requiresInteractiveSession(selection.model?.provider)) throw new RuntimeError(400, 'Select OpenCode Go in the chat’s Runtime settings.');
+    const plan = interactivePlan(selection.model?.provider);
+    if (!input.model && plan) throw new RuntimeError(400, `Select ${plan} in the chat’s Runtime settings.`);
     return {
       ...selection,
       ...grants(false, locations || location === 'none' ? backend : workspace, location, { provider: selection.model?.provider, offline }),
@@ -518,10 +524,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     settings: {
       steeringMode: 'all', afterFailedRun: 'withdraw',
-      // Go can summarize during an active turn. Avoid sending a separate request after the reply.
+      // Interactive plans can summarize during a turn, but not in the background after a reply.
       // Pi's default sizes do not fit a small window: the chat would stay too long after every summary.
-      compaction: { modelOverrides: Object.fromEntries(providers.models.getModels()
-        .filter(model => model.provider === 'opencode-go' || model.contextWindow < 64_000)
+      compaction: { modelOverrides: Object.fromEntries(providers.compactionModels()
+        .filter(model => requiresInteractiveSession(model.provider) || model.contextWindow < 64_000)
         .map(({ provider, id, contextWindow }) => [`${provider}/${id}`, { backgroundTokens: 0,
           ...(contextWindow < 64_000 && { reserveTokens: contextWindow / 4, keepRecentTokens: contextWindow / 4 }) }])) },
       extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs ?? 90_000, 90_000), maxRetries: 0 },
@@ -1041,7 +1047,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             }
           }
           const selection = modelSettings(modelId, patch.thinkingLevel, agent.thinkingLevel);
-          if (modelChanged && requiresInteractiveSession(selection.model?.provider)) await routines.requirePaused(tx, conv.id);
+          const plan = interactivePlan(selection.model?.provider);
+          if (modelChanged && plan) await routines.requirePaused(tx, conv.id, plan);
           await configure(tx, conv.id, selection);
           const failedSummary = (await tx.doc(LiveDoc, conv.id)).compactionFailure;
           if (failedSummary) meta.retrySummary = failedSummary.taskId;
@@ -1361,8 +1368,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   function submissionModel(agent: AgentState, expected?: string) {
     const model = getModel(selectedModel(agent, expected));
-    if (!expected && requiresInteractiveSession(model.provider)) {
-      throw submissionConflict('Confirm OpenCode Go in a user-started chat. Choose another model for automated requests.');
+    const plan = interactivePlan(model.provider);
+    if (!expected && plan) {
+      throw submissionConflict(`Confirm ${plan} in a user-started chat. Choose another model for automated requests.`);
     }
     return model;
   }
@@ -1788,7 +1796,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }
   return {
-    get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, goUsage: providers.goUsage,
+    get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, grok: providers.grok, goUsage: providers.goUsage,
     receiveDirectMessage: direct.receiveDirectMessage,
     /** Call it before the notifier has this destination. */
     connectAlerts: (destination: string) => harness.commit(tx => alerts.connect(tx, destination), context),
