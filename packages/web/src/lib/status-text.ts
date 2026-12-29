@@ -1,4 +1,4 @@
-import { modelFailureReasons, timeLimitError, type ChatCompaction, type ConversationSnapshot, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
+import { modelFailureReasons, routineStatus, timeLimitError, type ChatCompaction, type ConversationSnapshot, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
 
 function waitLabel(retry: RetrySchedule, now: number) {
   // A client clock behind the host still shows the scheduled window, not the skew.
@@ -78,8 +78,8 @@ export function describeStoppedResponse(tasks: Delegation[] = []) {
 }
 
 /** A routine's last run as its list shows it. A run that waits for a workspace decision asks for one. */
-export function describeRoutineRun(run: Pick<RoutineRun, 'status' | 'reason' | 'failureReason'>) {
+export function describeRoutineRun(run: Pick<RoutineRun, 'status' | 'reason' | 'failureReason' | 'toolError'>) {
   if (run.status === 'waiting') return 'Waiting for approval';
   if (run.failureReason) return 'failed · ' + modelFailureReasons[run.failureReason];
-  return run.reason ? run.status + ' · ' + run.reason.replaceAll('_', ' ') : run.status;
+  return run.reason ? run.status + ' · ' + run.reason.replaceAll('_', ' ') : routineStatus(run);
 }

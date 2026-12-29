@@ -259,7 +259,11 @@ test('marks everything as read at once, and lists it again if that fails', async
 
 test('runs a routine now from its list', async ({ page, isMobile }) => {
   const release = Promise.withResolvers<void>();
-  await withBrowserHost({ mockResponse: async () => { await release.promise; return fauxAssistantMessage('Two trains are late.'); } }, async host => {
+  await withBrowserHost({ mockResponse: async ctx => {
+    await release.promise;
+    return ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Two trains are late.')
+      : fauxAssistantMessage(fauxToolCall('unavailable', {}), { stopReason: 'toolUse' });
+  } }, async host => {
     try {
       await openWorkspace(page, host);
       const headers = { Origin: new URL(host.url).origin };
@@ -283,10 +287,10 @@ test('runs a routine now from its list', async ({ page, isMobile }) => {
       await expect(info).toContainText(/Next run .*7:00 AM UTC/);
       await expect(info).toContainText(/Last run .* running/);
       release.resolve();
-      await expect(info).toContainText(/Last run .* completed/);
+      await expect(info).toContainText(/Last run .* completed with a tool error/);
       await info.getByRole('button', { name: 'Manage' }).click();
       await expect(dialog.getByRole('button', { name: 'Edit' })).toBeFocused();
-      await expect(dialog).toContainText(/Last run .* completed/);
+      await expect(dialog).toContainText(/Last run .* completed with a tool error/);
       await expect(run).toBeEnabled();
       await dialog.getByRole('button', { name: 'Close routines' }).click();
       await info.getByRole('button', { name: 'View in chat' }).click();

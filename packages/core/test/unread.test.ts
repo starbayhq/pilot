@@ -298,19 +298,30 @@ it('runs a routine now in the very millisecond it is due, and once more on sched
   clock.mockRestore();
 });
 
-it('keeps links to the four preceding runs after a restart', async () => {
-  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+it('keeps links and tool errors with the four preceding runs after a restart', async () => {
+  const done = fauxAssistantMessage('Done.');
+  const runtime = await open({ mockResponse: vi.fn().mockReturnValueOnce(done)
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('list_routines', { after: 'invalid' }), { stopReason: 'toolUse' }))
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('list_routines', {}), { stopReason: 'toolUse' }))
+    .mockReturnValue(done) });
   const { id } = await runtime.create();
   const routine = await runtime.routines.create(id, { name: 'Trains', prompt: 'Check.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } });
   const replies = [];
   for (let i = 0; i < 6; i++) {
     await runtime.routines.run(id, routine.id);
-    replies.unshift(last(await settled(runtime, id)).messageId);
+    const state = await settled(runtime, id);
+    replies.unshift(last(state).messageId);
+    if (i === 1) {
+      expect(state.messages.filter(m => m.role === 'tool').map(m => m.failed)).toEqual([true, false]);
+      expect((await runtime.activity()).unread[0].failures).toBeUndefined();
+      expect((await runtime.routines.list(id))[0].lastRun).toMatchObject({ status: 'completed', toolError: true });
+    }
   }
   await runtime.close();
   const reopened = await open({ dataDir: roots[0] });
   const [saved] = await reopened.routines.list(id);
   expect(saved.previousRuns?.map(run => run.messageId)).toEqual(replies.slice(1, 5));
+  expect([saved.lastRun, ...saved.previousRuns!].map(run => run?.toolError)).toEqual([undefined, undefined, undefined, undefined, true]);
 });
 
 it('runs a routine now, in any state, without touching its schedule', async () => {

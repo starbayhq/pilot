@@ -5,7 +5,7 @@ import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
-  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolTask, UserEntry, defineExtension, hook, section,
+  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolResultEntry, ToolTask, UserEntry, defineExtension, hook, section,
   type ConversationId, type EntryId, type Cursor, type Harness, type HookApi, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
 import { Chat, keepSteers, type InteractiveRun, type Metadata, type WorkspacePin } from './chat.ts';
@@ -16,6 +16,7 @@ import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
+import { routineFlags } from './routine-notifications.ts';
 import { withRequestTime } from './request-time.ts';
 import { addSummaryCitations, citationNote, withCitations } from './search-metadata.ts';
 
@@ -374,6 +375,22 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       },
       afterResponse(message, { conversationId, taskId }) {
         if (message.stopReason === 'error') logModelFailure(conversationId, taskId, message.errorMessage);
+      },
+      async afterTools(_, results, api, ctx) {
+        const id = api.conversationId;
+        const { routineZone, request } = await api.snapshot(Chat, id, ctx) ?? {};
+        // A specialist inherits the timezone. Resume keeps the request but starts a new run.
+        if (!routineZone || !request) return;
+        for (const result of results) {
+          const entry = await api.entry(ToolResultEntry, result, ctx);
+          const message = entry?.model?.[0];
+          if (message?.role !== 'toolResult' || !message.isError || entry?.data?.diagnostics.some(d => d.code === 'approval_denied')) continue;
+          await harness().commit(async tx => {
+            const { run } = await tx.doc(LiveDoc, id);
+            if (run?.taskId === api.taskId && run.inputs.includes(request)) (await routineFlags(tx, id, request)).toolError = true;
+          }, ctx);
+          break;
+        }
       },
       // Nobody may be there to ask again. Pi drops this request when the user has queued a message of their own.
       async onYield(reply, api, ctx) {

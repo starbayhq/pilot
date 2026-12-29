@@ -89,10 +89,14 @@ export type RoutineRun = {
   scheduledAt: number;
   /** 'waiting' while the run waits for a workspace decision. A run that reached its time limit is 'failed'. */
   status: 'running' | 'waiting' | 'completed' | 'stopped' | 'failed';
+  toolError?: true;
   reason?: string;
   failureReason?: ModelFailureReason;
   messageId?: string;
 };
+export function routineStatus(run: Pick<RoutineRun, 'status' | 'toolError'>) {
+  return run.status === 'completed' && run.toolError ? 'completed with a tool error' : run.status;
+}
 export type Routine = RoutineInput & {
   workspaceName?: string;
   id: string;

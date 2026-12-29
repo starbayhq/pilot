@@ -28,12 +28,12 @@ it('posts the final text and local times in a single channel message, in plain t
   fetch.mockResolvedValueOnce(Response.json({ ok: false }, { status: 400 }));
   vi.stubGlobal('fetch', fetch);
   const notify = sender();
-  await notify.send({ ...run, detail: run.detail + '\n' + '🌳'.repeat(3000) }, signal);
+  await notify.send({ ...run, toolError: true, detail: run.detail + '\n' + '🌳'.repeat(3000) }, signal);
   expect(fetch).toHaveBeenCalledTimes(2);
   const [refused, rich] = fetch.mock.calls[0];
   expect(refused).toBe('https://api.telegram.org/bot123:test_token/sendRichMessage');
   expect(JSON.parse(String(rich!.body))).toEqual({ chat_id: '-1001234567890', rich_message: {
-    html: expect.stringMatching(/^<p>Morning report · completed<br>Scheduled .*<br>Finished .*<\/p><p>Saved three stories\.<br>🌳+<\/p>\n$/u)
+    html: expect.stringMatching(/^<p>Morning report · completed with a tool error<br>Scheduled .*<br>Finished .*<\/p><p>Saved three stories\.<br>🌳+<\/p>\n$/u)
   } });
   const [url, options] = fetch.mock.calls[1];
   expect(url).toBe('https://api.telegram.org/bot123:test_token/sendMessage');
@@ -42,7 +42,7 @@ it('posts the final text and local times in a single channel message, in plain t
   expect(body.chat_id).toBe('-1001234567890');
   expect(body.parse_mode).toBeUndefined();
   expect(body.reply_markup).toBeUndefined(); // Telegram refuses it in a channel.
-  expect(body.text).toContain('Morning report · completed');
+  expect(body.text).toContain('Morning report · completed with a tool error');
   expect(body.text).toContain('07:00:00');
   expect(body.text).toContain('07:00:02');
   expect(body.text).toContain('07:01:01');

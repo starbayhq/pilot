@@ -44,7 +44,7 @@ import { modelFailure } from './model-failure.ts';
 import { historyText } from './history-excerpt.ts';
 import { taskFaultEvent } from './fault-log.ts';
 import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type RoutineServiceCheck } from './routines.ts';
-import { routineDeadline, type RoutineNotifier } from './routine-notifications.ts';
+import { routineFlags, type RoutineNotifier } from './routine-notifications.ts';
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
@@ -352,7 +352,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             approved = approvalPark(api.checkpoint, wake.key);
             const decision = approved && await api.readSignal(WorkspaceDecision, wake.key, ctx);
             if (decision?.kind !== 'value') throw new Error('Invalid workspace decision.');
-            if (decision.value.allow !== true) throw new Error(approval ? 'The user denied this action.' : 'The user denied this workspace action.');
+            if (decision.value.allow !== true) return { isError: true, diagnostics: [{ severity: 'error', code: 'approval_denied',
+              message: approval ? 'The user denied this action.' : 'The user denied this workspace action.' }] };
           }
           const chat = scope === undefined && !approval && !online ? undefined : await api.snapshot(Chat, api.conversationId, ctx);
           if (approval && !chat) throw new Error('This tool requires a Pilot chat.');
@@ -1227,7 +1228,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         scheduled.push(id);
         break;
       }
-      for (const id of scheduled) (await routineDeadline(tx, conversationId, id)).expired = true;
+      for (const id of scheduled) (await routineFlags(tx, conversationId, id)).expired = true;
       return { task: live.run?.taskId, queued };
     }, context);
     if (state === undefined) return;

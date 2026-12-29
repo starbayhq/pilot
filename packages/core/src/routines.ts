@@ -16,7 +16,7 @@ import { AdmissionBusy, RuntimeError } from './errors.ts';
 import { readAssistant } from './message-delivery.ts';
 import { modelFailure } from './model-failure.ts';
 import { dueOccurrence, nextOccurrence } from './routine-schedule.ts';
-import { routineDeadline, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
+import { routineFlags, routineNotificationTask, type RoutineNotifier } from './routine-notifications.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, requireToolChat, revealControls, selectedModel, workspacePin, type WorkspacePin } from './chat.ts';
 import { addFailure, postResult } from './unread.ts';
 import { topLevelPages } from './view.ts';
@@ -143,7 +143,7 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
     reason = receipt.answer && (await readAssistant(tx, receipt.answer)).cutoff;
     status = reason ? 'failed' : 'completed';
   } else if (receipt.status === 'unanswered') {
-    if (reason === 'aborted' && (await routineDeadline(tx, id, receipt.id)).expired) reason = timeLimitError;
+    if (reason === 'aborted' && (await routineFlags(tx, id, receipt.id)).expired) reason = timeLimitError;
     status = reason === 'aborted' ? 'stopped' : 'failed';
   } else {
     // A chat admits one input at a time. Only its unsettled receipt needs a live approval check.
@@ -151,10 +151,11 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
     status = run?.inputs.includes(receipt.id) && await waitingForUser(tx, id, tools) ? 'waiting' : 'running';
   }
   const entry = receipt?.answer ?? receipt?.entry ?? last.entry;
+  const toolError = receipt && status === 'completed' && (await routineFlags(tx, id, receipt.id)).toolError;
   const failure = receipt?.status === 'unanswered' && receipt.reason === 'model_error' && modelFailure(receipt.detail).reason;
   const lastRun = {
     scheduledAt: last.scheduledAt, status, ...(reason && { reason }), ...(entry && { messageId: entry + '.0' }),
-    ...(failure && { failureReason: failure })
+    ...(failure && { failureReason: failure }), ...(toolError && { toolError })
   };
   // Terminal receipts and answers are immutable. Keep only the status summary for repeated polls.
   if (completed && receipt?.status === 'done') {

@@ -5,7 +5,7 @@ import { addResult, closeResult } from './unread.ts';
 
 export type RoutineNotification = {
   name: string; timezone: string; scheduledAt: number; startedAt?: number; finishedAt: number;
-  status: 'completed' | 'failed' | 'stopped'; detail: string;
+  status: 'completed' | 'failed' | 'stopped'; toolError?: true; detail: string;
 };
 
 export type RoutineNotifier = DeliveryTarget<RoutineNotification>;
@@ -16,13 +16,13 @@ type Occurrence = {
 
 // A later occurrence can replace lastRun, or the operator can delete the routine before delivery.
 // The submission also identifies an input withdrawn before its first generation.
-const RoutineDeadline = defineDocFamily<{ expired?: true }, null>({
+const RoutineFlags = defineDocFamily<{ expired?: true; toolError?: true }, null>({
   kind: 'pilot.routine-deadline', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
   initial: () => ({}), checkpointWhen: () => true
 });
 
-export function routineDeadline(tx: Tx, chat: ConversationId, submission: SubmissionId) {
-  return tx.doc(RoutineDeadline, chat, 'submission:' + submission, null);
+export function routineFlags(tx: Tx, chat: ConversationId, submission: SubmissionId) {
+  return tx.doc(RoutineFlags, chat, 'submission:' + submission, null);
 }
 
 async function notification(
@@ -46,9 +46,12 @@ async function notification(
   // Pi timestamps a queued input when it is placed. A withdrawal has no entry and never started.
   const startedAt = run ? run.startedAt : entry && (await tx.entry(entry))?.model?.[0]?.timestamp;
   const timing = { ...base, ...(startedAt !== undefined && { startedAt }), finishedAt };
-  if ('text' in answer) return { ...timing, status: answer.cutoff ? 'failed' : 'completed', detail: answer.text };
+  if ('text' in answer) {
+    const toolError = !answer.cutoff && (await routineFlags(tx, conversationId, occurrence.submission)).toolError;
+    return { ...timing, status: answer.cutoff ? 'failed' : 'completed', ...(toolError && { toolError }), detail: answer.text };
+  }
   if (answer.reason === 'aborted') {
-    const { expired } = await routineDeadline(tx, conversationId, occurrence.submission);
+    const { expired } = await routineFlags(tx, conversationId, occurrence.submission);
     return expired
       ? { ...timing, status: 'failed', detail: timeLimitError }
       : { ...timing, status: 'stopped', detail: '' };

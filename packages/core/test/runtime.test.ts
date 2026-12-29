@@ -3404,6 +3404,11 @@ it('asks before every external action, also with YOLO, in a worker and in a sche
   await decide(runtime, id, true);
   await settled(runtime, id);
   expect(sent).toEqual(['scheduled']);
+  const [routine] = await runtime.routines.list(id);
+  await runtime.routines.run(id, routine.id);
+  await decide(runtime, id, false);
+  await settled(runtime, id);
+  expect((await runtime.routines.list(id))[0].lastRun).not.toHaveProperty('toolError');
   await runtime.close();
 
   runtime = await open({ ...options, dataDir: roots[0], delegationEnabled: true });
@@ -3941,19 +3946,23 @@ it.each([false, true])('reports a lost routine post without repeating it or fail
   expect((await runtime.activity()).unread[0]).not.toHaveProperty('failures');
 });
 
-it('delivers the final routine answer after a tool hands the input to another generation', async () => {
+it('delivers the final routine answer with an earlier tool error after a successful call', async () => {
   const { extension, agent, workspaceApproval } = workspaceTool();
   const routineNotifier = recordingNotifier();
-  const runtime = await open({ extensions: [extension], agent, workspaceApproval, mockResponse: runScript, routineNotifier });
+  const runtime = await open({ extensions: [extension], agent, workspaceApproval, routineNotifier, mockResponse: vi.fn()
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('bash', {}), { stopReason: 'toolUse' }))
+    .mockReturnValueOnce(fauxAssistantMessage(fauxToolCall('bash', { command: 'check' }), { stopReason: 'toolUse' }))
+    .mockReturnValue(fauxAssistantMessage('Done.')) });
   const { id } = await runtime.create();
   await runtime.routines.create(id, { name: 'Check files', prompt: 'check', schedule: onceIn(200) });
   const request = await approval(runtime, id);
   const approvedAt = Date.now();
   expect(routineNotifier.send).not.toHaveBeenCalled();
+  expect((await runtime.routines.list(id))[0].lastRun).not.toHaveProperty('toolError');
   await runtime.approveWorkspace(id, request.taskId, true, request.park);
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
   const [result] = routineNotifier.send.mock.calls[0];
-  expect(result).toMatchObject({ name: 'Check files', status: 'completed', detail: 'Done.' });
+  expect(result).toMatchObject({ name: 'Check files', status: 'completed', toolError: true, detail: 'Done.' });
   expect(result.startedAt).toBeLessThanOrEqual(approvedAt);
   expect(result.finishedAt).toBeGreaterThanOrEqual(approvedAt);
 });

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { RuntimeError, type DirectMessenger, type OwnerAlert, type RoutineNotification, type RoutineNotifier } from '@starbayhq/pilot-core';
-import { uploadLimit, type ConversationActivity, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
+import { routineStatus, uploadLimit, type ConversationActivity, type ConversationSummary } from '@starbayhq/pilot-core/contracts';
 import { escape, telegramHtml } from './telegram-format.ts';
 
 const textLimit = 4096;
@@ -10,7 +10,7 @@ function notificationHeading(run: RoutineNotification) {
     timeZone: run.timezone, day: 'numeric', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'shortOffset'
   });
-  const lines = [run.name + ' · ' + run.status, 'Scheduled ' + clock.format(run.scheduledAt)];
+  const lines = [run.name + ' · ' + routineStatus(run), 'Scheduled ' + clock.format(run.scheduledAt)];
   if (run.startedAt !== undefined) lines.push('Started ' + clock.format(run.startedAt));
   lines.push('Finished ' + clock.format(run.finishedAt) + ' (' + run.timezone + ')');
   return lines.join('\n');
