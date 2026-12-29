@@ -7,7 +7,8 @@
   const calls = $derived(group.role === 'tools' ? group.calls : []);
   // Mount one page around the requested step even when it is hundreds of calls into a reply.
   const at = $derived(calls.findIndex(call => target ? call.key === target : call.status === 'running'));
-  const page = $derived(Math.max(0, Math.floor(at / 100) * 100));
+  // Tasks lists the newest step first, so without a requested or running step it starts on the last page.
+  const page = $derived(Math.max(0, Math.floor((at < 0 && !follow ? calls.length - 1 : at) / 100) * 100));
   let start = $derived(page), end = $derived(page + 100);
 </script>
 
@@ -18,5 +19,5 @@
   {#each calls.slice(start, end) as call (call.key)}
     <ToolActivity {call} followLive={follow}/>
   {/each}
-  {#if end < calls.length}<button onclick={() => end += 100}>Show more steps</button>{/if}
+  {#if end < calls.length}<button onclick={() => end += 100}>Show later steps</button>{/if}
 {/if}
