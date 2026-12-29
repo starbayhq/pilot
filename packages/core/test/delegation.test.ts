@@ -77,7 +77,7 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   await expect(runtime.cancelDelegation(branch.id, a.conversationId, a.assignmentId)).rejects.toMatchObject({ status: 404 });
   try {
     await runtime.cancelDelegation(parent.id, a.conversationId, a.assignmentId);
-    expect((await runtime.get(parent.id)).delegations?.[0]).toEqual({ ...a, status: 'stopping' });
+    expect((await runtime.get(parent.id)).delegations?.[0]).toEqual({ ...a, startedAt: undefined, status: 'stopping' });
   } finally { cleanup.resolve(); }
   await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations?.[0].status).toBe('stopped'));
   expect(hold.completed.has('A')).toBe(false);

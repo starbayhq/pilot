@@ -109,6 +109,7 @@
   .compact strong + .preview::before { content:' · '; }
   .success { display:flex; flex:none; order:2; margin-inline-start:auto; color:var(--syntax-green); }
   .status, .count { color:var(--muted); }
+  .tool .status { display:inline-block; }
   .count { flex:none; }
   .failed { color:var(--danger); }
   .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding:.5rem .7rem; }

@@ -16,7 +16,7 @@ import {
   AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolTask, configure, createRegistry, defineDoc, defineDocFamily, section,
   type InboxItem, type InputSubmissionDraft, type AgentChange, type AgentState, type Conversation, type ConversationHandle, type ConversationView, type ConversationId,
   type Cursor, type DocumentWatch, type EntryId, type EntryRecord, type Extension, type LiveState, type SubmissionId, type SubmissionRecord, type TaskId, type TaskInspection, type ToolSlot, type Tx,
-  type ToolExecutionApi, type ToolRegistration, type WatchCall
+  type ToolExecutionApi, type ToolRegistration, type ToolTaskCheckpoint, type WatchCall
 } from '@earendil-works/pi-durable';
 import { checkSearchFallback, createHostedSearchExtension } from './hosted-search.ts';
 import { readSearchMetadata } from './search-metadata.ts';
@@ -629,9 +629,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       used: measured?.used ?? 0, limit: limit && limit > 0 ? limit : null,
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
     }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier, kept);
+    // Pi's start includes any wait for approval. A step that waited says only that it is running.
     for (const [i, tool] of state.liveTools.entries()) {
       const id = live?.tools?.[i].taskId;
-      if (id && tool.status === 'running') tool.startedAt = (await harness.getTask(id, context))?.startedAt;
+      const task = id && tool.status === 'running' ? await harness.getTask(id, context) : undefined;
+      const step = task?.state.checkpoint as ToolTaskCheckpoint | undefined;
+      if (step?.phase === 'execute' && !step.wake) tool.startedAt = task?.startedAt;
     }
     // A follow-up reuses the child, but each assignment has its own delegate call.
     for (const task of state.delegations ?? []) if (task.status === 'running') {

@@ -3079,7 +3079,8 @@ it('pauses the run deadline while a workspace action waits for the user, also ac
   const slow = await approval(runtime, id);
   await clock.advance(30_000);
   await runtime.approveWorkspace(id, slow.taskId, true, slow.park);
-  await running(runtime, id);
+  const approved = await running(runtime, id);
+  expect(approved.startedAt).toBeUndefined(); // It would count the wait.
   await clock.advance(59_000);
   expect(await status()).toBe('running');
   await clock.advance(1_000);
