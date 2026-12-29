@@ -10,6 +10,8 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://192.168.1.5:8080/mcp')[0].name).toBe('192-168-1-5');
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
+  expect(read(' Notion ')).toEqual(read('https://mcp.notion.com/mcp'));
+  expect(read('notion --port 3')[0].entry).toEqual({ command: 'notion', args: ['--port', '3'] });
 });
 
 it('reads a command with quotes, leading values and continued lines', () => {

@@ -19,6 +19,14 @@ const placeholder = /<[^<>]+>|\$\{input:[^}]+\}|(?<!\$\{)\b(?:your|my)[-_ ][\w-]
 const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
 const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
 
+/** Addresses from each service's own documentation, read on 2026-12-29. The owner sees the address before adding it. */
+const services = new Map([
+  ['airtable', 'https://mcp.airtable.com/mcp'], ['cloudflare', 'https://mcp.cloudflare.com/mcp'], ['linear', 'https://mcp.linear.app/mcp'],
+  ['miro', 'https://mcp.miro.com/'], ['netlify', 'https://mcp.netlify.com/mcp'], ['notion', 'https://mcp.notion.com/mcp'],
+  ['posthog', 'https://mcp.posthog.com/mcp'], ['sentry', 'https://mcp.sentry.dev/mcp'], ['stripe', 'https://mcp.stripe.com'],
+  ['supabase', 'https://mcp.supabase.com/mcp']
+]);
+
 const slug = (text = '') => text.toLowerCase().split(/[^a-z0-9]+/).filter(part => part && !noise.has(part)).join('-');
 const strings = (value: unknown) => record(value) && Object.keys(value).length
   ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, String(item ?? '')])) : undefined;
@@ -152,11 +160,11 @@ function addLine(parts: string[]) {
 }
 
 /**
- * Read what a server's README gives: a web address, a command, or JSON in any of the usual forms
+ * Read a known service's name or what a server's README gives: a web address, a command, or JSON in any of the usual forms
  * (`mcpServers`, VS Code's `servers`, one named entry, one bare entry). Answers with the reason if it cannot.
  */
 export function readMcpInput(input: string): McpDraft[] | string {
-  const text = input.trim().replace(/^\$\s+/, '');
+  const named = input.trim(), text = services.get(named.toLowerCase()) ?? named.replace(/^\$\s+/, '');
   if (/^https?:\/\/\S*$/i.test(text)) {
     const url = address(text);
     return url ? [draft({ url })] : 'This web address is not complete.';

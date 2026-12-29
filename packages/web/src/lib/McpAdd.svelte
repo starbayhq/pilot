@@ -56,7 +56,7 @@
 <form onsubmit={event => { event.preventDefault(); void add(); }}>
   <fieldset disabled={busy}>
     <label for="mcp-paste">Web address, command or JSON</label>
-    <p id="mcp-paste-hint">Paste what the server’s page tells you to use. Pilot shows what it understood before it adds anything.</p>
+    <p id="mcp-paste-hint">Paste what the server’s page tells you to use, or type a name such as Linear or Notion. Pilot shows what it understood before it adds anything.</p>
     <textarea id="mcp-paste" bind:this={field} bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
       autocapitalize="off" autocomplete="off" spellcheck="false"
       placeholder={'https://mcp.example.com/mcp\nnpx -y @example/mcp --site https://forum.example\n{ "mcpServers": { … } }'}></textarea>
