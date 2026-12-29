@@ -34,7 +34,7 @@ When two chats share a title, a short date or time appears beside each one. Hove
 
 Drag the chat list’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
 
-**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. The panel stays open as you change chats and remembers its last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
+**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. It first opens on the chat’s files or steps, if there are any. It stays open as you change chats and remembers its last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
 
 Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
 
@@ -80,7 +80,7 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 ## Files and images
 
-Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. PDFs open in a new tab if your browser can display them. Text you attached opens in its message.
+Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. If a short text file is the only one, you can read it right in the list. Previews show hidden characters as codes such as `\u202e`. PDFs open in a new tab if your browser can display them. Text you attached opens in its message.
 
 With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes, so an older save can still turn up there. Notes from a delegated task aren’t listed.
 
@@ -169,7 +169,7 @@ In a new chat, click the workspace name beside the model in the composer. Choose
 
 Choose **New chat in this project** in the quick switcher or type `/new-here` to start a blank chat with the same workspace, project, model and reasoning effort. YOLO starts off and web access stays off if the chat or project has it turned off.
 
-In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
+In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. The tab disappears if the project has no Git repository. Add one, and it’s back the next time you open the sidebar. [Some files are skipped](server.md#project-tools-and-shells).
 
 **Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 
