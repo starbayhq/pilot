@@ -10,15 +10,17 @@ const label = (text: string) => text.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u202
 
 // Keep fenced code verbatim. Neither an unfinished fence nor a link definition may affect the next speaker.
 function prose(text: string) {
-  let fence = '';
+  let fence = '', indent = 0;
   const lines = text.replace(/\r\n?/g, '\n').split('\n').map(line => {
+    // A fence at the margin opens in every context, so move those in lists there.
+    const [, space, run, info] = /^( *)(`{3,}|~{3,})([^`]*)$/.exec(line) ?? [];
     if (fence) {
-      if (/^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1].startsWith(fence)) fence = '';
-      return line;
+      if (run?.startsWith(fence) && !info.trim()) { fence = ''; return run; }
+      return line.slice(Math.min(indent, line.search(/[^ ]|$/)));
     }
-    const open = /^(`{3,}|~{3,})(?:[ \t]*[\w.+#-]+)?[ \t]*$/.exec(line);
-    if (open) { fence = open[1]; return line; }
-    return line.replace(/<(?=[a-z!?/])/gi, '&lt;').replace(/\](?=[ \t]*[(:])/g, '&#93;').replace(/^( {0,3})#/, '$1\\#')
+    if (run) { fence = run; indent = space.length; return run + info; }
+    return line.replace(/<(?=[a-z!?/])/gi, '&lt;').replace(/!\[/g, '&#33;[').replace(/\](?=[ \t]*:|\((?!https?:\/\/))/gi, '&#93;')
+      .replace(/^([ \t>*+\-\d.)]*)#/, '$1\\#').replace(/^( {0,3})(?==+[ \t]*$)/, '$1\\').replace(/^ {0,3}-+[ \t]*$/, '***')
       .replace(/`{3,}|~{3,}/g, run => ('\\' + run[0]).repeat(run.length));
   });
   if (fence) lines.push(fence);
@@ -40,7 +42,7 @@ export async function chatExport(chat: Conversation, base: string, signal: Abort
       for (const [index, message] of (entry.model ?? []).entries()) {
         if (message.role === 'assistant') {
           const text = contentText(message.content);
-          if (text) yield '\n## Pilot\n\n' + prose(text) + '\n';
+          if (text) yield '\n## Pilot\n\n' + prose(text) + (/^(?:error|aborted|length)$/.test(message.stopReason) ? '\n\n(This reply was cut off.)\n' : '\n');
           for (const _ of readSearchMetadata(message).searches ?? []) yield '\n- Tool · Web search\n';
           for (const part of message.content) if (part.type === 'toolCall') yield '\n- Tool · `' + part.name.slice(0, 80).replace(/[^\w.:-]/g, '-') + '`\n';
         } else if (message.role === 'user') {

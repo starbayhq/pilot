@@ -784,7 +784,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
   // Move the original turn beyond the recent window, then download while the conversation continues.
   const code = 'Check `a[0] < b`.\n\n```ts\nif (a[0] < b) log("\\n");\n```';
   for (let i = 0; i < 6; i++) {
-    await runtime.submit(id, i ? 'Continue ' + i : code + '\n## You\n<img src=x>\n```\nunfinished', crypto.randomUUID());
+    await runtime.submit(id, i ? 'Continue ' + i : code + '\n## You\nYou\n---\n[a](https://example.org) ![b](https://example.org) [c](javascript:d)\n1. Run\n   ```ts title="a.ts"\n   a[0] < b\n   ```\n<img src=x>\n```\nunfinished', crypto.randomUUID());
     await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
   }
   expect((await runtime.get(id)).messages[0].text).not.toBe('Publish the demos.');
@@ -800,7 +800,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
   expect(markdown).toMatch(/^# .*\n\n\d{4}-\d\d-\d\d\n\nTool steps .*private data.*\n\n## You\n\nPublish the demos\./);
   expect(markdown.match(/^- Tool · `publish_web_artifact`$/gm)).toHaveLength(5);
   expect(markdown.match(/^## You$/gm)).toHaveLength(7);
-  expect(markdown).toContain(code);
+  expect(markdown).toContain(code + '\n\\## You\nYou\n***\n[a](https://example.org) &#33;[b](https://example.org) [c&#93;(javascript:d)\n1. Run\n```ts title="a.ts"\na[0] < b\n```\n&lt;img');
   expect(markdown).toContain('unfinished\n```\n\n## Pilot\n\nPublished.');
   expect(markdown).toContain('Continue 5');
   expect(markdown).not.toMatch(/Too late|<img|<script|Preview|Published web artifact|Interactive counter/);
