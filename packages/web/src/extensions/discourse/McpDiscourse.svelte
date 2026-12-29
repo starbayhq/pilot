@@ -24,7 +24,7 @@
   const handleUnauthorized = getUnauthorizedHandler();
   // svelte-ignore state_referenced_locally
   let site = $state(address);
-  let forum = $derived(forumAddress(site));
+  let forum = $derived(forumAddress(site, address));
   let existing = $derived(forum && servers.find(server => server.connectedForum === forum));
   // svelte-ignore state_referenced_locally
   let write = $state(level === 'write' || level === 'admin');

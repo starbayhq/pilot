@@ -272,7 +272,7 @@ For Playwright MCP and Chrome DevTools MCP, **Ready** means Pilot got the tool l
 
 In **Settings → Extensions**, turn on **Discourse**. This browser extension is off by default. Its switch shows or hides the button immediately. You can still finish signing in, use a connected forum and change its access on any device.
 
-Open **MCP servers → Discourse**. Paste a topic link or the forum address. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
+Open **MCP servers → Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
 
 Choose **Connect**. If you see **Open** instead of **Continue to**, read the [program warning](#the-discourse-program) first. Otherwise, check the address on **Continue to** and follow the link. Review the permissions before choosing **Authorize**. Back in Settings, look for **Ready** beside `discourse`. If sign-in stops, expand the entry and choose **Sign in**. Starting over with **Connect** reuses an unfinished connection with your latest choices.
 

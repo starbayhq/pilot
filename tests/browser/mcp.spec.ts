@@ -425,7 +425,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   const privateMessages = settings.getByLabel('Include private messages, drafts and chat');
   await expect(privateMessages).not.toBeChecked();
   await privateMessages.check();
-  await address.fill('forum.example.com');
+  const site = 'https://forum.example.com/community/p/42';
+  await address.fill(site + '/t/welcome/7');
   await settings.getByRole('button', { name: 'Connect' }).click();
   await expect(link).toBeVisible();
 
@@ -438,7 +439,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(link).toBeVisible();
   expect(calls(2)).toEqual(['DELETE servers/discourse', 'POST discourse']);
 
-  expect(sent.at(-1)!.body).toMatchObject({ privateMessages: true });
+  expect(sent.at(-1)!.body).toMatchObject({ site, privateMessages: true });
 
   await setExtension(settings, 'Discourse', false);
   // The link and the code are gone after a reload. The list offers a new start with the same address.
@@ -458,7 +459,9 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   Object.assign(servers[0], waiting);
   await forum.getByRole('button', { name: 'Read again' }).click();
   await again.click();
-  await expect(address).toHaveValue('https://forum.example.com');
+  await expect(address).toHaveValue(site);
+  await address.fill(site + '/');
+  await expect(address).toHaveAccessibleDescription('Pilot connects to ' + site);
   await expect(privateMessages).toBeChecked();
   await privateMessages.uncheck();
   expect(calls(1)).toEqual(['DELETE servers/discourse']);

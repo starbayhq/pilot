@@ -500,7 +500,8 @@ const admin = ['mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp
     .flatMap(key => ['mcp:' + key + ':read', 'mcp:' + key + ':write'])];
 
 const longPost = JSON.stringify({ id: 42, raw: 'x'.repeat(50_000) });
-function nativeForum() {
+function nativeForum(address = site) {
+  const site = address;
   const resource = site + '/mcp', oauth = site + '/oauth2/mcp/';
   const metadata = site + '/.well-known/oauth-protected-resource/mcp';
   const scopes = [...reads, ...writes, ...privateReads, ...privateWrites, ...admin, 'mcp:future:read', 'mcp:future:write'].sort();
@@ -714,7 +715,9 @@ it('limits native forum permissions across registration, refusal, restart, renew
 
 it('keeps native discovery on the exact forum and offers manual client registration there', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
-  const server = nativeForum();
+  // The browser already removed the post route. Its forum can itself live under /p/42.
+  const site = 'https://forum.example/community/p/42';
+  const server = nativeForum(site);
   const host = await pilot(dir.path);
   const begin = () => host.post('/mcp/discourse', { site, write: false });
   server.resource = site;

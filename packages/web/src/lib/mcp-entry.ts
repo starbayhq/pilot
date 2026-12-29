@@ -159,9 +159,11 @@ function addLine(parts: string[]) {
   return entry && draft(entry, name);
 }
 
-/** A forum host alone is only a hint. An explicit URL can also be a working MCP endpoint. */
+/** A forum link is only a hint. An explicit URL can also be a working MCP endpoint. */
 export function discourseHint(text: string) {
-  if (/^discourse$/i.test(text) || /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?\/?$/i.test(text)) {
+  const forum = /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?(?:\/(\S*))?$/i.exec(text);
+  const link = /^(?:[^/?#\\]+\/)*(?:p\/[1-9]\d*|t\/(?:[^/?#\\]+\/)?[1-9]\d*(?:\/[1-9]\d*)?)\/?(?:[?#].*)?$/;
+  if (/^discourse$/i.test(text) || forum && (!forum[1] || link.test(forum[1]))) {
     return 'To connect a forum, choose Discourse under MCP servers. If it’s missing, turn it on in Settings → Extensions.';
   }
 }
@@ -212,12 +214,17 @@ export function logbookAddress(input: string) {
   return url.origin + '/mcp';
 }
 
-/** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
-export function forumAddress(input: string) {
+/** Accept a forum address or a link copied from the forum. */
+export function forumAddress(input: string, saved?: string) {
   const text = input.trim();
   const url = URL.parse(/^https?:\/\//i.test(text) ? text : 'https://' + text);
-  if (!url || !url.hostname.includes('.') && url.hostname !== 'localhost') return;
-  return url.origin + url.pathname.replace(/\/(?:(?:t|c|u|g|tag|tags|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)?$/, '');
+  if (!url) return;
+  const path = url.pathname.replace(/\/+$/, '');
+  // A saved forum can itself live under /p/42, even if the owner pastes it with a trailing slash.
+  const previous = saved && URL.parse(saved);
+  if (previous && url.origin === previous.origin && path === previous.pathname.replace(/\/+$/, '')) return url.origin + path;
+  if (!url.hostname.includes('.') && url.hostname !== 'localhost') return;
+  return url.origin + path.replace(/\/(?:p\/[1-9]\d*|(?:t|c|u|g|tags?|latest|top|new|unread|categories|search|about|login)(?:\/.*)?)$/, '');
 }
 
 /**

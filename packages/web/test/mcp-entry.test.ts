@@ -10,7 +10,7 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://192.168.1.5:8080/mcp')[0].name).toBe('192-168-1-5');
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
-  for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org']) {
+  for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org', 'forum.example.com/t/42', 'forum.example.com/p/12']) {
     expect(readMcpInput(forum)).toMatch(/Settings → Extensions/);
   }
   expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Extensions/);
@@ -18,8 +18,13 @@ it('reads a web address and suggests a name from its host', () => {
   expect(logbookAddress('http://localhost:4200/note/Daily/Brief.md?edit=1#today')).toBe('http://localhost:4200/mcp');
   expect(logbookAddress('https://notes.example.com/mcp')).toBe('https://notes.example.com/mcp');
   for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}', 'https://%24%7Bhost%7D.example']) expect(logbookAddress(address)).toBeUndefined();
-  expect(discourseHint('https://forum.example.com/')).toMatch(/Settings → Extensions/);
-  expect(read('https://forum.example.com/')[0].entry).toEqual({ url: 'https://forum.example.com/' });
+  for (const url of ['https://forum.example.com/', 'https://forums.example.com/community/t/welcome/12/3?u=reader#reply', 'https://forum.example.com/sub/p/12']) {
+    expect(discourseHint(url)).toMatch(/Settings → Extensions/);
+    expect(read(url)[0].entry).toEqual({ url });
+  }
+  for (const url of ['https://forum.example.com/mcp?next=/t/42', 'https://docs.example.com/t/42', 'https://forum.example.com/t/welcome', 'https://forum.example.com/p/news']) {
+    expect(discourseHint(url)).toBeUndefined();
+  }
   expect(brief('https://forum.example.com/mcp')).toEqual([{ name: 'example', url: 'https://forum.example.com/mcp' }]);
   expect(read(' Notion ')).toEqual(read('https://mcp.notion.com/mcp'));
   expect(read('notion --port 3')[0].entry).toEqual({ command: 'notion', args: ['--port', '3'] });
@@ -129,6 +134,15 @@ it('finds a forum\'s own address in what the owner copied', () => {
   expect(forumAddress(' meta.discourse.org ')).toBe('https://meta.discourse.org');
   expect(forumAddress('https://forum.example.com/t/welcome-to-the-forum/12/3?u=sam#reply')).toBe('https://forum.example.com');
   expect(forumAddress('https://example.com/community/c/support/5')).toBe('https://example.com/community');
+  expect(forumAddress('forum.example.com/community/p/42/?u=sam#post')).toBe('https://forum.example.com/community');
+  expect(forumAddress('forum.example.com/community/p/42/p/7')).toBe('https://forum.example.com/community/p/42');
+  const saved = 'https://forum.example.com/community/p/42';
+  expect(forumAddress(' Forum.example.com:443/community/p/42/?u=sam#post ', saved)).toBe(saved);
+  expect(forumAddress(saved + '/t/welcome/7', saved)).toBe(saved);
+  expect(forumAddress(saved + '/p/7', saved)).toBe(saved);
+  expect(forumAddress('forum.example.com/community/p/7', saved)).toBe('https://forum.example.com/community');
+  expect(forumAddress('forum.example.com:8443/community/p/42', saved)).toBe('https://forum.example.com:8443/community');
+  expect(forumAddress('forum.example.com/p/news')).toBe('https://forum.example.com/p/news');
   expect(forumAddress('http://localhost:4200/latest')).toBe('http://localhost:4200');
   expect(forumAddress('forum')).toBeUndefined();
   expect(forumAddress('')).toBeUndefined();
