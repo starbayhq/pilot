@@ -4,12 +4,12 @@ import type { Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
 import { defineExtension, defineTool, type ToolExecutionApi } from '@earendil-works/pi-durable';
 import { FileError, ok, startsWithBom, type BinaryReader, type ExecutionEnv } from '@earendil-works/pi-durable/env';
-import { createEditTool, createReadTool, createWriteTool, type EditToolInput } from '@earendil-works/pi-durable/tools';
+import { createEditTool, createWriteTool, type EditToolInput } from '@earendil-works/pi-durable/tools';
 import { obj, opt, str } from '@earendil-works/pi-schema';
 import { requestedFile } from '@starbayhq/pilot-core';
 import { artifactId, publishProjectFile } from '@starbayhq/pilot-core/web-artifacts';
 import { projectCodingName } from './extension-names.ts';
-import { images } from './images.ts';
+import { imageReader } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
 import { projectSearch, type SearchRequest } from './coding-search.ts';
 
@@ -42,7 +42,7 @@ function scanLines(data: Buffer, startLine: number, endLine = Infinity) {
 }
 
 const reader = {
-  ...createReadTool({ images }), parameters: projectReadParameters, replay: 'safe' as const,
+  ...imageReader(), parameters: projectReadParameters, replay: 'safe' as const,
   description: 'Read text or an image (jpg, png, gif, webp, bmp) from the selected project, up to 512 KiB per file. Text pages stop at 2,000 lines or 50 KiB. Continue at the reported offset.'
 };
 const edit = { ...createEditTool(), replay: 'unsafe' as const };
@@ -105,11 +105,7 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
         } satisfies BinaryReader);
       }
     } satisfies Partial<ExecutionEnv>;
-    // Stop ends the image, not only the wait for it.
-    const { execute } = createReadTool({ images: {
-      prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, ctx.abortSignal)
-    } });
-    return execute(args, Object.create(api, { env: { value: env } }) as ToolExecutionApi, ctx);
+    return imageReader(ctx.abortSignal).execute(args, Object.create(api, { env: { value: env } }) as ToolExecutionApi, ctx);
   }
   const extension = defineExtension({
     name: projectCodingName,

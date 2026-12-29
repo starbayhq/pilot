@@ -2,12 +2,11 @@ import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { sep } from 'node:path';
 import { defineExtension, section } from '@earendil-works/pi-durable';
-import { createReadTool } from '@earendil-works/pi-durable/tools';
 import { contains } from '@starbayhq/pilot-core/workspace';
 import { codingEnvironment } from './coding-environment.ts';
 import { codingSearch } from './coding-search.ts';
 import { projectReadExtensionName } from './extension-names.ts';
-import { images } from './images.ts';
+import { imageReader } from './images.ts';
 import { projectReadParameters } from './project-tool-definitions.ts';
 
 export async function createProjectReadExtension(directory: string, dataDir: string) {
@@ -16,11 +15,11 @@ export async function createProjectReadExtension(directory: string, dataDir: str
     throw new Error('Set extensions.coding_root to a dedicated, visible project directory outside Pilot storage.');
   }
   const environment = codingEnvironment(cwd, data);
-  const tool = createReadTool({ images });
+  const tool = imageReader();
   const read: typeof tool = {
     ...tool, parameters: projectReadParameters, replay: 'safe',
     execute(args, api, context) {
-      return tool.execute(args, Object.create(api, { env: { value: environment.reader(args.path) } }), context);
+      return imageReader(context.abortSignal).execute(args, Object.create(api, { env: { value: environment.reader(args.path) } }), context);
     }
   };
   return defineExtension({

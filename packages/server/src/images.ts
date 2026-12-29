@@ -1,6 +1,6 @@
 import { addAbortListener } from 'node:events';
 import { locks, Worker } from 'node:worker_threads';
-import type { ImageProcessor } from '@earendil-works/pi-durable/tools';
+import { createReadTool, type ImageProcessor } from '@earendil-works/pi-durable/tools';
 import { RuntimeError } from '@starbayhq/pilot-core';
 import type { AttachmentInfo } from '@starbayhq/pilot-core/contracts';
 
@@ -63,6 +63,11 @@ export const images = {
     return locks.request('pilot.images', { signal }, () => decode({ bytes, mimeType, limits }, signal));
   }
 };
+
+// Stop must release the shared decoder, including for a read still waiting for its turn.
+export const imageReader = (signal?: AbortSignal) => createReadTool({ images: {
+  prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, signal)
+} });
 
 export type ImageInfo = { pixels: string; still: boolean; oriented: boolean };
 

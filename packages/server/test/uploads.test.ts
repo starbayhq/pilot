@@ -1,9 +1,10 @@
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { locks, Worker } from 'node:worker_threads';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { createProjectReadExtension } from '../src/coding.ts';
 import { projectCoding } from '../src/project-coding.ts';
 import { createUploads } from '../src/uploads.ts';
 import { animations, firstPixel, slowJpeg } from './image-fixtures.ts';
@@ -63,9 +64,13 @@ it('stops an image that keeps the decoder busy, then prepares the next ones', as
   await Promise.all([prepareImage(good.id), prepareImage(good.id)]);
 }, 15_000);
 
-it('releases a stopped project read of an image that keeps the decoder busy', async () => {
+it.each(['selected', 'host'])('releases a stopped %s project read of an image that keeps the decoder busy', async kind => {
   const files = new Map([['slow.jpg', slowJpeg(500)], ['dot.png', createCanvas(2, 2).toBuffer('image/png')]]);
-  const coding = projectCoding({
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-read-'));
+  const storage = join(root.path, 'store');
+  await mkdir(storage);
+  for (const [name, bytes] of files) await writeFile(join(root.path, name), bytes);
+  const coding = kind === 'host' ? await createProjectReadExtension(root.path, storage) : projectCoding({
     file: async path => ({ stdout: JSON.stringify({ data: files.get(basename(path))!.toString('base64'), mtimeMs: 0 }), stderr: '' })
   });
   const tool = coding.tools!.find(tool => tool.name === 'read')!;
@@ -75,6 +80,7 @@ it('releases a stopped project read of an image that keeps the decoder busy', as
   const stop = new AbortController();
   const running = read('slow.jpg', stop.signal), queued = read('slow.jpg', stop.signal);
   for (const result of [running, queued]) result.catch(() => {});
+  await vi.waitFor(async () => expect((await locks.query()).pending).toHaveLength(1), 5000);
   const next = read('dot.png');
   await vi.waitFor(async () => expect((await locks.query()).pending).toHaveLength(2), 5000);
   stop.abort(new Error('Stopped.'));
