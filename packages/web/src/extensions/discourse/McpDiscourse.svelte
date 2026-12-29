@@ -1,16 +1,11 @@
-<script lang="ts" module>
-  import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-
-  /** A forum that waits for its sign-in is listed with its address in place of a command. */
-  export const forumSignIn = (server: McpServerView) => server.kind === 'program' && /^https?:\/\//.test(server.target);
-</script>
 <script lang="ts">
-  import { api, getUnauthorizedHandler } from './api';
-  import { forumAddress } from './mcp-entry';
-  import { confirmPasskey, passkeyError } from './passkey';
-  import Icon from './Icon.svelte';
-  import McpSignIn from './McpSignIn.svelte';
-  import MessageActions from './MessageActions.svelte';
+  import { api, getUnauthorizedHandler } from '../../lib/api';
+  import type { McpServerView } from '@starbayhq/pilot-core/contracts';
+  import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
+  import { confirmPasskey, passkeyError } from '../../lib/passkey';
+  import Icon from '../../lib/Icon.svelte';
+  import McpSignIn from '../../lib/McpSignIn.svelte';
+  import MessageActions from '../../lib/MessageActions.svelte';
 
   let { address, level, privateMessages = false, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
     address: string;

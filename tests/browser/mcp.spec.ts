@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { ConversationSnapshot, McpServerView } from '@starbayhq/pilot-core/contracts';
 import { openWorkspace, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
@@ -79,6 +79,13 @@ async function standIn(page: Page, servers: McpServerView[] = [],
 }
 
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
+
+async function setDiscourse(settings: Locator, enabled: boolean) {
+  await settings.getByRole('tab', { name: 'Extensions' }).click();
+  await settings.getByRole('checkbox', { name: 'Discourse' }).setChecked(enabled);
+  await expect(settings.getByRole('button', { name: 'Reload to apply' })).toHaveCount(0);
+  await settings.getByRole('tab', { name: 'MCP servers' }).click();
+}
 
 test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
@@ -228,6 +235,9 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   // The notice about a missing server leads to the list. A server from the owner's file says where to change it.
   await open(page);
   await expect(settings.getByRole('tab', { name: 'MCP servers' })).toHaveAttribute('aria-selected', 'true');
+  const discourse = settings.getByRole('button', { name: 'Discourse', exact: true });
+  await expect(settings.getByRole('button', { name: 'Add a server' })).toBeVisible();
+  await expect(discourse).toHaveCount(0);
   await expect(row('logbook').locator('summary')).toContainText('Not reachable · 1 tool · none ask first · from Pilot’s configuration');
   await row('logbook').locator('summary').click();
   await expect(row('logbook')).toContainText('Change it there, then restart Pilot.');
@@ -316,7 +326,10 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await open(page);
 
   // The ready entry asks for the forum alone, finds its address in a topic link, and waits while the owner signs in there.
-  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await setDiscourse(settings, true);
+  await discourse.click();
+  await expect(settings.getByRole('heading', { name: 'Discourse', exact: true })).toBeVisible();
+  await expect(settings.getByLabel('Forum address')).toBeFocused();
   const connect = settings.getByRole('button', { name: 'Connect' });
   await expect(connect).toBeDisabled();
   await settings.getByLabel('Forum address').fill('forum.example.com/t/welcome/12?u=sam');
@@ -327,9 +340,13 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://forum.example.com/admin/config/mcp/settings');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true, privateMessages: false });
+  await setDiscourse(settings, false);
   approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready, chats with web access');
+
+  await expect(discourse).toHaveCount(0);
+  await expect(row('discourse').getByLabel('Ask before changes')).toBeChecked();
 
   // New access means a new sign-in. The form starts from what Pilot may do now.
   page.once('dialog', dialog => dialog.accept());
@@ -353,7 +370,10 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   const again = settings.getByRole('button', { name: 'Start again' });
   const calls = (count: number) => sent.slice(-count).map(({ method, path }) => method + ' ' + path);
   await open(page);
-  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await setDiscourse(settings, true);
+  await page.reload();
+  await open(page);
+  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   const privateMessages = settings.getByLabel('Include private messages, drafts and chat');
   await expect(privateMessages).not.toBeChecked();
   await privateMessages.check();
@@ -371,6 +391,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
 
   expect(sent.at(-1)!.body).toMatchObject({ privateMessages: true });
 
+  await setDiscourse(settings, false);
   // The link and the code are gone after a reload. The list offers a new start with the same address.
   await page.reload();
   await open(page);
@@ -416,7 +437,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum).toHaveCount(0);
 
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
-  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await setDiscourse(settings, true);
+  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
   await expect(privateMessages).not.toBeChecked();
@@ -436,6 +458,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, privateMessages: true, admin: true });
   await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
   Object.assign(servers[0], { message: 'Sign-in was declined. Start again to grant access.' });
+  await setDiscourse(settings, false);
   await leave.click();
   await expect(forum.locator('summary')).toContainText('Sign-in needed · Manage the forum');
   await expect(forum.getByText(/Sign-in was declined/)).toBeVisible();
@@ -445,7 +468,9 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await forum.getByRole('button', { name: 'Read again' }).click();
   await expect(forum.locator('summary')).toContainText('Ready · Manage the forum, with private messages · 11 tools');
   await expect(forum).not.toContainText('/admin/config/mcp/access');
-  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await expect(settings.getByRole('button', { name: 'Discourse', exact: true })).toHaveCount(0);
+  await setDiscourse(settings, true);
+  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com/community');
   await expect(settings.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
   await address.fill('new.example.com/t/hello/53');
@@ -466,7 +491,8 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await open(page);
-  await settings.getByRole('button', { name: 'Discourse forum' }).click();
+  await setDiscourse(settings, true);
+  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await settings.getByLabel('Forum address').fill('manual.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
   await expect(settings.getByText(/Ask a forum admin/)).toContainText('https://manual.example.com/admin/config/mcp/clients/new');

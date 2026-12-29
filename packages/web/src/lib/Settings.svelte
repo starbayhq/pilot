@@ -4,7 +4,6 @@
   import { version } from '../../../../package.json';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
-  import { readDisabledExtensions, setExtensionEnabled } from './extension-preferences';
   import { extensionDetails } from './load-ui-extensions';
   import Icon from './Icon.svelte';
   import DeveloperWorkspace from './DeveloperWorkspace.svelte';
@@ -45,12 +44,7 @@
   let signingOut = $state(false);
   let signOutError = $state('');
   let extensionError = $state('');
-  let savedDisabled = $state.raw<ReadonlySet<string>>(new Set());
-  let needsReload = $derived(extensions.installed.some(id => savedDisabled.has(id) !== extensions.disabled.has(id)));
-
-  function readPreferences() {
-    savedDisabled = readDisabledExtensions(extensions.installed);
-  }
+  let { savedDisabled, needsReload } = $derived(extensions);
 
   function select(section: Section) {
     active = section;
@@ -70,7 +64,6 @@
 
   onMount(() => {
     extensions.ensureHost();
-    readPreferences();
     dialog.showModal();
     select(active);
     // The row works without the status, and its dialog reports an error.
@@ -80,8 +73,7 @@
 
   function toggleExtension(id: string, input: HTMLInputElement) {
     try {
-      setExtensionEnabled(id, input.checked);
-      readPreferences();
+      extensions.toggle(id, input.checked);
       extensionError = '';
     } catch {
       input.checked = !savedDisabled.has(id);
@@ -98,7 +90,6 @@
   }
 </script>
 
-<svelte:window onstorage={readPreferences} />
 <dialog class="workspace-dialog settings" closedby="any" bind:this={dialog} aria-labelledby="settings-title" onclose={close}
   onkeydown={event => escapeDialog(event, dirty && !signingOut)}
   oncancel={event => { if (signingOut || !confirmDiscard(dirty)) event.preventDefault(); }}>
@@ -158,7 +149,7 @@
                 </span>
               </label>
             {/each}
-            <p>Changes apply in this browser after you reload.</p>
+            <p>Changes apply in this browser. Reload when prompted.</p>
             {#if needsReload}
               {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
               {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
@@ -179,7 +170,7 @@
           {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
         {:else if section === 'MCP' && visited.MCP}
           {#await import('./McpServers.svelte') then { default: McpServers }}
-            <McpServers adding={addMcp} {passkeyMode} bind:dirty={mcpDirty}/>
+            <McpServers adding={addMcp} discourse={extensions.discourse} {passkeyMode} bind:dirty={mcpDirty}/>
           {:catch}<p role="alert" class="error">Could not load MCP servers. Reload the page to try again.</p>{/await}
         {/if}
       </div>

@@ -573,12 +573,13 @@ test('disables and re-enables an installed browser extension in Settings', async
   await openSettings();
   const installed = await settings.getByRole('checkbox').count();
   await expect(settings.getByText('Only enable extensions you trust.')).toBeVisible();
-  await expect(settings.getByText(`${installed} of ${installed} enabled`)).toBeVisible();
+  await expect(settings.getByText(`${installed - 1} of ${installed} enabled`)).toBeVisible();
+  await expect(settings.getByRole('checkbox', {name:'Discourse'})).not.toBeChecked();
   await expect(enabled).toHaveAccessibleDescription(description);
   await expect(enabled).toBeChecked();
   await settings.getByText(description).click();
   await expect(enabled).not.toBeChecked();
-  await expect(settings.getByText(`${installed - 1} of ${installed} enabled`)).toBeVisible();
+  await expect(settings.getByText(`${installed - 2} of ${installed} enabled`)).toBeVisible();
   await enabled.press('Space');
   await expect(enabled).toBeChecked();
   await expect(apply).toHaveCount(0);
@@ -596,7 +597,7 @@ test('disables and re-enables an installed browser extension in Settings', async
   await openSettings();
   await expect(enabled).not.toBeChecked();
   await expect(enabled).toHaveAccessibleDescription(description);
-  await expect(settings.getByText(`${installed - 1} of ${installed} enabled`)).toBeVisible();
+  await expect(settings.getByText(`${installed - 2} of ${installed} enabled`)).toBeVisible();
   await expect(apply).toHaveCount(0);
   await enabled.check();
   await apply.click();

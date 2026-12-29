@@ -1,4 +1,4 @@
-import { record, visibleArguments } from '@starbayhq/pilot-core/contracts';
+import { record, visibleArguments, type McpServerView } from '@starbayhq/pilot-core/contracts';
 
 /** One entry of the usual `mcpServers` form. */
 type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
@@ -189,6 +189,9 @@ export function readMcpInput(input: string): McpDraft[] | string {
   const drafts = Object.entries(servers).flatMap(([name, value]) => jsonDraft(value, name) ?? []);
   return drafts.length ? drafts : 'Pilot found no server in this JSON. Each one needs a "command" or a "url".';
 }
+
+/** A forum that waits for its sign-in is listed with its address in place of a command. */
+export const forumSignIn = (server: McpServerView) => server.kind === 'program' && /^https?:\/\//.test(server.target);
 
 /** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
 export function forumAddress(input: string) {

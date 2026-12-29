@@ -6,11 +6,11 @@
   import { confirmPasskey, passkeyError } from './passkey';
   import Icon from './Icon.svelte';
   import McpAdd from './McpAdd.svelte';
-  import McpDiscourse, { forumSignIn } from './McpDiscourse.svelte';
+  import { forumSignIn } from './mcp-entry';
   import McpSignIn from './McpSignIn.svelte';
   import './mcp.css';
 
-  let { adding, passkeyMode, dirty = $bindable() }: { adding: boolean; passkeyMode: boolean; dirty: boolean } = $props();
+  let { adding, discourse, passkeyMode, dirty = $bindable() }: { adding: boolean; discourse: boolean; passkeyMode: boolean; dirty: boolean } = $props();
 
   const handleUnauthorized = getUnauthorizedHandler();
   const states: Record<McpState, { icon: 'check' | 'dots' | 'alert' | 'minus'; label: string }> = {
@@ -29,6 +29,7 @@
   let unconfined = $state<boolean>();
   // svelte-ignore state_referenced_locally
   let view = $state<'list' | 'add' | 'discourse'>(adding ? 'add' : 'list');
+  let McpDiscourse = $state.raw<typeof import('../extensions/discourse/McpDiscourse.svelte').default>();
   let busy = $state(false);
   let folder = $state('');
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
@@ -61,6 +62,17 @@
   });
 
   async function show(next: typeof view, name = '', forum?: McpServerView) {
+    if (next === 'discourse') {
+      // Load the form before disconnecting a forum to change its access.
+      busy = true;
+      try { McpDiscourse = (await import('../extensions/discourse/McpDiscourse.svelte')).default; }
+      catch { feedback = { role: 'alert', text: 'Could not load Discourse. Reload the page to try again.' }; return; }
+      finally { busy = false; }
+      if (forum) {
+        await act(forum, path => api(path, 'DELETE'));
+        if (feedback?.role === 'alert' && !forumSignIn(forum)) return; // The forum may still have the key.
+      }
+    }
     dirty = false;
     view = next;
     opened = { [name]: true };
@@ -99,17 +111,17 @@
 </script>
 
 <section class="mcp" aria-labelledby="mcp-title" aria-busy={busy} bind:this={section}>
-  <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse forum' : 'MCP servers'}</h3>
+  <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse' : 'MCP servers'}</h3>
   {#if view !== 'list'}
-    {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse)}
+    {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse!)}
     <Form address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
     {#if servers}
       <div class="actions">
-        <button type="button" class="primary" onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
-        <button type="button" onclick={() => show('discourse')}>Discourse forum</button>
+        <button type="button" class="primary" disabled={busy} onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
+        {#if discourse}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
@@ -194,16 +206,14 @@
             <div class="actions">
               {#if forum}
                 <!-- The link and the code of a sign-in are shown once. A new start gives new ones. -->
-                <button type="button" disabled={busy} onclick={async () => { await act(server, path => api(path, 'DELETE')); void show('discourse', '', server); }}>Start again</button>
+                <button type="button" disabled={busy} onclick={() => show('discourse', '', server)}>Start again</button>
               {:else}
                 <button type="button" disabled={busy || state === 'off'} onclick={() => act(server, path => api(path + '/refresh', 'POST'), 'Pilot is reading the tools of ' + name + ' again.')}>Read again</button>
               {/if}
               {#if own}<button type="button" disabled={busy} onclick={() => act(server, path => api(path, 'PATCH', { enabled: state === 'off' }), '', state === 'off')}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
               {#if own && server.connectedForum}
-                <button type="button" disabled={busy} onclick={async () => {
-                  if (!window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) return;
-                  await act(server, path => api(path, 'DELETE'));
-                  if (feedback?.role !== 'alert') void show('discourse', '', server); // An alert says what is left to do on the forum.
+                <button type="button" disabled={busy} onclick={() => {
+                  if (window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) void show('discourse', '', server);
                 }}>Change access</button>
               {/if}
               {#if own || forum}

@@ -1,4 +1,4 @@
-import type { bundledUiExtensions } from './bundled-ui-extensions';
+import type { bundledModules } from './bundled-ui-extensions';
 import type { UiCommand, UiComponent, UiContext, UiExtension, UiPanel } from './ui-extensions';
 
 const slots = ['newConversation', 'composerActions', 'sidebar', 'headerActions', 'appearance'] as const;
@@ -40,7 +40,7 @@ export function installedModules(): Record<string, Loader> {
   const modules: Record<string, Loader> = {
     'prompt-starters': async () => (await import('../extensions/prompt-starters/index')).default,
     eclipse: async () => (await import('../extensions/eclipse/index')).default
-  } satisfies Record<typeof bundledUiExtensions[number], Loader>;
+  } satisfies Record<typeof bundledModules[number], Loader>;
   // A pre-existing approved pin takes precedence until the operator removes it.
   for (const [path, load] of Object.entries(approved)) {
     modules[path.slice('../.pilot-ui-active/'.length, -'.js'.length)] = load;
@@ -49,6 +49,7 @@ export function installedModules(): Record<string, Loader> {
 }
 
 const bundled = new Map([
+  ['discourse', { name: 'Discourse', description: 'Connect forums under MCP servers. Existing connections work even when this is off.' }],
   ['prompt-starters', { name: 'Prompt starters', description: 'Insert a prompt in a new chat with the Starters menu or /starter.' }],
   ['eclipse', { name: 'Eclipse', description: 'Customize themes and fonts, see workspace details in new chats and keep Markdown notes.' }]
 ]);

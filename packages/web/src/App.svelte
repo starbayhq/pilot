@@ -251,7 +251,7 @@
   let uiContext: UiContext = $derived.by(() => {
     const owner = active;
     return {
-      uiExtensions: uiRegistry.ids,
+      uiExtensions: extensions.ids,
       panel: shownPanel, showPanel,
       async revealChat() { return desktop.current ? sidePanel?.mayLeave(false) ?? true : showPanel(null); },
       assistantName: agent?.assistantName, renameAssistant,
@@ -584,7 +584,7 @@
 {/snippet}
 
 <svelte:window onfocus={() => { if (!active.watch?.refreshPending()) checkWorkspace(); }}
-  onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); }}
+  onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
   onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !menuButton?.getClientRects().length) drawer = false;
 }} />

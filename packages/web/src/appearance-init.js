@@ -10,7 +10,7 @@
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(prefix)) disabled.add(key.slice(prefix.length));
     }
-  } catch { /* All installed extensions are enabled when storage is unavailable. */ }
+  } catch { /* Use the default palettes and startup modules without storage. */ }
   root.dataset.disabledExtensions = JSON.stringify([...disabled]);
   for (const tag of document.head.querySelectorAll('[data-extension]')) {
     if (disabled.has(tag.dataset.extension)) tag.remove();

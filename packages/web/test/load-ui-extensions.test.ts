@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readDisabledExtensions, setExtensionEnabled } from '../src/lib/extension-preferences';
 import { loadUiExtensions } from '../src/lib/load-ui-extensions';
 import { isUiCommandAvailable, type UiCommand, type UiContext, type UiExtension } from '../src/lib/ui-extensions';
 
@@ -10,6 +11,22 @@ function command(name: UiCommand['command']): UiCommand {
 }
 
 describe('workspace extensions', () => {
+  it('keeps earlier opt-outs and requires a saved opt-in for Discourse', () => {
+    const ids = ['eclipse', 'prompt-starters', 'discourse'];
+    const saved = new Map([['pilot.disabledExtension:' + import.meta.env.BASE_URL + ':eclipse', '1']]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null,
+      setItem: saved.set.bind(saved), removeItem: saved.delete.bind(saved) });
+    try {
+      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['eclipse', 'discourse']));
+      setExtensionEnabled('discourse', true, 'discourse');
+      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['eclipse']));
+      setExtensionEnabled('discourse', false, 'discourse');
+      expect(saved.size).toBe(1);
+      vi.stubGlobal('localStorage', undefined);
+      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['discourse']));
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('only requests host capabilities for registered extensions', async () => {
     const modules = {
       a: async () => ({ id: 'a', usesHostExtensions: true }),
