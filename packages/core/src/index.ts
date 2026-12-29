@@ -620,14 +620,24 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function readSnapshot(meta: Metadata, view: ConversationView, measured: Measurement | undefined, requests?: SpecialistRequests,
     transcript?: ChatMessage[], earlier?: readonly EntryRecord[]) {
     const { question } = meta;
-    const kept = question && !(view.docs['pi.live'] as LiveState | undefined)?.run
+    const live = view.docs['pi.live'] as LiveState | undefined;
+    const kept = question && !live?.run
       ? view.entries.find(entry => entry.id === question) ?? await harness.commit(tx => tx.entry(question), context) : undefined;
     const ref = (view.docs['pi.agent'] as AgentState).model;
     const limit = ref && providers.recordedModel(ref.provider, ref.modelId)?.contextWindow;
-    return snapshot(meta, view, {
+    const state = snapshot(meta, view, {
       used: measured?.used ?? 0, limit: limit && limit > 0 ? limit : null,
       source: ref && measured?.reportedModel === `${ref.provider}/${ref.modelId}` ? 'reported' : 'estimated'
     }, workspaceStatus(meta), approvalRequest, requests, transcript, questionsEnabled, earlier, kept);
+    for (const [i, tool] of state.liveTools.entries()) {
+      const id = live?.tools?.[i].taskId;
+      if (id && tool.status === 'running') tool.startedAt = (await harness.getTask(id, context))?.startedAt;
+    }
+    // A follow-up reuses the child, but each assignment has its own delegate call.
+    for (const task of state.delegations ?? []) if (task.status === 'running') {
+      task.startedAt = (await harness.getTask(Number(task.assignmentId) as TaskId, context))?.startedAt;
+    }
+    return state;
   }
   const locationListeners = new Set<() => void>();
   function notifyLocations() {

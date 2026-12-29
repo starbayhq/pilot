@@ -48,6 +48,7 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       await expect(second).toContainText('running');
       await expect(page.locator('.delegation')).toHaveCount(3);
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
+      await page.clock.setFixedTime(Date.now() + 125_000);
       await page.reload();
       await expect(first).toContainText('running');
       await expect(second).toContainText('running');
@@ -62,6 +63,7 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
         await expect(failed).toBeFocused();
         await page.getByRole('button', { name: 'Show sidebar' }).click();
       }
+      await expect(tasks.getByRole('button', { name: /Compare pricing transcript/ })).toContainText('running · 2 min');
       const cancel = tasks.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true });
       if (isMobile) expect((await cancel.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await cancel.click();

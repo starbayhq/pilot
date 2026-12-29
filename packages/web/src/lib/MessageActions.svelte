@@ -9,6 +9,11 @@
   });
   const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' });
 
+  export function runningTime(startedAt: number | undefined, current: number) {
+    const minutes = startedAt === undefined ? 0 : Math.floor((current - startedAt) / 60_000);
+    return minutes > 0 ? `running · ${minutes} min` : 'running';
+  }
+
   export function relativeTime(timestamp: number, current: number) {
     const minutes = Math.max(0, Math.floor((current - timestamp) / 60_000));
     if (minutes < 1) return 'now';

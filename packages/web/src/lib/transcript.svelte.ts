@@ -6,7 +6,7 @@ type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
 export type TaskTarget = { key?: string; child?: Delegation; direct?: boolean };
 export const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
-type ToolOutput = { status: string; output: string; pictures?: { path: string; count: number } };
+type ToolOutput = { status: string; output: string; startedAt?: number; pictures?: { path: string; count: number } };
 export type Step = ToolOutput & { key: string; name: string; arguments?: string };
 export type Activity =
   | { role: 'tools'; id: string; calls: Step[] }
@@ -145,10 +145,15 @@ export class Transcript {
   #step(call: ToolCall, key: string): Step {
     const current = () => this.activity(call);
     const pending = () => this.#running && this.#toolHistory.round.get(call.id)?.call === call;
-    return { ...call, key, get pictures() { return current()?.pictures; }, get output() { return current()?.output ?? ''; }, get status() {
-      const tool = current();
-      return tool?.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
-    } };
+    return { ...call, key,
+      get startedAt() { return current()?.startedAt; },
+      get pictures() { return current()?.pictures; },
+      get output() { return current()?.output ?? ''; },
+      get status() {
+        const tool = current();
+        return tool?.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
+      }
+    };
   }
 
   #saved = new WeakMap<ChatMessage, string>();

@@ -6,6 +6,7 @@
   import { requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import Icon from './Icon.svelte';
+  import { now, runningTime } from './MessageActions.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
   import { pictureLabel, splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
@@ -50,7 +51,11 @@
 <details class="tool-activity" data-step={call.key} bind:open>
   <summary class={['activity-heading', { compact }]}>
     <span class="caret"><Icon name="chevron"/></span>
-    <span class="tool" title={name}>{toolLabel(name)} <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>· {describeToolStatus(status)}</span></span>
+    <span class="tool" title={name}>{toolLabel(name)}
+      <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>
+        · {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
+      </span>
+    </span>
     {#if purpose || preview}
       <span class="milestone">
         {#if purpose}<strong>{purpose}</strong>{/if}

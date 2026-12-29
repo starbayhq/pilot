@@ -266,6 +266,7 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
   await withBrowserHost({ extensions: [{ name: 'test.pages', tools: [lookup] }],
     mockResponse: () => fauxAssistantMessage(urls.map(url => fauxToolCall(lookup.name, { url })), { stopReason: 'toolUse' })
   }, async host => {
+    await page.clock.install();
     await openWorkspace(page, host);
     await send(page, 'Read these five sections for the morning digest.');
     await expect.poll(() => started.length).toBe(3);
@@ -274,6 +275,9 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
     await line.click();
     const rows = page.getByRole('tabpanel', { name: 'Tasks' }).locator('.tool-activity');
     await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running'));
+    await page.clock.setSystemTime(Date.now() + 120_000);
+    await page.clock.fastForward(15_000);
+    await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running · 2 min'));
     await expect(rows.locator('.milestone strong')).toHaveText(urls);
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await page.getByRole('button', { name: 'Stop response', exact: true }).click();

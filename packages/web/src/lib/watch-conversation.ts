@@ -82,7 +82,7 @@ const delegationFields = {
   approvals: optional(list(shape({ name: string, approval })))
 };
 const delegation = shape(delegationFields);
-const assignment = shape({ ...delegationFields, assignmentId: string });
+const assignment = shape({ ...delegationFields, assignmentId: string, startedAt: optional(index) });
 const textFile = shape({ name: string, text: string });
 const upload = shape({ id: string, name: string, mimeType: string, mode: optional(string) });
 const message = shape({
@@ -96,7 +96,7 @@ const message = shape({
 });
 const messages = list(message);
 const liveTools = list(shape({
-  name: string, callId: optional(string), status: string, output: string, approval: optional(approval)
+  name: string, callId: optional(string), status: string, output: string, startedAt: optional(index), approval: optional(approval)
 }));
 const liveSearches = optional(list(search));
 const summaryFields = {

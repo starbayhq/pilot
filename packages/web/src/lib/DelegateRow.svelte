@@ -5,6 +5,7 @@
   import { api, controlTimeout } from './api';
   import { onMissingUpdate } from './watch-conversation';
   import Icon from './Icon.svelte';
+  import { now, runningTime } from './MessageActions.svelte';
 
   let { child, workspace, open, expanded }: {
     child: Delegation; workspace: ChatWorkspace; open: () => void; expanded?: boolean;
@@ -31,7 +32,9 @@
   <button type="button" aria-expanded={expanded} data-child={conversationId} onclick={open}>
     <span class="disclosure"><Icon name="chevron"/></span>
     <span class="delegate-title" title={name}>{name}<span class="visually-hidden"> transcript</span></span>
-    <span class={['delegate-status', { attention: waiting, failed: status === 'failed' }]}>· {waiting ? 'waiting for approval' : status}</span>
+    <span class={['delegate-status', { attention: waiting, failed: status === 'failed' }]}>
+      · {waiting ? 'waiting for approval' : status === 'running' ? runningTime(child.startedAt, $now) : status}
+    </span>
   </button>
   {#if (status === 'running' || status === 'waiting') && assignmentId}
     {#key assignmentId}

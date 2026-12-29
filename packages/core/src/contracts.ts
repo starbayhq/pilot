@@ -291,6 +291,7 @@ export interface Delegation {
   conversationId: string;
   /** Only the current assignment from the parent's snapshot can be cancelled. */
   assignmentId?: string;
+  startedAt?: number;
   title: string;
   status: 'running' | 'waiting' | 'stopping' | 'completed' | 'failed' | 'stopped';
   /** Artifacts the specialist published, on the parent's completed delegate result. */
@@ -436,7 +437,7 @@ export interface ConversationSnapshot extends ConversationSummary {
   partial: string;
   liveSearches?: WebSearchActivity[];
   liveTools: {
-    callId?: string; name: string; status: string; output: string;
+    callId?: string; name: string; status: string; output: string; startedAt?: number;
     approval?: WorkspaceApprovalRequest;
   }[];
   error?: string;
