@@ -147,7 +147,8 @@ export function activitySummary(group: Activity) {
   if (failed) {
     const reason = toolOutcome(failed.name, toolText(failed.output), true);
     if (reason) problems.push(reason);
-    if (/outcome is unknown|may already have happened/i.test(failed.output) && !/outcome is unknown|may already have happened/i.test(reason))
+    const uncertain = /outcome is unknown|may already have happened/i;
+    if (!uncertain.test(reason) && states.get('failed')?.some(step => uncertain.test(step.output)))
       problems.push('Outcome unknown. Check before retrying.');
   }
   const count = calls.length + ' calls';

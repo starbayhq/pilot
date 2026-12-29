@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
+import { activitySummary, toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
 
 it('keeps ordinary lines and Windows line endings separate from progress rewrites', () => {
   expect(toolText('abcdef\r1234\rXY')).toBe('XY34ef');
@@ -23,6 +23,11 @@ it('keeps harness diagnostics out of successful previews and prioritizes actiona
   expect(toolOutcome('bash', output + 'warning\n</harness>\n', false)).toBe('last');
   expect(toolOutcome('bash', output + 'Timed out.\n</harness>', true)).toBe('Timed out.');
   expect(toolOutcome('bash', output + 'Project command exited with code 1.\n</harness>', true)).toBe('fatal: unavailable');
+  const line = activitySummary({ id: 'tools:2', role: 'tools', calls: [
+    { key: '2:0', name: 'bash', status: 'failed', output: 'fatal: unavailable' },
+    { key: '2:1', name: 'mcp__forum__reply', status: 'failed', output: 'Connection lost. The action may already have happened.' }
+  ] });
+  expect(line.problem).toBe('2 failed · fatal: unavailable · Outcome unknown. Check before retrying.');
 });
 
 it('keeps diagnostic markers and error matches on their own lines', () => {
