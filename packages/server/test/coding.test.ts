@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import { createCanvas } from '@napi-rs/canvas';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -55,8 +56,11 @@ it('requires a dedicated project outside hidden directories and the home root', 
 
 it('lets Pilot inspect project files and rejects writes and shell calls', async () => {
   await writeFile(join(project, 'feature.txt'), 'original\n');
+  // A provider refuses every later request of a chat that has a damaged picture.
+  await writeFile(join(project, 'damaged.png'), createCanvas(20, 20).toBuffer('image/png').subarray(0, 60));
   const { offered, results } = await run([
     fauxToolCall('read', { path: 'feature.txt' }),
+    fauxToolCall('read', { path: 'damaged.png' }),
     fauxToolCall('read', { path: 'feature.txt', start_line: 2, end_line: 3 }),
     fauxToolCall('write', { path: 'feature.txt', content: 'changed\n' }),
     fauxToolCall('edit', { path: 'feature.txt', edits: [{ oldText: 'original', newText: 'changed' }] }),
@@ -64,7 +68,7 @@ it('lets Pilot inspect project files and rejects writes and shell calls', async 
     fauxToolCall('powershell', { command: 'Set-Content feature.txt changed' })
   ]);
   expect(offered.sort()).toEqual(['read', 'ls', 'find', 'grep', 'create_routine', 'list_routines'].sort());
-  expect(results.map(result => result.failed)).toEqual([false, true, true, true, true, true]);
+  expect(results.map(result => result.failed)).toEqual([false, true, true, true, true, true, true]);
   expect(results[0].text.trim()).toBe('original');
   expect(await readFile(join(project, 'feature.txt'), 'utf8')).toBe('original\n');
 });
