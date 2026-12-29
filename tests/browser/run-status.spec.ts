@@ -52,9 +52,18 @@ test('answers a side question while the response goes on, and keeps it out of th
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
       expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await question.fill('And next?');
+      const hold = Promise.withResolvers<void>();
+      let requests = 0;
+      await page.route('**/side-questions', async route => { requests++; await hold.promise; await route.fulfill({ json: { answer: 'Late reply' } }); });
+      const cancelled = page.waitForEvent('requestfailed', request => request.url().endsWith('/side-questions'));
+      await question.press('Enter');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await cancelled;
+      hold.resolve();
       await page.getByRole('tab', { name: 'Files' }).click();
       await page.getByRole('tab', { name: 'Ask' }).click();
       await expect(question).toHaveValue('And next?');
+      expect(requests).toBe(1);
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
       await dialog.getByRole('button', { name: 'Close sidebar' }).click();
       await expect(dialog).toBeHidden();
