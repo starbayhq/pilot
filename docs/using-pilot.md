@@ -166,6 +166,8 @@ In a project chat, choose **Show sidebar** at the right end of the chat header a
 
 **Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 
+Tap a changed line number to add the file name and line number to your draft. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.
+
 To switch during a conversation, finish or stop the reply and any delegated tasks. Click the workspace name beside the chat title, choose a destination and click **Switch workspace**. Pilot keeps the conversation, draft and model, records the switch in the chat and resets approvals to manual. Files, background jobs and existing routines stay in their original workspace. The default for new chats stays the same.
 
 Location settings persist across restarts. Every location stays off until you enable it in Settings. Changing the default leaves existing chats and their workers on their selected projects. Disabling a location cancels outstanding actions and delegated tasks in that location. A task that a routine started in another workspace keeps running. A detached Docker service keeps running on the machine that started it. [Deployment guide](deployment.md#configure-a-developer-workspace) · [Project tools and shells](server.md#project-tools-and-shells)

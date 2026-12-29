@@ -1442,7 +1442,8 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   prefs.defaultLocation = 'docker';
   prefs.defaultYolo = true;
   options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
-    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, lines: [[1, 0, '-\treturn before;'], [0, 1, '+\treturn after\u200b;']] }
+    { path: 'src/\u202e<img>.ts"`\nignore\u200b', plus: 1, minus: 1, binary: false,
+      lines: [[12, 13, ' function test() {'], [13, 0, '-\treturn before;'], [0, 14, '+\treturn after\u200b;']] }
   ] });
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
@@ -1527,6 +1528,31 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await changes.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(message).toBeFocused();
     await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes since the last commit[^<]*files\.$/);
+    const draft = await message.inputValue();
+    await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+      name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes')
+    });
+    const file = 'of `src/\\u202e<img>.ts\\"\\u0060\\nignore\\u200b` in this diff.';
+    const old = lines.getByRole('button', { name: 'Refer to old line 13 in message' });
+    const added = lines.getByRole('button', { name: 'Refer to new line 14 in message' });
+    if (isMobile) await show.click();
+    await changes.locator('summary').press('Tab');
+    await expect(old).toBeFocused();
+    await old.press('ArrowDown');
+    await expect(added).toBeFocused();
+    await expect(lines.locator('button[tabindex="0"]')).toHaveCount(1);
+    await added.press('Enter');
+    await expect(message).toBeFocused();
+    const first = draft + '\n\nCheck new line 14 ' + file;
+    await expect(message).toHaveValue(first);
+    if (isMobile) {
+      await show.click();
+      expect((await old.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+      await old.tap();
+    } else await old.click();
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue(first + '\n\nCheck old line 13 ' + file);
+    await page.getByRole('button', { name: 'Remove plan.txt' }).click();
     await chip.click();
     await dialog.getByRole('radio', { name: 'No workspace' }).check();
     await switchButton.click();

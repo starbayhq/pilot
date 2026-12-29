@@ -7,7 +7,7 @@
   import Icon from './Icon.svelte';
 
   let { url, chat, visible, review }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; review?: () => void;
+    url: string; chat: ConversationSnapshot; visible: boolean; review?: (text: string) => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
   const expanded = new SvelteSet<string>();
@@ -49,13 +49,20 @@
       for (let i = index, j = i + removed.length; i < index + removed.length; i++, j++)
         marks[i] = marks[j] = changedSpan(text[i], text[j]);
     }
-    return { text, marks };
+    return { text, marks, first: signs.search(/[+-]/) };
+  }
+
+  function moveLine(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const buttons = [...event.currentTarget.closest('table')!.querySelectorAll('button')];
+    buttons[buttons.indexOf(event.currentTarget) + (event.key === 'ArrowUp' ? -1 : 1)]?.focus();
   }
 </script>
 
 <header>
   {#if result?.files.length}
-    <button disabled={!review} onclick={review}>Ask for a review</button>
+    <button disabled={!review} onclick={() => review?.('Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}>Ask for a review</button>
   {/if}
   <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" disabled={busy || pending} onclick={() => pending = true}><Icon name="refresh"/></button>
 </header>
@@ -66,10 +73,11 @@
   {:else if result.omitted}<p>Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.</p>
   {:else if !result.files.length}<p>Nothing changed since the last commit.</p>{/if}
   {#each result?.files ?? [] as file (file.path)}
+    {const path = $derived(visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments)}
     <details open={expanded.has(file.path)} ontoggle={e => e.currentTarget.open ? expanded.add(file.path) : expanded.delete(file.path)}>
       <summary class="activity-heading">
         <span class="caret"><Icon name="chevron"/></span>
-        <code class="exact">{visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments}</code>
+        <code class="exact">{path}</code>
         {#if file.binary}Binary{:else}
           <span class="plus">+{file.plus}<span class="visually-hidden"> added</span></span>
           <span class="minus">−{file.minus}<span class="visually-hidden"> removed</span></span>
@@ -84,7 +92,19 @@
             {#each file.lines as [old, next, text], i}
               {const part = $derived(diff.marks[i])}
               <tr class={{ plus: text[0] === '+', minus: text[0] === '-' }}>
-                <td>{old || ''}</td><td>{next || ''}</td><td>{text[0]}</td>
+                {#if text[0] === '+' || text[0] === '-'}
+                  {const line = $derived((old ? 'old line ' : 'new line ') + (old || next))}
+                  {const label = $derived('Refer to ' + line + ' in message')}
+                  <td colspan="2">
+                    <button disabled={!review} title={label} aria-label={label} tabindex={i === diff.first ? 0 : -1}
+                      onkeydown={moveLine} onclick={() => review?.('Check ' + line + ' of `' + path.replaceAll('`', '\\u0060') + '` in this diff.')}>
+                      <span>{old || ''}</span><span>{next || ''}</span>
+                    </button>
+                  </td>
+                {:else}
+                  <td>{old || ''}</td><td>{next || ''}</td>
+                {/if}
+                <td>{text[0]}</td>
                 <td class="exact">{#if part}{part.prefix}<mark>{old ? part.find : part.insert}</mark>{part.suffix}{:else}{diff.text[i]}{/if}</td>
               </tr>
             {/each}
@@ -111,6 +131,10 @@
   table { width:100%; border-collapse:collapse; background:var(--pilot-background); font: .78rem/1.65 var(--pilot-font-mono); }
   tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 12%,transparent); }
   td { padding:0 .4em; vertical-align:top; }
-  td:nth-child(-n+2) { text-align:right; color:var(--muted); user-select:none; }
+  td:nth-last-child(n+3) { text-align:right; color:var(--muted); user-select:none; }
+  td[colspan] { padding:0; }
+  td button { display:grid; grid-template-columns:1fr 1fr; width:100%; min-width:4.5em; text-align:right; color:var(--tone);
+    background:transparent; padding:0; border:0; outline-offset:-2px; text-decoration:underline dotted; text-underline-offset:.2em; }
+  td button span { padding:0 .4em; }
   td:last-child { width:100%; white-space:break-spaces; overflow-wrap:anywhere; tab-size:2; color:var(--pilot-foreground); }
 </style>

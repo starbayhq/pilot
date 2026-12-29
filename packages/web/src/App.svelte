@@ -545,7 +545,7 @@
     {#key changesUrl}
       {#await loadChanges() then Changes}
         <Changes url={changesUrl} chat={current} visible={visibility === 'visible'}
-          review={uiContext.canEditDraft ? () => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.') : undefined}/>
+          review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
       {:catch}<p role="status">Could not load changes. Reload the page to try again.</p>{/await}
     {/key}
   {/if}
