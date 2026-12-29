@@ -199,7 +199,7 @@
       {:else}
         <button id={'file-' + key(file)} aria-describedby={info.preview ? notice : undefined} onclick={() => info.url ? selected = file : show(file)}>{@render label()}</button>
       {/if}
-      {#if info.kind === 'File' || (files.length === 1 && info.url && info.kind === 'Text')}
+      {#if files.length === 1 && info.url && (info.kind === 'File' || info.kind === 'Text')}
         <a href={info.url} download={info.name} aria-describedby={'file-name-' + key(file)}>Download</a>
       {/if}
       {@render jump(file)}
