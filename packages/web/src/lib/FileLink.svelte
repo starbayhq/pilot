@@ -1,11 +1,16 @@
 <script lang="ts">
   let { url, caption, alt }: { url: string; caption?: string; alt?: string } = $props();
+  let failed = $state<string>();
 </script>
 
-<a href={url} target="_blank" rel="noopener noreferrer" title={caption ? 'Open original ' + caption : 'Open full size'}>
-  {#if alt !== undefined}<img src={url} {alt} loading="lazy"/>{/if}
-  {#if caption}<span>{caption}</span>{/if}
-</a>
+{#if failed === url && !caption}
+  <span>{alt} is unavailable.</span>
+{:else}
+  <a href={url} target="_blank" rel="noopener noreferrer" title={caption ? 'Open original ' + caption : 'Open full size'}>
+    {#if alt !== undefined && failed !== url}<img src={url} {alt} loading="lazy" onerror={() => failed = url}/>{/if}
+    {#if caption}<span>{caption}</span>{/if}
+  </a>
+{/if}
 
 <style>
   a { display:flex; flex-direction:column; align-items:flex-start; max-width:100%; gap:.3rem; justify-content:center;

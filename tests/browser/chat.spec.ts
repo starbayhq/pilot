@@ -1648,6 +1648,12 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await large.close();
   await summary.click();
   await expect(group.locator('img')).toHaveCount(0);
+  // A custom tool can return an image the server won't serve, such as SVG.
+  await page.context().route('**/pictures/3.0/0', route => route.fulfill({status:404}));
+  await summary.click();
+  await expect(first.getByText('Picture 1 of 2 from system_overview is unavailable.')).toBeVisible();
+  await expect(first.getByRole('link')).toHaveCount(1);
+  await expect(picture).toBeVisible();
 });
 
 function toolLines(first: number, last: number) {
