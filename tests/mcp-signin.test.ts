@@ -355,6 +355,9 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   expect((await host.post('/mcp/servers', { name: 'discourse', entry: { command: 'unused', enabled: false } })).status).toBe(409);
   server.approved = true;
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'ready', connectedForum: site }), 5000);
+  // Start again can reach Pilot after approval, before the browser knows about it.
+  expect((await host.remove(start.name + '?pending=1')).status).toBe(409);
+  expect(host.mcp.list()[0].state).toBe('ready');
   server.legacy = true;
   const lost = await begin(false);
   const other = await begin(true);
@@ -483,7 +486,7 @@ it('shows an expired forum sign-in until dismissed and stops waiting on removal'
   const begin = () => host.post('/mcp/discourse', { site, write: false });
   expect((await begin()).status).toBe(200);
   await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('expired') }), 4000);
-  expect((await host.remove('discourse')).status).toBe(200);
+  expect((await host.remove('discourse?pending=1')).status).toBe(200);
   expect((await begin()).status).toBe(200);
   expect((await host.remove('discourse')).status).toBe(200);
   expect(host.mcp.list()).toEqual([]);

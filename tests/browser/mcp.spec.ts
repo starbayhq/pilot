@@ -531,12 +531,19 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum.getByRole('button', { name: 'Read again' })).toHaveCount(0);
   // The list notices the approval by itself, so that "Start again" does not end a forum that has just connected.
   const waiting = { ...servers[0] };
+  const loading = Promise.withResolvers<Route>();
+  await page.route('**/assets/McpDiscourse-*.js', route => loading.resolve(route), { times: 1 });
+  await again.click();
+  const form = await loading.promise;
   approve('discourse');
   await page.clock.fastForward(2000);
   await expect(forum.locator('summary')).toContainText('Ready');
+  await form.fallback();
+  await expect(forum.getByRole('button', { name: 'Read again' })).toBeEnabled();
+  expect(calls(1)).toEqual(['POST discourse']);
   Object.assign(servers[0], waiting);
   await forum.getByRole('button', { name: 'Read again' }).click();
-  await failDelete();
+  await page.route('**/mcp/servers/discourse?pending=1', route => route.abort(), { times: 1 });
   await again.click();
   await expect(forum.getByRole('alert')).toHaveText('Could not reach Pilot.');
   await again.click();

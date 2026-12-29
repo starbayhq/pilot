@@ -98,7 +98,10 @@
       catch { feedback = { role: 'alert', text: 'Could not load Discourse. Reload the page to try again.' }; return; }
       finally { busy = false; }
       if (forum) {
-        await act(forum, () => remove(forum.name));
+        // Approval can arrive during the import, or on Pilot before the next poll.
+        const pending = forumSignIn(forum);
+        if (pending && !servers?.some(row => row.name === forum.name && row.target === forum.target && forumSignIn(row))) return;
+        await act(forum, () => remove(forum.name, pending));
         if (feedback?.role === 'alert') return;
       }
     }
@@ -137,12 +140,12 @@
     if (!kept) { await tick(); section?.querySelector('h3')?.focus(); }
   }
 
-  async function remove(name: string) {
+  async function remove(name: string, pending = false) {
     // An approval that raced Cancel must not dismiss the form before DELETE answers.
     clearTimeout(timer);
     applied = reads + 1;
     let warning;
-    try { await api('mcp/servers/' + encodeURIComponent(name), 'DELETE'); }
+    try { await api('mcp/servers/' + encodeURIComponent(name) + (pending ? '?pending=1' : ''), 'DELETE'); }
     catch (e) {
       // An expired attempt may already be gone. Pilot reports failed revocation after local removal.
       if (!(e instanceof ApiError) || e.status !== 404 && e.status !== 502) throw e;

@@ -226,7 +226,10 @@ export function createApp(options: {
     servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
     servers.delete('/:name', async c => {
       const name = c.req.param('name');
-      if (!mcp.discourse.cancel(name)) await mcp.change(name);
+      if (!mcp.discourse.cancel(name)) {
+        if (c.req.query('pending') === '1') throw new RuntimeError(409, 'This forum sign-in has already ended.');
+        await mcp.change(name);
+      }
       return c.json({ ok: true });
     });
   }
