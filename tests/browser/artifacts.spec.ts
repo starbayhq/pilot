@@ -36,8 +36,9 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
       ? fauxAssistantMessage('The counter is ready.')
       : fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title: 'Interactive counter', html }), { stopReason: 'toolUse' })
   }, async host => {
-    const probes: string[] = [];
+    const probes: string[] = [], reads: string[] = [];
     page.on('request', request => {
+      if (request.url().endsWith('/files')) reads.push(request.url());
       if (/\/(network|form)-probe/.test(request.url())) probes.push(request.url());
     });
     const dialogs: string[] = [];
@@ -46,13 +47,20 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await send(page, 'Make an interactive counter.');
 
     const card = page.getByRole('region', { name: 'Interactive counter' });
-    const iframe = card.locator('iframe');
+    const panel = page.locator('#side-panel');
+    const iframe = panel.locator('iframe');
     await expect(card).toBeVisible();
     await expect(iframe).toHaveCount(0);
     await expect(card.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(card.getByRole('button', { name: 'Open preview' })).toHaveAccessibleDescription(/Don’t enter sensitive information/);
     await expect(card.getByRole('link', { name: 'Download HTML' })).toHaveAccessibleDescription(/outside Pilot’s sandbox/);
+    expect(reads).toHaveLength(0);
     await card.getByRole('button', { name: 'Open preview' }).click();
+    await expect(panel).toBeVisible();
+    expect(await panel.evaluate(el => el.matches(':modal'))).toBe(isMobile);
+    await expect(card.locator('iframe')).toHaveCount(0);
+    await expect(panel.getByRole('link', { name: 'Download' })).toHaveAccessibleDescription(/outside Pilot’s sandbox/);
+    await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer');
     await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-modals');
     const preview = iframe.contentFrame();
     await preview.getByRole('button', { name: 'Count 0' }).click();
@@ -71,7 +79,17 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
     expect(probes).toEqual([]);
     const previewUrl = new URL((await iframe.getAttribute('src'))!, host.url).href;
-    await card.getByRole('button', { name: 'Close preview' }).click();
+    await panel.getByRole('button', { name: '‹ Files' }).click();
+    await expect(iframe).toHaveCount(0);
+    const row = panel.getByRole('button', { name: /Interactive counter/ });
+    await expect(row).toHaveAccessibleDescription(/can send data over WebRTC/);
+    await row.click();
+    await expect(preview.getByRole('button', { name: 'Count 0' })).toBeVisible();
+    expect(reads).toHaveLength(1);
+    await panel.getByRole('button', { name: 'Show in chat' }).click();
+    await expect(card).toBeFocused();
+    if (!isMobile) await panel.getByRole('button', { name: /^Close/ }).click();
+    await expect(panel).toHaveCount(0);
     await expect(iframe).toHaveCount(0);
     expect((await page.request.get(previewUrl)).status()).toBe(403);
     expect((await request.get(previewUrl)).status()).toBe(401);
@@ -124,7 +142,8 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     const card = page.getByRole('region', { name: 'Delegated counter' });
     await expect(card).toHaveCount(1);
     await card.getByRole('button', { name: 'Open preview' }).click();
-    const preview = card.locator('iframe').contentFrame();
+    const panel = page.locator('#side-panel');
+    const preview = panel.locator('iframe').contentFrame();
     await preview.getByRole('button', { name: 'Count 0' }).click();
     await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
     await page.reload();
@@ -138,8 +157,12 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(revision.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(revision.locator('iframe')).toHaveCount(0);
     await revision.getByRole('button', { name: 'Open preview' }).click();
-    const blue = revision.locator('iframe').contentFrame().getByRole('button', { name: 'Count 0' });
+    const blue = preview.getByRole('button', { name: 'Count 0' });
     await expect(blue).toBeVisible();
     await expect(blue).toHaveCSS('color', 'rgb(0, 0, 255)');
+    await panel.getByRole('button', { name: '‹ Files' }).click();
+    await panel.getByRole('button', { name: /Delegated counter/ }).click();
+    await panel.getByRole('button', { name: 'Show in chat' }).click();
+    await expect(card).toBeFocused();
   });
 });

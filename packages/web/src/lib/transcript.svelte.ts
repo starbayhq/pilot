@@ -208,7 +208,7 @@ export class Transcript {
     const current = boundary();
     if (signal.aborted || !current || current > edge || entry > current || (!above && excerpt !== this.#excerpt)) return;
     if (page.next === undefined) throw new Error('The server did not return the requested range. Reload Pilot.');
-    if (target && !end && !page.messages.some(m => m.id === target && m.role !== 'tool' && !m.artifact && hasContent(m))) return;
+    if (target && !end && !page.messages.some(m => m.id === target && (m.artifact || m.delegation || (m.role !== 'tool' && hasContent(m))))) return;
 
     this.#history ??= { messages: [], before: current };
     const next = page.next && page.next <= current ? page.next : undefined;

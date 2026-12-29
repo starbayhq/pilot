@@ -6,7 +6,7 @@
   import { focusRequest } from './approval-focus';
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
-  import { entryOf, type ChatWorkspace } from './chat-workspace.svelte';
+  import { entryOf, type ChatWorkspace, type MessageTarget } from './chat-workspace.svelte';
   import DelegateTranscript from './DelegateTranscript.svelte';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
@@ -171,7 +171,7 @@
     else void jumpToMessage(owner.jump, getAbortSignal());
   });
 
-  async function jumpToMessage({ messageId: id, top, end }: { messageId: string; top?: number; end?: boolean }, signal: AbortSignal) {
+  async function jumpToMessage({ messageId: id, top, end, file }: MessageTarget, signal: AbortSignal) {
     const trigger = document.activeElement;
     await tick();
     if (history) await history.done;
@@ -188,8 +188,14 @@
     }
     if (signal.aborted) return;
     owner.jump = undefined;
-    const place = anchor();
-    const target = end ? place?.previousElementSibling as HTMLElement | null | undefined : place;
+    // A specialist's result is shown with its task in the parent, even when its own transcript is closed.
+    const place = file && 'artifact' in file ? document.getElementById('message-' + file.artifact.id + '.0')
+      ?? document.getElementById('task:' + file.artifact.conversationId) : anchor();
+    let target = end ? place?.previousElementSibling as HTMLElement | null | undefined : place;
+    if (target && file && 'index' in file) {
+      const disclosure = target.querySelectorAll('.sent-files li')[file.index]?.querySelector('details');
+      if (disclosure) { disclosure.open = true; target = disclosure; }
+    }
     // Back and Forward return to the reading position. Only a link points out its message.
     if (top !== undefined) {
       if (!target) return scrollToLatest();
@@ -234,7 +240,7 @@
   {const { title: name, conversationId, assignmentId, status } = $derived(child)}
   {const expanded = $derived(expandedDelegates.has(conversationId))}
   {const waiting = $derived(live && !!child.approvals?.length)}
-  <div class="delegation">
+  <div class="delegation" id={'task:' + conversationId}>
     <div class="delegation-head">
       <button type="button" aria-expanded={expanded} onclick={() => {
         if (expanded) expandedDelegates.delete(conversationId);
@@ -258,7 +264,7 @@
       </div>
     {/if}
   </div>
-  {#each child.artifacts ?? [] as artifact (artifact.id)}<WebArtifact {artifact}/>{/each}
+  {#each child.artifacts ?? [] as artifact (artifact.id)}<WebArtifact {artifact} anchor/>{/each}
 {/snippet}
 
 <!-- Dialogs and popovers belong to many components. Their events do not bubble. -->

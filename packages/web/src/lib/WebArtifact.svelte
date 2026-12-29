@@ -1,34 +1,35 @@
 <script module lang="ts">
+  import { createContext } from 'svelte';
+  import type { WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+
+  export const [getOpenArtifact, setOpenArtifact] = createContext<(artifact: WebArtifactRef) => void>();
   export const previewNotice = 'This preview can send data over WebRTC. Don’t enter sensitive information. Downloaded HTML runs outside Pilot’s sandbox.';
 </script>
 
 <script lang="ts">
-  import type { WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { apiPath } from './api';
 
-  let { artifact }: { artifact: WebArtifactRef } = $props();
+  let { artifact, anchor = false }: { artifact: WebArtifactRef; anchor?: boolean } = $props();
   const noticeId = $props.id();
-  let open = $state(false);
+  const open = getOpenArtifact();
+  const messageId = $derived(anchor ? artifact.id + '.0' : undefined);
   const path = $derived(apiPath(`conversations/${artifact.conversationId}/artifacts/${artifact.id}`));
 </script>
 
-<section class="artifact" aria-label={artifact.title}>
+<section class="artifact" aria-label={artifact.title} id={messageId && 'message-' + messageId} data-message-id={messageId}>
   <div class="controls">
     <strong>{artifact.title}</strong>
     {#if artifact.kind === 'file'}
       <a href={path + '/download'} download>{artifact.revises ? 'Download updated file' : 'Download file'}</a>
     {:else}
       <span>
-        <button type="button" aria-expanded={open} aria-describedby={noticeId} onclick={() => open = !open}>{open ? 'Close preview' : 'Open preview'}</button>
+        <button type="button" aria-describedby={noticeId} onclick={() => open(artifact)}>Open preview</button>
         <a href={path + '/download'} aria-describedby={noticeId} download>Download HTML</a>
       </span>
     {/if}
   </div>
   {#if artifact.kind !== 'file'}
     <p id={noticeId}>{previewNotice}</p>
-    {#if open}
-      <iframe title={artifact.title + ' preview'} src={path + '/preview'} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
-    {/if}
   {/if}
 </section>
 
@@ -40,5 +41,4 @@
   button, a { font-size:.8rem; min-height:var(--composer-control); }
   a { display:inline-flex; align-items:center; color:var(--accent-text); }
   p { margin:0; padding:0 .75rem .65rem; font-size:.8rem; line-height:1.5; color:var(--muted); }
-  iframe { display:block; width:100%; height:clamp(240px, 55dvh, 420px); border:0; border-top:1px solid var(--line); background:white; color-scheme:light; }
 </style>

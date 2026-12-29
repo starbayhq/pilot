@@ -1,4 +1,4 @@
-import type { ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
@@ -12,7 +12,7 @@ import { toolLabel } from './tool-summary';
 import { workspaceSettingsKey } from './workspace-choice';
 
 /** With `top`, the message returns to that offset instead of the middle of the view. With `end`, the ID is that of a result’s last entry, which can be a tool call. */
-type MessageTarget = { messageId: string; top?: number; end?: boolean };
+export type MessageTarget = { messageId: string; top?: number; end?: boolean; file?: ChatFile };
 type JumpTarget = 'approval' | MessageTarget;
 /** What the chat list says about a chat, by the most urgent state. */
 type ChatMark = 'approval' | 'question' | 'running' | 'failed' | 'new';

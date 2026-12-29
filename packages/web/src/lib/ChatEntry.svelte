@@ -33,7 +33,7 @@
 </script>
 
 {#if msg.artifact}
-  <WebArtifact artifact={msg.artifact}/>
+  <WebArtifact artifact={msg.artifact} {anchor}/>
 {:else if msg.role === 'tool'}
   <ToolActivity name={msg.name ?? 'Tool'} status={msg.failed ? 'failed' : 'result'} output={msg.text}/>
 {:else}
