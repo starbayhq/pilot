@@ -118,6 +118,8 @@
   $effect(() => {
     if (stage === 'loading') return;
     if (sideOpen && !desktop.current && stage === 'ready') {
+      // The chat restores its own position. Back must not refocus an old #message link.
+      history.scrollRestoration = 'manual';
       if (!history.state?.sheet) history.pushState({ sheet: true }, '');
     } else void removeSheetEntry();
   });
@@ -143,7 +145,7 @@
     await tick();
     if (id === null) await removeSheetEntry();
     if (owner !== active) return false;
-    if (active.follow && !active.jump) thread?.scrollToLatest();
+    if (desktop.current && active.follow && !active.jump) thread?.scrollToLatest();
     if (sideOpen) sidePanel?.focus();
     // A slow save can close the panel while the owner already types elsewhere.
     else if (document.activeElement === document.body) (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
@@ -440,6 +442,8 @@
     const closing = popover || drawer || document.querySelector('dialog[open]');
     // The runtime picker would otherwise stay open and start editing the next chat.
     popover?.hidePopover();
+    // Release the preview's focus before a same-chat link targets a message.
+    document.querySelector<HTMLDialogElement>('.composer-body dialog:modal')?.close();
     workspace.restore();
     // The same textarea survives Back and Forward. Keep the keyboard closed in the next chat.
     if (touch.matches && previous !== selected && document.activeElement instanceof HTMLTextAreaElement) {

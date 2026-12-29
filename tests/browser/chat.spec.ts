@@ -2113,7 +2113,7 @@ test('preserves the full transcript when streaming advances during history loadi
   await expect(page.getByRole('button',{name:'Load earlier messages'})).toBeVisible();
 });
 
-test('opens message links across history pages and follows same-chat navigation', async ({page,harness,message:composer}) => {
+test('opens message links across history pages and follows same-chat navigation', async ({page,harness,isMobile,message:composer}) => {
   const [chat] = await seedChats(page.request, harness, ['Linked chat']);
   const url = harness.url + '/chats/' + chat.id;
   const message = (id: number) => ({ id:id + '.0', role:'user' as const, text:'Message ' + id });
@@ -2145,6 +2145,16 @@ test('opens message links across history pages and follows same-chat navigation'
   await expect(earlier).toBeFocused();
   await expect(earlier).toBeInViewport();
   await expect(page).toHaveURL(url + '#message-11.0');
+  if (isMobile) {
+    const show = page.getByRole('button', {name:'Show sidebar'});
+    const middle = page.locator('article[data-message-id="22.0"]');
+    await middle.scrollIntoViewIfNeeded();
+    const before = (await middle.boundingBox())!.y;
+    await show.click();
+    await page.goBack();
+    await expect(show).toBeFocused();
+    expect(Math.abs((await middle.boundingBox())!.y - before)).toBeLessThan(3);
+  }
   await page.goto(url + '#message-32.0');
   await expect(latest).toBeFocused();
   await expect(latest).toBeInViewport();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Draft } from './attachments';
   import type { UploadProgress } from './message-delivery';
-  import { getAbortSignal, tick, type Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   import PromptGuard from './PromptGuard.svelte';
   import { slashPrefix } from './commands';
@@ -55,8 +55,6 @@
     const image = trigger.querySelector('img')!;
     dialog.append(image);
     dialog.showModal();
-    // Release focus before same-chat history navigation targets a message.
-    window.addEventListener('popstate', () => dialog.close(), { capture: true, signal: getAbortSignal() });
     return () => trigger.append(image);
   };
   function paste(event: ClipboardEvent) {
