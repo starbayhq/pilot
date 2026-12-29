@@ -173,7 +173,7 @@ export default {
 
 Signed-in browsers on the same Pilot instance share one notebook. Eclipse’s [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) saves notes in `extensions/eclipse/notes.sqlite` under Pilot’s data directory. It handles HTTP requests and gives the model no tools to read your notes. If you send a passage in a chat, it goes to the model provider. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
-When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), Eclipse hides **Notes**. Choose **Open Logbook** in **Files** or enter `/notes` to open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), Eclipse hides **Notes**. Choose **Open Logbook** at the bottom of **Files** or enter `/notes` to open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 <DeepDive title="How Eclipse knows whether to show Notes">
 
@@ -231,7 +231,7 @@ The installer copies the files into a staging directory, publishes it at `<id>-<
 
 ## Your browser can skip an installed extension
 
-In **Settings → Extensions**, turn off Eclipse, Prompt Starters or a module installed from Git. Choose **Reload to apply**. Pilot skips that module and its palettes the next time the page loads. The choice belongs to this workspace in this browser. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/appearance-init.js" />
+In **Settings → Extensions**, turn off Eclipse, Prompt Starters or a module installed from Git. Choose **Reload to apply**. If you have unsaved settings, Pilot asks before discarding them. On reload, this browser skips the module and its palettes for this workspace. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/appearance-init.js" />
 
 [Discourse and Logbook](/handbook/mcp-tools/) are off by default. Their switches show or hide setup buttons in **MCP servers** immediately. Existing connections keep working. Pilot loads the Discourse form when you open it. Logbook uses the shared form with a fixed server name. Neither adds a public UI slot. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
 

@@ -78,11 +78,13 @@ You drop a PDF into a chat and ask for a calculator based on a table inside it. 
 
 ## Find the file you remember
 
-Open **Files** in the right sidebar or enter `/files`. The list starts with the newest pages and files Pilot published and the attachments you sent in this chat. Choose **Look further back** for older items, even if you haven’t loaded those messages. **Show in chat** returns to the message or delegated task. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/App.svelte" />
+Open **Files** or enter `/files`. **Files in this chat** lists attachments and pages or files Pilot made, newest first. **Look further back** finds older items without loading the messages. **Show in chat** takes you to the message or delegated task. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/App.svelte" />
 
-Select a PDF you sent or one Pilot made. It opens in a new tab if your browser can display it. The calculator, pictures and common text files Pilot made open beside the chat. Text you attached opens in its message. Other file types download. <Source file="packages/web/src/lib/SideFiles.svelte" />
+PDFs you send or Pilot makes open in a new tab if your browser can display them. The calculator and pictures open in the sidebar. Text you attach opens in its message. <Source file="packages/web/src/lib/SideFiles.svelte" />
 
-With [Logbook connected](/handbook/mcp-tools/#connect-logbook), **Notes in Logbook** shows when Pilot last saved each note in this chat. If Pilot only read it, you see the last read time. Choose **Look further back** to check for earlier saves. Select a note to open it in Logbook. Notes from delegated tasks stay out of the list. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/core/src/contracts.ts" />
+If Pilot made one short text file and it’s the only file listed, you can read it there. Open longer files by name. Even with an unfamiliar extension, Pilot tries to read the file as UTF-8. If loading fails, choose **Retry**. For binary files, choose **Download**. Previews show hidden characters as codes like `\u202e` for a change in text direction. Downloads keep the original bytes. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/lib/attachments.ts" />
+
+With [Logbook connected](/handbook/mcp-tools/#connect-logbook), **Notes in Logbook** shows each note’s last save in this chat, or the last read if Pilot only read it. **Look further back** can uncover earlier saves. Notes from delegated tasks stay out of the list. Select a note or choose **Open Logbook** at the bottom. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/core/src/contracts.ts" />
 
 **Sources** lists links cited in the messages you’ve loaded and topics Pilot read through a Discourse forum’s own MCP server. Each address appears once. **Show in chat** takes you to each answer that cited it. Choose **Look for older sources** to search further back. <Source file="packages/web/src/lib/SideFiles.svelte" />
 

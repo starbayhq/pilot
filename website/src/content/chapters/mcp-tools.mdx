@@ -169,7 +169,7 @@ In **Settings → Extensions**, turn on **Logbook**. Choose **MCP servers → Lo
 
 Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Agents**. Allow search and read to check for duplicates, and write to save passages. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
-In Pilot, enter your **Logbook address** and **Agent key**. Pilot adds `/mcp` to the address. Check where the key will go, then choose **Connect**. Turning off the browser extension hides the button and keeps Logbook connected. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
+Enter your **Logbook address** and **Agent key**. Pilot uses `/mcp` at the site’s root, even for a pasted note link. Check the destination before choosing **Connect**. Turning off the extension hides the button and keeps the connection. <Source file="packages/web/src/lib/McpAdd.svelte" /> <Source file="packages/web/src/lib/mcp-entry.ts" />
 
 **Save to Logbook** sends the passage, chat title and link directly, even with web access off. No model or approval is involved. The agent’s changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
 
@@ -204,14 +204,14 @@ Pilot saves folders for the server address in `logbook-folders.json`. Changing k
 
 ## The name in the transcript and the name on the wire
 
-In **Tasks**, look for the search terms, note or topic title first. A forum read can also show the starting post. Open the step to see what the tool returned, including pictures. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
+**Tasks** leads with search terms, a note path or a topic title, sometimes with a starting post. Open the step for the full tool name, output and pictures. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
 With a Discourse forum’s own MCP server, Pilot can read long topics and posts without losing the middle. Find the topics it read in **Files → Sources**, even if the answer didn’t cite them. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/web/src/lib/SideFiles.svelte" />
 
 | Where you look | One call to post a reply |
 | --- | --- |
-| Tool and server | `create_post` on `discourse` |
-| Model request and HTTP API | `mcp__discourse__discourse_create_post` |
+| Closed step in **Tasks** | `create_post on discourse` |
+| Open step, model request and HTTP API | `mcp__discourse__discourse_create_post` |
 | Forum’s `tools/call` request | `discourse_create_post` |
 
 <DeepDive title="How a chat keeps its connection">
