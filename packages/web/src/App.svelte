@@ -210,6 +210,8 @@
 
   let builtInActions: Action[] = $derived([
     { label: 'New chat', command: '/new', available: !busy, run: newChat },
+    { label: 'New chat in this project', command: '/new-here', available: !busy && hasConversation && !!runtime.projectChat,
+      run: () => { if (runtime.projectChat && workspace.prepareNewChat(runtime.projectChat)) newChat(); } },
     { label: 'Open settings', command: '/settings', run: () => { panel = 'settings'; } },
     { label: 'Open appearance', run: () => appearancePicker?.open() },
     { label: 'Rename your assistant', run: renameAssistant },

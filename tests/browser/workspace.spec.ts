@@ -956,8 +956,10 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await send(page, 'Can you search now?');
     await expect(page.getByText('I can search.', { exact: true })).toBeVisible();
 
+    // The project default still applies when starting here from a chat with web access.
+    await send(page, '/new-here');
+    await expect(runtime).toHaveAccessibleName(/web access off/);
     // A draft waits after the default has changed elsewhere, also while the user goes on typing.
-    await send(page, '/new');
     await message.fill('Private');
     expect(await page.request.put(host.url + 'api/v1/settings/web-access', {
       headers: { Origin: new URL(host.url).origin }, data: { location: 'local', project: 'pilot-scratch', offline: false }
@@ -1354,6 +1356,40 @@ test('recovers an SSH draft and its lost create reply after the default changes'
     expect((await creation).postDataJSON()).toMatchObject({ ...attempt, location: 'ssh' });
     await expect(page).toHaveURL(host.url + 'chats/' + original.id);
     await expect.poll(async () => (await (await page.request.get(chatApi)).json()).yolo).toBeUndefined();
+
+    // A separate chat here must not switch to the new default, or inherit automatic approvals.
+    const chosen = { ...settings, model: 'faux/reasoner', thinkingLevel: 'high' as const };
+    await page.route('**/api/v1/models', route => route.fulfill({ json: [
+      { id: chosen.model, name: 'Reasoner', provider: 'faux', reasoning: true, thinkingLevels: ['high'] }
+    ] }));
+    await streamSnapshot(page, { ...original, ...chosen, yolo: true, offline: true });
+    await page.reload();
+    const runtime = page.getByRole('button', { name: /^Runtime settings/ });
+    await expect(runtime).toHaveAccessibleName(/YOLO, web access off/);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await send(page, '/new');
+    await message.fill('Local draft');
+    await page.goBack();
+    await message.press('Control+k');
+    const here = page.getByRole('option', { name: 'New chat in this project /new-here' });
+    await expect(here).toBeVisible();
+    page.once('dialog', dialog => dialog.dismiss());
+    await here.click();
+    await page.goForward();
+    await expect(message).toHaveValue('Local draft');
+    await page.goBack();
+    page.once('dialog', dialog => dialog.accept());
+    await send(page, '/new-here');
+    await expect(page).toHaveURL(host.url + 'chats/new');
+    await expect(message).toHaveValue('');
+    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('SSH machine · Old checkout');
+    await expect(runtime).toHaveAccessibleName(/Reasoner, SSH machine · Old checkout, thinking High, web access off$/);
+    options.workspaceApproval.locations.settings().enabled = ['local'];
+    const retry = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
+    await send(page, 'Stay on SSH');
+    expect((await retry).postDataJSON()).toMatchObject({ ...chosen, yolo: false, offline: true });
+    await expect(page.getByRole('alert')).toContainText('SSH machine is unavailable');
+    await expect(message).toHaveValue('Stay on SSH');
   });
 });
 

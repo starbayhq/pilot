@@ -34,6 +34,8 @@ export class ChatRuntime {
   managed = $derived(!!this.agent?.locations);
   #defaultLocation = $derived<WorkspaceChoice | undefined>(this.managed ? this.agent?.defaultLocation ?? 'none' : undefined);
   #projects = $derived(projectAccess(this.agent, this.location));
+  projectChat = $derived(this.row?.project && !this.row.workspaceUnavailable &&
+    (this.#projects?.canCreateProjects || this.#projects?.projects?.includes(this.row.project)) ? this.row : undefined);
   locations = $derived(this.#id ? [] : locationOptions(this.agent?.locations, this.location));
   unavailableReason = $derived.by(() => {
     if (!this.location || this.location === 'none') return '';

@@ -524,6 +524,21 @@ export class ChatWorkspace {
     } finally { owner.busy = false; }
   };
 
+  prepareNewChat(source: ConversationSummary, draft?: Draft) {
+    if (this.#outbox.has('')) {
+      this.error = 'Wait for the message in New chat to finish sending.';
+      return;
+    }
+    const pending = this.drafts.get('');
+    if ((pending?.text || pending?.attachments.length) && !window.confirm(draft
+      ? 'Replace your draft in New chat with this message and its files?' : 'Discard your draft and files in New chat?')) return;
+    const { model, thinkingLevel, location, project, offline } = source;
+    const binding = source.workspaceUnavailable || (!location && this.runtime.managed) ? { location: 'none' as const } : { location, project };
+    const settings = { model, thinkingLevel, ...binding, offline: offline || undefined, yolo: false };
+    this.drafts.set('', { ...(draft ?? { text: '', attachments: [] }), settings });
+    return true;
+  }
+
   async branch(message: ChatMessage) {
     const owner = this.active, source = owner.current;
     if (!source || this.controlsDisabled) return;
@@ -533,15 +548,7 @@ export class ChatWorkspace {
     } : undefined;
     // Before the first prompt there is no Pi entry to fork. Let New chat create it on Send.
     if (draft && !owner.transcript.before && owner.transcript.rows[0]?.id === message.id) {
-      if (this.#outbox.has('')) {
-        this.error = 'Wait for the message in New chat to finish sending.';
-        return;
-      }
-      const pending = this.drafts.get('');
-      if ((pending?.text || pending?.attachments.length) && !window.confirm('Replace your draft in New chat with this message and its files?')) return;
-      const { model, thinkingLevel, location, project, offline } = source;
-      const binding = source.workspaceUnavailable || (!location && this.runtime.managed) ? { location: 'none' as const } : { location, project };
-      this.drafts.set('', { ...draft, settings: { model, thinkingLevel, ...binding, offline, yolo: false } });
+      if (!this.prepareNewChat(source, draft)) return;
       this.choose({ id: '', archived: false });
       if (source.workspaceUnavailable) this.error = 'The original workspace is unavailable. This draft has no workspace.';
       return true;
