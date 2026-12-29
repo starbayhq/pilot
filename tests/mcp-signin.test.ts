@@ -19,6 +19,12 @@ const remote = 'https://tools.example';
 const path = '/mcp/servers/docs';
 const publicOrigin = 'https://pilot.example';
 
+async function fixtureDir(kind: 'oauth' | 'forum') {
+  const dir = await mkdtempDisposable(join(tmpdir(), `pilot-${kind}-`));
+  cleanup.push(dir.remove); // Close the managers and finish queued tool-list writes first.
+  return dir;
+}
+
 async function pilot(dir: string, origin = publicOrigin) {
   const mcp = await loadMcpExtensions(dir, []);
   cleanup.push(mcp.close);
@@ -98,7 +104,7 @@ async function add(host: Awaited<ReturnType<typeof pilot>>) {
 }
 
 it('binds the callback to its browser across restart, rotates once across chats and explains a refused renewal', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const dir = await fixtureDir('oauth');
   using warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const server = issuer();
   const first = await pilot(dir.path);
@@ -166,7 +172,7 @@ it('binds the callback to its browser across restart, rotates once across chats 
 });
 
 it('revokes both credentials only at the sign-in host and reports unconfirmed removal', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const dir = await fixtureDir('oauth');
   const server = issuer(true, remote + '/revoke');
   let host = await pilot(dir.path);
   for (const mode of ['accepted', 'interrupted', 'redirect', 'foreign']) {
@@ -200,7 +206,7 @@ it('revokes both credentials only at the sign-in host and reports unconfirmed re
 });
 
 it('revokes an independent grant in the background only after saving its replacement', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const dir = await fixtureDir('oauth');
   const server = issuer(true, remote + '/revoke');
   const host = await pilot(dir.path);
   await add(host);
@@ -231,7 +237,7 @@ it('revokes an independent grant in the background only after saving its replace
 });
 
 it('supports pre-registered clients on localhost and never follows a challenge to another host', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-oauth-'));
+  const dir = await fixtureDir('oauth');
   const server = issuer(false);
   const host = await pilot(dir.path, 'http://localhost:1969');
   await add(host);
@@ -331,7 +337,7 @@ function forum() {
 }
 
 it('connects two forums by code and pasted answer, limits scopes, and revokes only the removed profile', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   // Keep setpriv on PATH. The confined program gets its own profile and the same fetch guard as the installed program.
   const { data, work, cache } = await folders(dir.path);
   vi.stubEnv('CACHE_DIRECTORY', cache);
@@ -384,7 +390,7 @@ it('connects two forums by code and pasted answer, limits scopes, and revokes on
   });
   await host.mcp.close();
   // A backup is restored to another folder. The keys there keep their guard and are revoked on removal.
-  await using backup = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const backup = await fixtureDir('forum');
   await cp(data, backup.path, { recursive: true });
   await rm(args[5]);
   const restored = await pilot(backup.path);
@@ -451,7 +457,7 @@ it('lets the forum program read an upload from an object store without the key, 
 });
 
 it('refuses unsafe forum addresses, foreign approval links and a key with the wrong nonce', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   vi.stubEnv('PATH', dir.path);
   const server = forum();
   const host = await pilot(dir.path);
@@ -479,7 +485,7 @@ it('refuses unsafe forum addresses, foreign approval links and a key with the wr
 });
 
 it('shows an expired forum sign-in until dismissed and stops waiting on removal', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   const server = forum();
   const host = await pilot(dir.path);
   server.lifetime = 2;
@@ -613,7 +619,7 @@ function nativeForum(address = site) {
 }
 
 it('limits native forum permissions across registration, refusal, restart, renewal and a request for more access', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   const server = nativeForum();
   const host = await pilot(dir.path);
   expect((await host.post('/mcp/discourse', { site, write: false, privateMessages: 'yes' })).status).toBe(400);
@@ -717,7 +723,7 @@ it('limits native forum permissions across registration, refusal, restart, renew
 });
 
 it('keeps native discovery on the exact forum and offers manual client registration there', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   // The browser already removed the post route. Its forum can itself live under /p/42.
   const site = 'https://forum.example/community/p/42';
   const server = nativeForum(site);
@@ -781,7 +787,7 @@ it('keeps native discovery on the exact forum and offers manual client registrat
 });
 
 it('uses read access and negotiates the older protocol when a forum is added as a generic web server', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   const server = nativeForum();
   const host = await pilot(dir.path);
   await host.post('/mcp/servers', { name: 'legacy', entry: { url: site + '/mcp' } });
@@ -797,7 +803,7 @@ it('uses read access and negotiates the older protocol when a forum is added as 
 });
 
 it('pages the forum catalog, reads its templates, honors its lifetime and retries only short rate limits on reads', async () => {
-  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-forum-'));
+  const dir = await fixtureDir('forum');
   const server = nativeForum();
   const basics = ['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic'];
   server.tools = [...Array.from({ length: 60 }, (_, i) => 'other_' + i), 'other-0', 'other.0', 'resources', ...basics];
