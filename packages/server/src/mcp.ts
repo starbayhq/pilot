@@ -141,7 +141,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     m.retry = undefined;
   }
   function retry(m: Managed, ms: number) {
-    m.retry = setTimeout(() => void refresh(m), ms).unref();
+    // A permissions edit can replace the entry while this timer is running.
+    const { name } = m.server;
+    m.retry = setTimeout(() => void refresh(find(name)), ms).unref();
   }
   function refresh(m: Managed, manual = false) {
     if (closed || m.state === 'off') return;
@@ -276,15 +278,24 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (!await replacePrivateFile(path, contents, forum)) {
         throw new RuntimeError(409, 'Forum sign-in cancelled.');
       }
-      if (old) cancelRetry(old);
+      const replaced = old && old.id !== next?.id;
+      if (old && next && !replaced) {
+        pool.inheritLimit(old.server, next.server);
+        next.backoff = old.backoff;
+        if (old.retry && next.state !== 'off') {
+          next.retry = old.retry;
+          next.state = old.state;
+          next.message = old.message;
+        }
+      }
+      if (old && !next?.retry) cancelRetry(old);
       const retiring = old && pool.remove(old.server, next?.server);
       if (next) managed.set(name, next);
       else managed.delete(name);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
-      const replaced = old && old.id !== next?.id;
       const removal = replaced && oauth.remove(name);
-      if (next) void refresh(next);
+      if (next && !next.retry) void refresh(next);
       try {
         await removal;
         if (replaced) await removeDiscourse(data, old.server, next?.server);

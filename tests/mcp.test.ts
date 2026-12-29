@@ -669,10 +669,39 @@ it('restarts a paged tool list after a short rate limit instead of calling a wit
     return [replacement];
   });
   const mcp = await open([docsServer]);
-  await mcp.start();
-  await expect(mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow('permissions changed');
-  expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
-  expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
+  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+    const refused = expect(call).rejects.toThrow('permissions changed');
+    await vi.advanceTimersByTimeAsync(0);
+    vi.setSystemTime(Date.now() - 1); // The timer fires a millisecond before Retry-After ends.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(lists).toBe(3);
+    await vi.advanceTimersByTimeAsync(1);
+    await refused;
+    expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
+    expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
+  } finally { vi.useRealTimers(); }
+});
+
+it.each(['read', 'stopped read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
+  const tool = { ...readTool, annotations: { readOnlyHint: kind !== 'write' } };
+  using fetch = mockCatalog(() => [tool], { call: Promise.resolve(limit(1)) });
+  const mcp = await open([docsServer]);
+  const stop = new AbortController();
+  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
+    const refused = expect(call).rejects.toThrow(kind === 'stopped read' ? 'aborted' : '1 second');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetch).toHaveBeenCalledTimes(3); // Handshake, list and one call.
+    if (kind === 'stopped read') stop.abort();
+    await vi.advanceTimersByTimeAsync(2001);
+    await refused;
+    expect(fetch).toHaveBeenCalledTimes(kind === 'read' ? 4 : 3);
+  } finally { vi.useRealTimers(); }
 });
 
 it.each([[503, false], [503, true], [429, false], [429, true]] as const)(
@@ -719,6 +748,39 @@ it('reconnects the chat that saw no capabilities when the tools return', async (
     ready = true;
     await vi.advanceTimersByTimeAsync(5000);
     await expect(call(2)).resolves.toMatchObject({ isError: false });
+  } finally { vi.useRealTimers(); }
+});
+
+it('keeps shared waits and the scheduled retry across Settings edits to the same server', async () => {
+  let lists = 0;
+  using fetch = mockCatalog(async () => ++lists === 1 ? [readTool] : new Response(null, { status: 503 }), { call: Promise.resolve(limit(17)) });
+  const mcp = await open([]);
+  const { name, ...entry } = docsServer;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    await mcp.change(name, { entry }, true);
+    await vi.advanceTimersByTimeAsync(0);
+    const call = () => mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+    await expect(call()).rejects.toThrow('17 seconds');
+    const before = fetch.mock.calls.length;
+    await mcp.change(name, { offline: true });
+    await expect(call()).rejects.toThrow('too many requests');
+    await vi.advanceTimersByTimeAsync(16_999);
+    expect(fetch).toHaveBeenCalledTimes(before);
+    await vi.advanceTimersByTimeAsync(2001); // Two seconds into the five-second backoff after a 503.
+    expect(lists).toBe(2);
+    await mcp.change(name, { approval: 'never' });
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(mcp.list()[0]).toMatchObject({ state: 'down', offline: true, approval: 'never' });
+    expect(lists).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lists).toBe(3);
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(lists).toBe(3);
+    await mcp.change(name, { entry: { ...entry, url: 'https://other.example/mcp' } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lists).toBe(4); // The new server starts immediately. The old retry was cancelled.
   } finally { vi.useRealTimers(); }
 });
 

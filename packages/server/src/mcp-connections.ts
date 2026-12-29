@@ -24,14 +24,16 @@ export class CatalogError extends Error {}
 class LocalRefusal extends Error {}
 export class RateLimit extends McpHttpError {
   readonly seconds: number;
-  get retryAt() { return Date.now() + (Number.isFinite(this.seconds) ? Math.min(Math.max(1, this.seconds), 3600) : 30) * 1000; }
+  readonly retryAt: number;
   constructor(value: string | null) {
+    const now = Date.now();
     const wait = value && /^\d+$/.test(value) ? Number(value)
-      : value?.endsWith(' GMT') ? Math.ceil((Date.parse(value) - Date.now()) / 1000) : Infinity;
+      : value?.endsWith(' GMT') ? Math.ceil((Date.parse(value) - now) / 1000) : Infinity;
     // Keep the same bound for both forms of Retry-After so the retry timer cannot overflow.
     const seconds = wait <= 999_999 ? Math.max(0, wait) : Infinity;
     super(429, 'too many requests. Try again ' + (Number.isFinite(seconds) ? `in ${seconds} second${seconds === 1 ? '' : 's'}` : 'later'));
     this.seconds = seconds;
+    this.retryAt = now + (Number.isFinite(seconds) ? Math.min(Math.max(1, seconds), 3600) : 30) * 1000;
   }
 }
 const catalogLimit = 'tool catalog exceeds 1,024 tools or 4 MiB';
@@ -536,7 +538,12 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           if (!(error instanceof McpHttpError)) throw error;
           retry = true;
           if (call) call.started = false;
-          if (error instanceof RateLimit) await delay(Math.max(1, error.seconds) * 1000, undefined, { signal: abort, ref: false }).catch(() => {});
+          // A timer can wake early. Wait only for this response, then check for any newer limit at admission.
+          while (error instanceof RateLimit && !abort?.aborted) {
+            const ms = error.retryAt - Date.now();
+            if (ms <= 0) break;
+            await delay(ms, undefined, { signal: abort, ref: false }).catch(() => {});
+          }
           continue;
         }
       }
@@ -548,6 +555,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   return {
     retryAt: (server: McpServer) => limits.get(server)?.until ?? 0,
+    inheritLimit(server: McpServer, next: McpServer) {
+      const wait = limits.get(server);
+      if (wait) limits.set(next, wait);
+    },
     refresh(server: McpServer) {
       // A chat can have its own tools. Read them on its next call without losing the session.
       for (const c of connections) if (c.server === server && c.client) c.client.toolsExpireAt = 0;
