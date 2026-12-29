@@ -110,7 +110,7 @@
       <h3>Current context</h3>
       <p>{chat.model} · {usage.source}</p>
       <dl class="rows">
-        <dt>In context</dt><dd>{count.format(usage.used)}{#if fraction !== null} ({fraction > 0 && fraction < .001 ? '<0.1%' : percent.format(fraction)}){/if}</dd>
+        <dt>In context</dt><dd>{count.format(usage.used)}{#if fraction !== null}{' ('}{fraction > 0 && fraction < .001 ? '<0.1%' : percent.format(fraction)}){/if}</dd>
         <dt>Free</dt><dd>{usage.limit === null ? 'Unknown' : count.format(Math.max(0, usage.limit - usage.used))}</dd>
         <dt>Window</dt><dd>{usage.limit === null ? 'Unknown' : count.format(usage.limit)}</dd>
       </dl>
