@@ -370,7 +370,6 @@ export function createApp(options: {
     if (!type) return c.json({ error: 'Picture not found.' }, 404);
     c.header('Content-Type', type);
     c.header('Content-Security-Policy', "sandbox; default-src 'none'");
-    c.header('Cache-Control', 'private, no-store');
     return c.body(bytes);
   });
   chat.get('/artifacts/:artifactId/preview', async c => {

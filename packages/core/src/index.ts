@@ -1824,14 +1824,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async create(input: ConversationInput = {}, requestId?: string) { return currentSnapshot(await createConversation(input, requestId)); },
     async get(id: string) { return currentSnapshot(await find(id)); },
     async toolPicture(id: string, messageId: string, position: string) {
-      if (!/^[1-9]\d{0,15}\.(0|[1-9]\d{0,8})$/.test(messageId) || !/^(0|[1-9]\d{0,8})$/.test(position)) return;
+      if (!/^[1-9]\d{0,14}\.(0|[1-9]\d{0,8})$/.test(messageId) || !/^(0|[1-9]\d{0,8})$/.test(position)) return;
       const [entry, index] = messageId.split('.').map(Number);
-      if (!Number.isSafeInteger(entry)) return;
       const chat = await find(id);
       // The exact range follows this transcript's fork points and never reads unrelated results.
       const { items } = await chat.entries({ minEntryId: entry as EntryId, maxEntryId: entry as EntryId }, 1, undefined, context);
       const message = items[0]?.model?.[index];
-      if (message?.role !== 'toolResult' || message.toolName === questionTool) return;
+      if (message?.role !== 'toolResult') return;
       return message.content.filter(part => part.type === 'image')[Number(position)]?.data;
     },
     async webArtifact(id: string, artifactId: string) {
