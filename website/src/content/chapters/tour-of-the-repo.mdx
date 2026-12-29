@@ -52,6 +52,8 @@ export const checkout = [
         {name: 'lib/', note: 'Components and client helpers', children: [
           {name: 'chat-workspace.svelte.ts', note: 'Selects chats and coordinates sends'},
           {name: 'message-delivery.ts', note: 'Sends text, files and answers'},
+          {name: 'Sidebar.svelte', note: 'The chat list on the left'},
+          {name: 'SidePanel.svelte', note: 'The tabs and links on the right'},
           {name: 'DeveloperWorkspace.svelte', note: 'The Settings → Workspace panel'},
           {name: 'workspace-choice.ts', note: 'Location options, remembered projects and Docker shell hint'}
         ]}
@@ -111,7 +113,7 @@ Say you want to change what happens when you press Send. You could start by sear
   <FileTree id="repo-tree" title="Inside the checkout" root={checkout} />
 </Figure>
 
-Start at `packages/web/src/main.ts`, which mounts `App.svelte`. App opens dialogs and connects the sidebar, thread and composer. To follow a send, open `lib/chat-workspace.svelte.ts`. Its `send()` method hands the HTTP requests to `message-delivery.ts`. Its `#select()` method starts the watch for the chat you opened. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+Start at `packages/web/src/main.ts`, which mounts `App.svelte`. App opens dialogs and connects both sidebars to the thread and composer. To follow a send, open `lib/chat-workspace.svelte.ts`. Its `send()` method hands the HTTP requests to `message-delivery.ts`. Its `#select()` method starts the watch for the chat you opened. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
 Open `packages/server/src/host.ts` if the question is what Pilot starts with. It reads the settings and instructions, sets up the available tools, and gives the runtime to Hono. Move to `app.ts` to see what the browser can ask the server to do. For project tools, follow `loadWorkspaceLocations()` to see how the host opens a <Term id="workspace-location">location</Term> and routes a call. For **Docker**, follow command execution into `project-shell.ts`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
@@ -174,7 +176,9 @@ The browser’s `apiPath()` prefixes routes with the build’s base URL and `api
 | A rule for accepting a message | `packages/core/src/index.ts`, at `admission()` |
 | A question sent from [Telegram](/handbook/telegram/) | `packages/server/src/telegram.ts` receives the update. `receiveDirectMessage()` in `packages/core/src/direct-messages.ts` chooses the chat and saves the receipt and reply task. |
 | The shape of a conversation update | `packages/core/src/contracts.ts`, at `ConversationSnapshot` |
-| The chat screen | `packages/web/src/App.svelte` |
+| The chat screen | `packages/web/src/App.svelte` assembles the right sidebar. Look in `lib/SidePanel.svelte` for tab navigation and `lib/SideTasks.svelte` for the calls behind a line of activity. |
+| A branch or Markdown export | `branch()` in `packages/core/src/index.ts` and `chatExport()` in `packages/core/src/chat-export.ts` |
+| Changes since the last commit | `packages/server/src/project-changes.mjs` reads the project. `packages/web/src/lib/Changes.svelte` displays the comparison. |
 | What **Needs attention** lists | `packages/core/src/unread.ts` keeps the results. `packages/web/src/lib/chat-workspace.svelte.ts` reports what you’ve seen. |
 | The Bash tool for a Docker project | `packages/server/src/project-shell.ts` |
 | Pilot’s optional Exa search and Jina Reader tools | `packages/server/src/public-web.ts` |

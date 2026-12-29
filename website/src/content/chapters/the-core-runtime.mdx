@@ -15,7 +15,7 @@ export const admissionPath = [
   { from: 'core', to: 'core', kind: 'self', label: 'Chat setup', title: 'Check whether this chat can take new work', body: 'Core reads the archive flag and then the live run. An archived or already-running chat returns 409, even if the saved model is now unavailable.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Capacity', title: 'Check the model and the host limit', body: 'Core checks `expectedModel`, resolves the saved model and checks any `offline: true`. It waits for prior commits to be published, then counts distinct active top-level chats. A full host returns 429.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Workspace', title: 'Check the workspace the sender saw', body: 'If supplied, `workspaceRevision` must match the chat’s counter. A stale value returns 409 before any new work is placed.' },
-  { from: 'core', to: 'pi', label: 'conv.admit()', title: 'Place the input with a reject-if-busy policy', body: 'In the same commit Core reapplies instructions, extension grants and tool filters, including turn-budget hooks. It keeps the saved turn cap and records a fresh deadline.' },
+  { from: 'core', to: 'pi', label: 'conv.admit()', title: 'Place the input with a reject-if-busy policy', body: 'In the same commit Core reapplies instructions, extension grants and tool filters, including turn-budget hooks. It applies the current turn cap and records a fresh deadline.' },
   { from: 'pi', to: 'store', kind: 'store', label: 'Commit', title: 'Make the placement and deadline durable', body: 'The entry, generation task, submission record, and deadline commit together.' },
   { from: 'core', to: 'core', kind: 'self', label: 'Arm timer', title: 'Keep time for this chat', body: 'Core sets one timer for the chat’s inputs. When the last one settles, its commit notification clears the timer.' },
   { from: 'core', to: 'hono', kind: 'reply', label: 'Receipt', title: 'Return the receipt', body: 'The 202 response identifies the submission and request. For this ordinary send it also includes the saved message ID.' }
@@ -181,14 +181,14 @@ Two tool calls in one response count as one <Term id="tool-round">tool round</Te
 | Key under `[runtime]` | Default | Config range | What it bounds |
 | --- | ---: | ---: | --- |
 | `max_concurrent_runs` | 2 | 1–16 | Active top-level chats that count at admission. Also sets the size of a separate pool of worker slots. |
-| `max_turns` | 50 with enabled workspace capabilities, 20 otherwise | 1–100 | Turns per reply. Overrides both defaults. |
-| `run_timeout_ms` | 1,200,000 ms | 1,000–3,600,000 ms | Initial time for a top-level run, including a continuation after **Resume response**. |
-| `worker_max_turns` | 100 | 1–500 | Turns per assignment, including the answer. |
-| `worker_timeout_ms` | 1,200,000 ms | 1,000–3,600,000 ms | Initial elapsed-time budget for a worker assignment. The worker budget does not set a finishing window. |
+| `max_turns` | 200 with a project, 50 with workspace tools available, 20 otherwise | 1–200 | Turns per reply. |
+| `run_timeout_ms` | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms | Time per reply, including a resumed reply. |
+| `worker_max_turns` | 200 with a project, 100 otherwise | 1–500 | Turns per assignment, including the answer. |
+| `worker_timeout_ms` | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms | Time per assignment, without a finishing window. |
 
 <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
-A cap of 50 leaves up to 49 tool rounds and one turn for the answer. Admission refreshes instructions and tools but keeps the chat’s cap, model and thinking level. Each child assignment gets the current worker cap. [The agent and models](/handbook/agent-and-models/) follows saved settings. <Source file="packages/core/src/index.ts" />
+A project normally gets 199 tool rounds and a final answer. Each reply or child assignment uses the current limits. Saved chats keep their [model and thinking level](/handbook/agent-and-models/). <Source file="packages/core/src/index.ts" />
 
 Pilot warns the model with two tool rounds left and again with one. A cap of 1 still allows tools. If the model uses them, Pi records `turn_limit` when they finish. A model that gets the same results from the same calls hears so after three rounds. After ten, Pilot asks for the text answer early, unless a shell command is among the calls. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
@@ -214,11 +214,11 @@ The same extension asks the model once per run to finish a reply that has no ans
 
 ## A saved deadline can move
 
-<Figure caption="Follow a default deadline while visible text is arriving. The first check spends the reply’s finishing window, and the second can end the run." wide>
+<Figure caption="Follow a reply without a project as text arrives. The first check spends the reply’s finishing window, and the second can end the run." wide>
   <Walkthrough id="core-deadline" title="The finishing window on the clock" {...deadlineFlow} />
 </Figure>
 
-By default, a reply starts with 20 minutes shared across all its tool rounds. At admission, `beginRun()` adds that time to the current clock reading and saves the <Term id="run-deadline">run deadline</Term> in `pilot.chat` as milliseconds since the Unix epoch. The timer lives in memory. When it fires, Core checks the chat’s outstanding inputs and sets another timer if the deadline has moved later. <Source file="packages/core/src/index.ts" />
+A reply starts with 40 minutes in a project, 20 otherwise. At admission, `beginRun()` adds that time to the current clock reading and saves the <Term id="run-deadline">run deadline</Term> in `pilot.chat` as milliseconds since the Unix epoch. The timer lives in memory. When it fires, Core checks the chat’s outstanding inputs and sets another timer if the deadline has moved later. <Source file="packages/core/src/index.ts" />
 
 If the effective deadline is due while the run is waiting for a workspace decision, Core leaves it parked. When Core delivers your approval or denial, it adds the elapsed wait to the saved deadline and checks the clock again. The wait can include time when the host was down. An approved command can also spend time on its own clock, and a reply already showing text can get one finishing window. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision itself. <Source file="packages/core/src/index.ts" />
 
@@ -257,9 +257,9 @@ Each tool round starts another task, so `runId` changes within a reply. `respons
 
 In a top-level, unarchived chat with no live run, `resumableRunId` can name any stopped or failed run, or a reserved final answer. A reply that has no answer or was cut short by the model’s output limit also qualifies. With `unanswered`, the run ended before any text or tool result, and the button reads **Try again**. Switching workspaces removes the button for that run. <Source file="packages/core/src/view.ts" />
 
-**Resume response** sends `{runId, expectedModel, offline}` to `POST /api/v1/conversations/:id/resume`. The server returns a submission receipt with 202. Core admits a new input and starts the tool round count at zero against the chat’s saved cap. The continuation prompt points the model to the saved conversation and tool results. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
+**Resume response** sends `{runId, expectedModel, offline}` to `POST /api/v1/conversations/:id/resume`. The server returns a submission receipt with 202. Core starts at zero turns against the current cap. The continuation prompt points the model to the saved conversation and tool results. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/index.ts" />
 
-Suppose the server restarts at 9:15 AM with a 9:20 AM deadline on disk. Recovery leaves five minutes on the clock. If the reply times out and you choose **Resume response**, the new run gets a full 20 minutes by default. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+Suppose the server restarts at 9:15 AM with a 9:20 AM deadline on disk. Recovery leaves five minutes on the clock. If the reply times out and you choose **Resume response**, the new run gets a fresh deadline. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 <Callout type="try" title="Read the two IDs in the source">
 Compare `submit()`’s return value in `packages/core/src/index.ts` with `runId` in `packages/core/src/view.ts`. Follow the first to `place()` and the second to `live.run.taskId` to see why the receipt and Stop refer to different records.

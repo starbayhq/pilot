@@ -249,7 +249,7 @@ A Code Mode namespace groups a module’s tools. With `inlineBudget` at 0, the p
 
 With `pilot.web-search` enabled, a *generation hook* runs on the way to a compatible provider. It adds a search declaration to the request. The provider can then search while producing the answer. That’s <Term id="hosted-search">hosted search</Term>. <Source file="packages/core/src/hosted-search.ts" />
 
-Expand **Web search** in the transcript to see the queries and pages the provider reports. Pilot saves search activity and citations as metadata on the answer. Choose **Copy source links** on an answer to take the links with you. Pilot can include cited URLs in later requests, even after you change providers. <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/web/src/lib/SearchActivity.svelte" /> <Source file="packages/core/src/view.ts" />
+Select the web search line to see the reported queries and pages in **Tasks**. Pilot saves citations with the answer. If there are more than three, select the count below it to open the list in **Files**. **Copy source links** copies the URLs. Pilot can include them in later requests, even after you switch providers. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/web/src/lib/SearchActivity.svelte" /> <Source file="packages/core/src/view.ts" />
 
 <DeepDive title="When adapters add search and what they record">
 
@@ -267,7 +267,7 @@ Once the chat or a delegated task uses an [MCP tool](/handbook/mcp-tools/) or se
 
 Both web extensions are on by default. When hosted search is off or unavailable, `search_public_web` can ask Exa for titles, URLs and excerpts. Searches through the provider or Exa run without approval. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
 
-Either web extension can work in a Docker chat, where Bash and ordinary file calls still run offline. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+In Docker, both work while Bash stays offline. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 <DeepDive title="What Exa and Jina Reader receive">
 

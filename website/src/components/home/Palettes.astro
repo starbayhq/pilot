@@ -16,7 +16,7 @@ const pictures = await Promise.all(palettes.map(async palette => {
   return { ...palette, src: large.src, srcset: large.srcSet.attribute, small: small.src };
 }));
 const own = { light: pictures.find(picture => picture.id === 'starship-day')!, dark: pictures.find(picture => picture.id === 'starship-dawn')! };
-const alt = 'A chat in Pilot. It found out why the tests are slow, compares the times in a table and asks before it runs a command.';
+const alt = 'Pilot compares test times and asks to run the tests again. On a wide screen, Changes shows the edit beside the chat.';
 ---
 <figure data-palettes>
   <!-- Each palette paints the same little view of the bay. -->

@@ -174,6 +174,7 @@ The host project reader starts a separate Node.js process for each `ls`, `find` 
         { name: 'mcp.json', layer: 'store', note: 'Servers added in Settings',
           body: 'May contain keys in headers or environment variables. The owner’s separate file belongs outside this directory.' },
         { name: 'mcp-oauth.json', layer: 'store', note: 'OAuth clients, tokens and pending sign-ins' },
+        { name: 'logbook-folders.json', layer: 'store', note: 'Logbook folders allowed for new notes', body: 'The saved permission follows the server address. The record of which chat created a note lives only in memory.' },
         { name: 'mcp-tools.json', layer: 'store', note: 'Tool definitions and server instructions' },
         { name: 'mcp-discourse-*.json', layer: 'store', note: 'One profile per Discourse program connection',
           body: 'Each profile includes the forum address, client ID and user API key. A forum with its own MCP server uses OAuth instead.' },

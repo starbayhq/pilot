@@ -78,7 +78,7 @@ You press Send and an alert appears above the composer. A few minutes later, in 
     ]}
     rows={[
       { label: 'What arrives', cells: { request: 'An HTTP error status and message', run: 'A conversation snapshot with the run outcome', tool: 'A failed tool result in the transcript' } },
-      { label: 'Where to look', cells: { request: 'The alert or sign-in screen', run: 'The status and alert above the composer', tool: 'The tool activity row' } },
+      { label: 'Where to look', cells: { request: 'The alert or sign-in screen', run: 'The status and alert above the composer', tool: 'The failed step in **Tasks**' } },
       { label: 'What to do', cells: { request: 'Address the message and retry the same send if delivery is uncertain', run: 'Follow the step in the alert, then use **Resume response** or **Try again**', tool: 'Open the result to inspect the reported failure' } }
     ]} />
 </Figure>
@@ -93,7 +93,9 @@ Once the host accepts your input, the outcome comes through the conversation sna
 
 </Aside>
 
-A failed call stays in the transcript. Open its activity row for the error. The model can still answer after a failure. <Source file="packages/web/src/lib/ChatEntry.svelte" />
+A failed step stays in the chat. Open its activity line to read the error in **Tasks**. The model can still answer after a failure. <Source file="packages/web/src/lib/tool-summary.ts" />
+
+If you see **result not loaded** in an older reply, choose **Load messages in between** in **Tasks**. Pilot fetches more history without running the step again. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
 For a [sign-in alert](/handbook/mcp-tools/#when-the-service-is-unavailable), choose **Open MCP servers**, expand the server and choose **Sign in**. Pilot retries unreachable servers. For **Access refused**, check the key. Verify interrupted changes before retrying. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-connections.ts" />
 
@@ -161,7 +163,7 @@ A restart ends your <Term id="browser-session">browser session</Term>. On a 401,
 
 Each <Term id="tool-round">tool round</Term> counts toward the run’s cap. “This response reached its turn limit.” appears as an alert when Pi hits that cap, or as a status line after a successful reserved final answer. Read that answer to see what remains. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-“The model reached its output limit.” means the provider cut the reply short. Its tool calls show **not run**. If a reply ends inside a tool call or without an answer, Pilot asks the model once to finish and says so in the chat. A second empty reply shows “The model finished without a reply.” A routine or delegated task counts a cut-off or empty last reply as a failure. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/message-delivery.ts" />
+“The model reached its output limit.” means the provider cut the reply short. Check **Tasks** for steps marked **not run**. If a reply ends inside a tool call or without an answer, Pilot asks the model once to finish and says so in the chat. A second empty reply shows “The model finished without a reply.” A routine or delegated task counts a cut-off or empty last reply as a failure. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/message-delivery.ts" />
 
 You can resume any of these, and every reply that failed or that you stopped. The button says **Try again** if the run left no text or tool result. It starts a fresh run with your saved message and files, and keeps your draft. Switching locations removes the option. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
@@ -172,7 +174,7 @@ A routine that cannot start says why in its chat and appears as **Failed** under
 
 <DeepDive title="How Pi’s run reasons become browser messages">
 
-Once a run settles, Pilot maps Pi’s failure to `status` and `error`. For a model error, `modelFailure()` turns the provider’s diagnostic into a fixed category. The browser shows its explanation and what to do next. The raw diagnostic stays out of the snapshot. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/view.ts" />
+Pilot maps a failed run to `status` and `error`. For model errors, `modelFailure()` gives the browser a category to explain. The raw diagnostic stays out of the snapshot. <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/view.ts" />
 
 An expired Gemini key gives `authentication`. Check the key when you see “The provider rejected the credentials.” A stream that breaks off after partial text can give “The request was interrupted. Try again.” <Source file="packages/core/src/model-failure.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/status-text.ts" />
 
@@ -205,7 +207,7 @@ An unarchived main chat can resume each of these outcomes until it switches loca
 
 A temporary provider error can get seven retries over about a minute. The first wait is half a second, and each one doubles up to 32 seconds. The provider can ask for a longer wait with `Retry-After`. A request for more than 60 seconds ends the attempt. `preventsReplay()` stops retries once the provider sends reply text, search activity or a citation. A partial summary can still retry because you haven’t seen its text. Rejected credentials, exhausted quota and rejected requests stop retries for both replies and summaries. For a ChatGPT plan, follow **Manage usage and credits** on a quota error. <Source file="packages/core/src/index.ts" /> <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-If a reply needs a summary to continue and the summary fails, the chat can report “Earlier messages could not be summarized.” Open the context meter for the last compaction failure. A background summary can fail while the reply itself succeeds. If the model could not finish or read the last summary request, Pilot builds the next needed summary from excerpts without calling a model. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="tests/browser/run-status.spec.ts" />
+If a reply needs a summary to continue and the summary fails, the chat can report “Earlier messages could not be summarized.” Open **Info** and look for **Last compaction failure**. A background summary can fail while the reply itself succeeds. If the model could not finish or read the last summary request, Pilot builds the next needed summary from excerpts without calling a model. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" /> <Source file="tests/browser/run-status.spec.ts" />
 
 **Stop response** sends the ID of the step on screen. If the same reply has moved on, Core stops its current step. `abortRun()` withdraws queued messages and marks the run for cancellation in one commit. Delegated tasks keep running. **Resume response** sends `runId`, `expectedModel` and `offline`. A duplicate Resume returns the saved receipt. A stale run ID without a receipt gets 409. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
@@ -245,7 +247,7 @@ If you see `request_failed`, the host caught an unexpected exception while handl
 
 <Aside>
 
-Pi’s `task_faulted`, `task_error` and `extension_error` reports log identifiers and error types without messages or stacks. Look for interrupted tool results in the chat. <Source file="packages/core/src/fault-log.ts" />
+Pi’s `task_faulted`, `task_error` and `extension_error` reports log identifiers and error types without messages or stacks. Open the activity line in **Tasks** for interrupted calls. <Source file="packages/core/src/fault-log.ts" />
 
 </Aside>
 
@@ -306,7 +308,7 @@ Which checks would catch a regression in these paths before you ship a change? [
 
 <Recap>
 
-- HTTP errors describe a request, snapshot errors describe a run, and failed tool rows describe individual calls.
+- HTTP errors describe a request, snapshot errors describe a run, and **Tasks** shows which calls failed.
 - Retry an unconfirmed send with the same input. **Resume response** and **Try again** start a fresh run from saved work.
 - Back up the stopped data directory as a unit. Save project data outside it separately and verify the restored copy.
 

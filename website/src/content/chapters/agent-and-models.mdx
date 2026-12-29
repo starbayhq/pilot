@@ -149,7 +149,7 @@ Click the model name in the composer to open **Runtime** and choose the model an
 
 `GET /api/v1/agent` gives the browser one object containing the default model, optional thinking level, and workspace choices. A saved chat reads its runtime choices from its own snapshot. <Source file="packages/server/src/app.ts" /> <Source file="packages/web/src/lib/chat-runtime.svelte.ts" />
 
-Restart Pilot after editing instructions or host extensions. On the next accepted input, including Resume or a routine prompt, Core refreshes instructions, extension selection, and the workspace tool filter. A top-level chat keeps its saved model, thinking level, and turn cap. New chats use the current runtime cap. Delegated follow-up assignments refresh their own instructions, tools, and worker cap. <Source file="packages/core/src/index.ts" />
+Restart Pilot after editing `agents/chat.md` or host extensions. Each new run refreshes instructions, tools and the turn cap. Saved chats keep their model and thinking level. With [project tools](/handbook/three-ways-to-reach-a-project/), the model can also receive rules from the project’s top folder on the next message, without a restart. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
 Pi writes a full prompt baseline after a compaction or a reset. On a later request it appends a system entry only for a section or a tool declaration that changed. The same sections and tools in another order send nothing. <Source repo="pi" file="packages/durable/README.md" />
 
@@ -157,7 +157,7 @@ Pi writes a full prompt baseline after a compaction or a reset. On a later reque
 
 `AgentConfig` contains `instructions` and optional `model`, `thinkingLevel`, and `maxTurns`. These are Core API fields. `loadAgent()` returns only instructions from the Markdown file. The host’s TOML schema exposes the instruction path and runtime limits. `settings()` chooses the input model, the agent default, or the model registry default, in that order. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/core/src/index.ts" />
 
-Top-level chats default to 50 turns with workspace capabilities and 20 without. Child assignments use `workerMaxTurns`, which defaults to 100. Pilot reserves the last turn for the answer unless the cap is 1. A direct Core caller can lower either cap. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+Project replies and child assignments default to 200 turns. Without a project, a reply gets 50 turns if the host offers workspace tools and 20 otherwise. A child gets 100. Pilot reserves the last turn for the answer unless the cap is 1. A direct Core caller can lower either cap. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" />
 
 A model-only or thinking-only PATCH changes those settings without recalculating a top-level chat’s turn cap. Runtime settings changes during a run return 409. <Source file="packages/core/src/index.ts" />
 
@@ -267,7 +267,7 @@ When Pilot sees a capability such as `read`, where did that capability come from
 </Recap>
 
 <Quiz questions={[
-  { q: 'You edit agents/chat.md and restart. What happens to a saved chat on its next accepted input?', options: ['It gets the new instructions while retaining its model and saved cap', 'It moves to the default workspace', 'It selects the newest model automatically'], answer: 0, why: 'Admission refreshes grants and instructions. Model, cap, and workspace are separate saved choices.' },
+  { q: 'You edit agents/chat.md and restart. What happens to a saved chat on its next accepted input?', options: ['It gets the new instructions and keeps its model', 'It moves to the default workspace', 'It selects the newest model automatically'], answer: 0, why: 'Admission refreshes instructions, grants and the turn cap. The model and workspace stay put.' },
   { q: 'You connect ChatGPT while viewing a saved Local echo chat. How do you use the connected account there?', options: ['Send again to switch providers automatically', 'Select an available OpenAI model in Runtime', 'Change Thinking to High'], answer: 1, why: 'Connecting changes the catalog. The saved conversation keeps its model until you choose another.' },
   { q: 'After approving access on your phone, the browser cannot reach the return address. What can finish sign-in?', options: ['Start another attempt', 'Enter the workspace token at OpenAI', 'Paste the full return address into the original Pilot tab'], answer: 2, why: 'Loopback leads to the phone. Pilot relays the checked Return link to Pi on the host.' }
 ]} />

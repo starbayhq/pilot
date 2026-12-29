@@ -100,7 +100,7 @@ You reopen a chat and find the title you gave it, the prompt you sent, and the a
   <Explorer id="chat-records" title="Inside one saved chat" root={chatRecords} relations={recordLinks} start="meta" />
 </Figure>
 
-When you start a chat, Pilot asks Pi Durable to create a conversation and apply the agent settings. In the same commit, `createConversation()` fills in `pilot.chat` with the title and workspace <Term id="workspace-location">location</Term>. That document also lets Pilot recognize the conversation as one of its chats. A conversation ID without a `pilot.chat` document gets a 404 on a chat lookup. <Source file="packages/core/src/index.ts" />
+When you start a chat, Pilot asks Pi Durable to create a conversation and apply the agent settings. In the same commit, `createConversation()` fills in `pilot.chat` with the title and workspace <Term id="workspace-location">location</Term>. That document also lets Pilot recognize the conversation as one of its chats. Without `pilot.chat`, lookup returns 404. <Source file="packages/core/src/index.ts" />
 
 <Aside>
 
@@ -153,7 +153,7 @@ For each delegated task, the parent’s document holds the link to its child con
 
 <DeepDive title="Every field in the pilot.chat document">
 
-Forks start fresh. Each change saves a full base. <Source file="packages/core/src/chat.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+Each change saves a full base. <Source file="packages/core/src/chat.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
 ```ts title="packages/core/src/chat.ts" source
 export const Chat = defineDoc<Metadata>({
@@ -166,13 +166,14 @@ export const Chat = defineDoc<Metadata>({
 | Field | What writes it |
 | --- | --- |
 | `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. A manual rename stops automatic titles. <Source file="packages/core/src/index.ts" /> |
+| `branchedFrom` | A [branch](/handbook/using-pilot/#try-another-answer) records its source chat and message as `{id,messageId}`. <Source file="packages/core/src/index.ts" /> |
 | `archived`, `pinnedAt` | PATCH archives, restores, pins or unpins a chat. <Source file="packages/core/src/index.ts" /> |
 | `interactive` | Up to eight input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |
 | `request` | Routine or Telegram input ID for restoring the request after summaries and Resume. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/turn-budget.ts" /> |
 | `timezone` | Admission saves a supplied zone. Children inherit the parent’s zone per assignment. <Source file="packages/core/src/index.ts" /> |
 | `location`, `project`, `projectScope` | `bindProject()` saves the location and any project ID and scope at creation or switch. Docker has a scope without a project ID. <Source file="packages/core/src/index.ts" /> |
 | `workspaceRevision`, `switchedSinceRun` | Switching advances the revision and blocks Resume until the next admission. Children inherit the run’s revision. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/view.ts" /> |
-| `routineWorkspace` | `place()` saves an earlier binding for scheduled work, including recovery and resume. A fresh manual message or location switch clears it. <Source file="packages/core/src/index.ts" /> |
+| `routineWorkspace` | `place()` saves an earlier binding for scheduled work, including recovery and resume. Manual input or a switch clears it. <Source file="packages/core/src/index.ts" /> |
 | `yoloScope` | Creation or PATCH can grant YOLO. Switching or opting out clears it. Children can inherit matching grants. <Source file="packages/core/src/index.ts" /> |
 | `offline` | Creation, PATCH or a switch. Children follow parents. <Source file="packages/core/src/index.ts" /> |
 | `deadline` | Admission sets the epoch-millisecond deadline. Each delegated child has its own deadline. Approvals, tool time, reply grace, and settled delegation waits can extend it. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" /> |
@@ -222,7 +223,7 @@ Pi signals the worker supervisor with `SubmissionSettled` when its submission se
 | `pilot.unread-results` | Session document | Up to 50 replies and failed prompts combined, plus 50 failed starts per chat. Only chats whose runs have settled count toward the 100-chat limit. Failures take priority. <Source file="packages/core/src/unread.ts" /> |
 | `pilot.owner-alerts` | Session document | Who gets Telegram alerts, and requests already sent. <Source file="packages/core/src/owner-alerts.ts" /> |
 | `pilot.open-questions` | Session document | Chats that asked a question. A chat leaves the list once it moves on. <Source file="packages/core/src/questions.ts" /> |
-| `pilot.delegation-slots` | Session document | Worker assignment adds the supervisor’s task ID. The supervisor removes it when the assignment ends, also on failure or abort. <Source file="packages/core/src/workers.ts" /> |
+| `pilot.delegation-slots` | Session document | Holds the supervisor’s task ID until completion, failure or abort. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.delegation-assignment` | Task document | Saves the assigned child ID so replay returns the original assignment without consuming another slot. <Source file="packages/core/src/workers.ts" /> |
 | `pilot.attachment-message` | Entry, message admission | Text and ordered attachments for display, with prepared input for the model. <Source file="packages/core/src/view.ts" /> |
 | `pilot.question-answer` | Entry, answer | Display text for the user’s answer. The model receives its earlier suggestions separately. <Source file="packages/core/src/questions.ts" /> |
@@ -338,7 +339,7 @@ The host holds an exclusive transaction on `owner.sqlite` to lock the data direc
 
 </Aside>
 
-Once the tab has this JSON, how does it keep a transcript, tool cards and the composer in step as the view changes? [The Svelte workspace](/handbook/the-svelte-workspace/) picks up at that boundary.
+Once the tab has this JSON, how does it keep the transcript, sidebar and composer in step as the view changes? [The Svelte workspace](/handbook/the-svelte-workspace/) picks up at that boundary.
 
 <Recap>
 

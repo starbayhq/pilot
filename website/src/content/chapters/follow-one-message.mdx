@@ -49,7 +49,7 @@ export const toolPath = [
   { from: 'pi', to: 'core', label: 'Second read', title: 'Start the second call', body: 'With the first call settled, the harness runs the second.' },
   { from: 'core', to: 'pi', kind: 'reply', label: 'Second result', title: 'Complete the round', body: 'The tool results are now available for the next model request.' },
   { from: 'pi', to: 'model', label: 'Next request', title: 'Give the model what the tools found', body: 'The harness makes another model request with the results in context. The model can answer now or ask for more work.' },
-  { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share a collapsed tool group while they run and after their results arrive. Open it to see each read in call order. The tab sent one question for the whole exchange.' }
+  { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share one activity line. Select it to see the calls and their results in **Tasks**. The tab sent one question for the whole exchange.' }
 ];
 
 export const sendParts = [
@@ -176,7 +176,7 @@ Hono checks the session and starts `runtime.watch()`. It waits for the first val
 
 A model can also ask the host to do something before it answers. A *tool* is an operation the model can request, such as reading a file in a chat that has file access. When the model requests tools in one reply, that makes a <Term id="tool-round">tool round</Term>. Switch the figure to **A tool round** and watch the second call wait for the first to finish. The next model request can use both results. [Tools and extensions](/handbook/tools-and-extensions/) explains how the model gets those choices. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
-In this example the transcript can show both reads under **2 tool calls**. Open the row to see what each read returned. [The Svelte workspace](/handbook/the-svelte-workspace/#adjacent-calls-share-a-row) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+Select the activity line in the chat to see both reads and their results in **Tasks**. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps-in-tasks) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 <Callout type="try" title="Find both receipts">
 In the browser’s Network panel, send a short question in a new chat. Look for the 201 response and the events GET. After Pilot answers, ask a follow-up and find its 202 receipt. Look for both replies on the events connection.

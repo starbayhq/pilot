@@ -252,19 +252,13 @@ The worker pins each parent as its working directory before resolving the next c
 For a write, the worker creates missing parents and stages a file with mode `0600` beside the destination. When replacing an existing regular file, it copies the file’s `0777` permission bits before renaming the staged file into place. When Pilot has to ask for a `write`, a separate container first records the file’s device, inode, change time and size, or that no file is there. If they differ once you approve, the `write` changes nothing and tells the model to read the file again. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-files.mjs" />
 
 ```js title="packages/server/src/project-files.mjs" source
-const target = await projectFile(path, content !== undefined);
-let bytes, original;
-if (content === undefined) {
-  const file = await read(target);
-  if (!edits) {
-    console.log(JSON.stringify({
-      data: file.bytes.toString('base64'), mtimeMs: file.info.mtimeMs
-    }));
-    return;
-  }
-  original = file.info;
-  bytes = editFile(file.bytes, edits);
-} else bytes = Buffer.from(content);
+const stage = await mkdtemp('.pilot-write-');
+try {
+  const file = join(stage, 'file');
+  await writeFile(file, bytes, { mode: 0o600 });
+  // …
+  await rename(file, target);
+} finally { await rm(stage, { recursive: true, force: true }); }
 ```
 
 </DeepDive>
@@ -280,6 +274,8 @@ When the provider handles search, Pilot leaves Exa out of the available tools. O
 <Figure caption="The networked container can fill a new subdirectory. An offline helper gives the finished checkout its final name." wide>
   <Walkthrough id="staged-clone" title="Fetch into a stage, then publish" {...cloneCall} />
 </Figure>
+
+[Changes](/handbook/three-ways-to-reach-a-project/#review-the-whole-project) looks for Git at the volume root, `/workspace`. A checkout in a subfolder has its own history. Ask Pilot to run `git diff HEAD` there to see tracked edits. <Source file="packages/server/src/project-changes.mjs" /> <Source file="packages/server/src/project-shell.ts" />
 
 To bring a checkout into the volume, opt into `allow_git_clone = true` with `pilot.bash`. Cloning is off by default, and a chat with web access off can’t clone. Give Pilot an HTTP(S) repository URL the engine can reach without credentials and an unused folder name. The Git container sees only the fresh staging directory from the project volume. Once Git succeeds, a separate offline operation renames the stage to the destination. Bash and the file tools continue to work offline. <Source file="packages/server/src/project-tool-definitions.ts" /> <Source file="packages/server/src/project-shell.ts" />
 

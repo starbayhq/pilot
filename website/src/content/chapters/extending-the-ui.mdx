@@ -77,7 +77,7 @@ export const ways = {
 
 <Lede>
 
-Open a new chat, click **Starters** in the composer, and pick a prompt. It appears in the message box, ready for whatever you want to add. The button and the welcome panel above it come from two extensions Pilot enables by default. Prompt Starters edits the draft. Eclipse draws the panel and gives you a Markdown notebook you can use across chats.
+Open a new chat, click **Starters** in the composer, and pick a prompt. It appears in the message box, ready for whatever you want to add. Prompt Starters edits the draft. Eclipse draws the welcome panel and gives you a shared Markdown notebook. Both are on by default.
 
 </Lede>
 
@@ -98,7 +98,9 @@ Open a new chat, click **Starters** in the composer, and pick a prompt. It appea
 
 If the workspace already does what you want, a theme can change how it looks. For a new action, a UI extension can register a command or put a component in a <Term id="ui-slot">UI slot</Term>, a named place in the existing screen. To replace the composer or transcript, edit the workspace or build a client against the server’s HTTP routes. <Source file="packages/web/src/lib/ui-extensions.ts" />
 
-The slots follow the parts of the screen you already know. `sidebar` goes above the navigation footer, `headerActions` goes before Appearance, and `newConversation` goes in the welcome area above the composer. On a phone, opening the keyboard reduces the room above the composer. The welcome region scrolls with its end next to the input, so put the extension’s most important control last. <Source file="packages/web/src/App.svelte" /> <Source file="docs/customization.md" />
+The `sidebar` slot sits above the footer of the **left** chat list. `headerActions` goes before Appearance and `newConversation` above the composer. <Source file="packages/web/src/App.svelte" />
+
+To add a tab on the **right**, return a title and a Svelte component from `panel(context)`. For example, `panel: () => ({ title: 'Checklist', component: Checklist })`. Return `undefined` to hide it. Eclipse uses this hook for Notes. <Source file="packages/web/src/lib/ui-extensions.ts" />
 
 `composerActions` sits beside Runtime. The `appearance` component stays mounted even when the picker is closed, so it can apply saved settings as soon as the page loads. <Source file="packages/web/src/lib/AppearancePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
@@ -127,17 +129,19 @@ A command has a slash name, a searchable label and a `run(context)` function. Ad
 
 <Callout type="try" title="Change starters with a draft in place">
 
-In a new chat with **Starters** enabled, type a few words, pick a starter from its menu, and pick another. Watch the suggested opening change while your words stay in the box. Leave the text there, open the quick switcher with <Kbd>⌘K</Kbd> or <Kbd>Ctrl K</Kbd>, and choose **Insert a prompt starter** to run the command on that same draft. <Source file="packages/web/src/extensions/prompt-starters/Starters.svelte" /> <Source file="tests/browser/chat.spec.ts" />
+In a new chat with **Starters** enabled, type a few words, pick a starter from its menu, and pick another. Watch the suggested opening change while your words stay in the box. Leave the text there, open the quick switcher with <Kbd>Cmd K</Kbd> or <Kbd>Ctrl K</Kbd>, and choose **Insert a prompt starter** to run the command on that same draft. <Source file="packages/web/src/extensions/prompt-starters/Starters.svelte" /> <Source file="tests/browser/chat.spec.ts" />
 
 </Callout>
 
 <DeepDive title="A rejected module leaves its command names available">
 
-`loadUiExtensions()` sorts the enabled IDs and starts the imports together. It walks the settled results in that sorted order. The default export’s ID has to match its registered name. IDs start with a lowercase letter and can continue with lowercase letters, digits, dots, underscores, or hyphens. Slash names use the same initial letter after the slash, with lowercase letters, digits, underscores, or hyphens to follow. The loader checks that slot fields and search, when present, are functions. If the module sets `usesHostExtensions`, its value must be a boolean. <Source file="packages/web/src/lib/load-ui-extensions.ts" />
+`loadUiExtensions()` sorts the enabled IDs and starts the imports together. It walks the settled results in that sorted order. The default export’s ID has to match its registered name. IDs start with a lowercase letter and can continue with lowercase letters, digits, dots, underscores, or hyphens. Slash names use the same initial letter after the slash, with lowercase letters, digits, underscores, or hyphens to follow. The loader checks that slot fields, `panel` and `search`, when present, are functions. If the module sets `usesHostExtensions`, its value must be a boolean. <Source file="packages/web/src/lib/load-ui-extensions.ts" />
 
 Suppose two modules both claim `/checklist`. The first valid one in ID order gets the name. The second module fails as a unit, including any valid slot it also offered. Names are committed only after every command in the module passes validation, so a broken module claims none. Built-in slash names are reserved before any imports register. An import or validation failure appears under **Browser extension errors** in **Settings → Extensions**. The registry test makes this concrete. One module lists an available name and then collides with a built-in name. A later valid module still gets the first name. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/test/load-ui-extensions.test.ts" />
 
 If `available` or `search` throws, Pilot hides that command or those results and logs the error in the browser console. If you choose a result and its action fails, the error appears by the composer as long as you’re still in the same chat. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
+
+A panel can supply `load` to load a component on demand, or `href` for a link that opens in another browser tab. A command can call `context.showPanel('checklist')` with the extension’s ID, or `context.showPanel(null)` to close the sidebar. Read `context.panel` for the open view. A component can export `beforeLeave(back)` and return false to stay open, for example while a note needs saving. Pilot waits up to five seconds. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/lib/ui-extensions.ts" />
 
 App’s `setDraft()` checks that the chat is still the same and the draft is editable. A command that finishes after you switch chats can’t use its old context to write into the new draft. <Source file="packages/web/src/App.svelte" />
 
@@ -156,26 +160,29 @@ export default {
   appearance: Appearance,
   newConversation: Home,
   headerActions: HeaderActions,
+  panel: context => logbookAvailable(context)
+    ? { title: 'Logbook', href: logbook + 'open' }
+    : notesAvailable(context) ? { title: 'Notes', load: loadNotes } : undefined,
   commands: noteCommands,
   search: searchNotes
 } satisfies UiExtension;
 ```
 
-**Select a passage.** Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/extensions/eclipse/Selection.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/capture.js" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
+**Select a passage** in the chat or in tool output in **Tasks**. Choose **Quote** to put a Markdown quotation above your draft. Your attachments stay in place and nothing is sent. Choose **Save note** to keep the passage with a link to the first selected message, or to the chat for tool output alone. A selection across messages keeps the speakers in order. **Insert into message** in a note appends its text below your draft. <Source file="packages/web/src/extensions/eclipse/Selection.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/capture.js" /> <Source file="packages/web/src/extensions/eclipse/Notes.svelte" />
 
-**Find it again.** The quick switcher searches note titles. The search box in **Notes** also checks the body and the title of the source chat. Eclipse keeps both changes if you pin a note in one tab and edit its text in another. If both tabs change the text differently, choose **Keep mine** or **Load theirs**. <Source file="packages/web/src/extensions/eclipse/notes/draft.svelte.js" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+**Find it again.** The quick switcher searches note titles. **Notes** in the right sidebar also searches the body and the title of the source chat. Eclipse keeps both changes if you pin a note in one tab and edit its text in another. If both tabs change the text differently, choose **Keep mine** or **Load theirs**. <Source file="packages/web/src/extensions/eclipse/notes/draft.svelte.js" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
 Signed-in browsers on the same Pilot instance share one notebook. Eclipse’s [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) saves notes in `extensions/eclipse/notes.sqlite` under Pilot’s data directory. It handles HTTP requests and gives the model no tools to read your notes. If you send a passage in a chat, it goes to the model provider. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
-**Use Logbook instead.** The notebook is there for quick notes. For notes you want to keep, we recommend [Logbook](https://logbook.starbayhq.com/), a separate app that stores them as Markdown files and lets the agent search and read them. When you [connect it over MCP](/handbook/mcp-tools/#connect-logbook), it takes the place of the notebook. The notebook button and `/notes` open Logbook in another tab, and `/new-note` starts an entry there. **Save note** becomes **Save to Logbook**. It sends the passage, chat title and URL to Logbook even with web access off. The quick switcher stops searching note titles, and **Quote** works as before. Your notes in Eclipse are kept but not copied, and they return if you disconnect Logbook. <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/server/src/logbook.ts" />
+[Connect Logbook](/handbook/mcp-tools/#connect-logbook) and a link replaces the Notes tab. The link and `/notes` open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 <DeepDive title="How Eclipse knows whether to show Notes">
 
 When a registered module sets `usesHostExtensions: true`, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions` after sign-in. It shares the list through `context.hostExtensions`. Opening **Enabled features** asks for a fresh list. A failed refresh leaves the last successful list in place. <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-**Settings** and the quick switcher use the same list. Opening either calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP servers**. Each tab loads on first visit. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP servers** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
+**Settings** and the quick switcher use the same list. Opening the switcher or Info calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP servers**. Each tab loads on first visit. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP servers** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
-The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. The Notes button, `/notes`, `/new-note` and title search all depend on `notesAvailable()`. It looks for `eclipse` in `context.hostExtensions`. `logbookAvailable()` looks for `mcp.logbook` in the same list and comes first, so Logbook works with the notebook turned off. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. The Notes tab, `/notes`, `/new-note` and title search all depend on `notesAvailable()`. It looks for `eclipse` in `context.hostExtensions`. `logbookAvailable()` looks for `mcp.logbook` in the same list and comes first, so Logbook works with the notebook turned off. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/notes`. After checking the session, Hono looks up the handler for `eclipse`. If the handler is missing, Hono returns `404`. **Save to Logbook** posts to `/api/v1/extensions/mcp.logbook/notes`. `logbookNotes()` first looks for an entry with the same text and link, then calls Logbook’s `write` tool if the entry is missing. No model takes part and no approval is needed, because you chose the passage. <Source file="packages/web/src/extensions/eclipse/notes/api.js" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/logbook.ts" />
 

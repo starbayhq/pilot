@@ -22,12 +22,12 @@ export const configuration = [
   { text: '\n' },
   { id: 'runtime', label: 'Budgets and models', text: '[runtime]', body: 'Times are in milliseconds. Model IDs are optional. Supply the matching key to the server before enabling a model. IDs must exist in the pinned Pi AI catalog.' },
   { text: '\nmax_concurrent_runs = 2\n' },
-  { id: 'turns', label: 'Chat turn cap', text: '# max_turns = 50', body: 'New chats get 50 turns with workspace capabilities and 20 without. The last turn is for the answer. Uncomment this line to set the cap for both.' },
+  { id: 'turns', label: 'Chat turn cap', text: '# max_turns = 200', body: 'Leave this commented for the project and chat defaults. A cap above one reserves the last turn for the answer.' },
   { text: '\n' },
-  { id: 'run-timeout', label: 'Time for a reply', text: '# run_timeout_ms = 1200000', body: 'Leave this commented for 20 minutes per reply. **Resume response** starts a new run with its own deadline. Restarting the server keeps the deadline on disk.' },
+  { id: 'run-timeout', label: 'Time for a reply', text: '# run_timeout_ms = 2400000', body: 'Replies get 40 minutes with a project and 20 without. **Resume response** starts a fresh clock.' },
   { text: '\n' },
-  { id: 'worker-turns', label: 'Worker turn cap', text: 'worker_max_turns = 100', body: 'Each delegated assignment gets this separate cap. Core refreshes it when a child starts another assignment.' },
-  { text: '\nworker_timeout_ms = 1200000\n# openai_model = "gpt-4.1-mini"\n# deepseek_model = "deepseek-flash"\n# api_models = ["google/gemini-3.5-flash"]\n' },
+  { id: 'worker-turns', label: 'Worker turn cap', text: '# worker_max_turns = 200', body: 'Each assignment gets its own cap.' },
+  { text: '\n# worker_timeout_ms = 2400000\n# openai_model = "gpt-4.1-mini"\n# deepseek_model = "deepseek-flash"\n# api_models = ["google/gemini-3.5-flash"]\n' },
   { text: '\n' },
   { id: 'extensions', label: 'Customize capabilities', text: '[extensions]', body: 'add keeps the defaults and includes named capabilities. disabled removes named capabilities. This example swaps the clock implementation while keeping web, delegation and project tools.' },
   { text: '\nadd = ["example.clock"]\ndisabled = ["pilot.clock"]\n# coding_root = "./my-project"\n# workspace_root = "./workspace"\n' },
@@ -118,10 +118,10 @@ Above 1, [the runtime](/handbook/the-core-runtime/) reserves the last turn for t
 | Key in `[runtime]` | Type | Default | Accepted values and effect |
 | --- | --- | --- | --- |
 | `max_concurrent_runs` | Integer | 2 | 1–16. Counts top-level chats with a live run. Queued input alone, approval waits and sleeping `wait_delegate` calls take no slot. The same setting caps active delegated tasks in a separate pool. |
-| `max_turns` | Integer | 50 with enabled workspace capabilities, 20 otherwise | 1–100 turns. Overrides both defaults. |
-| `run_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms. Each top-level run starts with this much time. Approval waits and bounded workspace commands have separate timing. A live reply can get one finishing window of up to 90 seconds. |
-| `worker_max_turns` | Integer | 100 | 1–500 turns per assignment. |
-| `worker_timeout_ms` | Integer | 1,200,000 ms | 1,000–3,600,000 ms per assignment. Approvals and bounded workspace commands use separate timers. |
+| `max_turns` | Integer | 200 with a project, 50 with workspace tools available, 20 otherwise | 1–200 turns. |
+| `run_timeout_ms` | Integer | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms. Approval waits and bounded commands have separate timers. A streaming reply gets up to 90 extra seconds. |
+| `worker_max_turns` | Integer | 200 with a project, 100 otherwise | 1–500 turns per assignment. |
+| `worker_timeout_ms` | Integer | 2,400,000 ms with a project, 1,200,000 otherwise | 1,000–3,600,000 ms per assignment. Approvals and bounded workspace commands use separate timers. |
 | `openai_model` | Nonblank string | Unset | Pi AI OpenAI catalog ID. Requires `OPENAI_API_KEY` and takes the place of the ChatGPT connection. |
 | `deepseek_model` | Nonblank string | Unset | Pi AI DeepSeek catalog ID such as `deepseek-flash`. Requires `DEEPSEEK_API_KEY`. Can be used alongside either OpenAI mode. |
 | `api_models` | Array of strings | Unset | Unique `provider/model` IDs, up to 160 characters each, without whitespace. Lists the extra models available in **Runtime**. |
@@ -143,9 +143,9 @@ New chats prefer a connected ChatGPT account, then configured OpenAI and DeepSee
 
 <DeepDive title="When a saved chat picks up a new limit">
 
-If your `config.toml` still sets `run_timeout_ms = 120000`, each reply starts with two minutes. To use the 20-minute default, comment out that line and restart Pilot. The next message or **Resume response** uses the new limit, even in an existing chat. A run recovered at startup keeps its saved deadline. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
+If your `config.toml` still sets `run_timeout_ms = 120000`, each reply starts with two minutes. To restore the defaults, comment out that line and restart Pilot. The next message or **Resume response** uses the new limit, even in an existing chat. A run recovered at startup keeps its saved deadline. <Source file="packages/server/src/config.ts" /> <Source file="packages/core/src/index.ts" />
 
-New top-level chats use the current turn limit. Existing chats keep the cap saved in `pi.agent`. Admission refreshes instructions and tools without replacing that cap. Each delegated assignment, including `continue_delegate`, applies the current worker cap and starts a fresh worker deadline. A direct Core caller can lower either turn cap with `AgentConfig.maxTurns`. The server’s Markdown instruction file cannot. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/agent.ts" />
+Core applies the current turn cap at admission, even for saved chats. Each delegated assignment, including `continue_delegate`, applies the current worker cap and starts a fresh worker deadline. A direct Core caller can lower either turn cap with `AgentConfig.maxTurns`. The server’s Markdown instruction file cannot. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/agent.ts" />
 
 </DeepDive>
 
@@ -336,13 +336,13 @@ Your local configuration is ready to read. How do you keep the same workspace ru
 
 - Relative local paths start beside the selected TOML file. An explicitly selected missing file stops startup.
 - The listener, browser origin, and sign-in mode serve different jobs. Model keys go in the server environment.
-- A saved top-level chat keeps its turn cap. Instructions and tools refresh on admission. Delegated children refresh their cap on each assignment.
+- New runs use the current limits, even in saved chats.
 - `add` and `disabled` customize defaults. `enabled` pins an allowlist. TOML describes backends, and Settings enables locations.
 
 </Recap>
 
 <Quiz id="config-quiz" questions={[
   { q: 'PILOT_CONFIG selects /etc/pilot/config.toml and data_dir is ./data. Where does Pilot look for state?', options: ['In /etc/pilot/data', 'In the checkout’s data folder', 'Beside the Node executable'], answer: 0, why: 'Local relative setting paths start at the directory containing the selected file.' },
-  { q: 'You uncomment max_turns, set it to 30, and restart. What cap does a new Pilot chat get?', options: ['50 because project tools are enabled', '30', '100'], answer: 1, why: 'An explicit runtime.max_turns replaces the split defaults. The instruction file carries no turn-limit setting.' },
+  { q: 'You uncomment max_turns, set it to 30, and restart. What cap does a new Pilot chat get?', options: ['50 because project tools are enabled', '30', '100'], answer: 1, why: 'An explicit runtime.max_turns overrides the defaults. The instruction file carries no turn-limit setting.' },
   { q: 'You replace enabled = ["pilot.web-search"] with add = ["pilot.web-search"]. What changes?', options: ['Nothing changes', 'Only the warning text changes', 'The other default capabilities become available too'], answer: 2, why: 'enabled is a strict allowlist. add starts from the defaults, so preserve intentional exclusions when migrating.' }
 ]} />

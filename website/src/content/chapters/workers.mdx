@@ -81,8 +81,8 @@ While a child waits for approval, its assignment remains active and retains its 
     { id: 'parent', label: 'Top-level response', layer: 'core' },
     { id: 'child', label: 'Child assignment', layer: 'pi' }
   ]} rows={[
-    { label: 'Initial time', cells: { parent: '20 minutes by default for each reply (`runtime.run_timeout_ms`).', child: '20 minutes by default for each assignment (`runtime.worker_timeout_ms`).' } },
-    { label: 'Turns including the answer', cells: { parent: '50 with workspace capabilities, otherwise 20, unless runtime.max_turns overrides it.', child: 'runtime.worker_max_turns: 100 by default.' } },
+    { label: 'Initial time', cells: { parent: '40 minutes with a project, 20 without (`runtime.run_timeout_ms`).', child: '40 minutes with a project, 20 without (`runtime.worker_timeout_ms`).' } },
+    { label: 'Turns including the answer', cells: { parent: '200 with a project, 50 if the host offers workspace tools, otherwise 20 (`runtime.max_turns`).', child: '200 with a project, 100 without (`runtime.worker_max_turns`).' } },
     { label: 'Capacity', cells: { parent: 'A top-level run takes no slot during approval waits or sleeping `wait_delegate` calls.', child: 'Separate delegated-task pool, bounded by runtime.max_concurrent_runs.' } },
     { label: 'Stop parent', cells: { parent: 'Ends this response.', child: 'Keeps running. Cancel the assignment separately.' } }
   ]} />
@@ -96,7 +96,7 @@ If the model runs out of output space, the parent gets a warning and the text so
 
 If the last reply has no answer, or runs out of space inside a tool call, Pilot asks the model once to finish. A progress update alone is no answer. A task whose last reply is still empty counts as failed. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/message-delivery.ts" />
 
-At the default limit of 100 turns, a child can use up to 99 rounds of tools. It can finish the assignment by explaining what remains on its last turn. If the task hits Pi’s hard turn limit, it fails. The parent gets a reminder to check completed actions before trying again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
+By default a child can use up to 199 tool rounds in a project or 99 outside one. It can finish the assignment by explaining what remains on its last turn. If the task hits Pi’s hard turn limit, it fails. The parent gets a reminder to check completed actions before trying again. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <Aside>
 

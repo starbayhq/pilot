@@ -132,7 +132,7 @@ Step forward twice in the player. The first edit sets the partial reply. The sec
 
 </Callout>
 
-On the wire, the clock call, live slot, and saved result have separate fields. The browser matches them into one activity row. If more calls follow without a visible row in between, the browser can group them without any group data on the stream. [The Svelte workspace](/handbook/the-svelte-workspace/#adjacent-calls-share-a-row) follows that display. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
+On the wire, the clock call, live slot, and saved result have separate fields. The browser pairs them in **Tasks**. The chat shows one line for the group. If more calls follow without a visible row in between, the browser can group them without any group data on the stream. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps-in-tasks) follows that display. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
 <Aside>
 
@@ -158,7 +158,7 @@ The host sends the backoff once. `from` is when it was scheduled and `at` is whe
 
 Saving **Settings → Workspace** can also wake the watch. If the selected workspace loses its binding, `workspaceStatus()` adds `workspaceUnavailable: true` to the snapshot. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-The parent snapshot carries a `delegations` array for its children. Core watches the live state of every running child, even when the parent is not waiting on it. A child-only live change emits a parent snapshot when the projected approval requests change. This lets the parent show approval cards while an expanded running task streams its own transcript. A finished task needs only one read. [Delegation](/handbook/delegation/) follows the task. <Source file="packages/core/src/index.ts" />
+The parent snapshot carries a `delegations` array for its children. Core watches the live state of every running child, even when the parent is not waiting on it. A child-only live change emits a parent snapshot when the projected approval requests change. This lets the parent show approval cards while **Tasks** streams the selected child’s transcript. A finished task needs only one read. [Delegation](/handbook/delegation/) follows the task. <Source file="packages/core/src/index.ts" />
 
 <Aside>
 

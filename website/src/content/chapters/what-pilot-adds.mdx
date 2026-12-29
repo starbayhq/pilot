@@ -194,13 +194,17 @@ Go back to the title you changed. It lives in `pilot.chat`, a conversation-scope
 
 </Aside>
 
-The client gets a <Term id="conversation-snapshot">conversation snapshot</Term>, a JSON view Pilot builds from those records. The title comes from `pilot.chat`, the chosen model comes from `pi.agent`, and the partial text comes from `pi.live`. The snapshot shows the chat’s location and flags a missing binding. After a switch it also includes the <Term id="workspace-revision">workspace revision</Term>. A saved artifact appears as card metadata. Separate requests fetch the contents for download or, for HTML, preview. The shared shapes live in `contracts.ts`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
+The client gets a <Term id="conversation-snapshot">conversation snapshot</Term>, a JSON view Pilot builds from those records. The title comes from `pilot.chat`, the chosen model comes from `pi.agent`, and the partial text comes from `pi.live`. The snapshot shows the chat’s location and flags a missing binding. After a switch it also includes the <Term id="workspace-revision">workspace revision</Term>. A saved artifact appears as card metadata. The browser fetches the contents separately for preview or download. The shared shapes live in `contracts.ts`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/index.ts" />
 
 One tool ends a turn by asking you for a choice. With `pilot.questions` enabled, a web message can allow `ask_user` to ask up to three questions. Pilot sends the form to the browser as `questions` on the message and points to it with `pendingQuestionId`. Your response becomes a `pilot.question-answer` entry. An [approval](/handbook/approvals-and-yolo/) works differently. It wakes a waiting tool. <Source file="packages/core/src/questions.ts" /> <Source file="packages/core/src/view.ts" />
 
+Choose **Continue in new chat** beside a finished reply. Pilot asks Pi to fork the conversation at that entry. For **Edit in new chat** it forks just before the prompt. Editing the first prompt opens a fresh draft instead. Pilot records `branchedFrom` for the link home. The new chat shares the workspace files, while the original keeps its approvals and delegated tasks. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
+
 <DeepDive title="How broader state fits into the same record types">
 
-Search and cost tell you how the product reads the store. Pilot builds its own search index from transcript entries. For session statistics, it reads Pi’s usage ledger and assembles the numbers it exposes to the client. The context meter comes from a separate calculation in the snapshot, using the model’s context limit and a measurement that combines reported usage and Pi AI’s token estimates as available. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/core/src/context-window.ts" />
+The sidebar uses several views of those records. **Tasks** groups calls from the loaded transcript. **Files** can page back through older attachments, publications and sources. **Info** counts only work done in this branch. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/session-info.ts" />
+
+Pilot builds its own search index from transcript entries. For session statistics, it reads Pi’s usage ledger and assembles the numbers it exposes to the client. The context meter comes from a separate calculation in the snapshot, using the model’s context limit and a measurement that combines reported usage and Pi AI’s token estimates as available. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/core/src/context-window.ts" />
 
 ```ts title="packages/core/src/chat.ts" source
 export type WorkspacePin = {

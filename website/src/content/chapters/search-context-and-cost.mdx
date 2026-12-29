@@ -40,16 +40,16 @@ export const sessionReport = [
   { id: 'cost', text: '"cost": 0.04', label: 'This chat’s cost', body: 'This is the sum of costs in the chat’s model and tool ledgers, in US dollars.' },
   { text: ',\n  ' },
   { id: 'specialists', text: '"specialists": {\n    "count": 1, "tokens": 2000,\n    "cost": 0.01 }', label: 'Delegated tasks',
-    body: 'The dialog shows this usage on its own line. The combined total for this example is 15,000 tokens and $0.05.' },
+    body: 'Info shows this usage on its own line. The combined total for this example is 15,000 tokens and $0.05.' },
   { text: ',\n  ' },
   { id: 'cache', text: '"cacheRebilled": {\n    "tokens": 2000, "misses": 1,\n    "cost": 0.006 }',
-    label: 'Estimated re-billing', body: 'This estimates the extra cost of missed cache reads. The dialog reports it under Cache activity estimates and uses the recorded usage for the overall total.' },
+    label: 'Estimated re-billing', body: 'This estimates the extra cost of missed cache reads. Info reports it under Cache activity estimates and uses the recorded usage for the overall total.' },
   { text: '\n}' }
 ];
 
 <Lede>
 
-You remember asking about a train connection, but the chat title was something like “April plans.” The sidebar can find the old question by its words. Open that chat and the composer meter tells you how much room the model has now. Open **Session info** to see how much work the chat has recorded over time.
+You remember asking about a train connection, but the chat title was something like “April plans.” The chat list on the left can find the old question by its words. Open that chat and the composer meter tells you how much room the model has now. Open **Info** on the right to see how much work the chat has recorded over time.
 
 </Lede>
 
@@ -91,7 +91,7 @@ Sidebar search looks through saved chats on the host. With `pilot.web-search`, a
 
 The index reads your messages, attached text files, Pilot’s replies, and the questions and answers from a form. Tool results, compaction summaries, workspace change notices and specialist transcripts stay outside it. So do Pilot’s messages about a routine that could not start and its requests to the model to finish a reply. If a ticket number appears in a PDF’s extracted text, the number can be in the material Pilot sent to the model without appearing in search. It becomes searchable if Pilot writes it into a saved reply in that chat. <Source file="packages/core/src/transcript-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. If you connected Logbook, search for your notes there. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
+If you put the ticket number in an [Eclipse note](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks), open **Notes** on the right and use **Search notes**. The notebook searches its own records on the host. A match can come from the note’s title, its text or the title of the chat you saved it from. If you connected Logbook, search for your notes there. <Source file="packages/web/src/extensions/eclipse/Notes.svelte" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
 <Callout type="try" title="Search for a distinctive word you remember">
 
@@ -130,7 +130,7 @@ For a `pilot.resume` entry, `indexEntry()` indexes what you see in the transcrip
 
 Ask something like “What did we decide about the backup in the other chat?” and the model can call `search_chats`, which uses the sidebar’s index. A card shows you the words or phrase Pilot wants to find. Pilot searches only after you allow it, each time and [also with YOLO](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). A web page that misleads the model therefore can’t have your chats read unseen. <Source file="packages/server/src/other-chats.ts" />
 
-The model gets up to five other chats. It sees the matching message and, when available, the messages before and after it. A title match alone returns up to the last two messages. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
+The model gets up to five other chats. When branches share the same matching message, Pilot counts it once. It sees the matching message and, when available, the messages before and after it. A title match alone returns up to the last two messages. Pilot shortens long messages around the match and leaves out tool calls. The text goes to the model provider of the chat you are in, even if the other chat used a different one. Archived chats are searched when you ask for them. <Source file="packages/server/src/other-chats.ts" />
 
 The search leaves out your current chat, even when a [delegated task](/handbook/delegation/) searches on its behalf. It also skips chats with [web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web). Another chat could send their text out with a web tool, now or once you turn web access on there. <Source file="packages/server/src/other-chats.ts" />
 
@@ -147,7 +147,7 @@ The search leaves out your current chat, even when a [delegated task](/handbook/
   </svg>
 </Figure>
 
-Open the meter beside Send. A *token* is a unit the model uses to count pieces of its input and output. The <Term id="context-window">context window</Term> is the selected model’s capacity in those units. The meter shows how much of the current conversation context is in use and how much room the selected model has left. If the model catalog has no positive limit, you get a token count and the window size reads **Unknown**. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/ContextUsage.svelte" />
+Select the ring beside **Send** to open **Info**. A *token* is a piece of input or output the model counts. Its <Term id="context-window">context window</Term> is how many tokens fit. **Current context** shows the count and remaining space. Without a limit in the model catalog, the window reads **Unknown**. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 <Aside>
 
@@ -159,7 +159,7 @@ Look beside the model name for **reported** or **estimated**. After a straightfo
 
 Pi can make room by summarizing earlier messages. Pilot includes the time of each request so the model can tell which day you meant by “today”. It also keeps the beginning and end of long tool results, marks failures and includes citation links. If the history is longer than the selected model can take, Pilot shortens it first. <Source file="packages/core/src/turn-budget.ts" />
 
-The transcript tells you when a summary runs in the background and when the reply is waiting for one. If the summary fails, open the context meter and look for **Last compaction failure**. That entry can outlast the task, including when a background summary failed and the answer finished successfully. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="tests/browser/run-status.spec.ts" />
+The chat tells you when a summary runs in the background or holds up a reply. Select **Earlier messages summarized** to read the saved summary in **Info**. **Last compaction failure** can appear there even when the reply succeeded. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 Suppose you asked for a report, then added “Friday only”. If the summary covers those messages, Pilot can repeat your exact words beside it. It keeps track of up to eight recent instructions for the work in hand, including corrections and answers to questions. It can also repeat a delegated task’s assignment, a routine’s prompt or a message from Telegram. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/index.ts" />
 
@@ -167,7 +167,7 @@ You can still read the original messages in the chat and find them with a search
 
 <Callout type="key" title="The meter measures space, and session stats measure work">
 
-The context meter follows the active material for the model. The session report adds up recorded usage across the chat’s history. An old conversation can cost more over its lifetime than a new one even while their meters show the same amount in context. <Source file="packages/core/src/context-window.ts" /> <Source file="packages/core/src/session-info.ts" />
+Two chats can have the same amount in context and very different costs. A [branch](/handbook/using-pilot/#try-another-answer) can inherit many messages while the charges for that work stay with the original. <Source file="packages/core/src/session-info.ts" />
 
 </Callout>
 
@@ -189,13 +189,13 @@ If the backward scan encounters a head change, edits, or an entry the fast path 
 
 </DeepDive>
 
-## Session info covers the chat’s history
+## Info shows what the work cost
 
-<Figure caption="This is an illustrative subset of the session response. Select a field to see how the dialog accounts for it." wide>
+<Figure caption="This is an illustrative subset of the session response. Select a field to see how Info accounts for it." wide>
   <Anatomy id="session-report" title="Reading a session report" lang="json" parts={sessionReport} />
 </Figure>
 
-From the context meter choose **Session stats**, or enter `/session` in the composer. For a saved chat the **Session info** dialog fetches `GET /api/v1/conversations/:id/session-info` on open and offers **Refresh statistics**. Alongside the current context it shows cumulative tokens, recorded times for models and tools, and an **Estimated total cost** based on reported charges or API prices. Token counts and estimated costs exclude automatic titles and side questions. The storage section gives the conversation ID and the SQLite file that holds it. <Source file="packages/web/src/lib/ContextMeter.svelte" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
+Enter `/session` to open **Info**. For a saved chat, Pilot reads `GET /api/v1/conversations/:id/session-info`. Choose **Refresh statistics** to check again. You’ll see time spent on models and tools, cumulative tokens and an **Estimated total cost** based on reported charges or API prices. Totals exclude automatic titles and side questions. **Session storage** gives the chat ID and SQLite file. <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
 The **Input** row counts fresh input together with prompt-cache reads and writes. A *prompt cache* lets a provider reuse work it did on an earlier prompt. The **Cached** row shows how much input was read from that cache. **Uncached** includes tokens written into the cache as well as fresh input. If the chat owns delegated child conversations, their combined usage has a separate row and the cost at the top includes it. <Source file="packages/core/src/session-info.ts" /> <Source file="packages/web/src/lib/SessionDetails.svelte" />
 
@@ -209,7 +209,7 @@ Under **Cache activity estimates**, <Term id="cache-rebilling">cache re-billing<
 
 <Callout type="gotcha" title="Recorded spend already covers the re-billed input">
 
-Read the cache figure as an estimate of the premium for input already counted in recorded spend. The dialog includes it in **Estimated total cost**. Adding the cache estimate again would double count it. Pilot doesn’t include separate charges from MCP services or public web lookups. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/server/src/public-web.ts" />
+Read the cache figure as an estimate of the premium for input already counted in recorded spend. **Info** includes it in **Estimated total cost**. Adding the cache estimate again would double count it. Pilot doesn’t include separate charges from MCP services or public web lookups. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/core/src/session-info.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </Callout>
 
@@ -229,7 +229,7 @@ A report can tell you how many tool calls a chat used, but where did those calls
 
 - Sidebar search finds saved text and live titles for the current sidebar view. The text index lives in memory.
 - The context meter shows the current token count against the selected model’s capacity.
-- Session info reports recorded usage, with a separate row for delegated tasks and a cache re-billing estimate.
+- **Info** reports recorded usage, with a separate row for delegated tasks and a cache re-billing estimate.
 
 </Recap>
 

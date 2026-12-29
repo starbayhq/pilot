@@ -84,7 +84,7 @@ A fresh installation starts with **Local echo**. Type “The price list is ready
 
 The reply reads `Local echo: The price list is ready`. The host made that reply itself. You can check the connection and the saved history this way before you give Pilot a model account. <Source file="packages/core/src/models.ts" />
 
-For an answer in the model’s own words, open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**. You can also [configure models](/handbook/agent-and-models/) with keys for OpenAI, DeepSeek, Claude, Gemini or OpenRouter, or use a paid OpenCode Go plan for interactive chat. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
+For an answer in the model’s own words, open **Settings** below the chat list and choose **Connect ChatGPT**. You can also [configure models](/handbook/agent-and-models/) with keys for OpenAI, DeepSeek, Claude, Gemini or OpenRouter, or use a paid OpenCode Go plan for interactive chat. In an existing chat, click the model name below your draft and choose the one you want under **Model**. <Source file="packages/core/src/api-models.ts" /> <Source file="packages/web/src/lib/RuntimePicker.svelte" />
 
 <Callout type="key" title="What goes to a provider">
 
@@ -94,7 +94,11 @@ An online model receives your request and the material Pilot uses to answer it, 
 
 Pilot is built for one operator. Signing in from a second browser gives you another view of the same workspace. The server listens only on loopback, an address on the host itself, and serves HTTP. To reach it from another device over HTTPS, put a proxy in front of it and set `server.origin` to the public HTTPS origin. <Source file="packages/server/src/config.ts" /> <Source file="packages/server/src/app.ts" />
 
-Try keeping a line from the reply. Select the text. **Quote** puts it above your draft, and **Save note** keeps it in the notebook. Open **Notes** in another chat and follow the link in the note back to the original message. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) supplies the Markdown notebook and the panel that shows your model in a new chat. Pilot enables both by default. <Source file="tests/browser/eclipse.spec.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+On Eclipse’s welcome screen, select **Pilot** beside **name** to give your assistant a name. You can change it later under **Settings → Account**. <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+
+At the top right, choose **Show sidebar**, beside **Appearance**. Open **Files** to revisit a document, **Tasks** to follow a search or **Ask** for a question about the reply so far. Approvals and questions from Pilot stay in the chat. [Using Pilot](/handbook/using-pilot/#open-the-right-sidebar) shows each tab. <Source file="packages/web/src/App.svelte" />
+
+Select a line of the reply. **Quote** puts it above your draft. **Save note** keeps it in the shared notebook. From another chat, open **Notes** in the right sidebar and follow the link back to the message. [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) supplies the notebook and the welcome screen. <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/Selection.svelte" />
 
 If you leave a task running, a [Telegram bot](/handbook/telegram/) of your own can tell you when the reply has ended or when a chat waits for you. Choose **Set up Telegram** in **Settings** to connect it. You can also send the bot a question. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 

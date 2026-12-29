@@ -10,17 +10,24 @@ export const workspace = {
   body: 'App manages sign-in and dialogs. ChatWorkspace owns the chat list, drafts and pending sends. Each selection gets a fresh ActiveConversation with its own Transcript and stream.',
   children: [
     { id: 'thread', label: 'Transcript', layer: 'browser', body: 'Transcript joins the recent snapshot window with older pages and builds rows. TranscriptView renders those rows and live activity in both the main chat and specialist transcripts.', children: [
-      { id: 'entry', label: 'ChatEntry', body: 'Uses SentMessage for user bubbles, Markdown for replies, and ToolActivity for results without a matching call.' },
-      { id: 'group', label: 'ToolGroup', body: 'A single call gets its own row. Adjacent calls share a disclosure that opens to the individual activities in call order.' },
-      { id: 'approval', label: 'WorkspaceApproval', body: 'Names the destination when available and shows the arguments for you to approve or deny. For a routine it shows the schedule and the whole prompt. The buttons work once the card has been on screen for 700 milliseconds.' },
-      { id: 'delegate', label: 'DelegateTranscript', body: 'Opens a specialist’s own transcript. While it is collapsed, the delegateActivity snippet in ConversationThread can still render WorkspaceApproval cards for pending decisions.' },
-      { id: 'artifact', label: 'WebArtifact', body: 'Shows a saved HTML preview card or a file download card. ChatEntry renders a direct artifact, and ConversationThread renders a specialist’s handed-back cards below its disclosure.' }
+      { id: 'entry', label: 'ChatEntry', body: 'Uses SentMessage for prompts and Markdown for replies. A saved summary opens in Info.' },
+      { id: 'group', label: 'ConversationThread', body: 'Renders each group of steps as a line that opens Tasks.' },
+      { id: 'approval', label: 'WorkspaceApproval', body: 'Names the destination when available and shows the arguments for you to approve or deny. For a routine it shows the schedule and the whole prompt. The buttons wait 700 milliseconds when they come into view or the chat is uncovered.' },
+      { id: 'delegate', label: 'DelegateRow', body: 'Opens the child transcript in Tasks. The parent chat keeps the approval cards.' },
+      { id: 'artifact', label: 'WebArtifact', body: 'Shows a download or a page card. Open preview takes the page to Files.' }
     ] },
     { id: 'dock', label: 'Message form', layer: 'browser', body: 'Composer connects the draft to ComposerInput and calls ChatWorkspace.send(). During an interactive reply you can [steer the response](/handbook/the-core-runtime/#admission) or send a message for after it. If the reply fails, queued text stays above the form as **Not delivered**.', children: [
       { id: 'composer', label: 'ComposerInput', body: 'Handles the text area, attachments, and the slash menu.' },
       { id: 'questions', label: 'QuestionPanel', body: 'Keeps your choices separate from the message draft. You can answer or fold the form away.' },
       { id: 'runtime', label: 'RuntimePicker', body: 'Choose the model, reasoning effort and approval mode. The panel can also offer location and project choices for a new draft.' },
       { id: 'workspace', label: 'WorkspacePicker', body: 'Shows the current destination. Confirm a choice for a draft or switch the location of an existing chat.' }
+    ] },
+    { id: 'side', label: 'SidePanel', layer: 'browser', body: 'App chooses the available tabs. The right sidebar stays beside a wide chat and becomes a modal sheet on smaller screens.', children: [
+      { id: 'changes', label: 'Changes', body: 'Compares the project with its last Git commit, including edits made outside the chat.' },
+      { id: 'tasks', label: 'SideTasks', body: 'ToolGroup renders calls and searches. DelegateTranscript shows a selected child.' },
+      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications and sources. Shows one preview at a time.' },
+      { id: 'ask', label: 'SideQuestion', body: 'Ask sends a question about the chat so far, including the reply in progress.' },
+      { id: 'info', label: 'SessionDetails', body: 'Shows the chat’s routines, recorded summaries and usage in Info.' }
     ] },
     { id: 'panels', label: 'Screens and dialogs', layer: 'browser', body: 'App loads these components on demand. Each loader remembers its first import.', children: [
       { id: 'access', label: 'Access', body: 'The locked screen. ChatGPTLogin is a separate dialog for connecting the model account.' },
@@ -52,9 +59,9 @@ export const paint = {
     { from: 'transcript', to: 'transcript', kind: 'self', label: 'Pair', title: 'A read result fills in its call',
       body: 'Transcript matches a saved result to its call by ID and name in the same round. A result whose call is on an older page can stand on its own.' },
     { from: 'transcript', to: 'view', label: 'Rows', title: 'Two adjacent reads share one row',
-      body: 'If Pilot goes straight from the first read to the second, the row says **2 tool calls**. Open it to find both calls. If Pilot writes a progress update before the next call, that text starts a new row.' },
+      body: 'If Pilot goes straight from the first read to the second, one activity line opens both reads in **Tasks**. If Pilot writes a progress update before the next call, that text starts a new row.' },
     { from: 'view', to: 'view', kind: 'self', label: 'Render', title: 'Live activity fills in the thread',
-      body: 'A matching live tool updates its call’s status and output. TranscriptView shows approval cards and specialist transcripts separately, and puts the current partial answer through Markdown.' },
+      body: 'A matching live tool updates its call’s status and output. TranscriptView keeps approvals in the chat and renders the partial answer through Markdown.' },
     { from: 'view', to: 'view', kind: 'self', label: 'Follow?', title: 'The view follows the answer if you were following already',
       body: 'After the markup updates, ConversationThread checks that it is still mounted and the reader is following before scrolling to the latest message.' }
   ]
@@ -70,9 +77,10 @@ export const files = [
         { name: 'chat-workspace.svelte.ts', note: 'Selection, navigation and pending sends' },
         { name: 'chat-runtime.svelte.ts', note: 'Model and workspace choices' },
         { name: 'message-delivery.ts', note: 'Creation, uploads and message requests' },
-        { name: 'ConversationThread.svelte', note: 'History, scrolling and task controls' },
+        { name: 'ConversationThread.svelte', note: 'History, scrolling and activity lines' },
         { name: 'Composer.svelte', note: 'Send, steer and stop' },
         { name: 'Sidebar.svelte', note: 'Chat list, search and marks' },
+        { name: 'SidePanel.svelte', note: 'Right sidebar and extension tabs' },
         { name: 'workspace-extensions.svelte.ts', note: 'UI modules and host capabilities' }
       ] },
       { name: 'extensions/', kind: 'dir', note: 'Prompt Starters and Eclipse' }
@@ -116,11 +124,11 @@ The page starts with “Opening workspace…”. Once the workspace stylesheet i
 
 App starts importing UI extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App then requests `extensions` to find out whether the host offers Notes or Logbook. <Source file="packages/web/src/App.svelte" />
 
-On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a panel fails to load, close the warning to keep working or reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
+On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a sidebar tab fails to load, reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
 App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. You can leave a chat and come straight back without inheriting its unfinished history request. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-Use **Chat options → Pin** to keep a conversation above **Today** and **Earlier**. Select a search result to open the matching message. <Source file="packages/web/src/lib/Sidebar.svelte" /> <Source file="packages/web/src/lib/SidebarChatActions.svelte" />
+On the left, `Sidebar` lists chats. On the right, **Show sidebar** opens `SidePanel`. App supplies the available views and remembers the selected tab. On a phone a waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
 In **New chat**, change the model. Its name updates in the composer and in the welcome panel that [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) adds by default. Both read the same model from `ChatRuntime`. <Source file="packages/web/src/App.svelte" />
 
@@ -191,11 +199,11 @@ If the browser can’t save your draft for reload, Pilot tells you. If your mess
 
 `ChatRuntime` reads defaults and locations from `/api/v1/agent`. `RuntimePicker` offers location choices for drafts. For a saved chat, `WorkspacePicker` opens a dialog and refreshes the choices. **Manage workspaces** opens Settings. <Source file="packages/web/src/lib/chat-runtime.svelte.ts" /> <Source file="packages/web/src/lib/WorkspacePicker.svelte" />
 
-With a fine pointer and hover support, **Chat options** appears on row hover, focus within, or while its menu is open. Selection alone leaves it hidden. The button overlays the title’s trailing edge. Touch layouts keep it visible. Reduced-motion settings disable the fade. <Source file="packages/web/src/lib/SidebarChatActions.svelte" />
+The left width uses `pilot.sidebarWidth`. App saves the right sidebar’s width, selected view and open state under `pilot.panel:<base>`. Below 961 pixels it starts closed. Both dividers use `SidebarResizer`. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidebarResizer.svelte" />
 
-Pilot asks mobile browsers to resize the page when the keyboard opens. Touch controls grow to 44 pixels. In a composer up to 32rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
+Pilot asks mobile browsers to resize the page when the keyboard opens. Touch controls grow to 44 pixels. In a composer up to 38rem wide, a selected workspace gets its own row. **No workspace** stays beside the model. On a touch screen, the form of a saved chat shrinks to one row until you tap it. <Source file="packages/web/src/workspace.css" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-In local storage, `workspace-choice.ts` remembers a project separately for each `pilot.project:<base>:<location>`. Sidebar width and code wrapping use `pilot.sidebarWidth` and `pilot.codeWrap`. <Source file="packages/web/src/lib/workspace-choice.ts" />
+In local storage, `workspace-choice.ts` remembers a project separately for each `pilot.project:<base>:<location>`. Code wrapping uses `pilot.codeWrap`. <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 `appearance-init.js` applies `pilot.appearance` before Svelte starts. With Eclipse enabled the first visit opens in Starship Dawn. Choose **System** to follow your device. **UI font** and **Chat font** both start with Instrument Sans. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
 
@@ -249,11 +257,11 @@ Replies start as plain text. Once the renderer loads, Marked turns Markdown into
 
 Pilot can end a turn with up to three questions. Choose an option or write your own answer. **Send answer** posts the form separately from your draft. **Skip** or **Skip all** folds it away without sending anything. <Source file="packages/web/src/lib/QuestionPanel.svelte" /> <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-### Adjacent calls share a row
+### One line opens the steps in Tasks
 
-Two reads share a collapsed **2 tool calls** row if they’re adjacent on screen, even across rounds. A single read gets its own row. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+Adjacent reads share a line, even across rounds. Select it to open **Tasks** at that group. When a step has a description, it comes first, with the tool name in small type at the end. Open a step for its output or **Arguments**. Without a selection, **Tasks** shows the running reply or the latest loaded reply with activity. **Load earlier messages** shows older steps. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
 
-Open a group for the calls, output and **Arguments**. A call cut short by the output limit reads **not run**. For a proposed edit, open the replacement review to compare **Find** with **Replace with**. A delegated task has its own expandable transcript. You can still review approvals when it’s collapsed. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/EditReview.svelte" />
+Choose a delegated task to follow its transcript. Approvals and questions stay in the chat. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 `SentMessage` and `ToolActivity` render your prompt and tool output as plain text, including any angle brackets. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
@@ -269,13 +277,11 @@ The page’s *Content Security Policy* tells the browser what the workspace can 
 
 `Transcript.apply()` gives a partial reply a temporary key. If the saved answer follows the same preceding message and starts with the partial text, it can inherit that key. This lets Svelte keep the same row and preserve a selection. Live searches and delegated tasks can prevent reuse. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-While a history request is in flight, `Transcript` keeps messages displaced by the live window. `prepend()` checks the cursor and trims overlap by entry number. If a fresh snapshot shares no IDs with the previous window, the tab discards older pages. <Source file="packages/web/src/lib/transcript.svelte.ts" />
+While you load history or inspect a selected step in **Tasks**, `Transcript` keeps messages displaced by the live window. `prepend()` checks the cursor and trims overlap by entry number. If a fresh snapshot shares no IDs with the previous window, the tab discards older pages. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-`Transcript` clears its call lookup at a gap, a user message or an assistant message. A system message, such as a routine that couldn’t start, can land in the middle of a round. Results match their calls by ID and name. The saved result takes precedence over live output. An unmatched result, artifact, delegation, visible text or search activity breaks up a group. <Source file="packages/web/src/lib/transcript.svelte.ts" />
+`Transcript` clears its call lookup at a gap, a user message or an assistant message. At a gap, it first marks any unmatched calls **result not loaded**. In **Tasks**, choose **Load messages in between** to read on. A system message, such as a routine that couldn’t start, can land in the middle of a round. Results match their calls by ID and name. The saved result takes precedence over live output. An unmatched result, artifact, delegation, visible text or search activity breaks up a group. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-`ToolGroup` shows the call count, up to three distinct tool names, and counts by status, such as **awaiting result** or **failed**. A checkmark appears when the whole group is complete. When you open the group, a read can show its path and a shell call can show its description or command and a short excerpt of its output or failure. <Source file="packages/web/src/lib/ToolGroup.svelte" /> <Source file="packages/web/src/lib/tool-summary.ts" />
-
-`TranscriptView` renders an unmatched live tool separately, checking first for an approval. A collapsed group mounts its activities on first expansion. <Source file="packages/web/src/lib/TranscriptView.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+`activitySummary()` chooses a step to open and describes the work for the chat. `SideTasks` follows its key to the matching saved step. `ToolGroup` mounts a page of up to 100 steps around the target. **Show earlier steps** and **Show more steps** extend the page. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 The Markdown renderer keeps placeholders such as `<project>` visible and shows formulas it recognizes as LaTeX source, including line breaks. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. If parsing takes longer than about a second, the reply stays plain text. <Source file="packages/web/src/lib/Markdown.svelte" />
 
@@ -301,7 +307,7 @@ The sidebar polls `GET /conversations/activity` every 15 seconds while visible, 
 
 ## Two ways to reach the same command
 
-In a new chat, type `/model` or find **Choose model** with <Kbd>⌘K</Kbd> or <Kbd>Ctrl K</Kbd>. Both reach the same action. The quick switcher starts with recent chats. As you type, exact names and prefixes rank highest. In a saved chat that supports routines, the calendar beside Send opens **Schedule message** for the text you’ve typed. <Source file="packages/web/src/lib/commands.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
+In a new chat, type `/model` or find **Choose model** with <Kbd>Cmd K</Kbd> or <Kbd>Ctrl K</Kbd>. Both reach the same action. The quick switcher starts with recent chats. As you type, exact names and prefixes rank highest. In a saved chat that supports routines, the calendar beside Send opens **Schedule message** for the text you’ve typed. <Source file="packages/web/src/lib/commands.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
 <Callout type="try" title="Open Settings two ways">
 
@@ -336,7 +342,7 @@ Where would you add a button that fills the message box? [Extending the UI](/han
 <Recap>
 
 - App controls the panels. ChatWorkspace keeps drafts and pending sends across selections. ChatRuntime chooses settings from the saved row or the new draft.
-- Transcript merges pages and groups adjacent calls. TranscriptView shows approvals, specialist transcripts, and artifact cards separately from those groups.
+- Transcript merges pages and groups adjacent calls. Tasks shows the details. Approvals stay in the chat.
 - A reply counts as read once its end has been on screen.
 - Vite produces static files, and Hono serves them at the build’s base path.
 
@@ -357,7 +363,7 @@ Where would you add a button that fills the message box? [Extending the UI](/han
   },
   {
     q: 'Pilot runs a read, gets its result, and calls another read without writing any text. Where do you find the two results?',
-    options: ['In one expandable tool group, under the original calls', 'In a new tool group for each model round', 'In Pilot’s next Markdown message'],
+    options: ['In Tasks, through one activity line in the chat', 'In a new tool group for each model round', 'In Pilot’s next Markdown message'],
     answer: 0,
     why: 'Each result fills in its matching call. With no intervening visible row, the two calls share a group even across rounds.'
   }

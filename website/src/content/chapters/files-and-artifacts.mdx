@@ -63,7 +63,7 @@ export const previewPolicy = [
 
 <Lede>
 
-You drop a PDF into a chat, ask for a calculator based on a table inside it, and get a card with a preview. In a Pilot chat, you can ask for a report or Git patch from the project and get a card that downloads the file. The PDF takes one route into the conversation. The calculator and the project file take two routes out.
+You drop a PDF into a chat and ask for a calculator based on a table inside it. A week later you need both the original figures and the calculator. Where can you open them together with the chat?
 
 </Lede>
 
@@ -72,9 +72,17 @@ You drop a PDF into a chat, ask for a calculator based on a table inside it, and
 - Follow a file from the composer into the material the model receives.
 - Tell what changes when the selected model can look at images.
 - Ask Pilot to publish a project file and find the saved download.
-- Trace a published HTML document from the conversation to its preview.
+- Find a file or page again and check what a preview can do.
 
 </Learn>
+
+## Find the file you remember
+
+Open **Files** in the right sidebar or enter `/files`. The list starts with the newest pages and files Pilot published and the attachments you sent in this chat. Choose **Look further back** for older items, even if you haven’t loaded those messages. **Show in chat** returns to the message or delegated task. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/App.svelte" />
+
+Select the PDF to read it in the browser’s viewer, if available. Open the calculator to replace the preview beside the chat. You can also preview pictures and common text files Pilot made. Text you attached opens in its message. Other file types download. <Source file="packages/web/src/lib/SideFiles.svelte" />
+
+Under **Sources**, each address appears once, with a **Show in chat** link for each answer that cited it. The list starts with the messages you’ve loaded. Choose **Look for older sources** to search further back. <Source file="packages/web/src/lib/SideFiles.svelte" />
 
 ## A PDF is uploaded before the message is sent
 
@@ -201,13 +209,7 @@ If the turn limit arrives after publication, the patch stays available to downlo
 
 When Pilot has access to `publish_web_artifact`, it can save a self-contained HTML document of up to 64 KiB as a <Term id="web-artifact">web artifact</Term>. The card offers **Open preview** and **Download HTML**. Ask for a larger input field and Pilot can use `read_web_artifact` to recover the HTML, then publish a new entry with `revises` pointing to the old ID. An `.html` file published through `publish_file` gets a file download card. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/web/src/lib/WebArtifact.svelte" />
 
-<Callout type="plain" title="Two cards for two versions">
-
-Think of the revision as a second marked-up copy on the desk. Pilot saves it as a new entry and writes the earlier entry’s ID on it. The first copy stays where you found it.
-
-</Callout>
-
-Each time a delegated task publishes a file or web artifact, Pilot records the reference on the child chat. Its supervisor collects those references when the assignment ends. They appear with the child in the parent snapshot and in status or wait results, including after a failed assignment that already published something. Pilot follows the ownership chain to the root chat for artifact lookup. You can revise only an artifact of the same kind from that chat or its delegated tasks. `read_web_artifact` returns HTML and rejects file IDs. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
+Each time a delegated task publishes a file or web artifact, Pilot records the reference on the child chat. Its supervisor collects those references when the assignment ends. They appear with the child in the parent snapshot and in status or wait results, including after a failed assignment that already published something. Pilot follows the ownership chain to the root chat for artifact lookup. A [branch](/handbook/using-pilot/#try-another-answer) can also open a publication in the history it inherits. A revision must be the same kind of artifact. `read_web_artifact` returns HTML and rejects file IDs. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
 <Aside>
 
@@ -228,7 +230,7 @@ The artifact ID is the ID of its immutable conversation entry in `durable.sqlite
     source={{ file: 'packages/server/src/app.ts' }} />
 </Figure>
 
-Click **Open preview** and `WebArtifact.svelte` creates an iframe, a document inside the chat page. The signed-in preview route checks for a same-origin iframe request and returns the HTML with a <Term id="content-security-policy">Content Security Policy</Term>. That policy lets the calculator run its inline code while restricting where it can load resources. Close the preview and Svelte removes the frame. **Download HTML** uses a separate route that sends the source as a plain-text attachment with an `.html` filename. The preview policy applies to the frame. Open the downloaded file and the application you use determines how its code runs. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/server/src/app.ts" />
+Choose **Open preview** on the card. **Files** opens the page in an iframe, a document inside the sidebar. The signed-in preview route checks for a same-origin iframe request and returns the HTML with a <Term id="content-security-policy">Content Security Policy</Term>. That policy lets the calculator run its inline code while restricting where it can load resources. Closing the preview removes the frame. If the page takes the keyboard while you’re typing in the chat, Pilot closes it and returns you to the text box. **Download HTML** saves the source as a plain-text attachment with an `.html` filename. Opening it outside Pilot leaves the preview’s restrictions behind. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/server/src/app.ts" />
 
 The frame’s sandbox gives it an *opaque origin*, an identity separate from the signed-in chat page. The preview can’t open popups, replace the top page, start a download, use the clipboard or go fullscreen. The policy blocks ordinary fetches and external subresources. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/core/src/web-artifacts.ts" />
 

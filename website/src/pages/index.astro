@@ -64,8 +64,8 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
     <section class="wrap split phone">
       <div class="words">
         <h2>It asks. <br />You decide.</h2>
-        <p>By default, Pilot asks before it edits a project file, runs a shell command or reads a hidden file such as <code>.env</code>. The sidebar shows you which chat needs a decision.</p>
-        <p>If you run Pilot on a server, you can review the request from your phone. You can also turn on automatic approvals for the project work in a chat.</p>
+        <p>By default, Pilot asks before it edits a project file, runs a shell command or reads a hidden file such as <code>.env</code>. The chat list shows you where to respond.</p>
+        <p>Open <a href={pagePath('using-pilot') + '#open-the-right-sidebar'}>the right sidebar</a> to check the steps in <strong>Tasks</strong> or compare edits with the last commit in <strong>Changes</strong>. Approve or deny the request in the chat, even from your phone.</p>
         <p><a href={pagePath('approvals-and-yolo')}>What needs your approval</a></p>
       </div>
       <div class="device">
@@ -91,13 +91,13 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
           <h2>Make it yours</h2>
           <p>This extension gives Pilot a clock. The description tells the model what the tool does. The function returns the current time in UTC.</p>
           <p>When you <a href={pagePath('mcp-tools')}>connect a Discourse forum</a>, Pilot asks the forum’s own server for read-only access by default. It leaves out private messages, drafts and chat unless you select them. If Pilot offers a program instead, its key can read everything your account can.</p>
-          <p>You can also <a href={pagePath('mcp-tools') + '#paste-a-server-from-a-readme'}>connect another MCP server</a>, add <a href={pagePath('extending-the-ui')}>a theme, a button or a panel</a>, or replace the whole interface.</p>
+          <p>You can also <a href={pagePath('mcp-tools') + '#paste-a-server-from-a-readme'}>connect another MCP server</a>, add <a href={pagePath('extending-the-ui')}>a theme, a button or a sidebar tab</a>, or replace the whole interface.</p>
         </div>
         <Code code={clock} lang="js" meta='title="examples/tools/clock.mjs" source' />
       </div>
       <div class="gallery">
         <figure><Image src={welcome} alt="Eclipse’s welcome screen in Starship Dawn, with Pilot’s logo drawn in dots beside the model, theme and font in use." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>Eclipse’s welcome screen, for people who like their terminal</figcaption></figure>
-        <figure><Image src={notes} alt="A Markdown checklist open beside the chat, in Starship Day." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>A Markdown note, open beside the chat</figcaption></figure>
+        <figure><Image src={notes} alt="The Notes tab beside a new chat in Starship Day, with a release checklist open." widths={[640, 960, 1280]} sizes="(width >= 48rem) 30rem, 100vw" /><figcaption>A Markdown checklist in the Notes tab</figcaption></figure>
       </div>
     </section>
 
@@ -113,7 +113,7 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
         <ol class="steps">
           <li>Wait for <code>ready</code> in the terminal. Open <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
           <li>Unlock Pilot with the token from <code>data/access-token</code>.</li>
-          <li>Open <strong>Settings</strong> at the foot of the sidebar and choose <strong>Connect ChatGPT</strong>, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
+          <li>Open <strong>Settings</strong> below the chat list and choose <strong>Connect ChatGPT</strong>, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
           <li>Ask “How does a passkey work?”</li>
           <li>Want phone alerts? In <strong>Settings</strong>, choose <a href={pagePath('telegram') + '#you-connect-your-own-bot-in-settings'}><strong>Set up Telegram</strong></a>.</li>
         </ol>

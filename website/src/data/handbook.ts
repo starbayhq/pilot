@@ -15,11 +15,11 @@ export const handbook = {
 
 /** The version of Pilot that every explanation, quote and source link was checked against. */
 export const pilot = {
-  version: '0.5.3',
+  version: '0.6.0',
   checked: '2026-12-29',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: '40d1b76747a5f9d0b796e33f2102f50654fb1842',
+  commit: '2110480c5869ffcfe73cb691cc574c7d4b29f431',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
@@ -112,10 +112,13 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'using-pilot', part: 'start', title: 'Using Pilot', level: 'beginner',
-    summary: 'A day in the workspace: find a chat, steer a reply, answer a question, quote a passage and see which chats need you.',
+    summary: 'Use the right sidebar, follow a reply, try a different question in a new chat and save a conversation.',
     sources: [
       'docs/using-pilot.md',
       'packages/web/src/App.svelte',
+      'packages/web/src/lib/SidePanel.svelte',
+      'packages/web/src/lib/MessageActions.svelte',
+      'packages/core/src/chat-export.ts',
       'packages/web/src/lib/commands.ts',
       'packages/web/src/lib/CommandSwitcher.svelte',
       'packages/web/src/lib/Composer.svelte',
@@ -317,6 +320,8 @@ export const chapters: Chapter[] = [
     sources: [
       'packages/web/src/App.svelte',
       'packages/web/src/lib/Sidebar.svelte',
+      'packages/web/src/lib/SidePanel.svelte',
+      'packages/web/src/lib/SideTasks.svelte',
       'packages/web/src/lib/ComposerInput.svelte',
       'packages/web/src/lib/QuestionPanel.svelte',
       'packages/web/src/lib/ConversationThread.svelte',
@@ -329,7 +334,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'extending-the-ui', part: 'workspace', title: 'Extending the UI', level: 'intermediate',
-    summary: 'How Prompt Starters edits a draft and Eclipse adds themes and a shared Markdown notebook.',
+    summary: 'Add a command or a sidebar tab and see how Eclipse offers themes and a shared notebook.',
     sources: [
       'packages/web/src/lib/load-ui-extensions.ts',
       'packages/web/src/lib/workspace-extensions.svelte.ts',
@@ -409,6 +414,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/view.ts',
       'packages/core/test/delegation.test.ts',
       'packages/web/src/lib/DelegateTranscript.svelte',
+      'packages/web/src/lib/SideTasks.svelte',
       'packages/web/src/lib/TranscriptView.svelte',
       'packages/server/src/app.ts',
       'packages/core/src/contracts.ts',
@@ -417,11 +423,12 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'files-and-artifacts', part: 'abilities', title: 'Files in, artifacts out', level: 'intermediate',
-    summary: 'Send images, PDFs and text files, then download published project files or open sandboxed HTML previews.',
+    summary: 'Send documents and pictures, find them again in Files and preview a page Pilot made.',
     sources: [
       'packages/core/src/attachments.ts',
       'packages/web/src/lib/message-delivery.ts',
       'packages/server/src/uploads.ts',
+      'packages/web/src/lib/SideFiles.svelte',
       'packages/server/src/images.ts',
       'packages/server/src/pdf-worker.ts',
       'packages/core/src/index.ts',
@@ -433,7 +440,7 @@ export const chapters: Chapter[] = [
   },
   {
     slug: 'routines', part: 'abilities', title: 'Routines', level: 'intermediate',
-    summary: 'Schedule a prompt, watch a local service for changes, and follow each run through to an optional Telegram post.',
+    summary: 'Schedule a prompt, watch a local service and find the next run and earlier results.',
     sources: [
       'packages/core/src/routines.ts',
       'packages/core/src/routine-schedule.ts',
@@ -441,6 +448,7 @@ export const chapters: Chapter[] = [
       'packages/core/src/routine-notifications.ts',
       'packages/server/src/routine-routes.ts',
       'packages/web/src/lib/Routines.svelte',
+      'packages/web/src/lib/RoutineStatus.svelte',
       'packages/web/src/lib/RoutineEditor.svelte',
       'packages/core/src/unread.ts',
       'packages/server/src/system-diagnostics.ts',
@@ -492,6 +500,8 @@ export const chapters: Chapter[] = [
       'packages/server/src/coding-search.ts',
       'packages/server/src/project-search.mjs',
       'packages/server/src/project-coding.ts',
+      'packages/server/src/project-changes.mjs',
+      'packages/web/src/lib/Changes.svelte',
       'packages/server/src/project-shell.ts',
       'packages/core/src/workspace.ts',
       'packages/core/src/contracts.ts'

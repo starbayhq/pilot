@@ -78,7 +78,7 @@ Choose a host reader for a round of questions, a Docker project for files you wa
 
 Suppose you want to inspect a host checkout without editing it. Set `extensions.coding_root` and add `pilot.project-read` to `extensions.add`. Put both `pilot.coding` and `pilot.bash` in `extensions.disabled`, then restart Pilot. The two readers share the name `read`, so the server rejects a configuration that enables both. A shell could still write files, which is why the example also disables Bash. The <Term id="coding-root">coding root</Term> bounds the host reader’s file access. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/coding.ts" />
 
-Ask where a function is used and Pilot can use `grep` to look for its name in file contents, then `read` to open one of the matches. `ls` lists the immediate entries in a directory. `find` gives you filenames that match a pattern such as `**/*.ts`. Pilot supplies those three navigation tools and runs Pi’s `read` with a restricted set of file operations. <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-search.ts" />
+Ask where a function is used and Pilot can use `grep` to look for its name in file contents, then `read` to open one of the matches. `ls` lists the immediate entries in a directory. `find` gives you filenames that match a pattern such as `**/*.ts`. With `grep`, ask for each matching path once (`files_with_matches`) or up to ten lines on either side of each match (`context_lines`). <Source file="packages/server/src/coding.ts" /> <Source file="packages/server/src/coding-search.ts" />
 
 <Aside>
 
@@ -149,13 +149,25 @@ The operator describes an SSH destination in `[extensions.development_workspace]
 
 Open **Settings → Workspace**. Without `workspace-settings.json`, all locations start off, even with an existing chat database. Select locations. If you select more than one, choose **Default for new chats**. Choose **Save changes**. In passkey mode, confirm with your passkey when enabling **This machine**. Pilot checks each new location before saving. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/server/src/workspace-locations.ts" />
 
-The same panel has a separate **Start new chats in YOLO mode** checkbox. It starts off. Enabling it gives each new chat with workspace access a grant for its own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
+**Start new chats in YOLO mode** is off by default. Turn it on to give new chats a grant for their own workspace. You can override the default in the composer before the first send. [Approvals and YOLO](/handbook/approvals-and-yolo/#yolo-gives-one-chat-permission-to-keep-going) follows a command through that check. <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
 A new draft starts at the default location. Click the location in the composer to open **Workspace**. If you change the location or **Project**, click **Use workspace**. The first Send saves your choice with the chat. <Source file="packages/web/src/lib/WorkspacePicker.svelte" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
+In a project chat, `/new-here` opens a blank draft with the same project, machine, model and reasoning effort. YOLO starts off. Web access stays off if either the chat or the project disables it. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" /> <Source file="packages/web/src/lib/chat-runtime.svelte.ts" />
+
 By default, Pilot asks before edits, writes, commands and copying a file into the chat with `publish_file`. It also asks before it opens a hidden file, such as `.env`, or searches a hidden folder. Reading and searching visible files or checking a local job needs no approval. Starting or stopping a job does. [Approvals and YOLO](/handbook/approvals-and-yolo/) explains what you’re agreeing to when the card appears. For longer assignments in named projects, see [Workers](/handbook/workers/). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-coding.ts" />
 
-A [delegated child](/handbook/delegation/) shares the workspace of the run that launched it. Give children separate files to work on and review the resulting changes. <Source file="packages/core/src/index.ts" />
+With `pilot.coding`, Pilot reads `AGENTS.md` in the project’s top folder for a new message or [delegated assignment](/handbook/delegation/). Only a missing file makes it try `CLAUDE.md`. The usual text read checks apply. The model gets up to 8 KiB of guidance and a warning if there’s more. These rules grant no approvals. <Source file="packages/server/src/project-files.mjs" /> <Source file="packages/server/src/project-coding.ts" /> <Source file="packages/core/src/turn-budget.ts" />
+
+A project reply and each [delegated assignment](/handbook/delegation/) start with [200 turns and 40 minutes](/handbook/the-core-runtime/) by default. They work on the same files. <Source file="packages/core/src/index.ts" />
+
+## Review the whole project
+
+Choose **Changes** in the right sidebar or enter `/changes`. Open a file to compare the working copy with the last Git commit. This includes staged and unstaged edits, new files Git doesn’t ignore and work from other chats or people. The list updates as Pilot works. Choose **Refresh changes** after editing elsewhere. <Source file="packages/web/src/lib/Changes.svelte" />
+
+**Ask for a review** adds an editable request to your draft. Opening the list sends nothing to the model. The request leaves out the file list and code. Select a changed line number to add the file and line to your draft. Or press <Kbd>Tab</Kbd> to reach the first change, move with the up and down arrows and press <Kbd>Enter</Kbd>. <Source file="packages/web/src/lib/Changes.svelte" /> <Source file="packages/web/src/App.svelte" />
+
+Pilot needs Git, a `.git` directory at the project root and a commit. It skips hidden paths, links and submodules. The view holds up to 40 files and 128 KiB. It can’t tell you everything a command did. <Source file="packages/server/src/project-changes.mjs" />
 
 ## Switch locations in the same chat
 

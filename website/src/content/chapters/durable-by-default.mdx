@@ -162,7 +162,7 @@ settings: {
   steeringMode: 'all', afterFailedRun: 'withdraw',
   // …
   extensions: [],
-  stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
+  stream: { timeoutMs: Math.min(runTimeoutMs ?? 90_000, 90_000), maxRetries: 0 },
   retry: {
     // …
     maxRetries: 7, baseDelayMs: 500, maxAgentDelayMs: 60_000,

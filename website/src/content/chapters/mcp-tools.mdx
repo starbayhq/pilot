@@ -46,7 +46,7 @@ To leave private messages out, ask an admin to enable [the forum’s own MCP ser
 
 ## Paste a server from a README
 
-In **Settings → MCP servers**, choose **Add a server**. Paste the web address, command or JSON from the server’s instructions. A `claude mcp add` or `codex mcp add` line works too. Check the name and what Pilot will run or contact. If the example lists several servers, keep only the ones you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
+Choose **Settings → MCP servers → Add a server**. Paste a URL, command, JSON, `claude mcp add` or `codex mcp add` line. Check what Pilot will run or contact. Keep only the servers you want. <Source file="packages/web/src/lib/McpAdd.svelte" />
 
 Pilot runs the command on its machine to list tools, before any chat uses them. Check the publisher, the package version and references such as `${API_KEY}` or `--bearer-token-env-var DOCS_TOKEN`. Pilot reads the value from its own environment, so the server could get a private key. <Source file="packages/web/src/lib/mcp-entry.ts" /> <Source file="packages/server/src/mcp-config.ts" /> <Source file="packages/server/src/mcp.ts" />
 
@@ -70,7 +70,7 @@ If Pilot asks for a **Client ID**, register the redirect address it shows. A Dis
 
 ## What asks and what runs at once
 
-**Ask before changes** is on by default. Pilot asks before each call unless the server marks the tool read-only. This holds for routines and delegated tasks, even in [YOLO mode](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
+**Ask before changes** is on by default. Pilot asks before each call unless the server marks the tool as read-only or you’ve [allowed the Logbook write](#connect-logbook). This holds for routines and delegated tasks, even in [YOLO mode](/handbook/approvals-and-yolo/#some-actions-ask-in-every-chat). <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 Before you approve a post, check the text and the web server’s address on the card. With the forum’s own server, you can follow a link beside a topic, category or post ID to check the destination. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
 
@@ -96,11 +96,15 @@ The lock protects Pilot’s files except the program’s own Discourse profile. 
 
 ## When the model searches the catalog
 
-Pilot normally gives the model a server’s whole tool list. If a server has more than 64 tools or their definitions take up at least 24 KiB, the model uses `tool_search` to find and load the ones it needs. Common Discourse tools such as search and reading a topic stay available directly. If you installed your own tool search extension, Pilot offers all the tools directly. <Source file="packages/server/src/mcp-tools.ts" />
+For a large catalog, Pilot can look up a tool before using it. Open the activity line in **Tasks** to follow the call. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/core/src/view.ts" />
 
-Some servers also list documents or other *resources*. Pilot can read one without asking if its address or a matching address pattern appeared on the list for this chat’s current connection. After reconnecting, Pilot needs to list them again. <Source file="packages/server/src/mcp-connections.ts" />
+<DeepDive title="Tools and resources">
 
-Open the activity row for progress during a long call. The result replaces the last update. <Source file="packages/core/src/view.ts" /> <Source file="tests/mcp.test.ts" />
+Above 64 tools or at 24 KiB of definitions, the model uses `tool_search` to load tools as needed. Common Discourse tools stay available directly. Installing your own tool search extension makes Pilot offer all the tools directly. <Source file="packages/server/src/mcp-tools.ts" />
+
+Pilot can read a resource without asking if its address or a matching pattern appeared on the list for this chat’s current connection. After reconnecting, it must list resources again. <Source file="packages/server/src/mcp-connections.ts" />
+
+</DeepDive>
 
 ## When the service is unavailable
 
@@ -112,7 +116,7 @@ If a post gets no confirmation, check the topic before trying again. Pilot doesn
 
 ## Connect a server and grant its tools to Pilot
 
-If you manage Pilot on the host, you can keep a separate `mcp.json` beside `config.toml`, outside the [private data directory](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory). Settings keeps its own `mcp.json` inside that directory. Give each server a different name across both files. <Source file="packages/server/src/mcp.ts" />
+Keep your own `mcp.json` beside `config.toml`. Settings uses another in the [private data directory](/handbook/where-everything-lives/#conversations-live-in-the-private-data-directory). Use distinct server names across both files. <Source file="packages/server/src/mcp.ts" />
 
 ```json title="Example · mcp.json beside config.toml"
 {
@@ -170,13 +174,23 @@ Make a key in [Logbook](https://logbook.starbayhq.com/) under **Settings → Age
 
 **Save to Logbook** sends the passage, chat title and link directly to Logbook, even with web access off. No model or approval is involved. The key needs search and read access to check for duplicates, and write access to save. The agent’s own changes follow the usual approval rule. <Source file="packages/server/src/logbook.ts" />
 
+**Let a routine add notes without asking.** On a request to create a note, check **Don’t ask again** and approve. Or add a folder under **Settings → MCP servers → logbook → New notes without asking**. Remove it there too. Adding a folder requires your passkey if you use one. <Source file="packages/web/src/lib/WorkspaceApproval.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" />
+
+Any chat can create notes there and in subfolders. The same chat can correct or replace a note it created, even after you edit it or put another note at that path. Pilot still asks before changing other notes, moving or deleting notes, or logging without a path. A web page could prompt an unwanted note, so reserve a folder such as `Pilot/Daily News`. <Source file="packages/server/src/logbook.ts" /> <Source file="packages/server/src/mcp-tools.ts" />
+
+<DeepDive title="What survives a restart">
+
+Pilot saves folders for the server address in `logbook-folders.json`. Changing keys or reconnecting the same address leaves them in place. Pilot remembers up to 256 creations by path and chat, counting a delegated child separately. Restarting Pilot or moving, deleting or restoring a note through Pilot clears that record. Corrections then need approval again. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/logbook.ts" />
+
+</DeepDive>
+
 ## The name in the transcript and the name on the wire
 
-A chat, an approval card and a delegated task’s notice all put the action first. A search row also shows the query. Hover over the tool name in the chat to see the full name. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
+In **Tasks**, hover over the tool name to see its full name. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
 | Where you look | One call to post a reply |
 | --- | --- |
-| Chat | `create_post on discourse` |
+| Tasks | `create_post on discourse` |
 | Model request and HTTP API | `mcp__discourse__discourse_create_post` |
 | Forum’s `tools/call` request | `discourse_create_post` |
 

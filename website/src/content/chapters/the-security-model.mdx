@@ -122,7 +122,7 @@ The page’s Content Security Policy tells the browser which sources may supply 
 
 ## The model receives context and can request granted actions
 
-Your [model provider](/handbook/agent-and-models/) gets the log in the <Term id="model-context">model context</Term>, along with instructions, chat history and tool results. <Source file="packages/ai/README.md" repo="pi" />
+Your [model provider](/handbook/agent-and-models/) gets the log in the <Term id="model-context">model context</Term>, along with instructions, project rules, chat history and tool results. <Source file="packages/ai/README.md" repo="pi" />
 
 In a saved chat, **Runtime** asks before you switch to a remote provider, even from **Local echo**. Future replies and routines can send it earlier messages, files and tool results. To keep those separate, start a new chat. <Source file="packages/web/src/lib/RuntimePicker.svelte" /> <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/search-metadata.ts" />
 
@@ -154,7 +154,7 @@ A YOLO grant skips per-call review within its scope, and never for tools that ac
 
 Both web extensions are on by default. A strict `extensions.enabled` list replaces those defaults. Pilot leaves Exa out of requests with hosted search. A link in a message alone doesn’t trigger a page read. If the model still needs the page, `read_url` checks the address, drops the fragment and keeps the query string. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/public-web.ts" />
 
-In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does letting it skip approvals or work in chats without web access. For OAuth, check any separate sign-in address before confirming it. Pilot refuses a sign-in split across several hosts. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
+In passkey mode, adding, replacing, enabling or signing in to an MCP server requires fresh confirmation. So does adding a Logbook folder, skipping approvals or allowing the server in chats without web access. For OAuth, check any separate sign-in address before confirming it. Pilot refuses a sign-in split across several hosts. Pilot checks a one-time state and a cookie from the initiating browser before exchanging the code. That cookie lasts ten minutes. The server gets the access you grant there. <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/mcp-oauth.ts" />
 
 </DeepDive>
 
@@ -170,7 +170,8 @@ Once the chat or a delegated task uses MCP or searches other chats, `read_url` a
 | Hosted search, on by default | The model provider, and sites it opens | Put `pilot.web-search` in `extensions.disabled`. |
 | `search_public_web` | Exa | Put `pilot.public-web` in `extensions.disabled`. |
 | `read_url` before that check applies, for [links you supply or to continue an approved read](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) | Jina Reader | Disable `pilot.public-web` to turn off page reads too. |
-| MCP tools declared read-only, or a server with `"approval": "never"` | That server | Connect only servers you trust with what is in the chat. |
+| Read-only MCP tools or a server with `"approval": "never"` | That server | Check which servers can see chat text. |
+| New notes and same-chat corrections in [allowed folders](/handbook/mcp-tools/#connect-logbook) | Logbook | Reserve a folder for Pilot. |
 | Bash on This machine or SSH machine, `git_clone` | Any address it can reach | Leave YOLO off and read each command. |
 
 [Turning web access off](/handbook/tools-and-extensions/#a-chat-can-go-without-the-web) removes web searches, page reads and all but the MCP servers you keep. <Source file="packages/core/src/index.ts" />

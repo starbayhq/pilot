@@ -232,11 +232,11 @@ Ask Pilot to run `pwd` with no working directory override. In the example `sourc
 
 </Callout>
 
-While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first. When a longer command finishes, Pilot keeps up to 4 KiB or 200 lines from the start of the log and 12 KiB or 1,000 lines from the end. Pilot marks the gap with `[... output omitted ...]`. That gives the model a chance to see both the first error and the test summary. <Source file="packages/server/src/project-tool-definitions.ts" />
+Open a command in **Tasks**. While Bash runs, you see the latest 50 KiB or 2,000 lines, whichever fits first. When a longer command finishes, Pilot keeps up to 4 KiB or 200 lines from the start of the log and 12 KiB or 1,000 lines from the end. Pilot marks the gap with `[... output omitted ...]`. That gives the model a chance to see both the first error and the test summary. <Source file="packages/server/src/project-tool-definitions.ts" />
 
 `read`, `edit` and `write` use the same file helper as [the Docker project](/handbook/the-docker-project/). An edit checks all replacements against the original file in one call. Each passage must match exactly once, including whitespace. If a match is missing, repeated or overlaps another, the entire edit fails without changing the file. <Source file="packages/server/src/project-files.mjs" />
 
-`read` opens a visible file at once and [asks before it opens a hidden one](/handbook/approvals-and-yolo/), such as `.env`. To find the file, Pilot can use `ls`, `find` and `grep` under the same rule. For a long file, ask for the next page at the reported offset. Each page holds up to 2,000 lines or 50 KiB. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
+`read` opens a visible file at once and [asks before it opens a hidden one](/handbook/approvals-and-yolo/), such as `.env`. For `grep`, ask for matching paths alone or up to ten lines of context on either side. For a long file, ask for the next page at the reported offset. Each page holds up to 2,000 lines or 50 KiB. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/project-tool-definitions.ts" />
 
 With `pilot.coding` in either location, ask Pilot to attach a saved project file. `publish_file` reads it through the same helper after approval or with matching YOLO. For an SSH project the bytes come back over SSH. The copy lives with the chat on the Pilot host, where you can [download it](/handbook/files-and-artifacts/#pilot-publishes-a-copy-of-a-project-file). <Source file="packages/server/src/development-workspace.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 
