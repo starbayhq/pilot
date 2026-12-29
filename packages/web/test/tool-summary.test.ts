@@ -75,6 +75,20 @@ it('names an MCP tool before its server and shows what a search looks for', () =
   expect(['mcp__discourse-2__discourse_search', 'mcp__mail__send', 'mcp__mail__mail_', 'read_url'].map(name => toolLabel(name)))
     .toEqual(['search on discourse-2', 'send on mail', 'mail_ on mail', 'read_url']);
   expect(toolPurpose('mcp__discourse__discourse_search', '{"query":"sourdough starter"}')).toBe('sourdough starter');
+  const call = { key: '2:0', name: 'mcp__docs__read', status: 'completed', arguments: '{"id":42}',
+    output: JSON.stringify({ title: '<b>Guide</b>\n" · failed\u202e' + 'x'.repeat(150) }) };
+  const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls: [call] }).text;
+  expect(line()).toBe('read on docs · ' + JSON.stringify('<b>Guide</b> " · failed\\u202e' + 'x'.repeat(110) + '…'));
+  Object.assign(call, { name: 'mcp__discourse__discourse_read_topic', arguments: '{"topic_id":42,"start_post_number":21}',
+    output: '{"title":"Rye bread"}' });
+  expect(line()).toBe('read_topic on discourse · From post 21 · "Rye bread"');
+  for (call.output of ['{"posts":[{"title":"A reply"}]}', '{"title":{}', '{"title":5}'])
+    expect(line()).toBe('read_topic on discourse · From post 21 · Topic 42');
+  call.output = '{"title":"Not a result"}';
+  call.status = 'running';
+  expect(line()).toBe('read_topic on discourse · From post 21 · Topic 42 · running');
+  call.status = 'failed';
+  expect(line()).toBe('read_topic on discourse · From post 21 · Topic 42');
 });
 
 it('truncates after folding whitespace and escaping hidden characters on long lines', () => {

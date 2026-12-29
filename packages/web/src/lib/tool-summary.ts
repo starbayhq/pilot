@@ -21,8 +21,18 @@ export function toolLabel(name: string) {
   return excerpt(server ? tool.replace(new RegExp('^' + server.replace(/-\d+$/, '') + '_(?=.)', 'i'), '') + ' on ' + server : name);
 }
 
-export function toolPurpose(name: string, args?: string) {
-  if (!args) return '';
+// Only the whole result can name a step. A search hit, post or progress update cannot.
+export function mcpTitle(call: Step) {
+  if (!call.name.startsWith('mcp__') || !['completed', 'result'].includes(call.status)) return '';
+  try {
+    const title = JSON.parse(call.output)?.title;
+    const text = typeof title === 'string' ? excerpt(title) : '';
+    return text && JSON.stringify(text);
+  } catch { return ''; }
+}
+
+export function toolPurpose(name: string, args?: string, title = '') {
+  if (!args) return title;
   try {
     const values = JSON.parse(args);
     const field = (key: string): string => typeof values?.[key] === 'string' ? values[key].trim() : '';
@@ -53,7 +63,12 @@ export function toolPurpose(name: string, args?: string) {
       case 'workspace_list': return excerpt('List ' + (field('path') || '.'));
       case 'find':
       case 'grep': return field('pattern') && excerpt('Find ' + field('pattern'));
-      default: return name.startsWith('mcp__') ? excerpt(field('query') || field('path') || field('title')) : '';
+      default:
+        if (!name.startsWith('mcp__')) return '';
+        const { topic_id: topic, start_post_number: start } = values;
+        const subject = excerpt(field('query') || field('path') || field('title')) || title;
+        if (!Number.isSafeInteger(topic) || topic < 1) return subject;
+        return (Number.isSafeInteger(start) && start > 1 ? 'From post ' + start + ' · ' : '') + (subject || 'Topic ' + topic);
     }
   } catch { return ''; } // Text that is not JSON has no summary.
 }
@@ -110,7 +125,7 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
 }
 
 function purpose(call: Step) {
-  const label = toolLabel(call.name), detail = toolPurpose(call.name, call.arguments);
+  const label = toolLabel(call.name), detail = toolPurpose(call.name, call.arguments, mcpTitle(call));
   if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
   if (call.name === publicWebSearchTool) return [call.status === 'running' ? 'Searching the web…' : 'Web search', detail].filter(Boolean).join(' · ');
   if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;

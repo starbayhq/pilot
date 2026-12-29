@@ -9,11 +9,12 @@
   import { now, runningTime } from './MessageActions.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { pictureLabel, splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
+  import { mcpTitle, pictureLabel, splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
   let { call, followLive }: { call: Step; followLive: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
-  let purpose = $derived(toolPurpose(name, args));
+  let title = $derived(mcpTitle(call));
+  let purpose = $derived(toolPurpose(name, args, title));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
   let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
@@ -21,7 +22,7 @@
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
-  let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
+  let preview = $derived(!open && !title && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box = $state<HTMLPreElement>();
   let follow = $state(true);
