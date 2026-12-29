@@ -28,10 +28,12 @@ function includeFields({ content, structuredContent: data }: CallToolResult) {
   const repeated = (value: unknown) => value === text || isDeepStrictEqual(value, parsed) || isDeepStrictEqual(value, content);
   if (repeated(data)) return;
   if (record(data)) {
-    const extra = Object.entries(data).filter(([key, value]) => {
+    const fields = Object.entries(data);
+    const extra = fields.filter(([key, value]) => {
       if (record(parsed) && isDeepStrictEqual(value, parsed[key])) return false;
       // A bare count or flag doesn't say what it measures. Keep its field name.
-      return typeof value === 'number' || typeof value === 'boolean' || value === null || !repeated(value);
+      // Comparing each of thousands with the whole answer would block Pilot for minutes, and none of them wraps it.
+      return typeof value === 'number' || typeof value === 'boolean' || value === null || fields.length > 20 || !repeated(value);
     });
     if (!extra.length) return;
     data = Object.fromEntries(extra);

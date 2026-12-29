@@ -1159,9 +1159,14 @@ it('gives up on arguments that a server’s schema makes too slow to check', asy
   expect(() => prepare('a', endless)).toThrow('too long to check');
   // Reading a megabyte of choices must not block Pilot either.
   const many = await serveMcp({ choices: { anyOf: Array(40_000).fill({ properties: { kind: {} } }) } });
-  cleanup.push(many.close);
+  // Nor may an answer with thousands of fields that differ from its text.
+  const pages = (value: string) => Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => ['page' + i, { value }]));
+  const wide = await serveMcp({ content: [{ type: 'text', text: JSON.stringify(pages('a')) }], structuredContent: pages('b') });
+  cleanup.push(many.close, wide.close);
   const start = performance.now();
   await discover([{ name: 'many', url: many.url + '/mcp' }]);
+  const [ext] = await discover([{ name: 'wide', url: wide.url + '/mcp' }]);
+  await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
   expect(performance.now() - start).toBeLessThan(4000);
 });
 
