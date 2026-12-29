@@ -146,7 +146,8 @@ html:root[data-eclipse-accent="magenta"] { --palette-accent:var(--palette-magent
 .work.new-conversation:has(.eclipse-home) [data-pilot-region="transcript"] { scrollbar-gutter:stable both-edges; }
 @media (max-height:36rem) {
   .work.new-conversation:has(.eclipse-home) {
-    .welcome { padding-bottom:0; }
+    /* Leave room for the name and features beside the scrollbar gutters. */
+    .welcome { min-width:min(18rem,100% - .5rem); padding-bottom:0; }
     .dock { padding-top:6px; }
     .composer textarea { min-height:44px; }
   }
