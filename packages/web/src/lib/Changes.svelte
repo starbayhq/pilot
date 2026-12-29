@@ -132,9 +132,9 @@
   code { min-width:0; margin-right:auto; white-space:break-spaces; overflow-wrap:anywhere; }
   .plus { --tone:var(--syntax-green); color:var(--tone); }
   .minus { --tone:var(--danger); color:var(--tone); }
-  mark { background:color-mix(in srgb,var(--tone) 18%,transparent); color:inherit; font-weight:650; }
+  mark { background:color-mix(in srgb,var(--tone) 14%,transparent); color:inherit; font-weight:650; }
   table { width:100%; border-collapse:collapse; background:var(--pilot-background); font: .78rem/1.65 var(--pilot-font-mono); }
-  tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 12%,transparent); }
+  tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 8%,transparent); }
   td { padding:0 .4em; vertical-align:top; }
   td:nth-last-child(n+3) { text-align:right; color:var(--muted); user-select:none; }
   td[colspan] { padding:0; }
