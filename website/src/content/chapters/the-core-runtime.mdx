@@ -176,7 +176,7 @@ A fresh accepted message saves its supplied `timezone` in `pilot.chat`. The `pil
 
 ## The limits count different kinds of work
 
-Two tool calls in one response count as one <Term id="tool-round">tool round</Term>. The count starts at zero for each run and survives a restart. Core saves the cap in `pi.agent`. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
+Two calls in one response count as one <Term id="tool-round">tool round</Term>, even when they overlap. Each chat or delegated task can run three independent reads at once, including calls from Code Mode. The round count starts at zero for each run and survives a restart. Core saves the cap in `pi.agent`. <Source file="packages/core/src/index.ts" /> <Source repo="pi" file="packages/durable/README.md" />
 
 | Key under `[runtime]` | Default | Config range | What it bounds |
 | --- | ---: | ---: | --- |

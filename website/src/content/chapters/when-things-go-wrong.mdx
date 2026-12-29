@@ -139,7 +139,7 @@ Each text send or form answer gets eight seconds per try. An upload gets 30 seco
 
 For the errors attached to each operation, see [The HTTP API at a glance](/handbook/http-api/). A ChatGPT sign-in can also fail after the host accepted the request. `loginFailure()` chooses one of six fixed messages. A sign-in attempt expires after ten minutes. If only the code expired, try the saved connection again. If the account doesn’t match, choose a different account. For a busy port 1455, finish the other sign-in first. <Source file="packages/server/src/provider-login.ts" />
 
-A tool result that says “Exa rate limit reached (HTTP 429). Try again later.” means Exa limited the search. A page read can report the same condition for Jina Reader. The tool activity identifies which lookup failed after Send was accepted. <Source file="packages/server/src/public-web.ts" />
+After Exa or Jina Reader reports a rate limit, Pilot refuses new lookups there until the retry time, at most an hour. Without a usable time it waits 30 seconds. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </DeepDive>
 

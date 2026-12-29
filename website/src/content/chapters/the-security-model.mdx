@@ -162,7 +162,7 @@ In passkey mode, adding, replacing, enabling or signing in to an MCP server requ
 
 A [Discourse forum](/handbook/mcp-tools/#connect-a-discourse-forum) gets Pilot’s search terms. Your model provider gets what Pilot reads. On the forum’s own <Term id="mcp">MCP</Term> server, Pilot leaves out private messages, drafts and chat unless you select them, even for forum management. The fallback program’s key can read everything your account can. <Source file="packages/server/src/mcp-discourse.ts" />
 
-Once the chat or a delegated task uses MCP or searches other chats, `read_url` asks before sending Jina Reader a new address, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
+`read_url` asks before sending Jina Reader a new address after a handover from **Ask** or when the chat or a task uses MCP or searches other chats. This includes the same round, even with YOLO on. Check for private text after `?`. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 | What sends it | Who receives it | How to limit it |
 | --- | --- | --- |
@@ -236,9 +236,9 @@ For external UI extensions, the installer copies regular files from a specified 
 
 A chat and its delegated tasks can retrieve each other’s artifacts. An unrelated conversation owned by an extension can’t, but any signed-in session can open that conversation. [Files in, artifacts out](/handbook/files-and-artifacts/) follows the delivery path. <Source file="packages/core/src/web-artifacts.ts" /> <Source file="packages/server/src/app.ts" />
 
-Only web artifacts have previews. The route checks for same-origin iframe headers. The sandbox gives the frame an opaque origin, keeping its scripts away from workspace storage and cookies. The policy blocks ordinary fetches, external resources, and form submissions. Inline script can still run and consume browser resources. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/server/src/app.ts" />
+The web artifact preview route checks for same-origin iframe headers. The sandbox gives the frame an opaque origin, keeping its scripts away from workspace storage and cookies. The policy blocks ordinary fetches, external resources, and form submissions. Inline script can still run and consume browser resources. <Source file="packages/web/src/lib/WebArtifact.svelte" /> <Source file="packages/server/src/app.ts" />
 
-The preview policy leaves WebRTC available where the browser permits it. A preview can use it to expose network information or send data it already has. Downloads are attachments. The server sends HTML source as plain text and project files as raw bytes, even when the filename ends in `.html`. <Source file="packages/server/src/app.ts" />
+Where available, WebRTC can expose network information or send data the preview has. Pilot serves uploaded and published PDFs inline and blocks framing. It sends HTML source and other project files as attachments. <Source file="packages/server/src/app.ts" />
 
 Uploads have type, size, and filename checks. Pilot’s PDF parser runs in a separate process with bounded resources, and image preparation decodes and may re-encode the input. Each file gets 20 seconds. An upload has no per-session owner, and anyone signed in can request it by ID. <Source file="packages/server/src/images.ts" /> <Source file="packages/server/src/uploads.ts" /> <Source file="packages/server/src/app.ts" />
 

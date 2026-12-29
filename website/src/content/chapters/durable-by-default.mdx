@@ -145,7 +145,7 @@ Pilot’s Pi patch schedules the first text for display immediately and batches 
 
 A lookup can consume a service’s quota even if the reply never reaches Pilot. That is why the Exa search and Jina Reader tools both declare `replay: 'unsafe'`. <Source file="packages/server/src/public-web.ts" />
 
-**While the call is parked for approval**, the saved wait can survive a restart. If the owner disabled the chat’s workspace <Term id="workspace-location">location</Term> and the process stopped before canceling the run, startup finishes that cancellation. For a run still waiting on you, the deadline check leaves it waiting even if the original deadline passed. When Pilot accepts your decision, it adds the elapsed wait to the deadline in the same commit. This includes time the host was down. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the saved decision back to the tool. <Source file="packages/core/src/index.ts" />
+**While the call is parked for approval**, the saved wait can survive a restart. If the owner disabled the chat’s workspace <Term id="workspace-location">location</Term> and the process stopped before canceling the run, startup finishes that cancellation. For a run still waiting on you, the deadline check leaves it waiting even if the original deadline passed. Pilot credits the wait to the deadline when it accepts your decision. This includes time the host was down. Overlapping waits count once. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the saved decision back to the tool. <Source file="packages/core/src/index.ts" />
 
 <Aside>
 
@@ -170,7 +170,7 @@ settings: {
       // …
     }
   },
-  restartLimit, toolExecution: 'sequential', contextRetentionMs: 60_000
+  restartLimit, contextRetentionMs: 60_000
 }
 ```
 

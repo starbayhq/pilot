@@ -60,7 +60,7 @@ Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled
 
 </Callout>
 
-Pi still executes the tool calls within a conversation sequentially. Two `delegate` calls can nevertheless start two concurrent children because each call returns promptly. The shared delegated-task pool defaults to two active assignments and is bounded by `runtime.max_concurrent_runs`. It is separate from the pool for top-level replies. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
+A round containing `delegate` runs in call order. The first call returns as soon as the assignment is saved, so two children can work at the same time. The shared delegated-task pool defaults to two active assignments and is bounded by `runtime.max_concurrent_runs`. It is separate from the pool for top-level replies. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/src/workers.ts" />
 
 A useful split gives each child a question it can answer independently. For the bug investigation above, one assignment could ask for the documented API contract and source links, while the parent reproduces the failure. The parent needs to collect and check the result. <Source file="packages/core/src/index.ts" />
 
@@ -123,7 +123,7 @@ The assignment accepts up to 32,768 UTF-16 code units and must contain nonblank 
 
 ## The parent keeps children within reach
 
-Open **Tasks** in the right sidebar or enter `/tasks`. A task can finish while you’re reading the parent’s answer. Look under **Finished tasks** even when the chat no longer shows a separate row. Select the task to read its transcript. It updates while the child works. If a task fails, look below the transcript for the reason. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/DelegateTranscript.svelte" />
+Open **Tasks** in the right sidebar or enter `/tasks`. A task can finish while you’re reading the parent’s answer. Look under **Finished tasks** even when the chat no longer shows a separate row. After a minute, a running task shows elapsed time, including any waits for approval. Select the task to follow its transcript. <Source file="packages/web/src/lib/DelegateRow.svelte" /> If a task fails, look below the transcript for the reason. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/DelegateTranscript.svelte" />
 
 Approvals stay in the parent chat. A child that asks to edit a file waits there for your decision. Its published files appear in **Files**, where **Show in chat** can take you back to the task. If you cancel a task and it stays at **stopping**, choose **Cancel** again. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/DelegateRow.svelte" />
 

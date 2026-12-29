@@ -42,12 +42,12 @@ export const messagePath = [
 ];
 
 export const toolPath = [
-  { from: 'pi', to: 'model', label: 'Model request', title: 'Ask with tools available', body: 'In a chat with `workspace_read` enabled, suppose the model answers a question about two files by asking to read both. Start this path after admission.' },
-  { from: 'model', to: 'pi', kind: 'reply', label: 'Two read calls', title: 'The model asks Pilot to read', body: 'The model returns two tool calls. Each names a tool and supplies its arguments.' },
-  { from: 'pi', to: 'core', label: 'First read', title: 'Start the first call', body: 'Pilot sets Pi Durable’s tool execution to sequential for this path. The second call waits while the first is running.' },
-  { from: 'core', to: 'pi', kind: 'reply', label: 'First result', title: 'Collect the first result', body: 'The tool returns its result to the harness. The round still has a call left.' },
-  { from: 'pi', to: 'core', label: 'Second read', title: 'Start the second call', body: 'With the first call settled, the harness runs the second.' },
-  { from: 'core', to: 'pi', kind: 'reply', label: 'Second result', title: 'Complete the round', body: 'The tool results are now available for the next model request.' },
+  { from: 'pi', to: 'model', label: 'Model request', title: 'Ask with tools available', body: 'After admission, suppose the model asks to read two files with the host project reader, `pilot.project-read`.' },
+  { from: 'model', to: 'pi', kind: 'reply', label: 'Two read calls', title: 'The model asks Pilot to read', body: 'The model returns two `read` calls, one for each path.' },
+  { from: 'pi', to: 'core', label: 'First read', title: 'Start the first call', body: 'The host starts reading the first file. Both calls allow independent reads.' },
+  { from: 'pi', to: 'core', label: 'Second read', title: 'Start the second call', body: 'The host can start reading the second file while the first read is still running.' },
+  { from: 'core', to: 'pi', kind: 'reply', label: 'Second result', title: 'The second read finishes first', body: 'Suppose the second file is small. Pi can save its result while the first read continues.' },
+  { from: 'core', to: 'pi', kind: 'reply', label: 'First result', title: 'Complete the round', body: 'Once both results arrive, Pi gives them to the model in the order it requested them.' },
   { from: 'pi', to: 'model', label: 'Next request', title: 'Give the model what the tools found', body: 'The harness makes another model request with the results in context. The model can answer now or ask for more work.' },
   { from: 'hono', to: 'browser', kind: 'event', label: 'Reply updates', title: 'Watch the answer arrive on the same stream', body: 'The two reads can share one activity line. Select it to see the calls and their results in **Tasks**. The tab sent one question for the whole exchange.' }
 ];
@@ -174,7 +174,9 @@ Hono checks the session and starts `runtime.watch()`. It waits for the first val
 
 </DeepDive>
 
-A model can also ask the host to do something before it answers. A *tool* is an operation the model can request, such as reading a file in a chat that has file access. When the model requests tools in one reply, that makes a <Term id="tool-round">tool round</Term>. Switch the figure to **A tool round** and watch the second call wait for the first to finish. The next model request can use both results. [Tools and extensions](/handbook/tools-and-extensions/) explains how the model gets those choices. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
+A *tool* is an operation the model can request, such as reading a file. The calls in one model reply make a <Term id="tool-round">tool round</Term>. Switch the figure to **A tool round**. The second read finishes first, but the model receives the results in call order. <Source file="packages/server/src/coding.ts" />
+
+Pilot can run up to three independent reads at once per chat or delegated task. If any call needs to run in sequence, such as an edit, the whole round runs in order. [Tools and extensions](/handbook/tools-and-extensions/) explains how the model gets those choices. <Source file="packages/core/src/index.ts" /> <Source file="packages/core/test/runtime.test.ts" />
 
 Select the activity line in the chat to see both reads and their results in **Tasks**. [The Svelte workspace](/handbook/the-svelte-workspace/#one-line-opens-the-steps-in-tasks) explains how the browser groups the calls as the stream updates. <Source file="packages/web/src/lib/transcript.svelte.ts" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 

@@ -107,7 +107,7 @@ Before Core resumes unfinished work, the host loads the selected sign-in method 
 
 <DeepDive title="What the ready line and shutdown signal guarantee">
 
-For example, the `pilot.public-web` entry in `builtins.ts` imports `publicWebExtension` only if enabled. The host contacts Exa for a search or Jina Reader for a page when Pilot calls the tool. [Tools and extensions](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) follows both requests. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" />
+For example, the `pilot.public-web` entry in `builtins.ts` imports `publicWebExtension` only if enabled. The tools can contact Exa for a search or Jina Reader for a page. [Tools and extensions](/handbook/tools-and-extensions/#the-host-can-look-up-a-public-page) follows both requests. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 Before Core resumes replies, the callback restores matching <Term id="mcp">MCP</Term> tools from `mcp-tools.json`. If Pilot finds `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for the web servers in [your MCP file](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). Other servers refresh in the background once the runtime opens. Pilot can reach `ready` while [a tool server is down](/handbook/mcp-tools/#when-the-service-is-unavailable). When the server answers, `runtime.installExtension()` makes its updated tools available without a restart. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
 

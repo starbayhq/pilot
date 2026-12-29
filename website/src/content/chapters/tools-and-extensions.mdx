@@ -225,15 +225,17 @@ Enable only code you trust with the service account’s privileges. To ask befor
 
 <DeepDive title="What the server expects from a module export">
 
-When `enabled` or `add` selects a module with a configured path, the production launcher loads `host.ts` from source so the host and module share the installed Pi packages. Keep the source and dependencies available. <Source file="packages/server/src/start.mjs" />
+For a selected module with a configured path, the launcher loads `host.ts` from source to share Pi packages. Keep the source and dependencies. <Source file="packages/server/src/start.mjs" />
 
-The default export is an extension object or a function that takes `{ dataDir }` and returns one. The extension’s name must match the TOML key. Each tool needs a `parameters` object and an `execute` function. At startup, Pilot also checks any `approval.review`, `render` and `fetch` functions. A load error names the module and path. <Source file="packages/server/src/extensions.ts" />
+Export an extension or a factory taking `{ dataDir }` as the default. Match its name to the TOML key. Tools need `parameters` and `execute`. Pilot checks any `approval.review`, `render` and `fetch` functions. Load errors name the module and path. <Source file="packages/server/src/extensions.ts" />
 
 To decide which calls need approval, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show the proposed routine or `undefined` to go ahead. <Source file="packages/core/src/workspace-approval.ts" />
 
+Tools run in order by default. Set `executionMode: 'parallel'` only for independent reads that never call other tools. A nested call could wait for its caller’s slot. Every tool in the round must opt in. <Source file="packages/core/src/index.ts" /> <Source file="docs/server.md" />
+
 In TypeScript, check tool definitions with `satisfies GuardedTool`. Pass `ctx.abortSignal` to slow work and set your own timeout. Ten seconds after cancellation Pilot stops waiting, but the work can continue. <Source file="packages/core/src/index.ts" /> <Source file="docs/server.md" />
 
-To disable a module, remove its name from `extensions.add` or `extensions.enabled` and restart. To uninstall it, also remove its path from `extensions.modules` and any entry in `extensions.disabled`. Pilot keeps the module’s `dataDir`, the folder `extensions/<name>/` in the data directory. Chats keep their history and get the updated tools on their next message. <Source file="packages/server/src/config.ts" /> <Source file="docs/server.md" />
+To disable a module, remove it from `extensions.add` or `extensions.enabled` and restart. To uninstall, also remove its entries in `extensions.modules` and `extensions.disabled`. Pilot keeps `extensions/<name>/` in the data directory. Chats keep their history and get updated tools on their next message. <Source file="packages/server/src/config.ts" /> <Source file="docs/server.md" />
 
 Eclipse’s `fetch` handler serves notebook requests after the server checks the session. Only modules with tools or prompt sections reach Core. Saving a note leaves the model’s prompt unchanged. <Source file="packages/server/src/extensions/eclipse/notes.mjs" /> <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/app.ts" />
 
@@ -261,25 +263,25 @@ OpenAI reports search items and annotations in its event stream or terminal resp
 
 ## The host can look up a public page
 
-Ask Pilot to check `https://nodejs.org/api/fs.html`. The link alone doesn’t open the page. If search results and the provider’s tools miss a detail, `read_url` can send the address to Jina Reader. It returns the page as Markdown. <Source file="packages/server/src/public-web.ts" />
+Ask about `https://nodejs.org/api/fs.html`. The link alone doesn’t open the page. For missing details, `read_url` can send the address to Jina Reader for Markdown. <Source file="packages/server/src/public-web.ts" />
 
-Once the chat or a delegated task uses an [MCP tool](/handbook/mcp-tools/) or searches other chats, Pilot asks before sending Jina Reader a new address. It can still send a link you supplied, like the one above. This applies even in YOLO mode. <Source file="packages/core/src/workspace-approval.ts" />
+Pilot asks before sending Jina Reader a new address after a handover from **Ask**, or if the chat or a task uses [MCP](/handbook/mcp-tools/) or searches other chats. Even a lookup in the same round counts. YOLO keeps this check. Links you supply can go through. <Source file="packages/core/src/workspace-approval.ts" />
 
-Both web extensions are on by default. When hosted search is off or unavailable, `search_public_web` can ask Exa for titles, URLs and excerpts. Searches through the provider or Exa run without approval. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
+Both web extensions default on. Without hosted search, `search_public_web` asks Exa for titles, URLs and excerpts. Neither search needs approval. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/server/src/builtins.ts" />
 
-In Docker, both work while Bash stays offline. <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
+Each chat or delegated task can run up to three independent lookups at once, even with Docker’s Bash offline. <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/project-shell.ts" /> <Source file="packages/web/src/lib/workspace-choice.ts" />
 
 <DeepDive title="What Exa and Jina Reader receive">
 
 When it selects hosted search, `hostedSearchPayload()` removes `search_public_web` declarations, even from the input history, but keeps earlier calls and results. With both searches enabled, the hook records its choice on the generation task. If the model still calls `search_public_web`, `checkSearchFallback()` stops it before it reaches Exa. <Source file="packages/core/src/hosted-search.ts" /> <Source file="packages/core/src/index.ts" />
 
-`search_public_web` accepts up to 400 UTF-16 code units and trims the nonblank query. It calls Exa’s `web_search_exa` by JSON-RPC POST to `https://mcp.exa.ai/mcp`. Exa returns JSON or an event stream. For streams, `readExaReplyEvent()` uses Pi AI’s `SseDecoder` to find the matching request ID. Pilot drops invalid URLs from the first five hits. Titles allow 256 code units and excerpts 1,500. Results can include publication dates and flag shortened excerpts. <Source file="packages/server/src/public-web.ts" />
+`search_public_web` trims a nonblank query of up to 400 UTF-16 code units. It calls `web_search_exa` by JSON-RPC POST to `https://mcp.exa.ai/mcp`. Exa returns JSON or an event stream. `readExaReplyEvent()` uses Pi AI’s `SseDecoder` to match stream replies by ID. Pilot drops invalid URLs from the first five hits. Titles allow 256 code units and excerpts 1,500. Results can include publication dates and flag shortened excerpts. <Source file="packages/server/src/public-web.ts" />
 
 `read_url` accepts one HTTPS URL of up to 4,096 code units. It requires a DNS name, rejects embedded credentials and local-style domain endings, and drops the fragment. The host appends it to `https://r.jina.ai/` and sends a GET. It returns the normalized URL and up to 24,000 code units of page content. `nextOffset` says where to read on. <Source file="packages/server/src/public-web.ts" />
 
 `pageReview()` counts links in your messages and routine prompts. It ignores quoted lines and Telegram forwards. After an approved read succeeds, the same chat or task can read later parts without asking again. Starting at the top again needs a new decision. <Source file="packages/core/src/workspace-approval.ts" /> <Source file="packages/server/test/public-web.test.ts" />
 
-Both requests omit credentials, reject redirects and use a 30-second deadline. The host stops reading with an error if the response exceeds 1 MiB. Pilot fits each JSON result into 50 KiB after escaping. <Source file="packages/server/src/extensions.ts" /> Both tools declare `replay: 'unsafe'` because another lookup consumes provider quota. <Source file="packages/server/src/public-web.ts" />
+Both tools omit credentials, reject redirects and stop after 30 seconds or 1 MiB. Escaped JSON results fit in 50 KiB. <Source file="packages/server/src/extensions.ts" /> Both declare `replay: 'unsafe'` to avoid spending quota twice. After a rate limit, Pilot blocks new calls to that service for the requested wait, up to an hour, or 30 seconds by default. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </DeepDive>
 

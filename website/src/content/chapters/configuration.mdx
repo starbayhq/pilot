@@ -238,7 +238,7 @@ Pilot normally offers [catalog search](/handbook/mcp-tools/#when-the-model-searc
 
 `loadWorkspaceLocations()` also rejects a host list containing both `pilot.coding` and `pilot.project-read` and refuses invalid saved workspace settings. It saves preferences by renaming a temporary file written with mode `0600`. If an enabled destination fails its startup probe, Pilot logs the reason and keeps the location selected but unavailable. A failed probe when enabling a new location leaves the saved choices in place. After fixing a connection failure for an enabled location, use **Retry connection** in Settings. Restart Pilot to load TOML changes. Changing the default leaves saved chats alone. Use the composer to [switch a chat’s location](/handbook/three-ways-to-reach-a-project/#switch-locations-in-the-same-chat). <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" /> <Source file="packages/core/src/index.ts" />
 
-The `pilot.public-web` entry in `builtins.ts` loads `publicWebExtension` when enabled. The host contacts Exa or Jina Reader when a granted tool runs. A lookup can therefore fail in an otherwise healthy chat if the service is unreachable or its rate limit has been reached. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" />
+The `pilot.public-web` entry in `builtins.ts` loads `publicWebExtension` when enabled. If Exa or Jina Reader reports a rate limit, Pilot remembers the wait. Further calls to that service can fail before they leave the host. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/server/src/public-web.ts" />
 
 </DeepDive>
 
