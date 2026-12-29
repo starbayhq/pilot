@@ -5,15 +5,11 @@ import type { Context, Handler } from 'hono';
 import { accepts } from 'hono/accepts';
 import { streamSSE } from 'hono/streaming';
 import type { ChatMessage, ConversationSnapshot, PilotRuntime } from '@starbayhq/pilot-core';
-import { conversationHeartbeatMs } from '@starbayhq/pilot-core/contracts';
+import { conversationHeartbeatMs, record } from '@starbayhq/pilot-core/contracts';
 
 type Path = (string | number)[];
 type Edit = ['set', Path, unknown] | ['delete', Path] | ['slice', Path, number, number, string | unknown[]];
 const streamCacheControl = 'no-store, no-transform';
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function sameMessage(before: ChatMessage, after: ChatMessage) {
   if (before === after) return true;

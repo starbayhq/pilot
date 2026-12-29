@@ -1,4 +1,4 @@
-import { visibleArguments } from '@starbayhq/pilot-core/contracts';
+import { record, visibleArguments } from '@starbayhq/pilot-core/contracts';
 
 /** One entry of the usual `mcpServers` form. */
 type McpEntry = { enabled?: false; timeout?: number; protocol?: string } & (
@@ -20,7 +20,6 @@ const noise = new Set(['mcp', 'server', 'modelcontextprotocol', 'www', 'api']);
 const runners = new Set(['npx', 'bunx', 'pnpx', 'uvx', 'pipx', 'pnpm', 'yarn', 'bun', 'uv', 'dlx', 'x', 'run', 'exec', 'tool', 'docker', 'podman', 'node', 'deno', 'python', 'python3']);
 
 const slug = (text = '') => text.toLowerCase().split(/[^a-z0-9]+/).filter(part => part && !noise.has(part)).join('-');
-const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const strings = (value: unknown) => record(value) && Object.keys(value).length
   ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, String(item ?? '')])) : undefined;
 

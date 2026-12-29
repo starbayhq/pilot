@@ -8,6 +8,10 @@ export const conversationHeartbeatMs = 8_000;
 export const searchQueryLimit = 256;
 export const searchResultLimit = 50;
 
+export function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 let graphemes: Intl.Segmenter | undefined;
 /** Keep only whole graphemes inside a range of UTF-16 code units, or whole code points where Intl.Segmenter is missing. */
 export function graphemeSlice(text: string, start: number, end = text.length) {

@@ -1,4 +1,4 @@
-import { conversationHeartbeatMs, modelFailureReasons, thinkingLevels, workspaceLocations, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { conversationHeartbeatMs, modelFailureReasons, record, thinkingLevels, workspaceLocations, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { createContext } from 'svelte';
 import { apiPath } from './api.ts';
 
@@ -10,10 +10,6 @@ export function onMissingUpdate(refresh?: () => void, pending?: () => boolean) {
   if (!refresh || (pending && !pending())) return;
   const timer = window.setTimeout(() => { if (!pending || pending()) refresh(); }, 1000);
   return () => window.clearTimeout(timer);
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function invalid(): never {
@@ -55,7 +51,7 @@ function checked<T extends object>(isType: (value: unknown) => value is T, check
 
 function shape(fields: Record<string, Check>) {
   const entries = Object.entries(fields);
-  return checked(object, value => entries.every(([key, check]) => check(value[key])));
+  return checked(record, value => entries.every(([key, check]) => check(value[key])));
 }
 
 const list = (item: Check) => checked(Array.isArray, values => values.every(item));
@@ -92,7 +88,7 @@ const upload = shape({ id: string, name: string, mimeType: string, mode: optiona
 const message = shape({
   id: string, text: string, branchable: optional(flag), role: oneOf('user', 'assistant', 'tool', 'system'),
   workspaceChange: optional(flag), notice: optional(flag), routineName: optional(string), workspaceName: optional(string), timestamp: optional(Number.isFinite), name: optional(string), callId: optional(string), failed: optional(boolean), outputLimited: optional(flag),
-  attachments: optional(list(file => object(file) && 'text' in file ? textFile(file) : upload(file))),
+  attachments: optional(list(file => record(file) && 'text' in file ? textFile(file) : upload(file))),
   questions: optional(list(shape({ question: string, options: list(shape({ label: string, description: string })) }))),
   calls: optional(list(shape({ id: string, name: string, arguments: string }))),
   searches: optional(list(search)), sources: optional(list(shape({ url: string, title: optional(string) }))),
@@ -139,7 +135,7 @@ function edit(value: unknown, path: unknown[], at: number, op: unknown[]): unkno
     next[key] = edit(value[key], path, at + 1, op);
     return Object.freeze(next);
   }
-  if (!object(value) || typeof key !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(key)) return invalid();
+  if (!record(value) || typeof key !== 'string' || ['__proto__', 'constructor', 'prototype'].includes(key)) return invalid();
   const present = Object.hasOwn(value, key);
   const next = { ...value };
   if (at + 1 === path.length && op[0] === 'delete' && op.length === 2 && present) delete next[key];
@@ -161,7 +157,7 @@ export function conversationReplica(id: string) {
       let frame: unknown;
       try { frame = JSON.parse(data); }
       catch { return invalidShape(); }
-      if (!object(frame) || !index(frame.version)) return invalidShape();
+      if (!record(frame) || !index(frame.version)) return invalidShape();
       if (frame.version !== 1 && frame.version !== 2) return 'incompatible';
       if (type === 'resync') {
         snapshot = undefined;
@@ -176,7 +172,7 @@ export function conversationReplica(id: string) {
           next = edit(next, op[1], 0, op);
         }
       } else if (type !== 'snapshot') return invalid();
-      if (!object(next) || next.id !== id || !snapshotHeader(next)) return invalidShape();
+      if (!record(next) || next.id !== id || !snapshotHeader(next)) return invalidShape();
       freeze(next);
       if (!messages(next.messages) || !liveTools(next.liveTools) || !liveSearches(next.liveSearches)) return invalidShape();
       if (!retry(next.retry) || (next.retry !== undefined && next.status !== 'running') ||

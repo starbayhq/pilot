@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { validateMcpServerConfig, type McpHttpServerConfig, type McpStdioServerConfig } from '@earendil-works/pi-mcp';
+import { record } from '@starbayhq/pilot-core/contracts';
 
+export { record };
 export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   name: string;
   exposure?: 'direct';
@@ -25,10 +27,6 @@ const reservedHeaders = new Set([
 ]);
 
 export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
-
-export function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 const sensitive = /key|token|secret|password|passwd|authorization|credential|cookie|bearer|signature|auth|private|\b(?:pat|pass|pwd|dsn)\b/i;
 const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|glpat-|eyJ|xox[baprs]-)/;
