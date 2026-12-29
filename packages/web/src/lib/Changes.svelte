@@ -5,10 +5,9 @@
   import { api, getUnauthorizedHandler } from './api';
   import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
-  import SidePanel from './SidePanel.svelte';
 
-  let { url, chat, visible, review, close }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; review?: () => void; close: () => void;
+  let { url, chat, visible, review }: {
+    url: string; chat: ConversationSnapshot; visible: boolean; review?: () => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
   const expanded = new SvelteSet<string>();
@@ -54,13 +53,13 @@
   }
 </script>
 
-<SidePanel title="Changes" {close}>
-  {#snippet actions()}
-    {#if result?.files.length}
-      <button disabled={!review} onclick={e => { if (e.currentTarget.closest(':modal')) close(); review?.(); }}>Ask for a review</button>
-    {/if}
-    <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" disabled={busy || pending} onclick={() => pending = true}><Icon name="refresh"/></button>
-  {/snippet}
+<header>
+  {#if result?.files.length}
+    <button disabled={!review} onclick={review}>Ask for a review</button>
+  {/if}
+  <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" disabled={busy || pending} onclick={() => pending = true}><Icon name="refresh"/></button>
+</header>
+<div class="files">
   {#if error}<p role="status">{error}</p>
   {:else if !result}<p role="status">Checking for changes…</p>
   {:else if result.noGit}<p>This project isn’t a Git repository.</p>
@@ -94,9 +93,14 @@
       {/if}
     </details>
   {/each}
-</SidePanel>
+</div>
 
 <style>
+  header { display:flex; align-items:center; min-height:42px; padding:0 .5rem; border-bottom:1px solid var(--line); }
+  header button { font-size:.8125rem; min-height:32px; }
+  .dialog-close { margin-left:auto; color:var(--muted); }
+  .files { overflow:auto; overscroll-behavior:contain; }
+  @media (pointer:coarse), (max-width:760px) { header button { min-width:44px; min-height:44px; } }
   p { margin:1rem; font-size:.85rem; color:var(--muted); }
   details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; }
   summary { display:flex; align-items:center; gap:.5rem; min-height:44px; padding:.4rem 1rem; list-style:none; font-variant-numeric:tabular-nums; }

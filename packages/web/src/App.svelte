@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
   import { ChatWorkspace, chatPath } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
   import { createExtensions } from './lib/workspace-extensions.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
-  import Changes from './lib/Changes.svelte';
+  import SidePanel, { type PanelView } from './lib/SidePanel.svelte';
   import Composer from './lib/Composer.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
   import { workspaceLabel, workspaceSettingsKey } from './lib/workspace-choice';
@@ -23,6 +24,7 @@
   import { lazyDialog } from './lib/lazy-dialog';
   import './workspace.css';
 
+  const loadChanges = lazyDialog(() => import('./lib/Changes.svelte'));
   const loadSettings = lazyDialog(() => import('./lib/Settings.svelte'));
   const loadSessionDetails = lazyDialog(() => import('./lib/SessionDetails.svelte'));
   const loadSideQuestion = lazyDialog(() => import('./lib/SideQuestion.svelte'));
@@ -51,6 +53,7 @@
   function lock(options?: Promise<AccessMode>, sessionEnded = false) {
     loginOptions = options;
     expired = sessionEnded;
+    if (!desktop.current) sideOpen = false;
     workspace.clear();
     stage = 'locked';
   }
@@ -64,18 +67,55 @@
   let { active, busy, controlsDisabled, preview } = $derived(workspace);
   let { id: selected, current, running, archived: chatArchived, approvalNotice, delegations } = $derived(active);
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
-  let sidePanel = $state<'changes'>();
-  let closeOtherPanel: (() => Promise<boolean>) | undefined;
-  const changesUrl = $derived(current && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
-    ? `conversations/${selected}/changes?workspaceRevision=${selectedRow?.workspaceRevision ?? 0}` : undefined);
-  async function setSidePanel(view?: 'changes') {
-    const owner = active;
-    if (view && closeOtherPanel && (!await closeOtherPanel() || owner !== active)) return;
-    // The transcript reflows when the panel takes space. Keep the same message in view.
-    if (!active.jump) active.jump = active.place?.();
-    sidePanel = view;
-    if (active.follow) { await tick(); if (owner === active) thread?.scrollToLatest(); }
+  const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
+    ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
+  const panelKey = 'pilot.panel:' + import.meta.env.BASE_URL;
+  const desktop = new MediaQuery('(min-width: 961px)');
+  const saved = $state({ open: false, view: '', width: 420 });
+  try {
+    const prefs = JSON.parse(localStorage.getItem(panelKey) ?? '{}');
+    saved.open = prefs.open === true;
+    if (typeof prefs.view === 'string') saved.view = prefs.view;
+    saved.width = Number(prefs.width ?? localStorage.getItem('pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.width')) || 420;
+  } catch { /* Preferences are optional. */ }
+  let shownPanel = $state<string | null>(null);
+  let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
+  let sidePanel = $state<ReturnType<typeof SidePanel>>();
+  let opener: Element | null, panelButton = $state<HTMLButtonElement>();
+  function rememberPanel(width = saved.width) {
+    if (desktop.current) saved.open = sideOpen;
+    saved.width = width;
+    try { localStorage.setItem(panelKey, JSON.stringify(saved)); } catch { /* Keep it for this visit. */ }
   }
+  async function showPanel(id: string | null, back = false) {
+    const owner = active;
+    if (sidePanel && id !== sideView?.id) {
+      try { if (!await sidePanel.mayLeave(back)) return false; }
+      catch (error) { report(error); }
+      if (back && desktop.current) { focusChat(chatArchived, false); return false; }
+    }
+    if (!sideOpen && id !== null) opener = document.activeElement;
+    if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
+    sideOpen = id !== null;
+    if (id) shownPanel = saved.view = id;
+    rememberPanel();
+    await tick();
+    if (owner !== active) return false;
+    if (active.follow && !active.jump) thread?.scrollToLatest();
+    if (sideOpen) sidePanel?.focus();
+    else (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
+    return true;
+  }
+  const panelNotice = $derived(approvalNotice ? 'Review approval in chat' : workspace.question ? 'Answer a question in chat'
+    : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
+    : ['Reconnecting', 'Disconnected'].includes(active.connection) ? 'Connection lost. Return to chat' : '');
+  async function returnToChat() {
+    if (!await showPanel(null)) return;
+    if (approvalNotice) workspace.jumpTo('approval');
+    else if (workspace.question) document.querySelector<HTMLElement>('.questions input')?.focus();
+    else thread?.scrollToLatest();
+  }
+  const togglePanel = () => showPanel(sideOpen ? null : sideView?.id ?? '');
   let currentTitle = $derived(current?.title);
   let origin = $derived(current?.branchedFrom);
   let parent = $derived(origin && workspace.byId.get(origin.id));
@@ -115,7 +155,7 @@
     { label: 'Focus message box', available: !chatArchived && !busy, run: () => composer?.focus() },
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
-    { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => setSidePanel('changes') },
+    { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => { void showPanel('/changes'); } },
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
@@ -139,12 +179,13 @@
     const owner = active;
     return {
       uiExtensions: uiRegistry.ids,
-      openSidePanel(close) { closeOtherPanel = close; if (close && sidePanel) setSidePanel(); },
+      panel: shownPanel, showPanel,
       assistantName: agent?.assistantName, renameAssistant,
       hostExtensions: extensions.host, refreshHostExtensions: extensions.refresh,
       conversationId: selected || null, model, modelInfo: activeModel, thinkingLevel, draft: draft.text,
       canEditDraft: stage === 'ready' && !busy && !chatArchived && (!selected || hasConversation),
-      setDraft(text) {
+      async setDraft(text) {
+        if (owner !== active || (sideOpen && !desktop.current && !await showPanel(null))) return;
         if (owner !== active || !uiContext.canEditDraft) return;
         drawer = false;
         runtime.updateDraft({ ...draft, text });
@@ -155,6 +196,16 @@
   $effect(() => {
     if (panel === 'switcher' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
+  $effect(() => { shownPanel = sideOpen ? sideView?.id ?? null : null; });
+  const views: PanelView[] = $derived.by(() => {
+    // Wait for the host before falling back from a remembered extension to Changes.
+    if (!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view)) return [];
+    const views: PanelView[] = uiRegistry.panels(uiContext);
+    if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
+    return views;
+  });
+  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view) && !('href' in view))
+    ?? views.find(view => !('href' in view)));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
@@ -179,7 +230,7 @@
   }
 
   function closePanels(changed: boolean) {
-    if (changed) { title = undefined; sidePanel = undefined; }
+    if (changed) title = undefined;
     drawer = false;
     showLogin = false;
     showTelegram = false;
@@ -249,6 +300,12 @@
   }
   function workspaceKeys(event: KeyboardEvent) {
     if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
+    if (!panel && !drawer && views.length && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === '.'
+      && !event.defaultPrevented && !document.querySelector('dialog:modal:not(#side-panel), :popover-open')) {
+      event.preventDefault();
+      if (!event.repeat) void togglePanel();
+      return;
+    }
     if (!panel && event.target instanceof Element && event.target.closest('dialog')) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault();
@@ -349,6 +406,17 @@
   </dialog>
 {/snippet}
 
+{#snippet changes()}
+  {#if changesUrl && current}
+    {#key changesUrl}
+      {#await loadChanges() then Changes}
+        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'}
+          review={uiContext.canEditDraft ? () => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.') : undefined}/>
+      {:catch}<p role="status">Could not load changes. Reload the page to try again.</p>{/await}
+    {/key}
+  {/if}
+{/snippet}
+
 {#snippet workspacePicker()}
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
@@ -390,7 +458,7 @@
   <main class="waiting"><Mark /><p>{stage === 'loading' ? 'Opening workspace…' : error}</p>
   {#if stage === 'unavailable'}<button onclick={bootstrap}>Retry connection</button>{/if}</main>
 {:else}
-  <div class="shell" bind:clientWidth={shellWidth} style:--sidebar-width={sidebarWidth + 'px'}>
+  <div class="shell" bind:clientWidth={shellWidth} style:--panel-width={panelWidth + 'px'} style:--sidebar-width={sidebarWidth + 'px'}>
     {#if !drawer && !busy && !(current ?? selectedRow)?.archived}
       <button class="skip-message" type="button" onclick={() => composer?.focus()}>Skip to message box</button>
     {/if}
@@ -429,16 +497,16 @@
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
-        {#if changesUrl}
-          {const label = $derived(sidePanel ? 'Hide sidebar' : 'Show sidebar')}
-          <button title={label} aria-label={label} aria-expanded={!!sidePanel} aria-controls="side-panel" aria-haspopup="dialog"
-            onclick={() => setSidePanel(sidePanel ? undefined : 'changes')}><Icon name="panel"/></button>
+        {#if views.length}
+          {const label = $derived(sideOpen ? 'Hide sidebar' : 'Show sidebar')}
+          <button bind:this={panelButton} title={label} aria-label={label} aria-expanded={sideOpen} aria-controls="side-panel"
+            aria-haspopup="dialog" onclick={togglePanel}><Icon name="panel"/></button>
         {/if}
       </header>
       {#key active}
         <ConversationThread bind:this={thread} {workspace} branch={async message => {
           if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
-        }} onScreen={visibility === 'visible' && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
+        }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>
             <h1 data-pilot-region="welcome-title" class="welcome-title"><Mark size={38} />New conversation</h1>
             <ExtensionSlot extensions={uiRegistry.newConversation} context={uiContext} />
@@ -451,13 +519,12 @@
       </Composer>
     </main>
     <p class="visually-hidden" role="status">{approvalNotice}</p>
+    {#if sideOpen && views.length}
+      <SidePanel bind:this={sidePanel} {views} active={sideView} context={uiContext} back={() => showPanel(null, true)}
+        modal={!desktop.current} notice={panelNotice} {returnToChat}
+        panel={{ width: saved.width, save: rememberPanel }} resize={width => panelWidth = width}/>
+    {/if}
   </div>
-  {#if sidePanel === 'changes' && changesUrl && current}
-    {#key changesUrl}
-      <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} close={() => setSidePanel()}
-        review={uiContext.canEditDraft ? () => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.') : undefined}/>
-    {/key}
-  {/if}
   {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
       <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
