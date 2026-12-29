@@ -138,7 +138,6 @@
     <p class="note">
       {#if name === 'service_logs'}This reads logs on the computer that runs Pilot. They can contain secrets, and the model provider receives what it returns.
       {:else if name === 'search_chats'}This looks for any of these words in your other chats. The model provider of this chat receives messages from up to five of them.
-      {:else if approval.logbookFolder}A web page could get Pilot to add unwanted notes in an allowed folder. Pilot still asks to change other notes or to move or delete any note.
       {:else}This tool works outside the project and may change data there.{/if}
       YOLO does not cover it.
     </p>
@@ -182,9 +181,10 @@
   {/if}
   {#if approval.logbookFolder && !approval.stale && !approval.hiddenCharacters}
     <label><input type="checkbox" checked={remember === request} disabled={pending} onchange={e => remember = e.currentTarget.checked ? request : ''}/>
-      <span>Don’t ask again to add notes here or in subfolders, or to correct notes Pilot added in the same chat.
+      <span>Don’t ask again for new notes in this folder, or to correct them in the same chat.
         <code class="exact">{approval.logbookFolder.folder}</code></span>
     </label>
+    <p class="note">Subfolders count too. A web page Pilot reads could get it to add an unwanted note there. Pilot still asks before it changes other notes, or moves or deletes any.</p>
   {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
   <div class="decisions" bind:this={actions}>
