@@ -169,12 +169,16 @@ it('shows the match in a clipped UTF-8 line and marks only confirmed overflows',
   await writeFile(join(project, 'wide.ts'), 'first\n' + wide + '\n');
   await writeFile(join(project, 'fifty.ts'), rows.slice(0, 50).join('\n'));
   await writeFile(join(project, 'more.ts'), rows.join('\n'));
-  const { results } = await run(['wide.ts', 'fifty.ts', 'more.ts'].map(path => fauxToolCall('grep', { pattern: 'target', path })));
-  expect(results.map(result => result.failed)).toEqual([false, false, false]);
+  const { results } = await run([
+    ...['wide.ts', 'fifty.ts', 'more.ts'].map(path => fauxToolCall('grep', { pattern: 'target', path })),
+    fauxToolCall('grep', { pattern: 'target', files_with_matches: true })
+  ]);
+  expect(results.map(result => result.failed)).toEqual([false, false, false, false]);
   expect(results[0].text.trim()).toMatch(/^wide\.ts:2:…👋+字target界+…$/u);
   expect(results[1].text.trim().split('\n')).toHaveLength(50);
   expect(results[2].text).toContain('more.ts:50:target 50\nmore.ts: [More than 50 matching lines');
   expect(results[2].text).not.toContain('target 51');
+  expect(results[3].text).toBe('fifty.ts\nmore.ts\nwide.ts');
 });
 
 it('distinguishes a filtered directory search from an explicit file and a binary match', async () => {

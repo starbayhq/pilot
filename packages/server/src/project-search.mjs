@@ -177,7 +177,7 @@ function excerpt(line, at) {
   return Buffer.from((start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '')).toString();
 }
 
-function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, visibleOnly, seconds = 10 }) {
+function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, skip, visibleOnly, seconds = 10 }) {
   const target = resolve(root, path);
   const base = relative(root, target).split(sep).join('/');
   const parts = base ? base.split('/') : [];
@@ -263,6 +263,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, skip, v
       start = end + 1;
       const at = line.search(regex);
       if (at < 0) continue;
+      if (filesOnly) return add(shown(file));
       if (++count > perFile) { add(`${shown(file)}: [More than ${perFile} matching lines. Narrow the pattern.]`); return; }
       add(`${shown(file)}:${number}:${excerpt(line, at)}`);
       if (full()) return;
