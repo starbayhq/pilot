@@ -562,9 +562,10 @@ it('opens a fresh session just once after an expired session refuses a read', as
 });
 
 it('finishes the other read before reconnecting once for two expired requests', async () => {
-  const server = await serveMcp({ responseDelay: method => method === 'tools/call' ? 100 : 0 });
+  // Waiting for the other read must not use up the time of the two that try again.
+  const server = await serveMcp({ responseDelay: method => method === 'tools/call' ? 400 : 0 });
   cleanup.push(server.close);
-  const [extension] = await discover([{ name: 'docs', url: server.url + '/expire-reads' }]);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/expire-reads', timeout: .75 }]);
   const topics = ['slow', 'a', 'b'];
   const replies = await Promise.all(topics.map(topic => extension.tools![0].execute({ topic }, { conversationId: 1 } as never, {} as never)));
   expect(replies.map(r => r.output)).toEqual(topics.map(topic => [{ type: 'text', text: 'Documentation: ' + topic }]));

@@ -125,9 +125,8 @@ function refused(error: unknown) {
   return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
 }
 
-type Readers = { idle: Promise<void>; sealed?: boolean };
 type Connection = {
-  readers?: Readers; admit?: Promise<void>;
+  admit?: Promise<void>; stale?: boolean;
   server: McpServer; chat?: string; client?: CatalogClient; transport?: StdioTransport | McpHttpTransport;
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
@@ -216,7 +215,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     if (c.transport instanceof McpHttpTransport) await c.transport.finishCancellation();
     await (c.closing ?? c.client?.close())?.catch(() => {});
     c.closing = undefined;
-    c.client = c.transport = c.tools = c.resources = c.badOutput = undefined;
+    c.client = c.transport = c.tools = c.resources = c.badOutput = c.stale = undefined;
   }
   function retire(c: Connection) {
     if (!c.stop.signal.aborted) {
@@ -274,7 +273,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       c.pause = now - (c.changedAt ?? 0) > 60_000 ? 0 : Math.min((c.pause || 50) * 2, 30_000);
       c.changedAt = now;
       setTimeout(() => {
-        if (c.changed && client === c.client && !c.stop.signal.aborted) void enqueue(c).catch(() => {});
+        if (c.changed && client === c.client && !c.stop.signal.aborted) void run(server, c.chat).catch(() => {});
       }, c.pause).unref();
     });
     client.onNotification('notifications/resources/list_changed', () => { if (client === c.client) c.resources = undefined; });
@@ -324,9 +323,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     return { pages, uris: new Set(resources.map(r => r.uri)), templates: templates.map(t => t.uriTemplate) };
   }
 
-  async function request(c: Connection, call?: Call, abort?: AbortSignal, readers?: Readers): Promise<CallToolResult | undefined> {
+  async function request(c: Connection, call?: Call, abort?: AbortSignal, retry = false, shared = false): Promise<CallToolResult | undefined> {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+    if (call && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.
@@ -337,25 +337,6 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const limit = Math.max(timeout, Math.min(10 * timeout, 600_000)), end = performance.now() + limit;
     if (report) timers.adopt(setTimeout(() => expired.abort(), limit).unref(), clearTimeout);
     const signal = AbortSignal.any([c.stop.signal, deadline, ...abort ? [abort] : []]);
-    // Shared reads release before waiting for exclusive recovery. Only the first closes the old session.
-    const initial = c.client, left = Promise.withResolvers<void>();
-    if (readers) {
-      readers.idle = Promise.all([readers.idle, left.promise]).then(() => {});
-      timers.defer(left.resolve);
-    }
-    async function exclusive(close: boolean) {
-      if (!readers) return close ? disconnect(c) : undefined;
-      readers.sealed = true;
-      left.resolve();
-      const next = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>();
-      timers.defer(next.resolve);
-      const ready = readers.idle.then(() => close && c.client === initial ? disconnect(c) : undefined);
-      readers.idle = ready.then(() => next.promise);
-      readers = undefined;
-      using _stop = addAbortListener(signal, () => stopped.resolve());
-      await Promise.race([ready, stopped.promise]);
-      if (signal.aborted) throw deadline.aborted ? new Error(`MCP mcp.${server.name}: request timed out.`) : new McpAbortError();
-    }
     let nextUpdate = 0;
     const onProgress = report && (({ progress, total, message }: ProgressNotification) => {
       if (signal.aborted || !Number.isFinite(progress)) return;
@@ -368,129 +349,118 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       const text = typeof message === 'string' && message.length <= 4096 && redact(server, message).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
       report(text ? graphemeSlice(amount + ' · ' + text, 0, 140) : amount);
     });
-    for (let retry = false; ; retry = true) {
-      if (call && !signal.aborted && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
-      let sent = false;
-      try {
+    let sent = false;
+    try {
+      signal.throwIfAborted();
+      if (c.stale || c.client?.connectionState === 'closed') await disconnect(c);
+      if (!c.client) await open(c, signal, timeout);
+      const client = c.client!;
+      signal.throwIfAborted();
+      if (!call || !shared && (!c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call))) {
+        c.changed = false;
+        const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
         signal.throwIfAborted();
-        if (c.client?.connectionState === 'closed') await disconnect(c);
-        if (!c.client) await open(c, signal, timeout);
-        const client = c.client!;
-        signal.throwIfAborted();
-        if (!call || !readers && (!c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call))) {
-          c.changed = false;
-          const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
-          signal.throwIfAborted();
-          const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
-          checkReply(server, catalog);
-          listed(server, catalog);
-          c.tools = tools;
-          if (!call) return;
-          if (toolChanged(c, call)) {
-            throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
-          }
+        const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
+        checkReply(server, catalog);
+        listed(server, catalog);
+        c.tools = tools;
+        if (!call) return;
+        if (toolChanged(c, call)) {
+          throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
         }
-        signal.throwIfAborted();
-        sent = true;
-        let result: CallToolResult;
-        const options = { signal, onProgress, timeoutMs: Infinity }; // The shared deadline already covers this request.
-        if (call.name !== undefined) result = await client.callTool(call.name, call.args, options);
-        else if (typeof call.args.uri === 'string') {
-          const uri = call.args.uri;
-          const list = await c.resources;
-          if (!list || !c.resources || !list.uris.has(uri) && !list.templates.some(template => matchesTemplate(uri, template))) {
-            return { isError: true, content: [{ type: 'text', text: 'Unknown resource. List resources without a URI, then use a listed address or template.' }] };
-          }
-          const { contents } = await client.readResource(uri, options);
-          result = { content: contents.map(resource => ({ type: 'resource', resource })) };
-        } else {
-          const page = Number(call.args.page ?? 1);
-          if (page === 1 && !client.serverCapabilities?.resources?.listChanged) c.resources = undefined;
-          const { pages } = await (c.resources ??= resourceList(server, client, signal)).catch(error => { c.resources = undefined; throw error; });
-          const text = (pages[page - 1] ?? 'No such page.') || 'No resources or templates.';
-          result = { content: [{ type: 'text', text: text + (page < pages.length ? 'Next page: ' + (page + 1) : '') }] };
-        }
-        // Pi checks the array, but a malformed block saved to the transcript can break every later turn.
-        if (result.content.some(block => {
-          if (!block || typeof block.type !== 'string') return true;
-          if (block.type === 'text') return typeof block.text !== 'string';
-          if (block.type === 'image') return typeof block.data !== 'string' || typeof block.mimeType !== 'string';
-          if (block.type !== 'resource') return false;
-          const r = block.resource;
-          return !r || typeof r.uri !== 'string' || typeof ('text' in r ? r.text : r.blob) !== 'string'
-            || r.mimeType !== undefined && typeof r.mimeType !== 'string';
-        })) throw new CatalogError('the server returned invalid content. Check the server’s reply');
-        checkReply(server, result);
-        return result;
-      } catch (error) {
-        if (error instanceof ToolChanged) throw error;
-        if (!retry && (!sent || call?.readOnly)) {
-          if (error instanceof RateLimit && error.seconds <= 2) {
-            await exclusive(false);
-            await delay(Math.max(1, error.seconds) * 1000, undefined, { signal }).catch(() => {});
-            continue;
-          }
-          if (error instanceof McpSessionExpiredError) {
-            await exclusive(true);
-            continue;
-          }
-        }
-        if (sent && error instanceof RateLimit) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
-        if (server.discourse && sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && error.message === 'Unknown tool') {
-          void enqueue(c).catch(() => {});
-          throw new Error('This tool is no longer available on the forum. Pilot is refreshing its tools.');
-        }
-        // Pi throws a plain Error for input_required without a handler. Keep the server available.
-        if (error instanceof Error && error.message.startsWith('MCP server asked for input this client does not provide:')) {
-          error = new McpError(-32021, error.message);
-        }
-        const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
-        if (sent && oauth?.forumAccess(server)) {
-          if (denied instanceof McpHttpError && denied.status === 403) {
-            throw new Error('This tool needs a permission the forum did not grant. To change permissions, choose Change access beside the server in Settings → MCP servers.');
-          }
-          if (denied instanceof McpError && denied.code === -32001) throw new Error('Your account does not have permission to do that on the forum.');
-        }
-        const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
-          denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);
-        const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted, programs.unconfined);
-        const uncertain = sent && !signIn && !call?.readOnly && !refused(error);
-        const message = `MCP mcp.${server.name}: ${reason}.`;
-        if (!sent || !(error instanceof McpError)) {
-          if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
-            : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
-            error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
-          if (readers) void exclusive(true).catch(() => {});
-          else await disconnect(c);
-        }
-        if (uncertain) throw new Error(message + uncertainOutcome);
-        if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
-        throw new Error(message);
       }
+      signal.throwIfAborted();
+      sent = true;
+      let result: CallToolResult;
+      const options = { signal, onProgress, timeoutMs: Infinity }; // The shared deadline already covers this request.
+      if (call.name !== undefined) result = await client.callTool(call.name, call.args, options);
+      else if (typeof call.args.uri === 'string') {
+        const uri = call.args.uri;
+        const list = await c.resources;
+        if (!list || !c.resources || !list.uris.has(uri) && !list.templates.some(template => matchesTemplate(uri, template))) {
+          return { isError: true, content: [{ type: 'text', text: 'Unknown resource. List resources without a URI, then use a listed address or template.' }] };
+        }
+        const { contents } = await client.readResource(uri, options);
+        result = { content: contents.map(resource => ({ type: 'resource', resource })) };
+      } else {
+        const page = Number(call.args.page ?? 1);
+        if (page === 1 && !client.serverCapabilities?.resources?.listChanged) c.resources = undefined;
+        const { pages } = await (c.resources ??= resourceList(server, client, signal)).catch(error => { c.resources = undefined; throw error; });
+        const text = (pages[page - 1] ?? 'No such page.') || 'No resources or templates.';
+        result = { content: [{ type: 'text', text: text + (page < pages.length ? 'Next page: ' + (page + 1) : '') }] };
+      }
+      // Pi checks the array, but a malformed block saved to the transcript can break every later turn.
+      if (result.content.some(block => {
+        if (!block || typeof block.type !== 'string') return true;
+        if (block.type === 'text') return typeof block.text !== 'string';
+        if (block.type === 'image') return typeof block.data !== 'string' || typeof block.mimeType !== 'string';
+        if (block.type !== 'resource') return false;
+        const r = block.resource;
+        return !r || typeof r.uri !== 'string' || typeof ('text' in r ? r.text : r.blob) !== 'string'
+          || r.mimeType !== undefined && typeof r.mimeType !== 'string';
+      })) throw new CatalogError('the server returned invalid content. Check the server’s reply');
+      checkReply(server, result);
+      return result;
+    } catch (error) {
+      if (error instanceof ToolChanged) throw error;
+      if (!retry && (!sent || call?.readOnly) && (error instanceof McpSessionExpiredError || error instanceof RateLimit && error.seconds <= 2)) {
+        c.stale ||= error instanceof McpSessionExpiredError;
+        throw error; // run() tries once more.
+      }
+      if (sent && error instanceof RateLimit) throw new Error(`MCP mcp.${server.name}: ${error.message}.`);
+      if (server.discourse && sent && error instanceof McpError && error.code === JSON_RPC_ERROR_CODES.invalidParams && error.message === 'Unknown tool') {
+        void run(server, c.chat).catch(() => {});
+        throw new Error('This tool is no longer available on the forum. Pilot is refreshing its tools.');
+      }
+      // Pi throws a plain Error for input_required without a handler. Keep the server available.
+      if (error instanceof Error && error.message.startsWith('MCP server asked for input this client does not provide:')) {
+        error = new McpError(-32021, error.message);
+      }
+      const denied = error instanceof McpInitializeRejectedError ? error.rejection : error;
+      if (sent && oauth?.forumAccess(server)) {
+        if (denied instanceof McpHttpError && denied.status === 403) {
+          throw new Error('This tool needs a permission the forum did not grant. To change permissions, choose Change access beside the server in Settings → MCP servers.');
+        }
+        if (denied instanceof McpError && denied.code === -32001) throw new Error('Your account does not have permission to do that on the forum.');
+      }
+      const signIn = denied instanceof McpOAuthAuthorizationRequiredError || denied instanceof OAuthError ||
+        denied instanceof McpHttpError && denied.status === 401 && oauth?.connected(server.name);
+      const reason = signIn ? 'sign in to this server in Settings → MCP servers' : explain(error, c, deadline.aborted, programs.unconfined);
+      const uncertain = sent && !signIn && !call?.readOnly && !refused(error);
+      const message = `MCP mcp.${server.name}: ${reason}.`;
+      if (!sent || !(error instanceof McpError)) {
+        if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
+          : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
+          error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
+        if (shared) c.stale = true;
+        else await disconnect(c);
+      }
+      if (uncertain) throw new Error(message + uncertainOutcome);
+      if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+      throw new Error(message);
     }
   }
 
-  function enqueue(c: Connection, call?: Call, abort?: AbortSignal) {
+  function enqueue(c: Connection, call?: Call, abort?: AbortSignal, retry?: boolean) {
     clearTimeout(c.idle);
     c.idle = undefined;
-    // Let the next reader join immediately. Everything else waits for all earlier calls, including recovery.
+    // Let the next read join at once. Everything else waits for all earlier calls and holds back later ones.
     const prior = c.tail, admitted = Promise.withResolvers<void>();
     const result = (c.admit ?? prior).then(async () => {
-      if ('url' in c.server && call?.readOnly && call.name && !c.readers?.sealed && c.client?.connectionState === 'connected' &&
+      if ('url' in c.server && call?.readOnly && call.name && !c.stale && c.client?.connectionState === 'connected' &&
           c.tools && !c.changed && Date.now() < c.client.toolsExpireAt && !toolChanged(c, call)) {
         admitted.resolve();
-        return request(c, call, abort, c.readers ??= { idle: Promise.resolve() });
+        return request(c, call, abort, retry, true);
       }
       await prior;
-      c.readers = undefined;
-      return request(c, call, abort);
+      return request(c, call, abort, retry);
     });
     c.admit = admitted.promise;
-    const done = c.tail = Promise.allSettled([prior, result.then(() => {})]).then(async () => {
-      if (c.readers?.sealed) await c.readers.idle;
+    const done = c.tail = Promise.allSettled([prior, result]).then(async () => {
+      // The last read closes a session that failed. If another call waits, that one does it.
+      if (c.stale && c.tail === done) await disconnect(c);
       admitted.resolve();
       if (c.tail !== done) return;
-      c.readers = undefined;
       connections.delete(c);
       if (!c.client) return;
       connections.add(c); // oldest idle first
@@ -500,19 +470,22 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   async function run(server: McpServer, chat?: string, call?: Call, abort?: AbortSignal): Promise<CallToolResult | undefined> {
-    for (;;) {
+    for (let retry = false; ;) {
       if (closed || abort?.aborted) throw new McpAbortError();
       if (removed.has(server)) throw new Error('This MCP server was changed or removed.');
       const current = [...connections].filter(c => c.server === server && !c.stop.signal.aborted);
-      const existing = current.find(c => c.chat === chat) ?? current.find(c => !c.chat);
-      if (existing) {
-        existing.chat = chat;
-        return enqueue(existing, call, abort);
-      }
-      if (connections.size < connectionLimit) {
-        const c = { server, chat, tail: Promise.resolve(), stop: new AbortController() };
-        connections.add(c);
-        return enqueue(c, call, abort);
+      let c: Connection | undefined = current.find(c => c.chat === chat) ?? current.find(c => !c.chat);
+      if (!c && connections.size < connectionLimit) connections.add(c = { server, tail: Promise.resolve(), stop: new AbortController() });
+      if (c) {
+        c.chat = chat;
+        try { return await enqueue(c, call, abort, retry); } catch (error) {
+          // A refused read or setup gets a new turn and time limit, behind the calls that still use the old session.
+          if (!(error instanceof McpHttpError)) throw error;
+          retry = true;
+          if (call) call.started = false;
+          if (error instanceof RateLimit) await delay(Math.max(1, error.seconds) * 1000, undefined, { signal: abort, ref: false }).catch(() => {});
+          continue;
+        }
       }
       const idle = [...connections].find(c => c.idle);
       if (idle) await retire(idle);
