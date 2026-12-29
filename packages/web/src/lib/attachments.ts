@@ -41,11 +41,15 @@ export async function readAttachment(file: File): Promise<DraftAttachment> {
   }
   // A UTF-8 file that fits in the message has at most three bytes per UTF-16 code unit.
   if (file.size > messageLimit * 3) throw new Error(`${file.name} exceeds the 32,768-character text limit. ${fileHint}`);
+  return { kind: 'text', name: file.name, text: await readText(file, file.name) };
+}
+
+export async function readText(file: File | Response, name: string) {
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
-  catch { throw new Error(`Could not read ${file.name}. ${fileHint}`); }
-  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/u.test(text)) throw new Error(`${file.name} contains binary data. ${fileHint}`);
-  return { kind: 'text', name: file.name, text };
+  catch { throw new Error(`Could not read ${name}. ${fileHint}`); }
+  if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/u.test(text)) throw new Error(`${name} contains binary data. ${fileHint}`);
+  return text;
 }
 
 // The caller commits the staged batch only after all files pass validation.

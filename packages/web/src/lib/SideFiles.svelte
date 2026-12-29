@@ -2,6 +2,7 @@
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
   import { chatNotes, chatSources, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
+  import { readText } from './attachments';
   import { excerpt } from './tool-summary';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
@@ -24,7 +25,7 @@
     return false;
   }
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
-  const newTab = notice + '-tab', download = notice + '-download';
+  const newTab = notice + '-tab';
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
   let pages = $state.raw<ChatFiles & { from: number }>();
   let topics = $state.raw<WebSource[]>([]);
@@ -103,16 +104,19 @@
       kind: !kind ? 'HTML page' : /\.pdf$/i.test(name) ? 'PDF' : /\.(png|jpe?g|gif|webp)$/i.test(name) ? 'Image'
         : /\.(txt|md|csv|tsv|log|diff|patch|json|xml|ya?ml|toml|html?|css|[cm]?[jt]sx?|py|sh)$/i.test(name) ? 'Text' : 'File' };
   }
-  let detail = $derived(selected && describe(selected));
+  const detail = $derived(selected && describe(selected));
+  // Preview a lone text file in the list. Interactive pages still require a click.
+  const candidate = $derived(detail ?? (!answer && files.length === 1 ? describe(files[0]) : undefined));
+  const url = $derived(candidate?.url), kind = $derived(candidate?.kind), name = $derived(candidate?.name);
   let content = $state<string>(), failed = $state(false);
   $effect(() => {
     content = undefined;
     failed = false;
-    if (!detail?.url || detail.kind !== 'Text') return;
+    if (!url || !name || (kind !== 'Text' && kind !== 'File')) return;
     const signal = getAbortSignal();
-    fetch(detail.url, { signal }).then(res => {
+    fetch(url, { signal }).then(res => {
       if (!res.ok) throw new Error();
-      return res.text();
+      return readText(res, name);
     }).then(text => { if (!signal.aborted) content = text; }).catch(() => { if (!signal.aborted) failed = true; });
   });
 
@@ -160,6 +164,8 @@
       <iframe inert={!!typing} title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
     {:else if detail.kind === 'Image' && !failed}
       <img src={detail.url} alt={detail.name} onerror={() => failed = true}/>
+    {:else if failed && detail.kind !== 'Image'}
+      <p>No text preview available. Download the file to open it.</p>
     {:else if failed}
       <p>Could not load the preview. <a href={detail.url} target="_blank" rel="noopener noreferrer" aria-describedby={newTab}>Open original</a></p>
     {:else if content === undefined}<p>Loading…</p>
@@ -175,26 +181,33 @@
   </div>
 {:else}
   {#if files.some(file => 'artifact' in file && !file.artifact.kind)}{@render warning()}{/if}
+  {#if files.length}<h2>Files in this chat</h2>{/if}
   {#each files as file (key(file))}
     {const info = $derived(describe(file))}
     {#snippet label()}
       <Icon name={info.kind === 'PDF' ? 'external' : 'artifact' in file ? 'page' : 'paperclip'}/>
       <span><strong id={'file-name-' + key(file)} dir="auto" title={info.name}>{info.name}</strong>
         <small title={file.timestamp ? chatTime.format(file.timestamp) : undefined}>
-          {info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{file.timestamp ? ' · ' + relativeTime(file.timestamp, $now) : ''}
+          {info.kind === 'File' && content !== undefined ? 'Text' : info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{file.timestamp ? ' · ' + relativeTime(file.timestamp, $now) : ''}
         </small>
       </span>
     {/snippet}
     <div class="row">
       <!-- A link in Chrome's PDF viewer can replace the tab that embeds it. -->
-      {#if info.kind === 'File' || info.kind === 'PDF'}
-        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" download={info.kind === 'File' ? '' : undefined}
-          aria-describedby={info.kind === 'File' ? download : newTab}>{@render label()}</a>
+      {#if info.kind === 'PDF'}
+        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" aria-describedby={newTab}>{@render label()}</a>
       {:else}
         <button id={'file-' + key(file)} aria-describedby={info.preview ? notice : undefined} onclick={() => info.url ? selected = file : show(file)}>{@render label()}</button>
       {/if}
+      {#if info.kind === 'File' || (files.length === 1 && info.url && info.kind === 'Text')}
+        <a href={info.url} download={info.name} aria-describedby={'file-name-' + key(file)}>Download</a>
+      {/if}
       {@render jump(file)}
     </div>
+    {#if files.length === 1 && content && content.length <= 1200 && content.split('\n').length <= 9}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (A long line can wrap past the preview height.) -->
+      <pre class="sample" tabindex="0" aria-labelledby={'file-name-' + key(file)}>{content}</pre>
+    {/if}
   {/each}
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
@@ -211,7 +224,6 @@
           </span></a>
       </div>
     {/each}
-    <div class="row"><a href={openLogbook} target="_blank" rel="noreferrer" aria-describedby={newTab}><Icon name="external"/>Open Logbook</a></div>
   {/if}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
@@ -230,8 +242,10 @@
   {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chatId!, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}
 {/if}
 
+{#if logbook && !selected && !answer}
+  <a class="logbook" href={openLogbook} target="_blank" rel="noreferrer" aria-describedby={newTab}>Open Logbook <Icon name="external"/></a>
+{/if}
 <span hidden id={newTab}>Opens in a new tab</span>
-<span hidden id={download}>Downloads file</span>
 
 <style>
   h2 { font-size:.9375rem; margin:1rem 1rem .25rem; }
@@ -239,6 +253,7 @@
   .viewer { height:100%; display:flex; flex-direction:column; }
   .row, .bar { display:flex; align-items:center; gap:.5rem; padding:0 .75rem; font-size:.8125rem; }
   .row { flex-wrap:wrap; gap:0; }
+  .row:has(a[download]) > :first-child { flex-basis:9rem; }
   .bar { min-height:42px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
   .bar strong { flex:1 1 4em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button, a { display:inline-flex; align-items:center; min-height:var(--composer-control,32px); padding:.3rem; text-align:start; }
@@ -246,6 +261,9 @@
   .row > :first-child { flex:1 1 12rem; min-width:0; gap:.5rem; padding-block:.55rem; }
   .row:hover { background:var(--tint); }
   .jump-link { margin-left:auto; }
+  .logbook { flex:none; margin-top:auto; border-top:1px solid var(--line); padding:.8rem 1rem; gap:.4rem; color:var(--muted); font-size:.8125rem; text-decoration:none; outline-offset:-2px; }
+  .logbook:hover { background:var(--tint); }
+  .sample { flex:none; width:auto; min-height:0; max-height:12rem; margin:.25rem 1rem; padding:.75rem; line-height:1.5; }
   .row span { flex:1; min-width:0; }
   .row strong { display:block; overflow-wrap:anywhere; }
   button.jump-link, small, p { color:var(--muted); font-size:.75rem; }
