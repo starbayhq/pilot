@@ -194,7 +194,8 @@ it('builds requests that providers accept after odd replies', async () => {
     bodies.push(JSON.parse(String(init!.body)));
     return String(url).includes('anthropic') ? anthropic({ type: 'text', text: 'Done.' }, 'end_turn') : kimi({ content: 'Done.' });
   });
-  const runtime = await open({ apiModels: [go, claude] });
+  const router = 'openrouter/google/gemini-3.5-flash';
+  const runtime = await open({ apiModels: [go, claude, router] });
   const { id } = await runtime.create({ model: go });
   const send = async (text: string, model: string) => {
     await runtime.submit(id, text, text, { expectedModel: model });
@@ -219,6 +220,15 @@ it('builds requests that providers accept after odd replies', async () => {
   expect(new Set(used.map(block => block.id)).size).toBe(4);
   expect(blocks.filter(block => block.type === 'tool_result').map(block => block.tool_use_id)).toEqual(used.map(block => block.id));
   expect(blocks.filter(block => block.type === 'thinking')).toEqual([]);
+
+  // Chat Completions can stream the signature after the call it belongs to.
+  await runtime.configure(id, { model: router });
+  const details = [{ type: 'reasoning.encrypted', format: 'google-gemini-v1', data: 'c2ln', index: 0 }];
+  post.mockImplementationOnce(async () => sse([
+    { choices: [{ index: 0, delta: { tool_calls: [call(0, 'call_1', 'read')] } }] },
+    { choices: [{ index: 0, delta: { reasoning_details: details }, finish_reason: 'tool_calls' }] }
+  ] as object[]));
+  expect((await send('six', router)).findLast(m => m.tool_calls)).toMatchObject({ reasoning_details: details });
 });
 
 it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
