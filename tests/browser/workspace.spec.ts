@@ -1493,7 +1493,8 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     const approve = page.getByRole('button', { name: 'Approve', exact: true });
     await expect(approve).toBeVisible();
     await page.keyboard.press('Control+k');
-    await page.getByRole('combobox', { name: 'Search chats, actions and commands' }).fill('/changes');
+    const switcher = page.getByRole('combobox', { name: 'Search chats, actions and commands' });
+    await switcher.fill('/changes');
     await page.getByRole('option', { name: 'Show changes /changes' }).click();
     const changes = page.getByRole('dialog', { name: 'Changes', exact: true });
     await expect(changes).toContainText('version 1');
@@ -1505,6 +1506,10 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     const files = page.getByRole('tab', { name: 'Files' });
     await changes.getByRole('tab', { name: 'Changes' }).press('ArrowRight');
     await expect(files).toBeFocused();
+    await files.press('Control+k');
+    await expect(switcher).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(files).toBeFocused();
     await files.press('End');
     await expect(notes).toBeFocused();
     await expect(changes).toContainText('version 2');
@@ -1512,9 +1517,18 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
     await notes.press('Control+.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+    await approve.focus();
     await page.keyboard.press('Control+.');
     await expect(notes).toHaveAttribute('aria-selected', 'true');
+    // Close gives the focus back to Approve. The same held Enter must not press it.
+    await page.getByRole('button', { name: 'Close sidebar' }).focus();
+    await page.keyboard.down('Enter');
+    await expect(approve).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await page.keyboard.press('Control+.');
     await page.reload();
+    await expect(page.getByRole('region', { name: 'Workspace approval' })).toContainText('"command": "ls"');
     await expect(notes).toHaveAttribute('aria-selected', 'true');
     expect(reads).toBe(2);
     await notes.press('Home');
