@@ -152,6 +152,10 @@ To build under another account or on another machine, open **Advanced** in the W
 
 In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
 
+In a project chat, choose **Show changes** beside the workspace name or type `/changes`. The panel opens beside the chat on a wide screen and fills the screen on a phone. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
+
+**Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
+
 To switch during a conversation, finish or stop the reply and any delegated tasks. Click the workspace name beside the chat title, choose a destination and click **Switch workspace**. Pilot keeps the conversation, draft and model, records the switch in the chat and resets approvals to manual. Files, background jobs and existing routines stay in their original workspace. The default for new chats stays the same.
 
 Location settings persist across restarts. Every location stays off until you enable it in Settings. Changing the default leaves existing chats and their workers on their selected projects. Disabling a location cancels outstanding actions and delegated tasks in that location. A task that a routine started in another workspace keeps running. A detached Docker service keeps running on the machine that started it. [Deployment guide](deployment.md#configure-a-developer-workspace) · [Project tools and shells](server.md#project-tools-and-shells)
