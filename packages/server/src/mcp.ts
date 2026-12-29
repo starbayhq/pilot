@@ -237,6 +237,7 @@ type Entry = Record<string, unknown>;
 type Managed = {
   server: McpServer; id: string; entry?: Entry; state: McpState; message?: string;
   extension: HostExtension; catalog?: Catalog; retry?: NodeJS.Timeout; backoff?: number;
+  logbook?: ReturnType<typeof logbookNotes>;
 };
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
@@ -268,7 +269,6 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
   const conflict = installed.some(ext => ext.tools?.some(tool => tool.name.startsWith(mcpToolPrefix)));
   const managed = new Map<string, Managed>();
-  let logbook: ReturnType<typeof logbookNotes> | undefined;
   let install: ((extension: HostExtension) => void) | undefined;
   let closed = false;
   let changes = Promise.resolve();
@@ -362,12 +362,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (server.discourse) identity.push(server.discourse, String(!!server.privateMessages));
     const id = digest([...identity, server.protocol ?? 'auto']);
     const state = entry?.enabled === false ? 'off' : 'starting';
-    return { server, entry, id, state, extension: { name, ...(!server.offline && { online: true }) } };
-  }
-  function set(name: string, m?: Managed) {
-    if (m) managed.set(name, m);
-    else managed.delete(name);
-    if (name === 'logbook') logbook = m && m.state !== 'off' && 'url' in m.server ? logbookNotes(m.server, pool.call) : undefined;
+    const logbook = name === logbookExtensionName && state !== 'off' && 'url' in server ? logbookNotes(server, pool.call) : undefined;
+    return { server, entry, id, state, logbook, extension: { name, ...(!server.offline && { online: true }) } };
   }
   function restore(m: Managed) {
     const { name } = m.server;
@@ -377,7 +373,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       try { build(m, previous.catalog); }
       catch { console.warn(`MCP mcp.${name}: invalid saved tools. Refreshing them.`); }
     }
-    set(name, m);
+    managed.set(name, m);
   }
   for (const server of servers) restore(prepare(server));
   for (const [name, entry] of Object.entries(settings?.mcpServers ?? {})) restore(prepare(parseSavedServer(name, entry as Entry), entry as Entry));
@@ -460,7 +456,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       }
       clearTimeout(old?.retry);
       const retiring = old && pool.remove(old.server, next?.server);
-      set(name, next);
+      if (next) managed.set(name, next);
+      else managed.delete(name);
       publish(next?.extension ?? { name: mcpExtensionPrefix + name, available: () => false });
       save();
       const replaced = old && old.id !== next?.id;
@@ -522,7 +519,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       void refresh(m);
     },
     change, archive: pool.archive,
-    get logbook() { return logbook; },
+    get logbook() { return managed.get('logbook')?.logbook; },
     enabled: () => [...managed.values()].flatMap(m => m.state === 'off' ? [] : [m.extension.name]),
     async close() {
       closed = true;
