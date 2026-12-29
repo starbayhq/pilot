@@ -25,7 +25,7 @@ export const workspace = {
     { id: 'side', label: 'SidePanel', layer: 'browser', body: 'App chooses the available tabs. The right sidebar stays beside a wide chat and becomes a modal sheet on smaller screens.', children: [
       { id: 'changes', label: 'Changes', body: 'Compares the project with its last Git commit, including edits made outside the chat.' },
       { id: 'tasks', label: 'SideTasks', body: 'ToolGroup renders calls and searches. DelegateTranscript shows a selected child.' },
-      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications and sources. Shows one preview at a time.' },
+      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources. Shows one preview at a time.' },
       { id: 'ask', label: 'SideQuestion', body: 'Ask sends a question about the chat so far, including the reply in progress.' },
       { id: 'info', label: 'SessionDetails', body: 'Shows the chat’s routines, recorded summaries and usage in Info.' }
     ] },
@@ -122,13 +122,13 @@ You leave half a sentence in one chat and open another. When you return, `App.sv
 
 The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If the script or stylesheet fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
 
-App starts importing UI extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App then requests `extensions` to find out whether the host offers Notes or Logbook. <Source file="packages/web/src/App.svelte" />
+App starts importing UI extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App requests `extensions` to check for Notes or Logbook. Without Eclipse, opening **Files** can trigger that check. <Source file="packages/web/src/App.svelte" />
 
 On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a sidebar tab fails to load, reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
 App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. You can leave a chat and come straight back without inheriting its unfinished history request. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-On the left, `Sidebar` lists chats. On the right, **Show sidebar** opens `SidePanel`. App supplies the available views and remembers the selected tab. On a phone a waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
+`Sidebar` lists chats on the left. **Show sidebar** reopens the selected tab in `SidePanel`. On a phone it opens **Tasks** during a reply. A waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
 In **New chat**, change the model. Its name updates in the composer and in the welcome panel that [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) adds by default. Both read the same model from `ChatRuntime`. <Source file="packages/web/src/App.svelte" />
 
@@ -259,11 +259,11 @@ Pilot can end a turn with up to three questions. Choose an option or write your 
 
 ### One line opens the steps in Tasks
 
-Adjacent reads share a line, even across rounds. Select it to open **Tasks** at that group. When a step has a description, it comes first, with the tool name in small type at the end. Open a step for its output or **Arguments**. Without a selection, **Tasks** shows the running reply or the latest loaded reply with activity. **Load earlier messages** shows older steps. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+Adjacent reads share a line, even across rounds. Select it to open that group in **Tasks**, newest step first. Press <Kbd>Tab</Kbd> to move through steps in that order. A step can lead with a topic, note or search query. Open it for output, pictures or **Arguments**. Open **Tasks** directly for the running reply or the latest loaded reply with activity. **Load earlier messages** shows older steps. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
 
 Choose a delegated task to follow its transcript. Approvals and questions stay in the chat. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
-`SentMessage` and `ToolActivity` render your prompt and tool output as plain text, including any angle brackets. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
+`SentMessage` and `ToolActivity` display text literally, including angle brackets. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
 <Aside>
 
@@ -281,7 +281,7 @@ While you load history or inspect a selected step in **Tasks**, `Transcript` kee
 
 `Transcript` clears its call lookup at a gap, a user message or an assistant message. At a gap, it first marks any unmatched calls **result not loaded**. In **Tasks**, choose **Load messages in between** to read on. A system message, such as a routine that couldn’t start, can land in the middle of a round. Results match their calls by ID and name. The saved result takes precedence over live output. An unmatched result, artifact, delegation, visible text or search activity breaks up a group. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-`activitySummary()` chooses a step to open and describes the work for the chat. `SideTasks` follows its key to the matching saved step. `ToolGroup` mounts a page of up to 100 steps around the target. **Show earlier steps** and **Show more steps** extend the page. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+`activitySummary()` chooses a step to open and describes the work for the chat. `SideTasks` follows its key to the matching saved step. `ToolGroup` shows up to 100 steps around the selected or running step. Otherwise **Tasks** starts on the newest page. **Show earlier steps** and **Show later steps** extend it. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 The Markdown renderer keeps placeholders such as `<project>` visible and shows formulas it recognizes as LaTeX source, including line breaks. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. If parsing takes longer than about a second, the reply stays plain text. <Source file="packages/web/src/lib/Markdown.svelte" />
 

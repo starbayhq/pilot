@@ -141,7 +141,7 @@ Suppose two modules both claim `/checklist`. The first valid one in ID order get
 
 If `available` or `search` throws, Pilot hides that command or those results and logs the error in the browser console. If you choose a result and its action fails, the error appears by the composer as long as you’re still in the same chat. <Source file="packages/web/src/lib/ui-extensions.ts" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/App.svelte" />
 
-A panel can supply `load` to load a component on demand, or `href` for a link that opens in another browser tab. A command can call `context.showPanel('checklist')` with the extension’s ID, or `context.showPanel(null)` to close the sidebar. Read `context.panel` for the open view. A component can export `beforeLeave(back)` and return false to stay open, for example while a note needs saving. Pilot waits up to five seconds. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/lib/ui-extensions.ts" />
+For a tab that loads on demand, return `{ title, load }` from `panel(context)`. `load()` returns a promise for the component. A command can call `context.showPanel('checklist')` with the extension’s ID, or `context.showPanel(null)` to close the sidebar. Read `context.panel` for the open view. A component can export `beforeLeave(back)` and return false to stay open, for example while a note needs saving. Pilot waits up to five seconds. <Source file="packages/web/src/lib/SidePanel.svelte" /> <Source file="packages/web/src/lib/ui-extensions.ts" />
 
 App’s `setDraft()` checks that the chat is still the same and the draft is editable. A command that finishes after you switch chats can’t use its old context to write into the new draft. <Source file="packages/web/src/App.svelte" />
 
@@ -160,9 +160,8 @@ export default {
   appearance: Appearance,
   newConversation: Home,
   headerActions: HeaderActions,
-  panel: context => logbookAvailable(context)
-    ? { title: 'Logbook', href: logbook + 'open' }
-    : notesAvailable(context) ? { title: 'Notes', load: loadNotes } : undefined,
+  panel: context => !logbookAvailable(context) && notesAvailable(context)
+    ? { title: 'Notes', load: loadNotes } : undefined,
   commands: noteCommands,
   search: searchNotes
 } satisfies UiExtension;
@@ -174,7 +173,7 @@ export default {
 
 Signed-in browsers on the same Pilot instance share one notebook. Eclipse’s [host module](/handbook/tools-and-extensions/#the-clock-can-be-your-first-host-module) saves notes in `extensions/eclipse/notes.sqlite` under Pilot’s data directory. It handles HTTP requests and gives the model no tools to read your notes. If you send a passage in a chat, it goes to the model provider. <Source file="packages/server/src/extensions.ts" /> <Source file="packages/server/src/extensions/eclipse/notes.mjs" />
 
-[Connect Logbook](/handbook/mcp-tools/#connect-logbook) and a link replaces the Notes tab. The link and `/notes` open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), Eclipse hides **Notes**. Choose **Open Logbook** in **Files** or enter `/notes` to open Logbook in a new browser tab. `/new-note` starts an entry there. **Save to Logbook** sends the passage, chat title and URL even with web access off. The quick switcher stops searching notes. Disconnect Logbook to see your Eclipse notes again. <Source file="packages/web/src/lib/SideFiles.svelte" /> <Source file="packages/web/src/extensions/eclipse/index.ts" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 <DeepDive title="How Eclipse knows whether to show Notes">
 
@@ -182,7 +181,7 @@ When a registered module sets `usesHostExtensions: true`, `createExtensions()` i
 
 **Settings** and the quick switcher use the same list. Opening the switcher or Info calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP servers**. Each tab loads on first visit. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP servers** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
-The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. The Notes tab, `/notes`, `/new-note` and title search all depend on `notesAvailable()`. It looks for `eclipse` in `context.hostExtensions`. `logbookAvailable()` looks for `mcp.logbook` in the same list and comes first, so Logbook works with the notebook turned off. <Source file="packages/server/src/builtins.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
+The server enables Eclipse’s notebook by default. If you put `"eclipse"` in `extensions.disabled` or leave it out of a strict `extensions.enabled` list, the browser can still draw the welcome panel and apply themes. `notesAvailable()` checks `context.hostExtensions` for `eclipse`. When `logbookAvailable()` finds `mcp.logbook`, `/notes` and `/new-note` use Logbook even with the notebook off. **Files** can show Logbook links even if you disable Eclipse in the browser. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/builtins.ts" /> <Source file="packages/web/src/extensions/eclipse/HeaderActions.svelte" /> <Source file="packages/web/src/extensions/eclipse/notes/commands.ts" />
 
 When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/notes`. After checking the session, Hono looks up the handler for `eclipse`. If the handler is missing, Hono returns `404`. **Save to Logbook** posts to `/api/v1/extensions/mcp.logbook/notes`. `logbookNotes()` first looks for an entry with the same text and link, then calls Logbook’s `write` tool if the entry is missing. No model takes part and no approval is needed, because you chose the passage. <Source file="packages/web/src/extensions/eclipse/notes/api.js" /> <Source file="packages/server/src/app.ts" /> <Source file="packages/server/src/logbook.ts" />
 
