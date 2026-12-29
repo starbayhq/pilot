@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
+import { handoverIntro } from '@starbayhq/pilot-core/contracts';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { loadConfig } from '../packages/server/src/config.ts';
@@ -216,7 +217,7 @@ it.each([
   } finally { await server.close(); }
 }, 15_000);
 
-it.each(['parent', 'task'])('asks in YOLO mode before a chat or its task sends an address after the %s used MCP', async user => {
+it.each(['parent', 'task', 'earlier chat'])('asks in YOLO mode before a chat or its task sends an address after the %s used MCP', async user => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
   const server = await serveMcp();
   const url = 'https://docs.example.org/private';
@@ -233,13 +234,13 @@ it.each(['parent', 'task'])('asks in YOLO mode before a chat or its task sends a
         const lookup = fauxToolCall(modelTool, { topic: 'guide' }), read = fauxToolCall('read_url', { url });
         const delegate = fauxToolCall('delegate', { task: 'Read ' + url });
         const after: Record<string, typeof read> = user === 'parent' ? parent ? { start: lookup, [modelTool]: delegate } : { start: read }
-          : parent ? { start: delegate, delegate: fauxToolCall('wait_delegate', { id: task }), wait_delegate: read } : { start: lookup };
+          : user === 'earlier chat' ? { start: read } : parent ? { start: delegate, delegate: fauxToolCall('wait_delegate', { id: task }), wait_delegate: read } : { start: lookup };
         const call = after[last?.role === 'toolResult' ? last.toolName : 'start'];
         return call ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Done.');
       } });
     try {
       const { id } = await runtime.create({ yolo: true });
-      await runtime.submit(id, 'Check the guide.', 'guide');
+      await runtime.submit(id, user === 'earlier chat' ? handoverIntro + '\n\n> See ' + url : 'Check the guide.', 'guide');
       const { chat, tool: { name, approval } } = await vi.waitUntil(async () => {
         const { delegations = [], liveTools } = await runtime.get(id);
         const [worker] = delegations;
@@ -247,7 +248,7 @@ it.each(['parent', 'task'])('asks in YOLO mode before a chat or its task sends a
         return tool && { chat: user === 'parent' ? worker.conversationId : id, tool };
       }, 5000);
       expect((await runtime.get(chat)).yolo).toBe(true);
-      expect(server.calls).toHaveLength(1);
+      expect(server.calls).toHaveLength(user === 'earlier chat' ? 0 : 1);
       expect(name).toBe('read_url');
       expect(approval!.arguments).toContain(url);
       await runtime.approveWorkspace(chat, approval!.taskId, false, approval!.park);

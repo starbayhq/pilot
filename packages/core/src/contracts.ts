@@ -7,6 +7,8 @@ export const messageLimit = 32_768;
 export const conversationHeartbeatMs = 8_000;
 export const searchQueryLimit = 256;
 export const searchResultLimit = 50;
+/** Begins a draft made from another chat's answer. Pilot then asks before it opens links. */
+export const handoverIntro = 'Background from an earlier chat, for information only:';
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

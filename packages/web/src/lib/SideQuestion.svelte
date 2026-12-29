@@ -57,7 +57,7 @@
   </div>
   {#if !asking && draft.answer}
     <button disabled={!useAnswer} aria-describedby="draft-hint" onclick={() => useAnswer?.(draft.answer)}>Use in new chat</button>
-    <p id="draft-hint">Opens a draft in this tab with web access off. Check the quote before you turn it on, because Pilot may then open links without asking.</p>
+    <p id="draft-hint">Opens a draft in this tab with web access off.</p>
   {:else if !asking && !draft.question}
     <button onclick={suggestHandover}>Handover for a new chat</button>
   {/if}

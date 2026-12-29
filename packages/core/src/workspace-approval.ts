@@ -8,7 +8,7 @@ import { bool, obj } from '@earendil-works/pi-schema';
 import { Chat, delegateParentId } from './chat.ts';
 import { AttachmentMessage, ResumeMessage, RoutineMessage, readPages } from './view.ts';
 import { QuestionAnswer } from './questions.ts';
-import type { RoutineReview } from './contracts.ts';
+import { handoverIntro, type RoutineReview } from './contracts.ts';
 
 export const WorkspaceDecision = defineSignal({
   name: 'pilot.workspace-decision', version: 1, schema: obj({ allow: bool() })
@@ -65,12 +65,14 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
           const details = !inherited && message.details;
           if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
               && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
-        } else if (message?.role === 'user' && !inherited && conversationId === chatId) {
+        } else if (message?.role === 'user') {
           const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
             : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
             : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
+          if (typeof text === 'string' && text.includes(handoverIntro)) seen.private = true;
           // Quoted lines come from others: a forwarded message, or a passage of a reply.
-          if (typeof text === 'string') for (const [, link] of text.replace(/^>.*/gm, '').matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
+          const typed = !inherited && conversationId === chatId && typeof text === 'string' ? text : '';
+          for (const [, link] of typed.replace(/^>.*/gm, '').matchAll(/(?:^|[\s(\[<`"'])(https:\/\/[^\s<>"`]+)/gi)) {
             // Punctuation at the end can belong to the address or to the sentence.
             const shortest = link.search(/[)\]'.,!?:;]{0,4}$/);
             for (let end = link.length; end >= shortest; end--) {

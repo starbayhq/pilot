@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
-  import { requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
+  import { handoverIntro, requiresInteractiveSession, searchQueryLimit, type ConversationSummary, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
   import { ChatWorkspace, chatPath } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
@@ -483,9 +483,7 @@
   }
   async function useAnswer(answer: string) {
     const source = selectedRow;
-    const text = 'Background from an earlier chat, for information only:\n\n'
-      + answer.replace(/\r\n?/g, '\n').replace(/^/gm, '> ') + '\n\n';
-    // A fresh chat lacks the history that makes Pilot ask before opening links after MCP use.
+    const text = handoverIntro + '\n\n' + answer.replace(/\r\n?/g, '\n').replace(/^/gm, '> ') + '\n\n';
     if (!source || !workspace.prepareNewChat({ ...source, offline: true }, { text, attachments: [] })) return;
     if (!await uiContext.revealChat()) return;
     newChat();
