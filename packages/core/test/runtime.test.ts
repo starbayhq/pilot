@@ -4346,14 +4346,16 @@ it('defers scheduled work at the global run limit and uses the chat’s workspac
   await runtime.submit(first.id, 'slow', 'occupy-slot');
   await vi.waitFor(() => expect(calls).toContain('slow'));
   await runtime.routines.create(target.id, { name: 'Check files', prompt: 'check', schedule: onceIn(250) });
-  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 250));
-  timers.mockClear();
-  await clock.advance(250);
-  // Wait for the scheduler to defer the run before freeing the slot.
-  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms > 0 && ms <= 9000));
+  // The initial alarm, three early retries, then the usual five-second cadence while the host stays full.
+  for (const delay of [250, 125, 375, 1500, 3000, 5000]) {
+    await vi.waitFor(() => expect(timers.mock.calls.map(([, ms]) => ms)).toContain(delay), { interval: 5 });
+    timers.mockClear();
+    await clock.advance(delay);
+  }
+  await vi.waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 5000));
   expect((await runtime.get(target.id)).messages).toEqual([]);
   await runtime.stop(first.id);
-  await clock.advance(9000);
+  await clock.advance(5000);
   await vi.waitFor(async () => expect((await runtime.get(target.id)).liveTools[0]?.approval).toBeDefined());
   expect(calls).toEqual(['slow']);
   expect(await runtime.routines.list(target.id)).toMatchObject([{ lastRun: { status: 'waiting' } }]);

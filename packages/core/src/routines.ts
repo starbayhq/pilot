@@ -41,7 +41,7 @@ type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
 type RoutineState = { items: StoredRoutine[]; alarm?: { id: TaskId; at: number } };
 type Occurrence = { routineId: string; revision: number; dueAt: number };
 type ObservedCheck = Occurrence & { observation: RoutineCheck };
-type AlarmCheckpoint = { phase: 'wait' } | { phase: 'dispatch'; check?: ObservedCheck };
+type AlarmCheckpoint = { phase: 'wait' } | { phase: 'dispatch'; check?: ObservedCheck; busyRetries?: number };
 export type RoutineServiceCheck = (condition: RoutineCondition, signal: AbortSignal) => Promise<RoutineCheck['status']>;
 // A change stores a delta, so a dispatch records its receipt without writing every prompt again.
 const Routines = defineDoc<RoutineState>({
@@ -56,6 +56,8 @@ const ToolResult = defineDoc<{ text?: string }>({
 const Changed = defineSignal({ name: 'pilot.routines-changed', version: 1, schema: obj({}) });
 const done = { status: 'terminal', outcome: { status: 'completed', result: null } } as const;
 const retryMs = 5000;
+// Split only the first five seconds of a full host into shorter waits for simultaneous reports.
+const busyDelays = [125, 375, 1500, 3000];
 const routineLimit = 50;
 const timezone = str({ minLength: 1, maxLength: 128 });
 const definitionFields = {
@@ -342,6 +344,11 @@ export function createRoutines(options: {
                     if (submissionId !== undefined) lastRun = { scheduledAt, submissionId };
                   } catch (error) {
                     if (error instanceof AdmissionBusy) {
+                      if (error.status === 429) {
+                        const step = task.state.checkpoint.busyRetries ?? 0;
+                        return { ...retry, until: now + (busyDelays[step] ?? retryMs),
+                          checkpoint: { ...checkpoint, busyRetries: Math.min(step + 1, busyDelays.length) } };
+                      }
                       return error.runTask === undefined ? retry : { status: 'waiting', on: [error.runTask], policy: 'any', checkpoint } as const;
                     }
                     if (!(error instanceof RuntimeError)) throw error;
