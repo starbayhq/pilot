@@ -212,6 +212,8 @@ export interface McpServerView {
   privateMessages?: boolean;
   /** Forum address once a grant or a program profile has been saved. */
   connectedForum?: string;
+  /** The ID ties a folder change to the Logbook entry on screen. */
+  newNotes?: { id: string; folders: string[] };
   /** What went wrong and what to do, with the last lines of stderr for a program. */
   message?: string;
   tools: { name: string; title?: string; description?: string; asks: boolean }[];
@@ -294,6 +296,7 @@ export interface WorkspaceApprovalRequest {
   /** The web address of the MCP server when the call asked, masked as in Settings. */
   serverUrl?: string;
   discourse?: true;
+  logbookFolder?: { id: string; folder: string };
   /** The routine that this action would save, with invisible characters shown as in `arguments`. */
   routine?: RoutineReview;
   taskId: string;

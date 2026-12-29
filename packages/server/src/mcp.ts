@@ -12,7 +12,7 @@ import { CatalogError, mcpConnections, type Catalog } from './mcp-connections.ts
 import { discourseSignIn, removeDiscourse, removeUnusedProfiles } from './mcp-discourse.ts';
 import { mcpOAuth } from './mcp-oauth.ts';
 import { mcpDeclarations, mcpExtension, offered } from './mcp-tools.ts';
-import { logbookNotes } from './logbook.ts';
+import { logbookFolders, logbookNotes, logbookPath } from './logbook.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 type Entry = Record<string, unknown>;
@@ -20,6 +20,7 @@ type Managed = {
   server: McpServer; id: string; entry?: Entry; state: McpState; message?: string;
   extension: HostExtension; catalog?: Catalog; retry?: NodeJS.Timeout; backoff?: number;
   logbook?: ReturnType<typeof logbookNotes>;
+  notes?: ReturnType<typeof logbookFolders>;
 };
 export type McpServers = Awaited<ReturnType<typeof loadMcpExtensions>>;
 
@@ -38,9 +39,10 @@ async function read(path: string, limit: number) {
 export async function loadMcpExtensions(data: string, servers: readonly McpServer[], installed: readonly HostExtension[] = [], ownerFile?: string, editable = true, own?: readonly string[]) {
   const path = join(data, 'mcp.json');
   const cache = join(data, 'mcp-tools.json');
+  const folderFile = join(data, 'logbook-folders.json');
   // An existing operator file here must never turn unselected entries into active Settings servers.
   const ownerPaths = ownerFile ? [ownerFile, await realpath(ownerFile).catch(() => undefined)] : [];
-  if (ownerPaths.includes(cache) || ownerPaths.includes(join(data, 'mcp-oauth.json'))) {
+  if (ownerPaths.includes(cache) || ownerPaths.includes(join(data, 'mcp-oauth.json')) || ownerPaths.includes(folderFile)) {
     throw new Error(`Move ${ownerFile} outside the data directory and update mcp.config. Pilot uses this path for its own MCP files.`);
   }
   const reserved = ownerPaths.includes(path);
@@ -48,6 +50,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   const settings = useSettings ? await read(path, settingsLimit) : undefined;
   if (settings !== undefined && !record(settings?.mcpServers)) throw new Error('Expected mcpServers in the private mcp.json file.');
   const saved = await read(cache, cacheLimit).catch(() => { console.warn('MCP: could not read saved tools. Refreshing them.'); });
+  let allowed = await read(folderFile, settingsLimit).catch(() => { console.warn('Logbook: could not read folders. Asking before changes.'); });
   const allowSearch = !installed.some(ext => ext.name === 'tool-search' || ext.tools?.some(tool => tool.name === TOOL_SEARCH_TOOL_NAME));
   const conflict = installed.some(ext => ext.tools?.some(tool => tool.name.startsWith(mcpToolPrefix)));
   const managed = new Map<string, Managed>();
@@ -87,7 +90,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     if (allowSearch) install(search() ?? { name: 'tool-search', available: () => false });
   }
   function build(m: Managed, catalog: Catalog) {
-    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server));
+    const ext = mcpExtension(m.server, m.id, catalog, allowSearch, pool.call, !!oauth.forumAccess(m.server), m.notes);
     const names = new Set<string>();
     for (const other of managed.values()) if (other.server.name !== m.server.name) {
       for (const tool of other.extension.tools ?? []) names.add(tool.name);
@@ -145,7 +148,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     const id = digest([...identity, server.protocol ?? 'auto']);
     const state = entry?.enabled === false ? 'off' : 'starting';
     const logbook = name === logbookExtensionName && state !== 'off' && 'url' in server ? logbookNotes(server, pool.call) : undefined;
-    return { server, entry, id, state, logbook, extension: { name, ...(!server.offline && { online: true }) } };
+    const notes = logbook && editable && !server.problem && 'url' in server ? logbookFolders(
+      allowed?.address === digest(server.url) && Array.isArray(allowed.folders) && allowed.folders.every(logbookPath) ? allowed.folders : []) : undefined;
+    return { server, entry, id, state, logbook, notes, extension: { name, ...(!server.offline && { online: true }) } };
   }
   function restore(m: Managed) {
     const { name } = m.server;
@@ -183,7 +188,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     }
   }
 
-  function describe({ server, entry, state, message, catalog }: Managed): McpServerView {
+  function describe({ server, entry, state, message, catalog, notes }: Managed): McpServerView {
     const program = 'command' in server;
     const target = program ? [server.command, ...server.args ?? []].join(' ') : server.url;
     const secrets = Object.keys((program ? server.env : server.headers) ?? {});
@@ -195,6 +200,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       name: server.name, source: entry ? 'settings' : 'file', kind: program ? 'program' : 'web',
       target: redact(server, target), state, message, discourse: access, privateMessages: server.privateMessages, approval: server.approval, offline: server.offline,
       ...(secrets.length && { secrets }), ...(program && programs.unconfined && { unconfined: true }),
+      ...(notes && { newNotes: notes.view }),
       tools: (catalog ? offered(catalog) : []).map(({ name, title, description, annotations }) => ({
         name: redact(server, name, true), title: safe(title ?? annotations?.title), description: safe(description),
         asks: server.approval !== 'never' && annotations?.readOnlyHint !== true
@@ -211,12 +217,28 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   function checkEditable() {
     if (!editable) throw new RuntimeError(409, 'Settings can’t change MCP servers while pilot.mcp is off in config.toml.');
   }
-  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean }, add = false, forum?: () => boolean) {
+  function change(name: string, patch?: { entry?: Entry; enabled?: boolean; approval?: 'never' | null; offline?: boolean;
+    logbookFolder?: { id: string; folder: string; remove?: boolean } }, add = false, forum?: () => boolean) {
     const write = changes.then(async () => {
       if (closed) throw new RuntimeError(503, 'Pilot is shutting down.');
       checkEditable();
       if (add && (managed.has(name) || !forum && discourse.has(name))) throw new RuntimeError(409, 'This MCP server name is already taken.');
       const old = add ? undefined : find(name);
+      if (patch?.logbookFolder) {
+        const { id, folder, remove } = patch.logbookFolder;
+        if (!old?.notes || old.notes.view.id !== id || !('url' in old.server)) throw new RuntimeError(409, 'Logbook changed. Reload Pilot and try again.');
+        if (Object.keys(patch).length !== 1 || !logbookPath(folder)) throw new RuntimeError(400, 'Enter a folder like Pilot/Daily News, without a leading or trailing slash.');
+        const folders = new Set(old.notes.view.folders);
+        if (remove) folders.delete(folder);
+        else folders.add(folder);
+        const next = { address: digest(old.server.url), folders: [...folders] };
+        const contents = JSON.stringify(next);
+        if (Buffer.byteLength(contents) > settingsLimit) throw new RuntimeError(400, 'Too many Logbook folders.');
+        await replacePrivateFile(folderFile, contents);
+        allowed = next;
+        old.notes.view.folders = next.folders;
+        return describe(old);
+      }
       if (old && !old.entry) throw new RuntimeError(409, 'Edit this server in the owner’s MCP file.');
       if (reserved) throw new RuntimeError(409, 'Move the owner’s MCP file outside the data directory first.');
       let next: Managed | undefined;

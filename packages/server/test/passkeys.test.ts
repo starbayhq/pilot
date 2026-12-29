@@ -204,7 +204,7 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.()
 });
 
 it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {
-  const mcp = await loadMcpExtensions(dir, []);
+  const mcp = await loadMcpExtensions(dir, [{ name: 'logbook', url: 'https://notes.example/mcp' }]);
   try {
     const { post, session, confirm } = await signedIn({ mcp });
     expect((await post('/mcp/servers/docs/sign-in', {}, session)).status).toBe(403);
@@ -221,5 +221,13 @@ it('accepts one MCP change per passkey confirmation, separate from Telegram', as
     const patch = async (change: object) => (await post('/mcp/servers/docs', change, session, origin, 'PATCH')).status;
     for (const more of [{ entry: { command: 'other' } }, { approval: 'never' }, { offline: true }, { enabled: true }]) expect(await patch(more)).toBe(403);
     expect(await patch({ enabled: false, approval: null, offline: false })).toBe(200);
+    const logbookFolder = { id: mcp.list()[0].newNotes!.id, folder: 'Pilot/Daily News' };
+    const folder = (cookies: string, remove = false) =>
+      post('/mcp/servers/logbook', { logbookFolder: { ...logbookFolder, remove } }, cookies, origin, 'PATCH');
+    expect((await folder(session)).status).toBe(403);
+    expect((await folder(await confirm('mcp'))).status).toBe(200);
+    expect(mcp.list()[0].newNotes?.folders).toEqual([logbookFolder.folder]);
+    expect((await folder(session, true)).status).toBe(200);
+    expect(mcp.list()[0].newNotes?.folders).toEqual([]);
   } finally { await mcp.close(); }
 });

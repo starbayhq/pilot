@@ -63,7 +63,7 @@ it('accepts a selected stdio server and expands only explicit references', async
   }]);
 });
 
-it.each(['mcp-tools.json', 'mcp-oauth.json'])('keeps an existing operator file named %s out of private storage', async file => {
+it.each(['mcp-tools.json', 'mcp-oauth.json', 'logbook-folders.json'])('keeps an existing operator file named %s out of private storage', async file => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-'));
   const path = join(dir.path, file);
   const config = JSON.stringify({ mcpServers: { docs: { url: 'https://docs.example/mcp' } } });

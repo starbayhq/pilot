@@ -12,6 +12,7 @@ import {
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { imageLimits, images } from './images.ts';
+import type { logbookFolders } from './logbook.ts';
 import { digest, record, redact, type McpServer } from './mcp-config.ts';
 import { CatalogError, definition, type mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
 import { processPdf, type PdfPart } from './pdf.ts';
@@ -153,7 +154,8 @@ export function offered(catalog: Catalog) {
   return [...catalog.tools, { ...resources, name }];
 }
 
-export function mcpExtension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: ReturnType<typeof mcpConnections>['call'], discourse: boolean): HostExtension {
+export function mcpExtension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: ReturnType<typeof mcpConnections>['call'],
+  discourse: boolean, notes?: ReturnType<typeof logbookFolders>): HostExtension {
   const name = mcpExtensionPrefix + server.name;
   const logbook = name === logbookExtensionName && 'url' in server;
   const remoteNames = new Set<string>();
@@ -169,9 +171,15 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !record(input.properties)) {
       throw new CatalogError('invalid or duplicate tool definition');
     }
-    const parameters = declaration(input);
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
+    const reviewNotes = notes && !readOnly && !server.approval && (remoteName === 'write' || remoteName === 'edit');
+    // Pi drops null for an optional string. A supplied version must never turn into permission to create.
+    const version = input.properties.version;
+    if (reviewNotes && record(version) && version.type === 'string') {
+      input.properties = { ...input.properties, version: { ...version, type: ['string', 'null'] } };
+    }
+    const parameters = declaration(input);
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
     // Hash other lossy names and ambiguous separators regardless of present peers. A restart may
@@ -183,12 +191,18 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
       name: toolName, description: typeof description === 'string' && description.trim() ? description.slice(0, 32_768).toWellFormed() : 'Call this MCP tool.',
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
-      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
+      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never',
+        ...reviewNotes && {
+          ...remoteName === 'write' && { logbookFolder: notes.logbookFolder },
+          review: async (args, api) => api.wake?.reason === 'signal' || notes.asks(remoteName, args, String(api.conversationId))
+        } },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(args, api, ctx) {
         const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, tool,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
+        if (notes && !result.isError) notes.saved(remoteName, args as Record<string, unknown>, String(api.conversationId),
+          result.content.find(part => part.type === 'text')?.text ?? '');
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;

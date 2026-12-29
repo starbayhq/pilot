@@ -7,13 +7,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { logbookNotes } from '../src/logbook.ts';
 import { loadMcpExtensions } from '../src/mcp.ts';
 import { mcpConnections } from '../src/mcp-connections.ts';
-import { mkdtempDisposable } from 'node:fs/promises';
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
+import { createRuntime } from '@starbayhq/pilot-core';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
 let pool: ReturnType<typeof mcpConnections>;
-let server: Server, url: string, written: Call[];
+let server: Server, url: string, written: Call[], calls: Call[];
 let failedLookup: string | undefined;
 let answer: { isError?: boolean; text: string } | undefined; // to a write. Without one, the connection breaks after it
 
@@ -38,12 +41,14 @@ function look({ name, arguments: { query, paths, line } }: Call) {
 beforeEach(async () => {
   pool = mcpConnections(tmpdir(), () => {}, () => {});
   written = [];
+  calls = [];
   failedLookup = undefined;
   answer = { text: 'Saved Logs/2026-12-23-160100.md, version 35af894786.\nhttps://notes.example/note/Logs/2026-12-23-160100.md' };
   server = createServer(async (req, res) => {
     const { id, method, params } = await json(req) as { id?: number; method: string; params: Call };
     if (id === undefined) return res.writeHead(202).end();
-    const looks = method === 'tools/call' && params.name !== 'write';
+    if (method === 'tools/call') calls.push(params);
+    const looks = method === 'tools/call' && ['read', 'search'].includes(params.name);
     if (method === 'tools/call' && !looks) {
       if (!answer?.isError) written.push(params);
       if (!answer) return req.socket.destroy();
@@ -51,6 +56,8 @@ beforeEach(async () => {
     const text = looks ? look(params) : '';
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'logbook', version: '1' } }
+      : method === 'tools/list' && req.url?.startsWith('/notes') ? { tools: ['write', 'edit', 'trash', 'move', 'restore', 'add', 'folder'].map(name =>
+        ({ name, description: 'A tool', inputSchema: { type: 'object', properties: { path: { type: 'string' }, version: { type: 'string' } } } })) }
       : method === 'tools/list' ? { tools: [{ name: req.url === '/read' ? 'read' : 'write', inputSchema: { type: 'object', properties: {} },
         description: req.url === '/large' ? 'x'.repeat(25_000) : 'A tool' }] }
       : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
@@ -148,6 +155,131 @@ it('says why nothing was saved and lets the same passage try again', async () =>
   server.close();
   server.closeAllConnections();
   expect(await save({ id: 'two', body: 'Text', source })).toMatchObject({ status: 502, data: { error: expect.stringContaining('did not confirm') } });
+});
+
+it('lets a routine create notes and correct only its own in the folders the owner chose', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
+  const mcp = await loadMcpExtensions(dir.path, [{ name: 'logbook', url: url + '/notes' }]);
+  await mcp.start();
+  const folder = 'Pilot/Daily News', path = folder + '/Hacker News/2026-12-29 — Top 25.md';
+  const note = { path, text: 'News' }, correction = { path, version: '35af894786', edits: [{ find: 'News', replace: 'Top news' }] };
+  const logbookFolder = { id: mcp.list()[0].newNotes!.id, folder };
+  type Args = Parameters<typeof fauxToolCall>[1];
+  let tool = 'write', args: Args = note, delegate = false;
+  const runtime = await createRuntime({ dataDir: dir.path, extensions: [...mcp.extensions(), { name: 'work' }],
+    workspaceApproval: { scope: 'test', extensions: ['work'] },
+    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+      : delegate && getCurrentTools(ctx.messages).some(t => t.name === 'delegate')
+      ? fauxAssistantMessage(fauxToolCall('delegate', { task: 'Correct my note' }), { stopReason: 'toolUse' })
+      : fauxAssistantMessage(fauxToolCall('mcp__logbook__' + tool, args), { stopReason: 'toolUse' }) });
+  try {
+    const { id } = await runtime.create({ yolo: true });
+    const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Update', schedule: { kind: 'cron', expression: '0 8 * * *', timezone: 'UTC' } });
+    let count = 0;
+    async function run(name: string, input: Args, chat = id) {
+      tool = name;
+      args = input;
+      if (chat === id) await runtime.routines.run(id, routine.id);
+      else await runtime.submit(chat, 'Update', 'run-' + count++);
+      for await (const view of runtime.watch(chat, AbortSignal.timeout(5000))) {
+        if (view.liveTools[0]?.approval) return view.liveTools[0].approval;
+        if (view.status === 'idle') return;
+      }
+    }
+    async function asks(name: string, input: Args, offered?: string, chat = id) {
+      const before = calls.length, request = await run(name, input, chat);
+      expect(request, JSON.stringify(input)).toBeDefined();
+      expect(request!.logbookFolder?.folder).toBe(offered);
+      expect(calls).toHaveLength(before);
+      await runtime.approveWorkspace(chat, request!.taskId, false, request!.park);
+      await vi.waitFor(async () => expect((await runtime.get(chat)).status).toBe('idle'));
+    }
+    const pending = await run('write', note);
+    expect(pending?.logbookFolder).toEqual({ ...logbookFolder, folder: folder + '/Hacker News' });
+    await mcp.change('logbook', { logbookFolder });
+    expect((await runtime.get(id)).liveTools[0].approval?.park).toBe(1);
+    answer = { text: 'Saved ' + path + ', version 35af894786.\nhttps://example.org/note/' };
+    await runtime.approveWorkspace(id, pending!.taskId, true, pending!.park);
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect(await run('edit', correction)).toBeUndefined();
+    expect(await run('write', { ...note, version: '35af894786' })).toBeUndefined();
+    expect(calls.map(call => call.name)).toEqual(['write', 'edit', 'write']);
+    const second = { path: folder + '/second.md', text: 'Next', version: '' };
+    answer = { text: 'Saved ' + second.path + ', version 35af894786.' };
+    expect(await run('write', second)).toBeUndefined();
+    expect(await run('edit', { path: second.path, heading: 'Top', append: 'More' })).toBeUndefined();
+    expect(calls.slice(-2)).toMatchObject([{ name: 'write', arguments: second }, { name: 'edit', arguments: { path: second.path } }]);
+    await asks('edit', correction, undefined, (await runtime.create({})).id);
+    await asks('edit', { ...correction, path: path.slice(0, -3) });
+    await asks('edit', { ...correction, path: folder + '/existing.md' });
+    await asks('write', { ...note, path: folder + '/existing.md', version: '35af894786' });
+    for (const version of [null, false, 0]) await asks('write', { ...note, path: folder + '/new.md', version });
+    for (const other of ['Other', folder + ' 2', 'pilot/Daily News']) await asks('write', { ...note, path: other + '/n.md' }, other);
+    for (const bad of ['..', '.', '.hidden', '', 'a\\b', 'a\nb', 'tab\t', '\u200b', '\u2066', '\u2800', 'x\u00a0y']) {
+      await asks('write', { ...note, path: folder + '/' + bad + '/n.md' });
+    }
+    await asks('write', { text: 'Log entry' });
+    await asks('write', { ...note, path: 'top.md' });
+    await asks('write', { ...note, path: 'Other/n.md', text: 'hidden\u200b' });
+    for (const name of ['trash', 'move', 'restore', 'add', 'folder']) await asks(name, { path });
+    for (const [index, reply] of [{ text: 'Saved Other/n.md, version 35af894786.' }, { isError: true, text: 'Already exists.' }].entries()) {
+      answer = reply;
+      const path = folder + '/' + index + '.md';
+      expect(await run('write', { ...note, path })).toBeUndefined();
+      await asks('edit', { ...correction, path });
+    }
+    await mcp.change('logbook', { logbookFolder: { ...logbookFolder, remove: true } });
+    await asks('edit', correction);
+    await mcp.change('logbook', { logbookFolder });
+    delegate = true;
+    await runtime.submit(id, 'Ask a specialist to correct this note.', 'specialist');
+    const task = await vi.waitUntil(async () => (await runtime.get(id)).delegations?.find(d => d.approvals?.length), 5000);
+    const [decision] = task.approvals!;
+    expect(decision.name).toBe('mcp__logbook__edit');
+    await runtime.approveWorkspace(task.conversationId, decision.approval.taskId, false, decision.approval.park);
+  } finally { await runtime.close(); await mcp.close(); }
+}, 30_000);
+
+it('scopes folders to the Logbook address, keeps them across key changes and ignores a damaged file', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
+  const entry = { url: url + '/notes' };
+  const first = await loadMcpExtensions(dir.path, []);
+  const added = await first.change('logbook', { entry }, true);
+  const logbookFolder = { id: added!.newNotes!.id, folder: 'Daily' };
+  for (const folder of ['', '/', '/a', 'a/', 'a//b', 'a/../b', '.a', 'a\\b', 'a\rb', 'a\ud800', 'a\u202eb']) {
+    await expect(first.change('logbook', { logbookFolder: { ...logbookFolder, folder } })).rejects.toMatchObject({ status: 400 });
+  }
+  await first.change('logbook', { logbookFolder });
+  await first.close();
+  const restarted = await loadMcpExtensions(dir.path, []);
+  expect(restarted.list()[0].newNotes?.folders).toEqual(['Daily']);
+  await restarted.change('logbook', { entry: { ...entry, headers: { Authorization: 'different' } } });
+  expect(restarted.list()[0].newNotes?.folders).toEqual(['Daily']);
+  await restarted.change('logbook', { entry: { url: url + '/notes2' } });
+  expect(restarted.list()[0].newNotes?.folders).toEqual([]);
+  await expect(restarted.change('logbook', { logbookFolder })).rejects.toMatchObject({ status: 409 });
+  const runtime = await createRuntime({ dataDir: dir.path, extensions: restarted.extensions(),
+    mockResponse: () => fauxAssistantMessage(fauxToolCall('mcp__logbook__write', { path: 'Daily/news.md', text: 'News' }), { stopReason: 'toolUse' }) });
+  try {
+    await restarted.start(runtime.installExtension);
+    const { id } = await runtime.create({});
+    await runtime.submit(id, 'Save it.', 'save');
+    const pending = await vi.waitUntil(async () => (await runtime.get(id)).liveTools[0]?.approval, 5000);
+    expect(pending.logbookFolder?.folder).toBe('Daily');
+    // Even though this folder is allowed on the original server, the other server's decision cannot authorize it.
+    await restarted.change('logbook', { entry });
+    await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'));
+    const stale = (await runtime.get(id)).liveTools[0].approval!;
+    expect(stale.stale).toBe(true);
+    expect(stale.logbookFolder).toBeUndefined();
+    await runtime.approveWorkspace(id, stale.taskId, true, stale.park);
+    await vi.waitFor(async () => expect((await runtime.get(id)).liveTools[0]?.approval?.park).toBe(2));
+    expect(calls).toEqual([]);
+  } finally { await runtime.close(); await restarted.close(); }
+  await writeFile(join(dir.path, 'logbook-folders.json'), '{');
+  const repaired = await loadMcpExtensions(dir.path, []);
+  expect(repaired.list()[0].newNotes?.folders).toEqual([]);
+  await repaired.close();
 });
 
 it('asks for the tag only if the agent can write to Logbook', async () => {

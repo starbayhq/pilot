@@ -1,5 +1,6 @@
-import { hash } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { compile, obj, str } from '@earendil-works/pi-schema';
+import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { mcpConnections } from './mcp-connections.ts';
 import type { McpServer } from './mcp-config.ts';
@@ -9,6 +10,40 @@ const passage = compile(obj({
 }));
 
 class SaveError extends Error {}
+
+export function logbookPath(path: unknown): path is string {
+  return typeof path === 'string' && path.length <= 4096 && path.isWellFormed() && !/[\\\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(path)
+    && !visibleArguments(path).hiddenCharacters && path.split('/').every(part => part && !part.startsWith('.') && part === part.trim());
+}
+
+const savedPath = (answer: string) => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
+const creating = (version: unknown) => version === undefined || version === '';
+
+/** Keep recent creations with this connection across tool list refreshes. Only the folders survive a restart. */
+export function logbookFolders(folders: string[]) {
+  const view = { id: randomUUID(), folders };
+  const created = new Map<string, string>();
+  return {
+    view,
+    logbookFolder(args: string) {
+      const { path, version } = JSON.parse(args);
+      if (creating(version) && logbookPath(path) && path.includes('/')) return { id: view.id, folder: path.slice(0, path.lastIndexOf('/')) };
+    },
+    asks(tool: string, { path, version }: Record<string, unknown>, chat: string) {
+      if (!logbookPath(path) || !view.folders.some(folder => path.startsWith(folder + '/'))) return true;
+      if (version !== undefined && typeof version !== 'string') return true;
+      if (tool === 'write' && creating(version)) return;
+      // Logbook can add .md to an edit. The call must name the very same note.
+      if (created.get(path) !== chat || tool === 'edit' && !/\.md$/i.test(path)) return true;
+    },
+    saved(tool: string, { path, version }: Record<string, unknown>, chat: string, answer: string) {
+      if (tool === 'move' || tool === 'trash' || tool === 'restore') created.clear();
+      if (tool !== 'write' || !creating(version) || !logbookPath(path) || savedPath(answer) !== path) return;
+      created.set(path, chat);
+      if (created.size > 256) created.delete(created.keys().next().value!);
+    }
+  };
+}
 
 /** A passage may stop inside a code block. Without its last line, the link and the tag would be code too. */
 function closeCode(body: string) {
@@ -61,7 +96,7 @@ export function logbookNotes(server: McpServer & { url: string }, callMcpTool: R
     if (!note) {
       // Without a path, Logbook makes a new entry in its logs.
       const answer = await call('write', { text });
-      note = /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
+      note = savedPath(answer);
     }
     return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
   }

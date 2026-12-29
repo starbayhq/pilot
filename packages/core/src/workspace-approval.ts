@@ -22,6 +22,7 @@ export type GuardedTool = ToolRegistration & {
     /** Already masked for display. */
     serverUrl?: string;
     discourse?: true;
+    logbookFolder?(args: string): { id: string; folder: string } | undefined;
     /** Only re-confirm a parked call that came from a different server. */
     onlyOnChange?: boolean;
     /** Return true to ask, a routine to ask with a preview, or undefined to run. Omit to ask for every call. */

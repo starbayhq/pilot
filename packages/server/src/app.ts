@@ -166,7 +166,8 @@ export function createApp(options: {
     const entry = obj({}, { open: true });
     const add = compileRequest(obj({ name: str({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 128 }), entry }));
     const change = compileRequest({ ...obj({
-      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry)
+      enabled: opt(bool()), approval: opt(nullable(lit('never'))), offline: opt(bool()), entry: opt(entry),
+      logbookFolder: opt(obj({ id: uuid, folder: str(), remove: opt(bool()) }))
     }), minProperties: 1 });
     const servers = api.basePath('/mcp/servers');
     servers.get('/', compress(), async c => {
@@ -180,7 +181,7 @@ export function createApp(options: {
     });
     servers.patch('/:name', async c => {
       const patch = await body(c, change);
-      if (patch.entry || patch.approval || patch.offline || patch.enabled) confirm?.(c, 'mcp');
+      if (patch.entry || patch.approval || patch.offline || patch.enabled || patch.logbookFolder && !patch.logbookFolder.remove) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
     });
     const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()), privateMessages: opt(bool()) }));

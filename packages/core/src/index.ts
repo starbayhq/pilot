@@ -329,13 +329,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   registry.install(direct.extension);
   // Pi calls execute again on a parked wake or a replay-safe recovery, without
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
-  const externalScopes = new Map<string, string | undefined>();
+  const externalApprovals = new Map<string, GuardedTool['approval']>();
   function installExtension(extension: HostExtension) {
     if (extension !== routines.extension && [routines.extension.name, workers.extension.name, turnBudget.name, direct.extension.name, questions.name, chatHistory.name, naming.name].includes(extension.name)) throw new Error(extension.name + ' is reserved by the runtime.');
     for (const name of [questionTool, historyTool]) if (extension.tools?.some(tool => tool.name === name)) throw new Error(name + ' is reserved by the runtime.');
     const scope = workspace?.extensions.includes(extension.name) ? workspace.scope : undefined;
-    for (const tool of registry.snapshot().extension(extension.name)?.tools ?? []) externalScopes.delete(tool.name);
-    for (const tool of extension.tools ?? []) externalScopes.set(tool.name, (tool as GuardedTool).approval?.scope);
+    for (const tool of registry.snapshot().extension(extension.name)?.tools ?? []) externalApprovals.delete(tool.name);
+    for (const tool of extension.tools ?? []) externalApprovals.set(tool.name, (tool as GuardedTool).approval);
     registry.install({
       ...extension,
       // The limit after Stop also covers the checks before a call and before its approval request.
@@ -484,9 +484,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (!request) return;
     const pin = executionWorkspace(meta);
     const { external, routine } = request;
-    const current = external ? request.workspaceScope === externalScopes.get(slot.name)
+    const approval = externalApprovals.get(slot.name);
+    const current = external ? request.workspaceScope === approval?.scope
       : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
-    return { taskId: String(slot.taskId), park: request.park, ...visibleArguments(request.arguments),
+    const shown = visibleArguments(request.arguments);
+    return { taskId: String(slot.taskId), park: request.park, ...shown,
+      ...(current && !shown.hiddenCharacters && approval?.logbookFolder && { logbookFolder: approval.logbookFolder(request.arguments) }),
       ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
       ...(request.discourse && { discourse: true }),
       ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
@@ -1808,7 +1811,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           // The call may have asked again since the user saw the request, for example after an approval under an earlier workspace.
           if (request.park !== park || key !== approvalKey(request.workspaceScope, park)) return 'changed';
           // A replacement can still be discovering its tools. Waking a missing tool would lose the pending request.
-          if (allow && request.external && !externalScopes.has(slot.name)) {
+          if (allow && request.external && !externalApprovals.has(slot.name)) {
             throw new RuntimeError(409, 'This tool is unavailable. Try again when it is connected or deny the request.');
           }
           if (await tx.signal(taskId, WorkspaceDecision, key, { allow }) !== 'delivered') return;
