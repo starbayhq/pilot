@@ -435,7 +435,8 @@
         </section>
       {/each}
     {:else if groups}
-      <p class="empty">{id ? 'No routines in this chat.' : 'No routines yet. Open a chat’s options and choose Routines to schedule a prompt.'}</p>
+      <p class="empty">{id ? 'No routines in this chat.'
+        : 'No routines yet. Open a chat or send a message to start one. Then type /routines or choose Routines from the chat’s options.'}</p>
     {/if}
     {#if id}<div class="foot">
       {#if archived}<p>Restore this chat to schedule a prompt.</p>

@@ -5165,7 +5165,9 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
       routine:{name:'Morning news', prompt, state:'paused', workspaceName:'No workspace', schedule:{kind:'cron', expression:'0 7 * * 1-5', timezone:'Asia/Kolkata'}}}},
     {name:'mcp__mail__send', status:'sleeping', output:'', approval:{taskId:'71', park:1, external:true, stale:true, arguments:args}},
     {name:'update_routine', status:'sleeping', output:'', approval:{taskId:'72', park:1, external:true, arguments:'{}',
-      routine:{name:'Reminder', prompt, state:'finished', schedule:{kind:'once', localTime:'2025-05-07T08:00', timezone:'UTC'}}}}
+      routine:{name:'Reminder', prompt, state:'finished', schedule:{kind:'once', localTime:'2025-05-07T08:00', timezone:'UTC'}}}},
+    {name:'create_routine', status:'sleeping', output:'', approval:{taskId:'73', park:1, external:true, arguments:'{}',
+      routine:{name:'Weekly news', prompt, state:'active', schedule:{kind:'cron', expression:'0 9 * * 1', timezone:'UTC'}}}}
   ];
   await openSnapshot(page, harness, snapshot);
   const cards = page.getByRole('region', {name:'Workspace approval'});
@@ -5183,6 +5185,13 @@ test('shows the schedule and whole prompt of a requested routine, and marks acti
   await expect(cards.nth(1).locator('details pre')).toHaveText(args);
   // The hint about more text is for scrolling down only, so nothing may continue to the side.
   expect(await cards.nth(1).locator('.request').evaluate(box => box.scrollWidth - box.clientWidth)).toBe(0);
+  const approve = cards.nth(3).getByRole('button', {name:'Approve'});
+  await expect(cards.nth(3)).toContainText('Pilot sends this prompt on that schedule:');
+  await expect(approve).toHaveAccessibleDescription('');
+  snapshot.offline = true;
+  await refreshSnapshot(page);
+  await expect(approve).toHaveAccessibleDescription('Scheduled prompt · Web off in this chat');
+  await expect(cards.getByText('Web off in this chat')).toHaveCount(1);
 });
 
 test('shows requested replacements on demand alongside the actual result of successful and failed edits', async ({page,harness}) => {

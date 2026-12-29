@@ -103,7 +103,7 @@
   {/if}
   {#if anchor}
     {#each transcript.approvals as { name, approval } (approval.taskId)}
-      <WorkspaceApproval id={snapshot.id} {name} {approval}/>
+      <WorkspaceApproval id={snapshot.id} {name} {approval} offline={snapshot.offline}/>
     {/each}
   {/if}
 {/if}

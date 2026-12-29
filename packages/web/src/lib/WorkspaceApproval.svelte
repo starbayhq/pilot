@@ -21,8 +21,8 @@
   import { toolLabel } from './tool-summary';
   import { localShellHint } from './workspace-choice';
 
-  let { id, name, approval }: {
-    id: string; name: string; approval: WorkspaceApprovalRequest;
+  let { id, name, approval, offline }: {
+    id: string; name: string; approval: WorkspaceApprovalRequest; offline?: boolean;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   // Each request of a task has its own park. Approving a stale request asks again under the current workspace,
@@ -35,6 +35,8 @@
   let error = $state('');
   let pending = $derived(decided === request && !error);
   let routine = $derived(approval.routine);
+  const noticeId = $props.id();
+  let webOff = $derived(offline && routine?.state === 'active' && !routine.condition);
   let source = $derived(routine?.prompt ?? approval.arguments);
   let text = $derived(visibleArguments(source).arguments);
   let edit = $derived(name === 'edit' && requestedEdit(text));
@@ -129,6 +131,7 @@
     <p class="note">
       {#if routine.workspaceName}Workspace · {routine.workspaceName}.{/if}
       {#if routine.state === 'finished'}This one-off has finished. Saving this prompt won’t schedule another run.
+      {:else if webOff}<span id={noticeId}>Scheduled prompt · <strong>Web off in this chat</strong></span>
       {:else}
         {routine.state === 'paused' ? 'This routine stays paused. If you resume it, Pilot' : 'Pilot'}
         {#if routine.condition}checks the {routine.condition.scope ?? 'system'} service {routine.condition.name} on that schedule and sends this prompt when it starts or stops:
@@ -192,7 +195,7 @@
   {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
   <div class="decisions" bind:this={actions}>
-    <button type="button" aria-disabled={!ready || pending} onclick={() => decide(true)}>Approve</button>
+    <button type="button" aria-disabled={!ready || pending} aria-describedby={webOff ? noticeId : undefined} onclick={() => decide(true)}>Approve</button>
     <button type="button" aria-disabled={!ready || pending} onclick={() => decide(false)}>Deny</button>
   </div>
 </section>

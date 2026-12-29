@@ -30,7 +30,7 @@ test('pauses routine polling while hidden and ignores a late 401 on return', asy
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'All routines', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'All routines' });
-    await expect(dialog.getByText(/No routines yet/)).toBeVisible();
+    await expect(dialog.getByText(/No routines yet.*send a message.*\/routines.*chat’s options/)).toBeVisible();
     await visibility('hidden');
     await page.clock.fastForward(60_000);
     expect(await count()).toBe(1);
