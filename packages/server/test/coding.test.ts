@@ -181,6 +181,14 @@ it('shows the match in a clipped UTF-8 line and marks only confirmed overflows',
   expect(results[3].text).toBe('fifty.ts\nmore.ts\nwide.ts');
 });
 
+it('merges overlapping grep context and counts it toward the file limit', async () => {
+  const path = 'rows.txt';
+  await writeFile(join(project, path), Array.from({ length: 60 }, (_, i) => i + 1).join('\r\n'));
+  const { results } = await run(['^(3|5|6)$', '[13579]$'].map(pattern => fauxToolCall('grep', { path, pattern, context_lines: 1 })));
+  expect(results[0].text).toBe('rows.txt-2-2\nrows.txt:3:3\nrows.txt-4-4\nrows.txt:5:5\nrows.txt:6:6\nrows.txt-7-7');
+  expect(results[1].text).toContain('rows.txt-50-50\nrows.txt: [More than 50');
+});
+
 it('distinguishes a filtered directory search from an explicit file and a binary match', async () => {
   await writeFile(join(project, '.ignore'), 'ignored.ts\n');
   await writeFile(join(project, 'ignored.ts'), 'target ignored\n');

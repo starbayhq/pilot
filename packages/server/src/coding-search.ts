@@ -6,13 +6,16 @@ import { promisify } from 'node:util';
 import { locks } from 'node:worker_threads';
 import type { Context } from '@earendil-works/chord/context';
 import { defineTool } from '@earendil-works/pi-durable';
-import { bool, obj, opt, str } from '@earendil-works/pi-schema';
+import { bool, num, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CodingEnvironment } from './coding-environment.ts';
 
 export const searchWorker = new URL('../src/project-search.mjs', import.meta.url);
 /** The worker stops by itself after 10 seconds. A pattern that blocks it ends here. */
 export const searchTimeout = 15;
-export type SearchRequest = { mode: 'ls' | 'find' | 'grep'; path?: string; pattern?: string; glob?: string; ignoreCase?: boolean; filesOnly?: boolean; skip?: string; visibleOnly?: true };
+export type SearchRequest = {
+  mode: 'ls' | 'find' | 'grep'; path?: string; pattern?: string; glob?: string; ignoreCase?: boolean;
+  filesOnly?: boolean; context?: number; skip?: string; visibleOnly?: true;
+};
 
 const path = opt(str({ maxLength: 4096, description: 'File or directory in the project. Defaults to the project root.' }));
 const outputLimits = { maxLines: 200 };
@@ -54,10 +57,12 @@ export function projectSearch(run: (request: SearchRequest, ctx: Context) => Pro
         pattern: str({ minLength: 1, maxLength: 4096, description: 'JavaScript regular expression.' }), path,
         glob: opt(str({ minLength: 1, maxLength: 256, description: 'Search only these files, for example *.ts.' })),
         ignore_case: opt(bool()),
+        context_lines: opt(num({ minimum: 0, maximum: 10, multipleOf: 1, description: 'Lines before and after each match, marked with - instead of :.' })),
         files_with_matches: opt(bool({ description: 'Return only paths, once per matching file.' }))
       }), replay, outputLimits,
       execute: (args, _api, ctx) => search({
-        mode: 'grep', path: args.path, pattern: args.pattern, glob: args.glob, ignoreCase: args.ignore_case, filesOnly: args.files_with_matches
+        mode: 'grep', path: args.path, pattern: args.pattern, glob: args.glob, ignoreCase: args.ignore_case,
+        filesOnly: args.files_with_matches, context: args.context_lines
       }, ctx)
     })
   ];

@@ -177,7 +177,7 @@ function excerpt(line, at) {
   return Buffer.from((start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '')).toString();
 }
 
-function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, skip, visibleOnly, seconds = 10 }) {
+function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, context = 0, skip, visibleOnly, seconds = 10 }) {
   const target = resolve(root, path);
   const base = relative(root, target).split(sep).join('/');
   const parts = base ? base.split('/') : [];
@@ -254,7 +254,17 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
     }
     if (literal && !data.includes(literal)) return;
     const { text } = found;
-    let count = 0;
+    let count = 0, through = 0;
+    const before = [];
+    function emit(number, line, at = -1) {
+      if (++count > perFile) {
+        add(`${shown(file)}: [More than ${perFile} ${context ? 'result' : 'matching'} lines. Narrow the pattern.]`);
+        return true;
+      }
+      const sep = at < 0 ? '-' : ':';
+      add(`${shown(file)}${sep}${number}${sep}${excerpt(line, at)}`);
+      return full();
+    }
     for (let start = 0, number = 1; start < text.length; number++) {
       if (number % 1000 === 0 && (stopped ||= Date.now() > deadline)) return;
       let end = text.indexOf('\n', start);
@@ -262,11 +272,19 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
       const line = text.slice(start, text[end - 1] === '\r' ? end - 1 : end);
       start = end + 1;
       const at = line.search(regex);
-      if (at < 0) continue;
-      if (filesOnly) return add(shown(file));
-      if (++count > perFile) { add(`${shown(file)}: [More than ${perFile} matching lines. Narrow the pattern.]`); return; }
-      add(`${shown(file)}:${number}:${excerpt(line, at)}`);
-      if (full()) return;
+      if (at >= 0) {
+        if (filesOnly) return add(shown(file));
+        through = number + context;
+      } else if (number > through) {
+        if (context) {
+          if (before.length === context) before.shift();
+          before.push(line);
+        }
+        continue;
+      }
+      // Only queue lines not already printed as context for a previous match.
+      while (before.length) if (emit(number - before.length, before.shift())) return;
+      if (emit(number, line, at)) return;
     }
   }
 
