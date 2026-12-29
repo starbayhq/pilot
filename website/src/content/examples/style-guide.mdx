@@ -1,4 +1,4 @@
-import { deepPlaces, relations, dataTree, dockerArgs, mountArgs, columns, rows, reconnect, resync, quiz } from './figures';
+import { deepPlaces, relations, dataTree, dockerArgs, mountArgs, columns, rows, reconnect, resync } from './figures';
 
 export const lanes = [
   { id: 'host', label: 'Host', layer: 'server', sub: 'host.ts' },
@@ -250,8 +250,6 @@ These examples show shortened events beside the chat they produce. The times are
   <StreamPlayer id="resync" title="Starting a fresh stream" frames={resync} />
 </Figure>
 
-<Quiz id="message-quiz" title="Check your understanding of a chat" questions={quiz} />
-
 ### The host’s reading list
 
 - [x] Start in `host.ts`.
@@ -267,24 +265,3 @@ Search the handbook with <Kbd>⌘K</Kbd> or <Kbd>Ctrl+K</Kbd>, or continue to [t
 - `exclusive` lets a caller see its own failure while the queue moves on.
 
 </Recap>
-
-<Quiz id="startup-quiz" title="Check your reading" questions={[
-  {
-    q: 'You start the host before building the Svelte client. What happens first?',
-    options: ['The host stops while resolving the web build.', 'The runtime starts and serves an empty page.', 'Hono builds the client on the first request.'],
-    answer: 0,
-    why: 'The host resolves the built web directory before it opens the runtime.'
-  },
-  {
-    q: 'One call to exclusive fails. What can the next call do?',
-    options: ['Wait for a server restart.', 'Take its turn after the rejected call settles.', 'Take over the first call’s promise.'],
-    answer: 1,
-    why: 'The queue keeps a promise with a rejection handler, so the next operation can run.'
-  },
-  {
-    q: 'A chat URL needs to load the client. Which file is served there?',
-    options: ['pilot-base-path.txt', 'durable.sqlite', 'index.html'],
-    answer: 2,
-    why: 'Hono serves the built index.html for a chat URL. The Svelte client runs in that page.'
-  }
-]} />

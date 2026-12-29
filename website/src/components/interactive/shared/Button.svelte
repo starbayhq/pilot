@@ -4,7 +4,7 @@
 
   let { children, variant = 'standard', ...attributes }: HTMLButtonAttributes & {
     children: Snippet;
-    variant?: 'standard' | 'primary' | 'quiet';
+    variant?: 'standard' | 'primary';
   } = $props();
 </script>
 
@@ -35,7 +35,6 @@
     border-color: var(--starbay-accent);
     color: var(--starbay-background);
   }
-  [data-variant='quiet'] { background: transparent; border-color: transparent; }
   [aria-selected='true'], [aria-pressed='true'] {
     background: var(--tint);
     border-color: var(--starbay-accent);

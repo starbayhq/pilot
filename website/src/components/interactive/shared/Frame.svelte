@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte';
 
   let { id, title, reading, children, onkeydown }: {
-    id?: string;
+    id: string;
     title: string;
     reading: Snippet;
     children: Snippet;

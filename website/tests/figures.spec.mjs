@@ -36,12 +36,7 @@ const samples = [
     id: 'reconnect', mobile: 'Where does Pilot store a conversation?',
     text: ['Connection interrupted', 'Reconnecting…', 'Pi Durable stores the conversation in durable.sqlite.']
   },
-  { id: 'resync', mobile: 'What time is it in UTC?', text: ['current_time', 'resync'] },
-  {
-    id: 'message-quiz', mobile: 'You close the tab halfway through a reply.',
-    text: ['The host keeps running it', 'Pi Durable continues the run on the host.', 'Matching input returns the original submission ID.', 'without replaying earlier deltas']
-  },
-  { id: 'startup-quiz', mobile: 'You start the host before building', text: ['The queue keeps a promise with a rejection handler'] }
+  { id: 'resync', mobile: 'What time is it in UTC?', text: ['current_time', 'resync'] }
 ];
 
 const screen = (page, id) => page.locator(`#${id} [data-pagefind-ignore]`);
@@ -61,27 +56,22 @@ test.beforeEach(async ({ context, page }) => {
 test.describe('Without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
-  test('every figure has a readable version, including quiz explanations', async ({ page }) => {
+  test('every figure has a readable version', async ({ page }) => {
     for (const { id, mobile, text } of samples) {
       const reading = page.locator(`#${id} .reading`);
       await expect(reading).toBeVisible();
       await expect(screen(page, id)).toBeHidden();
       for (const excerpt of [mobile, ...text]) await expect(reading).toContainText(excerpt);
     }
-    const details = page.locator('#message-quiz details').first();
-    await expect(details).not.toHaveAttribute('open');
-    await details.locator('summary').click();
-    await expect(details.getByText(/Closing the tab ends its watch/)).toBeVisible();
   });
 });
 
-test('print shows the full reading version and quiz answers instead of controls', async ({ page }) => {
+test('print shows the full reading version instead of controls', async ({ page }) => {
   await page.emulateMedia({ media: 'print' });
   for (const { id } of samples) {
     await expect(page.locator(`#${id} .reading`)).toBeVisible();
     await expect(screen(page, id)).toBeHidden();
   }
-  await expect(page.locator('#message-quiz details').first().getByText(/Closing the tab ends its watch/)).toBeVisible();
 });
 
 test('figures fit a 360 px phone', async ({ page }) => {
@@ -198,22 +188,6 @@ test('Compare picks mobile columns and filters rows', async ({ page }) => {
   await expect(figure.getByRole('rowheader', { name: 'Where files live' })).toBeVisible();
 });
 
-test('Quiz marks a choice, reveals the answer and resets focus', async ({ page }) => {
-  const figure = screen(page, 'message-quiz');
-  await ready(figure);
-  const wrong = figure.getByRole('button', { name: /^The host cancels it/ });
-  const correct = figure.getByRole('button', { name: /^The host keeps running it/ });
-  await wrong.click();
-  await expect(wrong).toHaveAttribute('data-result', 'wrong');
-  await expect(correct).toHaveAttribute('data-result', 'correct');
-  await expect(figure.getByText(/Closing the tab ends its watch/)).toBeVisible();
-  await figure.getByRole('button', { name: 'Try again' }).press('Enter');
-  await expect(wrong).toBeFocused();
-  await expect(figure.getByText(/Closing the tab ends its watch/)).toBeHidden();
-  await correct.press('Space');
-  await expect(figure.getByText('Correct.', { exact: true })).toBeVisible();
-});
-
 test('StreamPlayer steps through a drop, plays from a fresh snapshot and restarts', async ({ page }) => {
   const figure = screen(page, 'reconnect');
   await ready(figure);
@@ -309,36 +283,6 @@ test('Compare shows two columns at text width and hides the picker for a pair', 
   await expect(pair.getByRole('columnheader')).toHaveCount(2);
   await expect(pair.getByRole('group', { name: 'Columns' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-});
-
-test('Quiz keeps feedback at its natural single-line size beside long answers', async ({ page }) => {
-  for (const theme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme: theme });
-    for (const width of [360, 1440]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto(guide);
-      for (const [id, name] of [['message-quiz', /You reconnect while/], ['startup-quiz', /You start the host/]]) {
-        const figure = screen(page, id);
-        const question = figure.getByRole('group', { name });
-        await ready(figure);
-        const buttons = question.getByRole('button');
-        await buttons.nth(0).click();
-        await expect(buttons.nth(0)).toHaveAttribute('data-result', 'correct');
-        await figure.getByRole('button', { name: 'Try again' }).click();
-        await buttons.nth(1).click();
-        await expect(buttons.nth(1)).toHaveAttribute('data-result', 'wrong');
-        const badges = question.locator('small');
-        await expect(badges).toHaveCount(2);
-        expect(await badges.evaluateAll(items => items.every(badge => {
-          const box = badge.getBoundingClientRect();
-          const option = badge.parentElement.getBoundingClientRect();
-          const style = getComputedStyle(badge);
-          return style.whiteSpace === 'nowrap' && style.flexShrink === '0' &&
-            badge.scrollWidth <= badge.clientWidth && box.right < option.right;
-        }))).toBe(true);
-      }
-    }
-  }
 });
 
 test('Explorer reveals the selected heading on a phone without moving focus', async ({ page }) => {

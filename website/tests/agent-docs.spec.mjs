@@ -74,7 +74,7 @@ test('Markdown keeps usable examples, diagrams, deep dives, sources and API tabl
   expect(cli).not.toMatch(/^\s*(?:\$ )?pilot\s+\S/m);
 
   const prose = read('/llms-full.txt').replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '');
-  const leaked = prose.match(/<\/?(?:Lede|Term|Source|DeepDive|Figure|Walkthrough|Quiz|astro-island)\b|^export const |\]\(\/handbook\//m);
+  const leaked = prose.match(/<\/?(?:Lede|Term|Source|DeepDive|Figure|Walkthrough|astro-island)\b|^export const |\]\(\/handbook\//m);
   expect(leaked?.[0]).toBeUndefined();
 });
 

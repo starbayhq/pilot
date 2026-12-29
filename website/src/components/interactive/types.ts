@@ -82,9 +82,3 @@ export interface CompareProps extends FigureProps {
   rows: { label: string; group?: string; cells: Record<string, Cell>; tags?: string[] }[];
   filters?: { id: string; label: string }[];
 }
-
-export interface QuizProps {
-  id?: string;
-  title?: string;
-  questions: { q: string; options: string[]; answer: number; why: string }[];
-}

@@ -1,4 +1,4 @@
-import type { AnatomyProps, CompareProps, ExplorerProps, Lane, QuizProps, Step, TreeNode, WalkthroughProps } from '../../components/interactive/types';
+import type { AnatomyProps, CompareProps, ExplorerProps, Lane, Step, TreeNode, WalkthroughProps } from '../../components/interactive/types';
 import type { StreamFrame } from '../../components/interactive/StreamPlayer.svelte';
 
 export const lanes: Lane[] = [
@@ -213,31 +213,6 @@ export const rows: CompareProps['rows'] = [
       docker: { text: 'Bash and file calls run offline. Opt-in `git_clone` uses a networked stage. A provider can search during generation. The Pilot host can call Exa or Jina Reader when granted.', tone: 'partial' },
       dev: { text: 'Bash uses the selected account’s network access.', tone: 'warn' },
     },
-  },
-];
-
-export const quiz: QuizProps['questions'] = [
-  {
-    q: 'You close the tab halfway through a reply. What happens to the run?',
-    options: ['The host cancels it', 'The host keeps running it', 'The browser holds it until you return'],
-    answer: 1,
-    why: 'Closing the tab ends its watch. Pi Durable continues the run on the host.',
-  },
-  {
-    q: 'The POST response was lost after admission. What does a retry with the same request ID and input get?',
-    options: ['A second run', 'A new submission ID', 'The original receipt'],
-    answer: 2,
-    why: 'Core checks the request ID and input before it admits another run. Matching input returns the original submission ID.',
-  },
-  {
-    q: 'You reconnect while the model is still writing. What does the first stream event carry?',
-    options: [
-      'A full snapshot of the current chat view, including the partial reply the model is writing',
-      'Only the reply text produced since you disconnected, appended to the text already in your tab',
-      'A cursor for the browser to request old frames',
-    ],
-    answer: 0,
-    why: 'Each connection starts with a `snapshot`. The browser can show the current reply without replaying earlier deltas.',
   },
 ];
 
