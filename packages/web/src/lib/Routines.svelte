@@ -273,7 +273,7 @@
                 {#if item.previousRuns?.length}
                   <details class="status">
                     <summary>Previous runs</summary>
-                    {#each item.previousRuns as run (run.scheduledAt + ':' + run.messageId)}
+                    {#each item.previousRuns as run}
                       {@render runStatus(run)}
                     {/each}
                   </details>

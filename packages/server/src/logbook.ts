@@ -44,7 +44,7 @@ export function logbookFolders(folders: string[]) {
       const { isError, content: [part] } = await read({ paths: [path], lines: 1 });
       return isError === true && part?.type === 'text' && part.text.startsWith(`There is no note at ${path}.`);
     },
-    saved(tool: string, path: unknown, chat: string, answer: string, absent: boolean) {
+    saved(tool: string, path: unknown, chat: string, answer: string, absent?: boolean) {
       if (tool === 'move' || tool === 'trash' || tool === 'restore') created.clear();
       if (!absent || savedPath(answer) !== path) return;
       created.set(path as string, chat);

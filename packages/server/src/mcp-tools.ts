@@ -198,7 +198,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         const absent = await notes?.absent(remoteName, args, look => call(server, chat, 'read', look as typeof args, undefined, ctx.abortSignal)).catch(() => false);
         const result = await call(server, chat, resource ? undefined : remoteName, args, tool,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
-        if (!result.isError) notes?.saved(remoteName, args.path, chat, result.content.find(part => part.type === 'text')?.text ?? '', absent === true);
+        if (!result.isError) notes?.saved(remoteName, args.path, chat, result.content.find(part => part.type === 'text')?.text ?? '', absent);
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
