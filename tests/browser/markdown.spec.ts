@@ -436,14 +436,23 @@ test('keeps unlabeled citations visible after sanitizing links', async ({ page }
 });
 
 test('shows the plain text of a reply that cannot be formatted', async ({ page }) => {
-  const text = '[' + '*a_'.repeat(9000) + '](x y z) ' + '*a_'.repeat(466);
+  const lead = 'I found **two** issues.';
+  await page.evaluate(text => window.markdownFixture.update(text), lead);
+  await expect(page.locator('.markdown strong')).toHaveText('two');
+
+  const text = lead + '\n\n- Missing [guide](/guide)';
   await page.evaluate(text => {
-    window.markdownFixture.update('An **earlier** part.');
-    window.markdownFixture.update(text);
+    const now = performance.now;
+    let time = 0;
+    performance.now = () => time += 1001; // Cross the formatter's one-second deadline on its first check.
+    try { window.markdownFixture.update(text); }
+    finally { performance.now = now; }
   }, text);
-  await expect(page.locator('body > .plain')).toHaveText(text);
-  await page.evaluate(text => window.markdownFixture.update(text + ' and more'), text);
-  await expect(page.locator('body > .plain')).toHaveText(text + ' and more');
+  const plain = page.locator('body > .plain');
+  await expect(plain).toHaveText(text);
+  const final = text + '\n- Outdated `README`';
+  await page.evaluate(text => window.markdownFixture.update(text), final);
+  await expect(plain).toHaveText(final);
 });
 
 test('keeps LaTeX source and placeholders as written, but not an escaped link or bracket', async ({ page }) => {
