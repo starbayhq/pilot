@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { uploadLimit } from '@starbayhq/pilot-core/contracts';
 import { ApiError } from '../src/lib/api';
 import { readAttachment } from '../src/lib/attachments';
-import { Drafts, draftTitle } from '../src/lib/drafts';
+import { Drafts, draftPrefix, draftTitle } from '../src/lib/drafts';
 import { createConversation, postMessage, type UploadProgress } from '../src/lib/message-delivery';
 
 const drafts = new Drafts();
@@ -225,6 +225,25 @@ function mockStorage() {
     removeItem(key: string) { delete sessionStorage[key]; }
   });
 }
+
+it('drops schedule retries with their composer and all remaining attempts on sign-out', () => {
+  mockStorage();
+  const pending = { text: '', attachments: [], routines: [{ id: crypto.randomUUID(), digest: 'digest', offline: true }] };
+  drafts.set('chat', draft);
+  drafts.set('routine:chat', pending);
+  drafts.set('routine:new:chat', pending);
+  sessionStorage.setItem(draftPrefix + 'routine:broken', JSON.stringify({ ...pending, routines: [null] }));
+  const restored = new Drafts();
+  restored.restore();
+  expect(restored.has('routine:broken')).toBe(false);
+  expect(restored.get('routine:chat')).toEqual(pending);
+  restored.delete('chat');
+  expect(restored.has('routine:chat')).toBe(false);
+  expect(restored.get('routine:new:chat')).toEqual(pending);
+  restored.clear();
+  restored.restore();
+  expect(restored.size).toBe(0);
+});
 
 it('recovers an accepted receipt with the original model, workspace and web access after reloading a draft', async () => {
   mockStorage();

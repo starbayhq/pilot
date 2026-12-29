@@ -121,7 +121,8 @@
       if (original?.nextRunAt) preview = { times: [original.nextRunAt], zone: candidate.timezone };
       return;
     }
-    if (!documentVisible) return;
+    // Only repeating schedules roll forward. Keep a one-off available for an identical retry after a lost receipt.
+    if (candidate.kind === 'cron' && !documentVisible) return;
     void refresh;
     const missing = !candidate.timezone ? 'Choose a timezone.'
       : candidate.kind === 'once' ? !candidate.localTime && 'Choose a date and time.'
@@ -131,12 +132,16 @@
     const signal = getAbortSignal();
     let timer = setTimeout(async () => {
       try {
+        const requested = Date.now();
         const { nextRunAt, following = [] } = await api<{ nextRunAt: number; following?: number[] }>('routines/preview', 'POST', candidate, signal);
         if (signal.aborted) return;
+        // Recheck a date that passed in transit, without looping if this device's clock is ahead.
+        if (candidate.kind === 'cron' && nextRunAt > requested) {
+          const delay = nextRunAt - Date.now();
+          if (delay <= 0) { refresh++; return; }
+          timer = setTimeout(() => refresh++, Math.min(delay, 2_147_483_647));
+        }
         preview = { times: [nextRunAt, ...following], zone: candidate.timezone };
-        // The form can stay open past the displayed time. Never spin if this device's clock is ahead.
-        const delay = nextRunAt - Date.now();
-        if (delay > 0) timer = setTimeout(() => refresh++, Math.min(delay, 2_147_483_647));
       } catch (error) {
         if (!signal.aborted && !handleUnauthorized(error)) issue = (error instanceof Error && error.message) || 'Could not preview this schedule.';
       }

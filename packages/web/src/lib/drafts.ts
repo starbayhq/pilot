@@ -35,7 +35,7 @@ export class Drafts extends SvelteMap<string, Draft> {
 
   override set(id: string, draft: Draft) {
     const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined);
-    if (!draft.text && !draft.attachments.length && !hasSettings) {
+    if (!draft.text && !draft.attachments.length && !hasSettings && !draft.routines?.length) {
       this.delete(id);
       return this;
     }
@@ -52,6 +52,8 @@ export class Drafts extends SvelteMap<string, Draft> {
   }
 
   override delete(id: string) {
+    // Clearing or sending a composer draft ends its unconfirmed scheduling attempts too.
+    if (this.has('routine:' + id)) this.delete('routine:' + id);
     forgetSavedDraft(id);
     this.unsaved.delete(id);
     return super.delete(id);
@@ -63,6 +65,8 @@ export class Drafts extends SvelteMap<string, Draft> {
         if (!key.startsWith(draftPrefix) || this.has(key.slice(draftPrefix.length))) continue;
         try {
           const draft: Draft = JSON.parse(sessionStorage.getItem(key)!);
+          if (key.startsWith(draftPrefix + 'routine:') && (!Array.isArray(draft?.routines) || !draft.routines.every(item =>
+            typeof item?.id === 'string' && typeof item.digest === 'string' && typeof item.offline === 'boolean'))) continue;
           if (typeof draft?.text === 'string' && Array.isArray(draft.attachments) &&
             draft.attachments.every(file => typeof file?.name === 'string')) {
             super.set(key.slice(draftPrefix.length), { ...draft, attachments: draft.attachments.map(savedFile) });

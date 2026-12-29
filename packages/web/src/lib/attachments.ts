@@ -12,9 +12,11 @@ export type DraftSettings = Pick<ConversationSummary, 'model' | 'thinkingLevel' 
   /** No web access. Unset follows the default of the workspace and project. */
   offline?: boolean;
 };
+export type RoutineAttempt = { id: string; digest: string; expectedModel?: string; offline: boolean; workspaceRevision?: number };
 export type Draft = {
   text: string; attachments: DraftAttachment[];
   settings?: DraftSettings;
+  routines?: RoutineAttempt[];
   creation?: DraftSettings & { title: string; autoTitle?: boolean; requestId: string };
   attempt?: { requestId: string; digest: string; expectedModel?: string; offline?: boolean; workspaceRevision?: number; timezone?: string; steerId?: string; followUp?: true; rejected?: true };
 };

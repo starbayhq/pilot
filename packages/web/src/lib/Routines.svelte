@@ -1,20 +1,20 @@
 <script lang="ts">
   import { getAbortSignal, onMount, tick, untrack } from 'svelte';
   import { requiresInteractiveSession, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
-  import type { Draft } from './attachments';
-  import { api, ApiError, getUnauthorizedHandler, request } from './api';
+  import type { Draft, RoutineAttempt } from './attachments';
+  import { messageDigest, type Drafts } from './drafts';
+  import { api, ApiError, getUnauthorizedHandler, request, Unreachable } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
   import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { id, title, initialRoutine, activeModel, offline, archived, documentVisible, workspace, draft, serviceChecks, close, manageChat, openChat, scheduled }: {
+  let { id, title, initialRoutine, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
     id: string; title: string; initialRoutine?: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
-    workspace?: { revision: number; name: string }; draft?: Draft; serviceChecks: boolean; close: () => void;
+    workspace?: { revision: number; name: string }; draft?: Draft; drafts: Drafts; serviceChecks: boolean; close: () => void;
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
-    scheduled: (id: string, draft: Draft) => void;
   } = $props();
   let interactiveOnly = $derived(requiresInteractiveSession(activeModel?.provider));
   const handleUnauthorized = getUnauthorizedHandler();
@@ -23,9 +23,12 @@
   let actionError = $state<HTMLDivElement>();
   let target = untrack(() => initialRoutine);
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
-  type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; offline: boolean; workspaceRevision?: number };
+  type Editor = Omit<RoutineAttempt, 'digest'> & { initial?: Routine; draft?: Draft; key?: string; previous?: RoutineAttempt[] };
   function newRoutine(draft?: Draft): Editor {
-    return { id: crypto.randomUUID(), draft, expectedModel: draft?.settings?.model ?? activeModel?.id, offline: offline || !!draft?.settings?.offline, workspaceRevision: workspace?.revision };
+    // A blank editor has no composer draft. Its retries survive clearing a slash command.
+    const key = 'routine:' + (draft && drafts.has(id) ? '' : 'new:') + id;
+    return { id: crypto.randomUUID(), draft, key, previous: drafts.get(key)?.routines, expectedModel: draft?.settings?.model ?? activeModel?.id,
+      offline: offline || !!draft?.settings?.offline, workspaceRevision: workspace?.revision };
   }
   let editor = $state.raw<Editor | undefined>(untrack(() => draft ? newRoutine(draft) : undefined));
   let groups = $state.raw<RoutineGroup[]>();
@@ -137,6 +140,7 @@
     busy = true; error = undefined;
     try {
       const result = await action();
+      if (result && editor && !editor.initial) routine = result.id;
       const current = groups?.[0]?.routines ?? [];
       const routines = !result ? current.filter(item => item.id !== routine)
         : current.some(item => item.id === result.id) ? current.map(item => item.id === result.id ? result : item) : [...current, result];
@@ -144,6 +148,7 @@
       deleting = undefined; editor = undefined; fetches++;
       return true;
     } catch (e) {
+      if (editor && !editor.initial && !dialog?.open) return false;
       failedAction = editor ? undefined : routine;
       report(e);
       if (!editor && conflict === 'routine_revision_conflict') { deleting = undefined; fetches++; }
@@ -161,14 +166,45 @@
   }
   async function save(input: RoutineInput & { expectedNextRunAt?: number }) {
     if (!editor) return;
-    const { id: routine, initial, draft, expectedModel, workspaceRevision } = editor;
+    const current = editor;
+    const { id: routine, initial, draft, previous } = current;
     // Web access can have gone off since the editor opened.
-    const webOff = editor.offline || offline;
+    const webOff = current.offline || offline;
     const chat = id;
-    const saved = await mutate(routine, () => initial
-      ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff })
-      : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, offline: webOff, workspaceRevision }));
-    if (saved && draft) scheduled(chat, draft);
+    const saved = await mutate(routine, async () => {
+      if (initial) return api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff });
+      // The preview can advance between attempts. Only the source and saved definition identify a retry.
+      const digest = await messageDigest([draft?.text, input.name.trim(), input.prompt, input.schedule, input.condition]);
+      if (!dialog?.open || !dialog.isConnected || id !== chat || editor !== current) throw new Unreachable(undefined);
+      const key = current.key!;
+      const prior = drafts.get(key)?.routines ?? [];
+      const older = prior.find(item => item.digest === digest);
+      // A late reply may have cleared the receipt since this editor opened.
+      const retry = older ?? previous?.find(item => item.digest === digest);
+      const target = retry && retry.id !== routine ? retry : current;
+      const options = { id: target.id, expectedModel: target.expectedModel ?? current.expectedModel, offline: target.offline || webOff || offline,
+        workspaceRevision: target.workspaceRevision ?? (workspace ? 0 : undefined) };
+      const attempt = { digest, ...options };
+      editor = { ...current, ...options, previous: undefined };
+      // Keep at most a chat's worth of distinct attempts, without copying any prompt or file.
+      const remember = (routines: RoutineAttempt[]) => drafts.set(key, { text: '', attachments: [], routines: routines.slice(0, 50) });
+      if (key !== 'routine:' + chat || drafts.get(chat) === draft) remember([attempt, ...prior.filter(item => item.digest !== digest)]);
+      try {
+        const result = await api<Routine>(path, 'POST', { ...input, ...options });
+        if (result?.id !== attempt.id) throw new Unreachable(undefined);
+        const active = drafts.get(key)?.routines;
+        if (active?.[0] === attempt && draft && !draft.attachments.length && drafts.get(chat) === draft) drafts.delete(chat);
+        else if (active?.includes(attempt)) remember(active.filter(item => item.id !== attempt.id));
+        return result;
+      } catch (e) {
+        const active = drafts.get(key)?.routines;
+        // A rejected edit says nothing about an earlier unconfirmed save.
+        if (active?.includes(attempt) && e instanceof ApiError && [400, 404, 409, 413, 429].includes(e.status)) {
+          remember(active.flatMap(item => item === attempt ? older ?? [] : item));
+        }
+        throw e;
+      }
+    });
     if (!saved) return conflict;
   }
   // After a conflicting change the editor keeps what was typed until the user reloads the routine as it is now.
@@ -186,6 +222,7 @@
     await tick();
     if (!dialog?.open) return;
     if (!editor) focusRoutine();
+    else if (actionError) actionError.focus();
     else dialog.querySelector<HTMLElement>('form input')?.focus();
   }
 </script>

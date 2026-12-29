@@ -4201,6 +4201,43 @@ test('schedules draft text directly without losing attached files or sending the
   expect(await list.json()).toMatchObject([{ prompt: draft }]);
 });
 
+test('recovers a scheduled draft after a lost reply and a new preview, then allows another copy', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const lost = await loseReplies(page, url, 201);
+  const dialog = page.getByRole('dialog');
+  const prompt = 'Summarize the news';
+  async function schedule() {
+    await message.click();
+    await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
+    await dialog.getByRole('combobox', { name: 'Schedule' }).selectOption('daily');
+    await dialog.getByLabel('Local time').fill('09:00');
+    await dialog.getByLabel('Timezone').fill('UTC');
+    await dialog.getByRole('button', { name: 'Create routine' }).click();
+  }
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await message.fill(prompt);
+  await schedule();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  lost.found();
+  page.once('dialog', confirmation => confirmation.accept());
+  await page.reload();
+  await expect(message).toHaveValue(prompt);
+  expect(lost.bodies).toHaveLength(1);
+  // A stale preview would reject a fresh create, but the original routine already exists.
+  await page.route('**/api/v1/routines/preview', route => route.fulfill({ json: { nextRunAt: 1 } }));
+  await schedule();
+  await expect(message).toHaveValue('');
+  expect(lost.bodies[1]).toEqual({ ...lost.bodies[0], expectedNextRunAt: 1 });
+  expect(await (await page.request.get(url)).json()).toHaveLength(1);
+  await page.unroute('**/api/v1/routines/preview');
+  await dialog.getByRole('button', { name: 'Close routines' }).click();
+  await message.fill(prompt);
+  await schedule();
+  await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(2);
+  expect(await (await page.request.get(url)).json()).toHaveLength(2);
+});
+
 test('schedules the composer draft from the quick switcher and clears it from the composer', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Key rotation']);
   await page.goto(harness.url + '/chats/' + chat.id);
@@ -4233,12 +4270,23 @@ test('schedules the composer draft from the quick switcher and clears it from th
     saved.resolve();
     await release.promise;
     await route.fulfill({ response });
-  });
+  }, { times: 1 });
   await dialog.getByRole('button', { name: 'Schedule message' }).click();
   await saved.promise;
+  page.once('dialog', confirmation => confirmation.accept());
   await dialog.getByRole('button', { name: 'Close routines' }).click();
+  // The first reply arrives after the user has reopened the same draft.
+  await message.click();
+  await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
+  await date.fill('2030-01-01T09:00');
+  await dialog.getByLabel('Name', { exact: true }).fill('Rotate keys');
+  await dialog.getByLabel('Prompt', { exact: true }).fill('Rotate the expired keys only.');
+  await dialog.getByLabel('Timezone').fill('UTC');
   release.resolve();
   await expect(message).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Schedule message' }).click();
+  await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
+  expect(await (await page.request.get(harness.url + '/api/v1/conversations/' + chat.id + '/routines')).json()).toHaveLength(1);
 });
 
 test('keeps routine errors and keyboard focus beside the affected action on refresh', async ({ page, harness, message }) => {

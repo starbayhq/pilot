@@ -538,10 +538,6 @@
     workspace.choose({ id: conversationId, archived }, messageId ? '#message-' + messageId : '');
     if (!messageId) workspace.jumpTo('approval');
   }
-  // The editor may have changed the prompt. Only consume the original text-only draft.
-  function clearScheduledDraft(id: string, source: typeof draft) {
-    if (!source.attachments.length && drafts.get(id) === source) drafts.delete(id);
-  }
 </script>
 
 {#snippet dialogLoadError(close: () => void = dismissPanel)}
@@ -727,7 +723,7 @@
           workspace={runtime.managed ? { revision: selectedRow?.workspaceRevision ?? 0, name: workspaceLabel(workspaceChoice ?? 'none', project) } : undefined}
           manageChat={group => openChatRoutines({ id: group.conversationId, archived: group.archived })}
           openChat={openRoutineRun}
-          draft={panel === 'schedule' ? draft : undefined} serviceChecks={!!agent?.routineServiceChecks} scheduled={clearScheduledDraft}
+          draft={panel === 'schedule' ? draft : undefined} serviceChecks={!!agent?.routineServiceChecks} {drafts}
           close={dismissPanel}/>
       {:catch}{@render dialogLoadError()}{/await}
     {/key}
