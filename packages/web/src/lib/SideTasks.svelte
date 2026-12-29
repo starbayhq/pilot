@@ -103,9 +103,7 @@
   {:else}
     {@render list(true)}
     <h2>Activity for this reply</h2>
-    {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
-      <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
-    {/if}
+    {#if reply?.more}<button onclick={() => earlier(true)}>Load messages in between</button>{/if}
     <div class="transcript-flow" onfocusin={event => {
       const step = (event.target as HTMLElement).closest<HTMLElement>('[data-step]')?.dataset.step;
       if (step && !pinned) pinned = step;
@@ -116,7 +114,9 @@
         <p>{target?.key ? 'This activity is no longer loaded.' : 'Searches, commands and other steps of a reply appear here.'}</p>
       {/each}
     </div>
-    {#if reply?.more}<button onclick={() => earlier(true)}>Load messages in between</button>{/if}
+    {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
+      <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
+    {/if}
     {#if tasks.groups.has(false)}<h2>Finished tasks</h2>{/if}
     {@render list(false)}
   {/if}
@@ -131,8 +131,10 @@
   .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
   .tasks :global(.delegate-title) { flex:1 1 60%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
+  /* The newest step is on top: what Pilot does now, or did last, needs no scrolling. Reading order stays oldest first. */
+  .tasks > .transcript-flow { display:flex; flex-direction:column-reverse; }
   h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
   h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }
-  button, .tasks :global(.transcript-flow > button) { min-height:44px; }
+  button, .tasks :global(.transcript-flow > button) { min-height:44px; align-self:start; }
 </style>

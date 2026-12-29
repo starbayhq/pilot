@@ -183,7 +183,8 @@
     else if (workspace.question) document.querySelector<HTMLElement>('.questions input')?.focus();
     else thread?.scrollToLatest();
   }
-  const togglePanel = () => showPanel(sideOpen ? null : sideView?.id ?? '');
+  // A phone's sheet is a new visit each time: while Pilot works, the first question is what it is doing. The dock returns to its view.
+  const togglePanel = () => showPanel(sideOpen ? null : !desktop.current && current?.status === 'running' ? '/tasks' : sideView?.id ?? '');
   let currentTitle = $derived(current?.title);
   let origin = $derived(current?.branchedFrom);
   let parent = $derived(origin && workspace.byId.get(origin.id));
