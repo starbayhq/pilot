@@ -62,7 +62,7 @@ test('answers a side question while the response goes on, and keeps it out of th
       await cancelled;
       hold.resolve();
       await page.getByRole('tab', { name: 'Files' }).click();
-      await page.getByRole('tab', { name: 'Ask' }).click();
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
       await expect(question).toHaveValue('And next?');
       expect(requests).toBe(1);
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
