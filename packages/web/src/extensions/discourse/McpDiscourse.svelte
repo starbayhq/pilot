@@ -2,6 +2,7 @@
   import { api, getUnauthorizedHandler } from '../../lib/api';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
+  import { confirmDiscard } from '../../lib/lazy-dialog';
   import { confirmPasskey, passkeyError } from '../../lib/passkey';
   import Icon from '../../lib/Icon.svelte';
   import McpSignIn from '../../lib/McpSignIn.svelte';
@@ -15,7 +16,7 @@
     unconfined?: boolean;
     passkeyMode: boolean;
     reload: () => Promise<void>;
-    done: (name: string) => void;
+    done: (name?: string) => void;
     cancel: () => void;
     dirty: boolean;
   } = $props();
@@ -62,6 +63,12 @@
   }
   // A sign-in that is over keeps its name for some minutes.
   const drop = () => signIn && api('mcp/servers/' + signIn.name, 'DELETE').catch(() => {});
+  async function cancelSignIn() {
+    if (!confirmDiscard(dirty)) return;
+    busy = true;
+    await drop();
+    done();
+  }
   async function connect() {
     await drop();
     signIn = await send('mcp/discourse', { site: forum, write, privateMessages, ...write && admin && { admin } }) ?? signIn;
@@ -89,7 +96,7 @@
         <textarea id="mcp-forum-answer" bind:value={payload} required rows="3" aria-describedby="mcp-forum-hint" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
       {/if}
       <div class="actions">
-        <button type="button" onclick={async () => { await drop(); cancel(); }}>Cancel</button>
+        <button type="button" onclick={cancelSignIn}>Cancel</button>
         {#if signIn.paste}<button class="primary" disabled={!payload.trim()}>{busy ? 'Checking…' : 'Finish'}</button>{/if}
       </div>
     </fieldset>
@@ -97,7 +104,7 @@
 {:else if signIn}
   <p class="error" role="alert">{error || pending?.message || 'This sign-in is no longer valid.'}</p>
   <div class="actions">
-    <button type="button" disabled={busy} onclick={async () => { await drop(); cancel(); }}>Cancel</button>
+    <button type="button" disabled={busy} onclick={cancelSignIn}>Cancel</button>
     <button type="button" class="primary" disabled={busy} onclick={connect}>Start again</button>
   </div>
 {:else}

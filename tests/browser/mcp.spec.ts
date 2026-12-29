@@ -468,6 +468,13 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('alert')).toContainText('did not give Pilot a valid answer');
   await again.click();
   await answer.fill(' encrypted ');
+  const cancel = settings.getByRole('button', { name: 'Cancel' });
+  let prompt = '';
+  page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+  await cancel.click();
+  await expect.poll(() => prompt).toBe('Discard changes?');
+  expect(calls(1)).toEqual(['POST discourse']);
+  await expect(answer).toHaveValue(' encrypted ');
   await finish.click();
   await expect(forum.locator('summary')).toContainText('Ready · Read only, with private messages · 11 tools');
   expect(sent.at(-1)).toEqual({ method: 'POST', path: 'discourse/discourse', body: { payload: 'encrypted' } });
@@ -478,8 +485,18 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s key in your forum preferences.');
   await expect(forum).toHaveCount(0);
 
-  // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
+  // Accepting the discard ends the attempt before the list refreshes.
   await setExtension(settings, 'Discourse', true);
+  await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
+  await address.fill('old.example.com');
+  await settings.getByRole('button', { name: 'Connect' }).click();
+  await answer.fill('unfinished');
+  page.once('dialog', dialog => dialog.accept());
+  await cancel.click();
+  await expect(settings.getByText('No server yet.')).toBeVisible();
+  expect(calls(2)).toEqual(['POST discourse', 'DELETE servers/discourse']);
+
+  // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
