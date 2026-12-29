@@ -10,6 +10,7 @@ import {
   createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
 } from '@earendil-works/pi-mcp';
 import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
+import { graphemeSlice } from '@starbayhq/pilot-core/contracts';
 import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
 import { imageLimits, images } from './images.ts';
 import type { logbookFolders } from './logbook.ts';
@@ -216,7 +217,12 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         }
         // Anthropic refuses every later request of a chat over an empty text or an error without content.
         const kept = output.filter(block => block.type !== 'text' || block.text.trim());
-        return { isError: result.isError === true, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
+        // A saved link belongs to the connected forum at the time of the read. Never take its address from a post.
+        const topic = result.structuredContent;
+        const details = site && remoteName === 'discourse_read_topic' && !result.isError && record(topic) && topic.id === args.topic_id
+          && typeof topic.id === 'number' && Number.isSafeInteger(topic.id) && topic.id > 0 && typeof topic.title === 'string'
+          ? { forumTopic: { url: site + '/t/' + topic.id, title: graphemeSlice(topic.title, 0, 256) } } : undefined;
+        return { isError: result.isError === true, details, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
   });

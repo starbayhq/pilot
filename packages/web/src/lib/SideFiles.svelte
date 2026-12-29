@@ -1,7 +1,8 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatNotes, chatSources, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import { chatNotes, chatSources, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef, type WebSource } from '@starbayhq/pilot-core/contracts';
+  import { excerpt } from './tool-summary';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
@@ -25,18 +26,21 @@
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
   let pages = $state.raw<ChatFiles & { from: number }>();
+  let topics = $state.raw<WebSource[]>([]);
   // A long run moves the loaded messages on. Then look again instead of leaving out the answers in between.
   const older = $derived(pages && pages.from >= (transcript.tailBefore ?? 0) ? pages : undefined);
   const sourceBefore = $derived(older ? older.before : transcript.tailBefore ? transcript.tailBefore + '.0' : undefined);
   const groups = $derived.by(() => {
-    if (answer) return answer.map(source => [source]);
+    if (answer) return answer.map(source => ({ source, refs: [] }));
     const loaded = transcript.rows.toReversed().flatMap(row =>
       row.role === 'assistant' && row.sources ? chatSources(row.id, row.sources) : []);
     // A jump or a history read can load an answer that was also on a sources page.
     const seen = new Set(loaded.map(source => source.messageId));
     for (const source of older?.sources ?? []) if (!seen.has(source.messageId)) loaded.push(source);
     loaded.sort((a, b) => parseInt(b.messageId) - parseInt(a.messageId));
-    return [...Map.groupBy(loaded, source => source.url).values()];
+    const cited = Map.groupBy(loaded, source => source.url);
+    return [...Array.from(cited.values(), refs => ({ source: refs[0], refs })),
+      ...topics.filter(topic => !cited.has(topic.url)).map(source => ({ source, refs: [] }))];
   });
   let notes = $state.raw<ChatNote[]>([]);
   const openLogbook = apiPath('extensions/mcp.logbook/open');
@@ -53,7 +57,7 @@
       if (m.role === 'tool' && !m.failed && /^mcp__logbook__(write|edit|read)$/.test(m.name ?? '')) seen.add(m.id);
     }
     const newNote = seen.size > count;
-    for (const m of messages) if (m.artifact || m.attachments?.length) seen.add(m.id);
+    for (const m of messages) if (m.artifact || m.attachments?.length || m.name?.endsWith('__discourse_read_topic')) seen.add(m.id);
     for (const task of delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
     if (seen.size > count) pending = true;
     if (!read || newNote || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
@@ -67,6 +71,11 @@
     error = '';
     api<ChatFiles>('conversations/' + id + '/files' + query, 'GET', undefined, signal).then(page => {
       if (signal.aborted) return;
+      if (page.topics?.length) {
+        const incoming = page.topics.map(({ url, title }) => ({ url, title: excerpt(title ?? '') }));
+        const merged = cursor ? [...topics, ...incoming] : [...incoming, ...topics];
+        topics = [...Map.groupBy(merged, topic => topic.url).values()].map(group => group[0]);
+      }
       if (page.sources) {
         pages = { ...page, from: older?.from ?? parseInt(cursor!), sources: [...(older?.sources ?? []), ...page.sources] };
         return;
@@ -206,18 +215,15 @@
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
   <h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>
-  {#each groups as group}
-    {const source = $derived(group[0])}
+  {#each groups as { source, refs }, i}
     <div class="row citation">
       <a href={source.url} target="_blank" rel="noopener noreferrer">
-        {#if answer}[{source.number}]{/if}
+        {#if answer}[{answer[i].number}]{/if}
         <span><bdi>{source.title || source.url}</bdi><small dir="ltr">{new URL(source.url).host}</small></span>
       </a>
-      {#if !answer}
-        {#each group as ref}
-          <button class="jump-link" onclick={() => show(ref)}>Show in chat [{ref.number}]</button>
-        {/each}
-      {/if}
+      {#each refs as ref}
+        <button class="jump-link" onclick={() => show(ref)}>Show in chat [{ref.number}]</button>
+      {/each}
     </div>
   {/each}
   {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chatId!, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}

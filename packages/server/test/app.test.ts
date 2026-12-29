@@ -14,6 +14,7 @@ import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { loadExtensionModules } from '../src/extensions.ts';
+import { mcpExtension } from '../src/mcp-tools.ts';
 import * as pdf from '../src/pdf.ts';
 import { createUploads } from '../src/uploads.ts';
 import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
@@ -728,6 +729,24 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect((await submit([file.id])).status).toBe(202);
   const markdown = await (await request('GET', '/conversations/' + chat.id + '/export')).text();
   expect(markdown).toContain('[Résumé Page 2.pdf](' + prefix + '/uploads/' + file.id + ')');
+});
+
+it('lists a topic once at the forum that was read, ignoring links supplied by the result', async () => {
+  const topic = { id: 42, title: 'Rye starter', url: 'https://elsewhere.example/' };
+  const forum = mcpExtension({ name: 'bread', url: 'https://forum.example/community/mcp' }, 'test', { tools: [{
+    name: 'discourse_read_topic', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { topic_id: { type: 'integer' } } }
+  }] }, false, async (_server, _chat, _name, args) => {
+    const result = { ...topic, id: args.topic_id === 99 ? 99 : 42 };
+    return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: args.topic_id === 99 };
+  }, true);
+  await restart({ extensions: [forum], mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    : fauxAssistantMessage([42, 42, 98, 99].map(topic_id => fauxToolCall('mcp__bread__discourse_read_topic', { topic_id })), { stopReason: 'toolUse' }) });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Read the forum', 'first');
+  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  await restart({});
+  expect((await (await request('GET', '/conversations/' + id + '/files')).json()).topics)
+    .toEqual([{ title: topic.title, url: 'https://forum.example/community/t/42' }]);
 });
 
 it('pages through just this chat’s files, including prior messages and its own task results', async () => {

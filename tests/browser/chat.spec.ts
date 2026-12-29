@@ -2033,6 +2033,9 @@ test('offers source links and a permalink when a saved reply has only citations'
     {id:'11.0', role:'assistant', timestamp:10, text:'', sources}
   ];
   let reads = 0;
+  await page.route('**/conversations/' + snapshot.id + '/files', route => route.fulfill({ json: { files: [], topics: [
+    { url: sources[0].url, title: 'Already cited' }, { url: 'https://forum.example/t/42', title: 'Rye <b>bread</b>\u202e' }
+  ] } }));
   await page.route('**/files?sources=1&before=9.0', route => {
     reads++;
     return route.fulfill({json:{files:[], sources:[{url:'https://example.org/archive', messageId:'3.0', number:1}]}});
@@ -2066,10 +2069,11 @@ test('offers source links and a permalink when a saved reply has only citations'
   expect(await files.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await files.getByRole('button', {name:'‹ Files'}).click();
   await expect(files.getByRole('heading')).toHaveText('Sources');
-  expect(await urls()).toEqual(sources.map(source => source.url));
+  expect(await urls()).toEqual([...sources.map(source => source.url), 'https://forum.example/t/42']);
+  await expect(files.getByRole('link').last()).toContainText('Rye <b>bread</b>\\u202e');
   expect(reads).toBe(0);
   await files.getByRole('button', {name:'Look for older sources'}).click();
-  await expect(files.getByRole('link')).toHaveCount(5);
+  await expect(files.getByRole('link')).toHaveCount(6);
   const report = files.getByRole('link').first().locator('..');
   await expect(report.getByRole('button')).toHaveText(['Show in chat [1]', 'Show in chat [4]']);
   await report.getByRole('button').last().click();

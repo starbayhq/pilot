@@ -6,7 +6,7 @@ function singleLine(value: string) {
   return visibleArguments(value).arguments.replace(/\s+/gu, ' ').trim();
 }
 
-function excerpt(value: string) {
+export function excerpt(value: string) {
   const plain = value.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
   // A single line can span the whole result. Read on only if the folded prefix fits.
   let line = singleLine(plain.slice(0, 256));

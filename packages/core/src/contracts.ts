@@ -343,7 +343,7 @@ export type ChatFile = { messageId: string; timestamp?: number } & (
 );
 export type ChatSource = WebSource & { messageId: string; number: number };
 export type ChatNote = { path: string; saved: boolean; timestamp: number };
-export type ChatFiles = { files: ChatFile[]; notes?: ChatNote[]; sources?: ChatSource[]; before?: string };
+export type ChatFiles = { files: ChatFile[]; notes?: ChatNote[]; sources?: ChatSource[]; topics?: WebSource[]; before?: string };
 
 /** Show the last save, even if Pilot read the note again to check it. */
 export function chatNotes(rows: ChatNote[]) {

@@ -6,12 +6,12 @@ import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
   ChatFile, ChatFiles, ChatMessage, ChatNote, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
-  MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
+  MessageAttachment, WebArtifactRef, WebSource, WorkspaceApprovalRequest
 } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { chatNotes, chatSources, questionTool, resumeLabel, timeLimitError } from './contracts.ts';
+import { chatNotes, chatSources, isCitationUrl, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -196,6 +196,7 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   }
   const files: ChatFile[] = [], sources: ChatFiles['sources'] = sourcesOnly ? [] : undefined;
   const notes: ChatNote[] = [];
+  const topics = new Map<string, WebSource>();
   const delegated = new Map<string, ChatFile>();
   for (const task of tasks ?? []) for (const artifact of task.artifacts ?? []) {
     delegated.set(artifact.id, { artifact, messageId: 'task:' + task.child, timestamp: artifact.timestamp });
@@ -205,19 +206,22 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   scan: for await (const batch of pages) for (const entry of batch) {
     if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
     if (AttachmentMessage.is(entry) && entry.data.attachments.some(item => 'id' in item)) uploads++;
+    const result = entry.model?.[0];
+    const topic = result?.role === 'toolResult' && !result.isError && record(result.details) && result.details.forumTopic;
+    if (record(topic) && typeof topic.title === 'string' && typeof topic.url === 'string' && isCitationUrl(topic.url) && !topics.has(topic.url))
+      topics.set(topic.url, { title: topic.title, url: topic.url });
     if (sources) {
       let position = 0;
       for (const [index, message] of (entry.model ?? []).entries()) {
         if (message.role !== 'assistant') continue;
         for (const source of chatSources(messageId(entry, index), readSearchMetadata(message).sources ?? [])) {
           if (++position <= offset && entry.id === upper) continue;
-          if (sources.length === 200) return { files, sources, before: entry.id + '.' + (position - 1) };
+          if (sources.length === 200) return { files, sources, topics: topics.size ? [...topics.values()] : undefined, before: entry.id + '.' + (position - 1) };
           sources.push(source);
         }
       }
       continue;
     }
-    const result = entry.model?.[0];
     if (logbook && ToolResultEntry.is(entry) && result?.role === 'toolResult' && !result.isError) {
       const { toolName, toolCallId, timestamp } = result;
       const saved = toolName === 'mcp__logbook__write' || toolName === 'mcp__logbook__edit';
@@ -251,7 +255,7 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   const entry = (file: ChatFile) => 'artifact' in file ? Number(file.artifact.id) : parseInt(file.messageId, 10);
   files.sort((a, b) => entry(b) - entry(a));
   const next = files[200];
-  return { files: files.slice(0, 200), sources, notes: notes.length ? chatNotes(notes) : undefined,
+  return { files: files.slice(0, 200), sources, topics: topics.size ? [...topics.values()] : undefined, notes: notes.length ? chatNotes(notes) : undefined,
     before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.' + noteOffset : undefined };
 }
 
