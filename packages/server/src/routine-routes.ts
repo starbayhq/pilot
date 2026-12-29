@@ -11,14 +11,17 @@ const scheduleFields = union([
   obj({ kind: lit('once'), localTime: boundedText(0, 32), timezone }),
   obj({ kind: lit('cron'), expression: boundedText(0, 128, true), timezone })
 ]);
-const schedule = compileRequest(scheduleFields);
+const positive = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
+const preview = compileRequest(union([scheduleFields, obj({
+  schedule: scheduleFields, routine: opt(obj({ conversationId: str({ pattern: '^[1-9][0-9]{0,15}$' }), id: uuid, revision: positive }))
+})]));
 const routine = {
   name: boundedText(1, 160, true), prompt: boundedText(1, messageLimit), schedule: scheduleFields,
-  expectedNextRunAt: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+  expectedNextRunAt: opt(positive),
   condition: opt(obj({ kind: lit('service'), name: str({ pattern: serviceNamePattern.source }), scope: opt(oneOf(['system', 'user'])) }))
 };
 const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceRevision, expectedModel, offline }));
-const revision = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
+const revision = opt(positive);
 const replaceRoutine = compileRequest(obj({ ...routine, revision, offline }));
 const pause = compileRequest(obj({ paused: bool(), revision, offline }));
 const runNow = compileRequest(obj({ revision, offline, requestId: opt(uuid) }));
@@ -32,11 +35,17 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   // Keep onError outside compression. Its small JSON replies have no Content-Length.
   api.get('/routines', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.listAll(c.req.raw.signal))));
   api.post('/routines/preview', async c => {
-    const input = trimSchedule(await body(c, schedule));
-    const nextRunAt = nextOccurrence(input, Date.now());
-    if (input.kind === 'once') return c.json({ nextRunAt });
+    const request = await body(c, preview);
+    const input = trimSchedule('kind' in request ? request : request.schedule);
+    const ref = 'kind' in request ? undefined : request.routine;
+    const now = Date.now();
+    const { nextRunAt, serverNow, stored } = ref
+      ? await runtime.routines.preview(ref.conversationId, ref.id, ref.revision, input)
+      : { nextRunAt: nextOccurrence(input, now), serverNow: now, stored: false };
+    const first = 'kind' in request ? { nextRunAt } : { nextRunAt, serverNow };
+    if (input.kind === 'once' || stored) return c.json(first);
     const second = nextOccurrence(input, nextRunAt);
-    return c.json({ nextRunAt, following: [second, nextOccurrence(input, second)] });
+    return c.json({ ...first, following: [second, nextOccurrence(input, second)] });
   });
   const routines = api.basePath('/conversations/:id/routines');
   routines.get('/', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.list(c.req.param('id')!))));

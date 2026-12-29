@@ -15,7 +15,8 @@
   let dateInput = $state<HTMLInputElement>();
   onMount(() => { void tick().then(() => (source && initialName ? dateInput : nameInput)?.focus()); });
 
-  let { initial, draft, serviceChecks, offline, documentVisible, feedback, busy, dirty = $bindable(false), save, cancel }: {
+  let { conversationId, responseId, report, outdated, initial, draft, serviceChecks, offline, documentVisible, feedback, busy, dirty = $bindable(false), save, cancel }: {
+    conversationId: string; responseId?: string; report: (error: unknown, focus: boolean) => void; outdated: boolean;
     initial?: Routine; draft?: Draft; serviceChecks: boolean; offline: boolean; documentVisible: boolean; feedback: Snippet; busy: boolean; dirty?: boolean;
     save: (input: RoutineInput & { expectedNextRunAt?: number }) => Promise<ApiErrorCode | undefined>;
     cancel: () => void;
@@ -101,26 +102,30 @@
   const dateOptions = {
     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
   } as const;
-  let preview = $state.raw<{ times: number[]; zone: string } | null>(null);
+  let savedTime = original?.nextRunAt;
+  let preview = $state.raw<{ times: number[]; zone: string; waitingFor?: string } | null>(null);
   let refresh = $state(0);
   let expanded = $state(false);
   let issue = $state<string | Error>('');
   let result: HTMLDivElement;
   let serviceIssue = $derived(condition && !serviceNamePattern.test(condition.name));
   let tooLong = $derived(lengthWarning(prompt.length));
-  let canSave = $derived(!!name.trim() && !!prompt.trim() && !tooLong && !!(preview || unchanged) && !serviceIssue);
+  let canSave = $derived(!outdated && !!name.trim() && !!prompt.trim() && !tooLong && !!(preview || unchanged) && !serviceIssue);
   $effect(() => {
     dirty = name !== initialName || prompt !== initialPrompt || scheduleChanged
       || !sameRoutineCondition(original?.condition, condition);
   });
   $effect(() => {
+    if (preview?.waitingFor && preview.waitingFor !== responseId) untrack(() => refresh++);
+  });
+  $effect(() => {
     const candidate = schedule;
     issue = '';
     preview = null;
-    if (missingDays) return;
+    if (missingDays || outdated) return;
     if (unchanged && !paused) {
-      if (original?.nextRunAt) preview = { times: [original.nextRunAt], zone: candidate.timezone };
-      return;
+      if (savedTime) preview = { times: [savedTime], zone: candidate.timezone };
+      if (candidate.kind === 'once') return;
     }
     // Only repeating schedules roll forward. Keep a one-off available for an identical retry after a lost receipt.
     if (candidate.kind === 'cron' && !documentVisible) return;
@@ -133,19 +138,34 @@
     const signal = getAbortSignal();
     let timer = setTimeout(async () => {
       try {
-        const requested = Date.now();
-        const { nextRunAt, following = [] } = await api<{ nextRunAt: number; following?: number[] }>(
-          'routines/preview', 'POST', candidate, AbortSignal.any([signal, controlTimeout()]));
+        const requested = performance.now(), running = responseId;
+        const routine = original && { conversationId, id: original.id, revision: original.revision };
+        const { nextRunAt, following = [], serverNow } = await api<{ nextRunAt: number; following?: number[]; serverNow: number }>(
+          'routines/preview', 'POST', { schedule: candidate, routine }, AbortSignal.any([signal, controlTimeout()]));
         if (signal.aborted) return;
-        // Recheck a date that passed in transit, without looping if this device's clock is ahead.
-        if (candidate.kind === 'cron' && nextRunAt > requested) {
-          const delay = nextRunAt - Date.now();
-          if (delay <= 0) { refresh++; return; }
-          timer = setTimeout(() => refresh++, Math.min(delay, 2_147_483_647));
+        let waitingFor: string | undefined;
+        if (candidate.kind === 'cron') {
+          if (nextRunAt > serverNow) {
+            // The clocks can disagree. Recheck if the date could have passed in transit.
+            const delay = nextRunAt - serverNow - (performance.now() - requested);
+            if (delay <= 0) { refresh++; return; }
+            timer = setTimeout(() => refresh++, Math.min(delay, 2_147_483_647));
+          } else if (unchanged && !paused) {
+            // A busy chat wakes us through its stream. Host capacity and silent checks have no such event.
+            if (!original?.condition) waitingFor = running;
+            if (!waitingFor) timer = setTimeout(() => refresh++, 5000);
+          }
         }
-        preview = { times: [nextRunAt, ...following], zone: candidate.timezone };
+        if (unchanged && !paused) savedTime = nextRunAt;
+        preview = { times: [nextRunAt, ...following], zone: candidate.timezone, waitingFor };
       } catch (error) {
-        if (!signal.aborted && !handleUnauthorized(error)) issue = error instanceof Error && error.message ? error : 'Could not preview this schedule.';
+        if (signal.aborted) return;
+        if (original && error instanceof ApiError && (error.code === 'routine_revision_conflict' || error.status === 404)) {
+          // The conflict hides the preview. Follow Retry unless the user has moved on.
+          if (!busy) report(error, result.contains(document.activeElement));
+          return;
+        }
+        if (!handleUnauthorized(error)) issue = error instanceof Error && error.message ? error : 'Could not preview this schedule.';
       }
     }, 180);
     return () => clearTimeout(timer);
@@ -242,7 +262,7 @@
           </button>
         {/if}
       </div>
-    {:else if !missingDays && (!unchanged || paused)}<p class="preview" role="status">Checking schedule…</p>{/if}
+    {:else if !outdated && !missingDays && (!unchanged || paused)}<p class="preview" role="status">Checking schedule…</p>{/if}
     </div>
     {@render feedback()}
     <div class="buttons"><button type="button" onclick={cancel}>Cancel</button>

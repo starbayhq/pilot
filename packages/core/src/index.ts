@@ -24,7 +24,7 @@ import { attachmentInstruction, createTurnContext, followUpInput, questionInput,
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
-  ProjectChanges, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
+  ProjectChanges, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
 import { createWorkers } from './workers.ts';
@@ -1839,6 +1839,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       await workers.cancel(await writable(parentId), childId, assignmentId, context);
     },
     routines: { list: async (id: string) => routineLists.list((await find(id)).id), listAll: routineLists.listAll,
+      preview: async (id: string, routine: string, revision: number, schedule: RoutineSchedule) =>
+        routineLists.preview((await find(id)).id, routine, revision, schedule),
       create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove, run: routines.run },
     list, activity, read, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
     async configure(id: string, changes: ConversationPatch) {

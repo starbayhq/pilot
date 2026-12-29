@@ -1155,6 +1155,25 @@ it.each([
   expect(await response.json()).toEqual({ nextRunAt, following });
 });
 
+it('previews the same spring clock change as resuming a paused routine', async () => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-12T07:00Z'));
+  const { id: conversationId } = await runtime.create();
+  const schedule = { kind: 'cron' as const, expression: '30 2 * * *', timezone: 'America/New_York' };
+  const { id } = await runtime.routines.create(conversationId, { ...report, schedule });
+  const { revision } = await runtime.routines.setPaused(conversationId, id, true);
+  clock.mockReturnValue(Date.parse('2027-03-14T07:10Z'));
+  cookie = await signIn(app);
+  const preview = (revision: number) => request('POST', '/routines/preview', { schedule, routine: { conversationId, id, revision } });
+  const nextRunAt = Date.parse('2027-03-14T07:30Z');
+  expect(await (await preview(revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt,
+    following: ['2027-03-15T06:30Z', '2027-03-16T06:30Z'].map(Date.parse) });
+  const resumed = await runtime.routines.setPaused(conversationId, id, false, revision);
+  expect(resumed.nextRunAt).toBe(nextRunAt);
+  expect(await (await preview(resumed.revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt });
+  const stale = await preview(revision);
+  expect([stale.status, await stale.json()]).toMatchObject([409, { code: 'routine_revision_conflict' }]);
+});
+
 it('rejects malformed, unknown and conflicting routine requests with their documented statuses', async () => {
   const { id } = await runtime.create();
   const routes = '/conversations/' + id + '/routines';

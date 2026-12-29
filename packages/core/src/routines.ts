@@ -238,7 +238,18 @@ export function routineReader(harness: Harness) {
     }
     return groups;
   }
-  return { list, listAll };
+  async function preview(id: ConversationId, routine: string, revision: number, schedule: RoutineInput['schedule']) {
+    const item = find(await harness.snapshot(Routines, id, context) ?? { items: [] }, routine, revision);
+    const serverNow = Date.now();
+    if (sameSchedule(item.schedule, schedule)) {
+      // The stored occurrence stays due until dispatch, even when the chat or host is busy.
+      if (item.nextRunAt !== null) return { serverNow, nextRunAt: item.nextRunAt, stored: true };
+      // Only a dispatched one-off can have no next occurrence. Resuming a past one-off throws.
+      if (item.state === 'paused') return { serverNow, nextRunAt: nextAfterPause(item, serverNow)! };
+    }
+    return { serverNow, nextRunAt: nextOccurrence(schedule, serverNow) };
+  }
+  return { list, listAll, preview };
 }
 
 /** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */

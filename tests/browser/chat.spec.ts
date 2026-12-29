@@ -3869,6 +3869,46 @@ test('configures a recurring local service check in a chat', { tag: '@launcher' 
   expect(routine.condition).toBeUndefined();
 });
 
+test('refreshes an open weekly edit on the host clock only after dispatch', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const schedule = { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' };
+  const { id, revision, nextRunAt: due } = await (await page.request.post(harness.url + '/api/v1/conversations/' + chat.id + '/routines', {
+    headers: { Origin: harness.origin }, data: { name: 'Weekly', prompt: 'Report', schedule }
+  })).json();
+  await page.clock.install({ time: due });
+  await page.clock.pauseAt(due + 60_000);
+  const next = due + 7 * 86_400_000;
+  await page.goto(harness.url + '/chats/' + chat.id);
+  const reads = await page.evaluateHandle(({ due, next }) => {
+    const requests: unknown[] = [];
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      if (!String(args[0]).endsWith('/api/v1/routines/preview')) return original(...args);
+      // The second read finds a due prompt still waiting for a host slot.
+      const count = requests.push(JSON.parse(String(args[1]?.body)).routine);
+      return Response.json({ serverNow: count === 1 ? due - 1000 : due + 1, nextRunAt: count < 3 ? due : next });
+    };
+    return requests;
+  }, { due, next });
+  await message.fill('/routines');
+  await message.press('Enter');
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Edit' }).click();
+  const prompt = form.getByLabel('Prompt', { exact: true });
+  await prompt.fill('Keep this edit');
+  await page.clock.runFor(1000);
+  const time = form.locator('time');
+  await expect(time).toHaveAttribute('datetime', new Date(due).toISOString());
+  expect(await reads.jsonValue()).toEqual([{ conversationId: chat.id, id, revision }]);
+  await page.clock.runFor(1000);
+  expect(await reads.jsonValue()).toHaveLength(2);
+  await expect(time).toHaveAttribute('datetime', new Date(due).toISOString());
+  await page.clock.runFor(10_000);
+  await expect(time).toHaveAttribute('datetime', new Date(next).toISOString());
+  await expect(prompt).toHaveValue('Keep this edit');
+  expect(await reads.jsonValue()).toHaveLength(3);
+});
+
 test('adds days to a weekly routine without changing its local time or timezone', async ({ page, harness, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
   const [chat] = await seedChats(page.request, harness, ['Team reports']);
@@ -3958,8 +3998,24 @@ test('adds days to a weekly routine without changing its local time or timezone'
   await form.getByLabel('Name', { exact: true }).fill('Updated roundup');
   await button('Save changes').click();
   await expect(form.getByText('Updated roundup')).toBeVisible();
-  const [routine] = await (await page.request.get(harness.url + '/api/v1/conversations/' + chat.id + '/routines')).json();
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const [routine] = await (await page.request.get(url)).json();
   expect(routine.schedule.expression).toBe(expression);
+
+  // While the preview is unavailable another editor pauses the routine.
+  await page.route('**/api/v1/routines/preview', route => route.abort(), { times: 1 });
+  await button('Edit').click();
+  const name = form.getByLabel('Name', { exact: true });
+  await name.fill('Unsaved changes');
+  await expect(button('Retry preview')).toBeVisible();
+  await expect(await page.request.patch(url + '/' + routine.id, {
+    headers: { Origin: harness.origin }, data: { paused: true, revision: routine.revision }
+  })).toBeOK();
+  await button('Retry preview').press('Enter');
+  await expect(form.getByRole('alert')).toBeFocused();
+  await expect(button('Reload routine')).toBeVisible();
+  await expect(button('Save changes')).toBeDisabled();
+  await expect(name).toHaveValue('Unsaved changes');
 });
 
 test('creates and manages routines in a chat and delivers a one-off while the workspace is closed', async ({ page, harness, isMobile }) => {

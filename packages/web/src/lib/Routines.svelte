@@ -10,8 +10,8 @@
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
   import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { id, title, initialRoutine, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
-    id: string; title: string; initialRoutine?: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
+  let { id, title, initialRoutine, responseId, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
+    id: string; title: string; initialRoutine?: string; responseId?: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
     workspace?: { revision: number; name: string }; draft?: Draft; drafts: Drafts; serviceChecks: boolean; close: () => void;
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
@@ -24,7 +24,7 @@
   let target = untrack(() => initialRoutine);
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
   type Editor = Omit<RoutineAttempt, 'digest'> & {
-    initial?: Routine; draft?: Draft; key?: string; previous?: RoutineAttempt[]; separateFrom?: RoutineAttempt;
+    initial?: Routine; outdated?: true; draft?: Draft; key?: string; previous?: RoutineAttempt[]; separateFrom?: RoutineAttempt;
   };
   function newRoutine(draft?: Draft): Editor {
     // A blank editor has no composer draft. Its retries survive clearing a slash command.
@@ -64,8 +64,14 @@
     }, { signal });
   });
 
-  function report(e: unknown) {
-    if (!handleUnauthorized(e)) error = e instanceof Error ? e : new Error('Could not reach Pilot.');
+  function report(e: unknown, focus = false) {
+    if (handleUnauthorized(e)) return;
+    error = e instanceof Error ? e : new Error('Could not reach Pilot.');
+    // A failed reload changes the error but the editor still holds the old revision.
+    if (editor?.initial && e instanceof ApiError && (e.code === 'routine_revision_conflict' || e.status === 404)) {
+      editor = { ...editor, outdated: true };
+      if (focus) void tick().then(() => actionError?.focus());
+    }
   }
   $effect(() => {
     if (editor || !documentVisible) return;
@@ -327,7 +333,7 @@
           dialog.querySelector<HTMLElement>('form input')?.focus();
         }}>Prepare a separate copy</button>
       {:else}{error.message}{/if}
-      {#if conflict === 'routine_revision_conflict' && editor?.initial}
+      {#if editor?.outdated}
         <button type="button" disabled={busy} onclick={reload}>Reload routine</button>
       {:else if conflict === 'submission_conflict' && editor?.offline && !offline}
         <button type="button" disabled={busy} onclick={() => {
@@ -353,7 +359,8 @@
   {#if editor}
     <!-- A reloaded routine starts a new editor, which compares its input with the routine as it is now. -->
     {#key editor.initial}
-      <RoutineEditor initial={editor.initial} draft={editor.draft} {serviceChecks} {offline} {documentVisible} {feedback} {busy} bind:dirty {save} cancel={cancelEdit}/>
+      <RoutineEditor conversationId={id} {responseId} {report} outdated={!!editor.outdated} initial={editor.initial} draft={editor.draft}
+        {serviceChecks} {offline} {documentVisible} {feedback} {busy} bind:dirty {save} cancel={cancelEdit}/>
     {/key}
   {:else}
     {@render feedback()}
