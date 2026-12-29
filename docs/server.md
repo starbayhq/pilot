@@ -98,7 +98,7 @@ Pilot can search through a compatible model provider with `pilot.web-search`, wh
 
 The independent `pilot.public-web` extension is also enabled by default. Its `read_url` tool sends public page URLs to Jina Reader for Markdown extraction. Its `search_public_web` tool sends queries to Exa and returns titles, URLs, excerpts and any publication dates Exa supplies in ISO format. Both services use keyless access and are subject to provider rate limits. These tools run outside the project, so the Docker workspace shell stays offline.
 
-Pilot can run up to three page reads and searches at once across chats. Each page that needs approval has its own card. When a service reports a rate limit, Pilot refuses further requests to it until its retry time, at most an hour, or for 30 seconds if it gives none.
+Pilot can run up to three page reads and searches at once in each chat or delegated task. Each page that needs approval has its own card. When a service reports a rate limit, Pilot refuses further requests to it until its retry time, at most an hour, or for 30 seconds if it gives none.
 
 Exa searches run without approval. [After MCP use or a search of your other chats](#trust-boundary), Pilot asks before sending Jina Reader a page address you didn’t supply. A misleading page can get the model to put private text in an address or search query. [Turn web access off](using-pilot.md#keep-a-chat-off-the-web) for sensitive work.
 
@@ -334,7 +334,7 @@ Set `"enabled": false` to skip an entry, `"approval": "never"` to skip approvals
 
 Pilot can read a resource only if the server listed its address or a matching template on this chat’s current connection. These reads need no approval. The server can list up to 1,024 resources and templates combined, within 4 MiB. After a reconnect, the chat must list them again.
 
-Pilot can run up to three read-only web MCP calls at once, sharing the limit with page reads, public searches and the host project reader. Program calls, resource lookups and changes keep the whole round in order, even with approvals off.
+Pilot can run up to three read-only web MCP calls at once in each chat or delegated task, sharing the limit with page reads, public searches and the host project reader. Program calls, resource lookups and changes keep the whole round in order, even with approvals off.
 
 Chats have separate connections. Pilot closes them on archive, after ten idle minutes, or when it needs the oldest idle slot for another of its eight connections. After a program exits or a session expires, the next connection starts with fresh state. Pilot never automatically repeats an interrupted write. The `timeout` in seconds defaults to 30, or 120 for a new program connection. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first, without shortening a longer timeout.
 
@@ -393,7 +393,7 @@ The [example UTC clock](../examples/tools/clock.mjs) has a default export with a
 
 Set `approval: { scope: 'example.reports' }` to ask before every call, even with YOLO. The scope names what a decision covers. To decide per call, add an async `review(args, api, ctx)` to `approval`. Return `true` to ask, a `RoutineReview` to show a routine with the request, or `undefined` to run without asking. Pilot allows extra tool fields, so a misspelled `approval` leaves the tool unguarded. Test with a harmless action first.
 
-By default, Pilot runs a round containing your tool in call order. Set `executionMode: 'parallel'` only for independent reads that can safely overlap and never call other tools. A nested call could otherwise wait for a slot held by its caller. If every tool in the round opts in, Pilot runs up to three at once across chats. The model gets the results in call order.
+By default, Pilot runs a round containing your tool in call order. Set `executionMode: 'parallel'` only for independent reads that can safely overlap and never call other tools. A nested call could otherwise wait for a slot held by its caller. If every tool in the round opts in, Pilot runs up to three at once in each chat or delegated task. The model gets the results in call order.
 
 Use `api.output` for live progress and return `output` for the final result. Pass `context.abortSignal` to slow operations. Ten seconds **after cancellation**, Pilot stops waiting but cannot end the work. Combine the signal with your own timeout for a per-call limit.
 

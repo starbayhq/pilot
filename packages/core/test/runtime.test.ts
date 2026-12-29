@@ -1060,7 +1060,8 @@ it('disconnects and reattaches during generation, retaining the final answer and
 });
 
 it('keeps a mixed round sequential and gives the model parallel results in call order', async () => {
-  const gates = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  const gates = Array.from({ length: 7 }, () => Promise.withResolvers<void>());
+  for (const gate of gates.slice(4)) gate.resolve();
   let value = 'old';
   const lookup = defineTool({
     name: 'lookup', description: 'Look up a value.', parameters: obj({ step: str() }), executionMode: 'parallel',
@@ -1088,7 +1089,9 @@ it('keeps a mixed round sequential and gives the model parallel results in call 
     extensions: [extension],
     agent: { model: 'faux/faux-1', instructions: '' },
     mockResponse: ctx => {
-      seen = ctx.messages.filter(message => message.role === 'toolResult').map(message => contentText(message.content));
+      const results = ctx.messages.filter(message => message.role === 'toolResult').map(message => contentText(message.content));
+      if (JSON.stringify(ctx.messages).includes('Another chat')) return fauxAssistantMessage(results.length ? 'Done.' : [4, 5, 6].map(n => call(n, 'other' + n)), { stopReason: results.length ? 'stop' : 'toolUse' });
+      seen = results;
       if (!seen.length) return fauxAssistantMessage([call(0, 'reused'), call(1, 'second')], { stopReason: 'toolUse' });
       if (seen.length === 2) return fauxAssistantMessage([call(2, 'reused'), call(3, 'last')], { stopReason: 'toolUse' });
       return fauxAssistantMessage('Done.');
@@ -1120,6 +1123,11 @@ it('keeps a mixed round sequential and gives the model parallel results in call 
       .toEqual(['reused', 'second', 'reused', 'last']);
     expect(replacement.runId).toEqual(expect.any(String));
     expect(replacement.runId).not.toBe(first.runId);
+
+    // Slow reads here hold up no other chat.
+    const other = await runtime.create();
+    await runtime.submit(other.id, 'Another chat', 'other');
+    await vi.waitFor(async () => expect((await runtime.get(other.id)).status).toBe('idle'), 2000);
 
     gates[3].resolve();
     await stream.until('last call finishing first', state => state.messages.find(m => m.callId === 'last'));

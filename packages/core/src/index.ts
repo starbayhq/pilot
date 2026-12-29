@@ -162,10 +162,10 @@ function endsWhenStopped(tool: ToolRegistration, limitMs: number): ToolRegistrat
       using _listener = addAbortListener(ctx.abortSignal, () => {
         timer = setTimeout(() => late.reject(new Error('The tool did not stop in time.')), limitMs);
       });
-      // Share three places across chats, including reads requested by Code Mode.
+      // Each chat has three places, including reads requested by Code Mode. A slow server must not hold up other chats.
       const run = () => Promise.race([tool.execute(args, api, ctx), late.promise]);
       try { return await (tool.executionMode === 'parallel'
-        ? locks.request('pilot.read.' + api.taskId % 3, { signal: ctx.abortSignal }, run) : run()); }
+        ? locks.request(`pilot.read.${api.conversationId}.${api.taskId % 3}`, { signal: ctx.abortSignal }, run) : run()); }
       finally { clearTimeout(timer); }
     }
   };
