@@ -31,7 +31,7 @@ import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './mode
 import { apiProviders } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
-  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
+  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
@@ -556,7 +556,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function artifactData(id: string, artifactId: string) {
     const conv = await find(id);
     const entry = await conv.commit(tx => findArtifact(tx, conv.id, artifactId), context);
-    return entry?.data;
+    if (!entry) return;
+    const { timestamp: _, ...data } = entry.data;
+    return data;
   }
   async function writable(id: string) {
     const conv = await find(id);
@@ -1830,6 +1832,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const data = await artifactData(id, artifactId);
       if (!data) throw new RuntimeError(404, 'Artifact not found.');
       return data;
+    },
+    async files(id: string, before: string | undefined, signal: AbortSignal) {
+      const chat = await find(id);
+      return chatFiles(chat, (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {

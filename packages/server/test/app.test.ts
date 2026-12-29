@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from '../../../tests/faux.ts';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
@@ -717,6 +719,80 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect((await submit([file.id])).status).toBe(202);
   const markdown = await (await request('GET', '/conversations/' + chat.id + '/export')).text();
   expect(markdown).toContain('[Résumé Page 2.pdf](' + prefix + '/uploads/' + file.id + ')');
+});
+
+it('pages through just this chat’s files, including prior messages and its own task results', async () => {
+  const call = (name: string, args = {}) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
+  const pad = defineExtension({ name: 'test.pad', tools: [defineTool({
+    name: 'pad', description: 'Add history', parameters: obj({}), replay: 'unsafe',
+    async execute(_, api, ctx) {
+      await api.commit(async tx => {
+        for (let i = 0; i < 260; i++) await tx.appendEntry(api.conversationId, { kind: 'test.history' });
+      }, ctx);
+      return { output: [{ type: 'text' as const, text: 'OK' }] };
+    }
+  })] });
+  let task = '';
+  await restart({
+    extensions: [webArtifactsExtension, pad], agent: { instructions: '', model: 'faux/faux-1' },
+    mockResponse: ctx => {
+      const last = lastMessage(ctx);
+      if (last?.role === 'user') {
+        const text = contentText(last.content);
+        if (text.endsWith('Delegate')) return call('delegate', { task: 'Child' });
+        if (text.endsWith('Pad')) return call('pad');
+        if (/Child$|Publish$/.test(text)) return call('publish_web_artifact', { title: text.endsWith('Child') ? 'Child' : 'Page', html: '<p>Hidden</p>' });
+      }
+      if (last?.role === 'toolResult') {
+        if (last.toolName === 'delegate') {
+          task = contentText(last.content).match(/Task (\d+)/)![1];
+          return call('wait_delegate', { id: task });
+        }
+        if (last.toolName === 'wait_delegate') return call('delegation_status', { id: task });
+      }
+      return fauxAssistantMessage('Done.');
+    }
+  });
+  const { id } = await runtime.create();
+  const send = async (text: string, options?: Parameters<PilotRuntime['submit']>[3]) => {
+    await runtime.submit(id, text, crypto.randomUUID(), options);
+    for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status === 'idle') return state.messages.at(-1)!.id;
+    throw new Error('No reply.');
+  };
+  const path = '/conversations/' + id + '/files';
+  const list = async (chat = id, before = '') => (await request('GET', '/conversations/' + chat + '/files' + (before && '?before=' + before))).json();
+  expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
+  expect((await request('GET', path + '?before=-1')).status).toBe(400);
+  expect((await request('GET', '/conversations/999999/files')).status).toBe(404);
+  const before = await send('Start');
+  const after = await send('Publish');
+  await send('Delegate');
+  const photo = { id: crypto.randomUUID(), name: 'same.png', mimeType: 'image/png' };
+  await send('Look', { attachments: [photo.id, { name: photo.name, text: 'Private' }],
+    prepare: async () => [{ ...photo, parts: [{ type: 'text', text: 'Model input' }] }] });
+  const { files } = await list();
+  expect(files).toMatchObject([
+    { index: 0, attachment: photo }, { index: 1, attachment: { name: photo.name } },
+    { artifact: { title: 'Child', conversationId: task } }, { artifact: { conversationId: id } }
+  ]);
+  expect(files.every((file: { timestamp?: number }) => file.timestamp)).toBe(true);
+  expect(JSON.stringify(files)).not.toMatch(/Hidden|Private|Model input/);
+  expect((await list((await runtime.create()).id)).files).toEqual([]);
+  expect((await list((await runtime.branch(id, before, crypto.randomUUID())).id)).files).toEqual([]);
+  const inherited = await runtime.branch(id, await send('After task'), crypto.randomUUID());
+  expect((await list(inherited.id)).files).toEqual([files[0], files[1], files[3]]);
+  expect((await list((await runtime.branch(id, after, crypto.randomUUID())).id)).files).toEqual([files[3]]);
+  await send('Pad');
+  await runtime.configure(id, { archived: true });
+  const sparse = await list();
+  expect(sparse).toEqual({ files: [], before: expect.any(String) });
+  expect((await list(id, sparse.before)).files).toEqual(files);
+  const many = await runtime.create();
+  await runtime.submit(many.id, 'Batch', 'batch', { attachments: Array.from({ length: 201 }, (_, i) => ({ name: String(i), text: '' })) });
+  await vi.waitFor(async () => expect((await runtime.get(many.id)).status).toBe('idle'));
+  const first = await list(many.id);
+  expect(first.files).toHaveLength(200);
+  expect((await list(many.id, first.before)).files).toMatchObject([{ index: 200 }]);
 });
 
 it('frames artifact previews under the sandbox policy and downloads them under their titles', async () => {

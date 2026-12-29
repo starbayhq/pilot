@@ -323,7 +323,13 @@ export type WebArtifactRef = {
   conversationId: string;
   title: string;
   revises?: string;
+  timestamp?: number;
 };
+export type ChatFile = { messageId: string; timestamp?: number } & (
+  | { artifact: WebArtifactRef }
+  | { index: number; attachment: AttachmentInfo | { name: string } }
+);
+export type ChatFiles = { files: ChatFile[]; before?: string };
 export type AttachmentInfo = {
   id: string;
   name: string;

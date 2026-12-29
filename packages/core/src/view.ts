@@ -1,13 +1,14 @@
 import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { AgentState, ConversationId, ConversationView, Cursor, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
+import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
 import { AssistantEntry, CompactionEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
 import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
-  ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
+  ChatFile, ChatFiles, ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
   MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
+import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { questionTool, resumeLabel, timeLimitError } from './contracts.ts';
@@ -46,7 +47,9 @@ function artifactRef(value: unknown): WebArtifactRef[] {
   if (!value || typeof value !== 'object' || !('id' in value) || typeof value.id !== 'string' || !('conversationId' in value)
       || typeof value.conversationId !== 'string' || !('title' in value) || typeof value.title !== 'string') return [];
   const revises = 'revises' in value && typeof value.revises === 'string' ? value.revises : undefined;
-  return [{ id: value.id, conversationId: value.conversationId, title: value.title, ...('kind' in value && value.kind === 'file' && { kind: 'file' }), ...(revises !== undefined && { revises }) }];
+  return [{ id: value.id, conversationId: value.conversationId, title: value.title,
+    ...('timestamp' in value && typeof value.timestamp === 'number' && { timestamp: value.timestamp }),
+    ...('kind' in value && value.kind === 'file' && { kind: 'file' }), ...(revises !== undefined && { revises }) }];
 }
 
 /** Pending workspace requests by delegated conversation. */
@@ -159,6 +162,48 @@ export async function* readPages<T>(read: (cursor?: Cursor) => Promise<Page<T, C
     cursor = page.next;
   } while (cursor);
   signal?.throwIfAborted();
+}
+
+// Read Pi's branch-aware history in small batches. Its entries can include large model images.
+// A cursor names the first entry still to examine and the first attachment still to show in it.
+export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal): Promise<ChatFiles> {
+  const [upper, offset] = before === undefined ? [Number.MAX_SAFE_INTEGER, 0] : before.split('.').map(Number);
+  if (before !== undefined && (!/^[1-9]\d*\.\d+$/.test(before) || !Number.isSafeInteger(upper) || !Number.isSafeInteger(offset))) {
+    throw new RuntimeError(400, 'Invalid files cursor.');
+  }
+  const files: ChatFile[] = [];
+  const delegated = new Map<string, ChatFile>();
+  for (const task of tasks ?? []) for (const artifact of task.artifacts ?? []) {
+    delegated.set(artifact.id, { artifact, messageId: 'task:' + task.child, timestamp: artifact.timestamp });
+  }
+  const pages = readPages(cursor => chat.entries({ maxEntryId: upper as EntryId }, 4, cursor, BACKGROUND_CONTEXT), signal);
+  let scanned = 0, uploads = 0, older = 0;
+  scan: for await (const batch of pages) for (const entry of batch) {
+    if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
+    const artifact = artifactMetadata(entry);
+    if (artifact) files.push({ artifact, messageId: messageId(entry, 0), timestamp: artifact.timestamp });
+    if (AttachmentMessage.is(entry)) {
+      if (entry.data.attachments.some(item => 'id' in item)) uploads++;
+      for (const [index, item] of entry.data.attachments.entries()) {
+        if (entry.id === upper && index < offset) continue;
+        files.push({ messageId: messageId(entry, 0), index, timestamp: entry.model?.[0]?.timestamp,
+          attachment: 'id' in item ? item : { name: item.name } });
+        if (files.length > 200) break;
+      }
+    }
+    // A result may repeat earlier publications. Never follow a source chat's inherited delegation.
+    if (entry.conversationId === chat.id) entry.model?.forEach((message, index) => {
+      if (message.role !== 'toolResult') return;
+      for (const ref of delegateDetails(message.toolName, message.details).delegation?.artifacts ?? []) {
+        delegated.set(ref.id, { artifact: ref, messageId: messageId(entry, index), timestamp: ref.timestamp ?? message.timestamp });
+      }
+    });
+  }
+  for (const [id, file] of delegated) if (Number(id) > older && Number(id) <= upper) files.push(file);
+  const entry = (file: ChatFile) => 'artifact' in file ? Number(file.artifact.id) : parseInt(file.messageId, 10);
+  files.sort((a, b) => entry(b) - entry(a));
+  const next = files[200];
+  return { files: files.slice(0, 200), before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.0' : undefined };
 }
 
 export const chatPageSize = 100;

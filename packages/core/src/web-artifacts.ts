@@ -9,8 +9,8 @@ const idPattern = /^[1-9][0-9]{0,15}$/;
 export const artifactId = str({ pattern: idPattern.source });
 export const publishArtifactTool = 'publish_web_artifact';
 export const readArtifactTool = 'read_web_artifact';
-type WebArtifact = { title: string; html: string; revises?: string };
-type FileArtifact = { title: string; base64: string; revises?: string };
+type WebArtifact = { title: string; html: string; timestamp?: number; revises?: string };
+type FileArtifact = { title: string; base64: string; timestamp?: number; revises?: string };
 export const WebArtifactEntry = defineEntry<WebArtifact>('pilot.web-artifact');
 export const FileArtifactEntry = defineEntry<FileArtifact>('pilot.file-artifact');
 const PublishedArtifact = defineDoc<{ entryId?: EntryId }>({
@@ -42,8 +42,8 @@ export async function findArtifact(tx: Tx, conversationId: ConversationId, id: s
 
 export function artifactMetadata(entry: EntryRecord): WebArtifactRef | undefined {
   if (isArtifact(entry)) {
-    const { title, revises } = entry.data;
-    return { id: String(entry.id), conversationId: String(entry.conversationId), title,
+    const { title, revises, timestamp } = entry.data;
+    return { id: String(entry.id), conversationId: String(entry.conversationId), title, ...(timestamp && { timestamp }),
       ...(FileArtifactEntry.is(entry) && { kind: 'file' }), ...(revises !== undefined && { revises }) };
   }
 }
@@ -60,7 +60,7 @@ async function saveArtifact(api: ToolExecutionApi, ctx: Context, data: WebArtifa
       throw new Error(`The ${label} to revise was not found in this chat or its delegation.`);
     }
     const owner = await delegateParentId(tx, api.conversationId);
-    const entry = await tx.appendEntry<WebArtifact | FileArtifact>(type, api.conversationId, { data });
+    const entry = await tx.appendEntry<WebArtifact | FileArtifact>(type, api.conversationId, { data: { ...data, timestamp: Date.now() } });
     published.entryId = entry.id;
     if (owner) {
       const child = await tx.doc(Chat, api.conversationId);
