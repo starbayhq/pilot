@@ -61,15 +61,12 @@
   $effect(() => {
     content = undefined;
     failed = false;
-    if (!detail?.url || !['PDF', 'Text'].includes(detail.kind)) return;
-    const signal = getAbortSignal(), pdf = detail.kind === 'PDF';
-    let blob: string | undefined;
-    fetch(detail.url, { signal }).then(async res => {
+    if (!detail?.url || detail.kind !== 'Text') return;
+    const signal = getAbortSignal();
+    fetch(detail.url, { signal }).then(res => {
       if (!res.ok) throw new Error();
-      const body = pdf ? new Blob([await res.arrayBuffer()], { type: 'application/pdf' }) : await res.text();
-      if (!signal.aborted) content = typeof body === 'string' ? body : blob = URL.createObjectURL(body);
-    }).catch(() => { if (!signal.aborted) failed = true; });
-    return () => { if (blob) URL.revokeObjectURL(blob); };
+      return res.text();
+    }).then(text => { if (!signal.aborted) content = text; }).catch(() => { if (!signal.aborted) failed = true; });
   });
 
   async function back() {
@@ -100,13 +97,13 @@
     {#if detail.preview}
       {@render warning()}
       <iframe title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
-    {:else if detail.kind === 'Image'}
-      <img src={detail.url} alt={detail.name}/>
+    {:else if detail.kind === 'PDF'}
+      <iframe title={detail.name} src={detail.url} referrerpolicy="no-referrer"></iframe>
+    {:else if detail.kind === 'Image' && !failed}
+      <img src={detail.url} alt={detail.name} onerror={() => failed = true}/>
     {:else if failed}
       <p>Could not load the preview. <a href={detail.url} target="_blank" rel="noopener noreferrer">Open original</a></p>
     {:else if content === undefined}<p>Loading…</p>
-    {:else if detail.kind === 'PDF'}
-      <object type="application/pdf" data={content} aria-label={detail.name}><a href={detail.url} target="_blank" rel="noopener noreferrer">Open original</a></object>
     {:else}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable preview needs keyboard focus.) -->
       <pre tabindex="0">{content}</pre>
@@ -139,22 +136,24 @@
 <style>
   .viewer { height:100%; display:flex; flex-direction:column; }
   .row, .bar { display:flex; align-items:center; gap:.5rem; padding:0 .75rem; font-size:.8125rem; }
-  .bar { flex-wrap:wrap; border-bottom:1px solid var(--line); }
+  .row { flex-wrap:wrap; gap:0; }
+  .bar { min-height:40px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
   .bar strong { flex:1 1 4em; }
-  button, a { display:inline-flex; align-items:center; min-height:var(--composer-control); padding:.3rem; text-align:start; }
+  button, a { display:inline-flex; align-items:center; min-height:var(--composer-control,32px); padding:.3rem; text-align:start; }
   .bar button, .row button, .row a { background:none; border:0; text-decoration:none; color:inherit; }
-  .row > :first-child { flex:1; min-width:0; gap:.5rem; padding-block:.55rem; }
+  .row > :first-child { flex:1 1 12rem; min-width:0; gap:.5rem; padding-block:.55rem; }
   .row:hover { background:var(--tint); }
+  .row .jump-link { margin-left:auto; }
   .row span { flex:1; min-width:0; }
   bdi, strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .jump-link, small, p { color:var(--muted); font-size:.75rem; }
+  button.jump-link, small, p { color:var(--muted); font-size:.75rem; }
   small { display:block; margin-top:.15rem; }
   p { padding:.6rem 1rem; line-height:1.5; }
   a { color:var(--accent-text); }
-  iframe, img, object, pre { width:100%; flex:1; min-height:8rem; border:0; }
+  iframe, img, pre { width:100%; flex:1; min-height:8rem; border:0; }
   iframe { background:white; color-scheme:light; }
   img { object-fit:contain; }
   pre { overflow:auto; margin:0; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-  :global(body:has(.divider.dragging)) :is(iframe, object) { pointer-events:none; }
-  @media (max-width:960px), (pointer:coarse) { a, button { min-height:44px; } }
+  :global(body:has(.divider.dragging)) iframe { pointer-events:none; }
+  @media (max-width:960px), (pointer:coarse) { a, button { min-height:44px; min-width:44px; } }
 </style>

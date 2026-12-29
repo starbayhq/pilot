@@ -687,6 +687,8 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect(fetched.headers.get('Content-Disposition')).toContain(encodeURIComponent('Résumé.png'));
   expect(Buffer.from(await fetched.arrayBuffer())).toEqual(png);
   expect((await request('HEAD', path)).body).toBeNull();
+  const frame = { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' };
+  expect((await request('HEAD', path, undefined, frame)).headers.get('X-Frame-Options')).toBe('DENY');
 
   const chat = await runtime.create();
   const submit = (attachments: string[]) => request('POST', '/conversations/' + chat.id + '/messages', { requestId: 'file', text: '', attachments });
@@ -707,6 +709,13 @@ it('protects uploaded originals and enforces content, reference, and size limits
 
   const uploads = createUploads(dir);
   const file = await uploads.save(encodeURIComponent('Résumé\u2028Page 2.pdf'), 'application/pdf', Buffer.from('%PDF-'));
+  const pdfPath = '/uploads/' + file.id;
+  const framed = await request('HEAD', pdfPath, undefined, frame);
+  expect(framed.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+  expect(framed.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'; frame-ancestors 'self'");
+  for (const headers of [{}, { ...frame, 'Sec-Fetch-Site': 'same-site' }]) {
+    expect((await request('HEAD', pdfPath, undefined, headers)).headers.get('X-Frame-Options')).toBe('DENY');
+  }
   using _render = vi.spyOn(pdf, 'processPdf')
     .mockResolvedValueOnce({ mode: 'Page text only', parts: [{ type: 'text', text: 'Page 1' }] })
     .mockResolvedValueOnce({ mode: 'Page text only', parts: [{ type: 'text', text: 'a'.repeat(12 * 1024 * 1024) }] });

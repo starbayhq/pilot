@@ -37,6 +37,17 @@ const readChats = compileRequest(obj({
 // default-src 'none' blocks fetches and external subresources. No directive stops WebRTC.
 const artifactPreviewPolicy = "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 
+function ownFrame(c: Context) {
+  return c.req.header('Sec-Fetch-Dest') === 'iframe' && c.req.header('Sec-Fetch-Site') === 'same-origin';
+}
+
+// Only a PDF in Pilot's own frame can use the browser's document viewer.
+function framePdf(c: Context) {
+  c.header('Content-Type', 'application/pdf');
+  c.header('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'self'");
+  c.header('X-Frame-Options', 'SAMEORIGIN');
+}
+
 // RFC 5987 permits fewer literal characters than encodeURIComponent.
 function encodedFilename(name: string) {
   return encodeURIComponent(name).replace(/['()*]/g, ch => '%' + ch.charCodeAt(0).toString(16));
@@ -233,7 +244,8 @@ export function createApp(options: {
     const info = await uploads.metadata(c.req.param('id'));
     c.header('Content-Type', info.mimeType);
     c.header('Content-Length', String(info.size));
-    c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+    if (info.mimeType === 'application/pdf' && ownFrame(c)) framePdf(c);
+    else c.header('Content-Security-Policy', "sandbox; default-src 'none'");
     c.header('Content-Disposition', "inline; filename*=UTF-8''" + encodedFilename(info.name));
     if (c.req.method === 'HEAD') return c.body(null);
     return c.body((await uploads.original(info)).stream());
@@ -351,7 +363,7 @@ export function createApp(options: {
     }));
   });
   chat.get('/artifacts/:artifactId/preview', async c => {
-    if (c.req.header('Sec-Fetch-Dest') !== 'iframe' || c.req.header('Sec-Fetch-Site') !== 'same-origin') {
+    if (!ownFrame(c)) {
       throw new HTTPException(403, { message: 'Open this preview from its Pilot conversation.' });
     }
     const { html } = await runtime.webArtifact(c.req.param('id'), c.req.param('artifactId'));
@@ -362,9 +374,13 @@ export function createApp(options: {
   chat.get('/artifacts/:artifactId/download', async c => {
     const artifact = await runtime.downloadArtifact(c.req.param('id'), c.req.param('artifactId'));
     if ('base64' in artifact) {
-      c.header('Content-Disposition', attachmentDisposition(artifact.title));
-      c.header('Content-Type', 'application/octet-stream');
-      return c.body(Buffer.from(artifact.base64, 'base64'));
+      const bytes = Buffer.from(artifact.base64, 'base64');
+      if (ownFrame(c) && /\.pdf$/i.test(artifact.title) && bytes.toString('latin1', 0, 5) === '%PDF-') framePdf(c);
+      else {
+        c.header('Content-Disposition', attachmentDisposition(artifact.title));
+        c.header('Content-Type', 'application/octet-stream');
+      }
+      return c.body(bytes);
     }
     c.header('Content-Disposition', titledDownload(artifact.title, '.html'));
     return c.text(artifact.html);
