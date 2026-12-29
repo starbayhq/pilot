@@ -53,7 +53,8 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
       if (chats.size > 8) chats.delete(chats.keys().next().value!);
       // Check live slots first so a call that finishes during the scan cannot fall between the two reads.
       const live = (await api.snapshot(LiveDoc, conversationId, ctx))?.tools;
-      if (live?.some(slot => slot.taskId && !slot.unoffered && brings(slot.name))) seen.private = true;
+      // A later call in a sequential round has a slot before it has a task ID.
+      if (live?.some(slot => !slot.unoffered && brings(slot.name))) seen.private = true;
       const minEntryId = (seen.through + 1) as EntryId;
       const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
       for await (const entries of pages) for (const entry of entries) {

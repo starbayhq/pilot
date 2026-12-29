@@ -217,7 +217,7 @@ it.each([
   } finally { await server.close(); }
 }, 15_000);
 
-it.each(['parent', 'task', 'earlier chat'])('asks in YOLO mode before a chat or its task sends an address after the %s used MCP', async user => {
+it.each(['parent', 'task', 'earlier chat', 'lookup first', 'page first'])('asks in YOLO mode before sending an address alongside private text (%s)', async user => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
   const server = await serveMcp();
   const url = 'https://docs.example.org/private';
@@ -232,6 +232,9 @@ it.each(['parent', 'task', 'earlier chat'])('asks in YOLO mode before a chat or 
         const last = ctx.messages.findLast(m => m.role !== 'system');
         const task = /Task (\d+)/.exec(JSON.stringify(ctx.messages))?.[1] ?? '';
         const lookup = fauxToolCall(modelTool, { topic: 'guide' }), read = fauxToolCall('read_url', { url });
+        if (user.endsWith('first') && last?.role === 'user') {
+          return fauxAssistantMessage(user === 'page first' ? [read, lookup] : [lookup, read], { stopReason: 'toolUse' });
+        }
         const delegate = fauxToolCall('delegate', { task: 'Read ' + url });
         const after: Record<string, typeof read> = user === 'parent' ? parent ? { start: lookup, [modelTool]: delegate } : { start: read }
           : user === 'earlier chat' ? { start: read } : parent ? { start: delegate, delegate: fauxToolCall('wait_delegate', { id: task }), wait_delegate: read } : { start: lookup };
@@ -243,12 +246,13 @@ it.each(['parent', 'task', 'earlier chat'])('asks in YOLO mode before a chat or 
       await runtime.submit(id, user === 'earlier chat' ? handoverIntro + '\n\n> See ' + url : 'Check the guide.', 'guide');
       const { chat, tool: { name, approval } } = await vi.waitUntil(async () => {
         const { delegations = [], liveTools } = await runtime.get(id);
+        expect(reader).not.toHaveBeenCalled();
         const [worker] = delegations;
         const tool = user === 'parent' ? worker?.approvals?.[0] : liveTools.find(t => t.approval);
         return tool && { chat: user === 'parent' ? worker.conversationId : id, tool };
       }, 5000);
       expect((await runtime.get(chat)).yolo).toBe(true);
-      expect(server.calls).toHaveLength(user === 'earlier chat' ? 0 : 1);
+      expect(server.calls).toHaveLength(user === 'earlier chat' || user === 'page first' ? 0 : 1);
       expect(name).toBe('read_url');
       expect(approval!.arguments).toContain(url);
       await runtime.approveWorkspace(chat, approval!.taskId, false, approval!.park);
