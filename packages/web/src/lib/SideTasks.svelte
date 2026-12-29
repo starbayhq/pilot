@@ -131,8 +131,8 @@
   .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
   .tasks :global(.delegate-title) { flex:1 1 60%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
-  /* The newest step is on top: what Pilot does now, or did last, needs no scrolling. Reading order stays oldest first. */
-  .tasks > .transcript-flow { display:flex; flex-direction:column-reverse; }
+  /* The newest step is on top: what Pilot does now, or did last, needs no scrolling. */
+  .tasks > .transcript-flow { display:flex; flex-direction:column-reverse; reading-flow:flex-visual; }
   h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
   h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }

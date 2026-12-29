@@ -134,7 +134,7 @@ Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.in
 | `headerActions` | Immediately before the Appearance button in the workspace header |
 | `sidebar` | Above the workspace navigation footer |
 | `appearance` | Inside the Appearance picker |
-| `panel(context)` | A tab or link in the right sidebar |
+| `panel(context)` | A tab in the right sidebar |
 
 Return `{ title, component }` from `panel(context)` for a tab, or `undefined` to hide it. For a lazy tab, use `{ title, load: () => import('./View.svelte').then(m => m.default) }`. Pilot mounts only the selected view and supplies the frame, divider and close button. Use `context.showPanel(id)` with your extension ID to open the view, check `context.panel` for the active ID and call `context.showPanel(null)` to close the sidebar. Before following a link to a chat, await `context.revealChat()`. It checks for unsaved changes, closes the panel on a phone and returns whether to continue. A view can export an async `beforeLeave(back)` function. Return `false` to stay in the view, for example after a failed save or when Escape (`back === true`) returns from a detail to the list.
 
