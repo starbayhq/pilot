@@ -232,7 +232,7 @@ Pilot retries transient failures for about a minute within the response deadline
 
 Open **Settings → MCP servers → Add a server**. Paste a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. Check the command or address before choosing **Add server**. Pilot starts enabled programs to list their tools, even before a chat uses them. References like `${NAME}` or `--bearer-token-env-var NAME` can give the server a secret from Pilot’s environment. Use only trusted packages pinned to an exact version. If a tool list or an answer repeats a key Pilot recognizes from the entry, Pilot refuses it. A disguised key can still get through.
 
-Expand a server to see which tools ask first. With **Ask before changes** on (the default), only tools marked read-only (`readOnlyHint: true`) run without asking. Pilot trusts the server’s label. This applies to routines and delegated tasks too, even in YOLO mode. With approvals off, a misleading page could prompt the model to publish a post without asking.
+Expand a server to see which tools ask first. With **Ask before changes** on (the default), only tools marked read-only (`readOnlyHint: true`) and [Logbook notes you allow](#connect-logbook) run without asking. Pilot trusts the server’s label. This applies to routines and delegated tasks too, even in YOLO mode. With approvals off, a misleading page could prompt the model to publish a post without asking.
 
 Check the arguments and, for a web server, the address on the approval card. If the connection or tool definition changes while you decide, Pilot asks again if the tool is still available. This can also happen on upgrade from 0.5.0 or earlier. If the server or tool has a hyphen in its name, an upgrade from 0.5.1 or earlier renames the tool. Deny a call that still waits under the old name and ask for it again.
 
@@ -349,6 +349,10 @@ Use the address where you open Logbook yourself, also when both run on one machi
 With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: Pilot sends the passage, chat title and chat URL directly to Logbook, even with web access off. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent follows the [server’s approval rules](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
 
 Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
+
+For a daily routine, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for a server from your file too. Pilot can create notes there and in subfolders, and edit or replace notes it created at the same path in the same chat. A web page could prompt Pilot to add unwanted notes there. Other changes, moves, deletions and log entries without a path still ask.
+
+Pilot saves the folders for that server address in the private `logbook-folders.json`. Changing the key keeps them. Pilot remembers up to 256 recent creations by path and chat, counting each delegated task separately. A restart, or a move, deletion or restore through Pilot, clears that memory, so edits ask again.
 
 The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
 

@@ -80,7 +80,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
 
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
 
-test('confirms a Logbook folder before approval', async ({ page, harness, isMobile }) => {
+test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
   const folder = 'Pilot/Daily News/Hacker News', id = 'e5d7ea4c-38df-4412-b013-1b406120ca9d';
   const target = 'https://notes.example.com/mcp', logbookFolder = { id, folder };
@@ -139,6 +139,24 @@ test('confirms a Logbook folder before approval', async ({ page, harness, isMobi
   await expect(approve).toBeEnabled();
   await approve.click();
   await expect.poll(() => actions).toEqual(['options', 'options', 'verify', 'options', 'verify', 'approved']);
+
+  await page.goto(harness.url + '/?settings=mcp');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.locator('summary').filter({ hasText: 'logbook' }).click();
+  const input = settings.getByLabel('Logbook folder');
+  await expect(settings.getByText(folder, { exact: true })).toBeVisible();
+  await input.fill('Pilot/Reading List');
+  await settings.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(input).toHaveValue('');
+  expect(actions.slice(-2)).toEqual(['options', 'verify']);
+  const remove = settings.getByRole('button', { name: 'Remove Pilot/Reading List' });
+  await expect(remove).toBeVisible();
+  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const steps = actions.length;
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  expect(actions).toHaveLength(steps);
+  expect(sent.slice(-2).map(s => s.body)).toEqual([false, true].map(remove => ({ logbookFolder: { id, folder: 'Pilot/Reading List', remove } })));
 });
 
 test('shows the full address and explains the approval for a page read after MCP use', async ({ page, harness }) => {

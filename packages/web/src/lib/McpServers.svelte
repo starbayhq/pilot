@@ -30,6 +30,7 @@
   // svelte-ignore state_referenced_locally
   let view = $state<'list' | 'add' | 'discourse'>(adding ? 'add' : 'list');
   let busy = $state(false);
+  let folder = $state('');
   type Feedback = { role: 'status' | 'alert'; text: string; name?: string };
   let feedback = $state<Feedback>();
   let opened = $state<Record<string, boolean>>({});
@@ -89,6 +90,12 @@
     busy = false;
     if (!kept) { await tick(); section.querySelector('h3')?.focus(); }
   }
+
+  async function changeFolder(server: McpServerView, path: string, remove = false) {
+    const logbookFolder = { id: server.newNotes!.id, folder: path, remove };
+    await act(server, url => api(url, 'PATCH', { logbookFolder }), '', !remove);
+    if (!remove && !feedback) folder = '';
+  }
 </script>
 
 <section class="mcp" aria-labelledby="mcp-title" aria-busy={busy} bind:this={section}>
@@ -146,6 +153,7 @@
               </label>
               <p id={'mcp-ask-' + name} class="metadata">
                 {server.approval === 'never' ? 'Pilot can use every tool on this server without asking, including tools that change data.'
+                  : server.newNotes ? 'Pilot asks before changes, even in YOLO mode, except for the notes you allow below.'
                   : 'Pilot asks before each call, even in YOLO mode, unless the server says the tool only reads.'}
               </p>
               <label class="option">
@@ -156,6 +164,20 @@
               <p id={'mcp-offline-' + name} class="metadata">For a server on your own machine or network. Leave it off for one that reaches the web.</p>
             {:else if !forum}
               <p>This server is set in the file that <code>[mcp] config</code> names in Pilot’s configuration. Change it there, then restart Pilot.</p>
+            {/if}
+            {#if server.newNotes && !server.approval}
+              <h4>New notes without asking</h4>
+              <p>Pilot can add notes here and in subfolders, then correct notes it added in the same chat. It still asks to change other notes or to move or delete any note.</p>
+              <p>A web page Pilot reads could get it to add an unwanted note here.</p>
+              {#each server.newNotes.folders as path}
+                <div class="code"><code class="exact">{path}</code>
+                  <button type="button" disabled={busy} aria-label={'Remove ' + path} onclick={() => changeFolder(server, path, true)}>Remove</button>
+                </div>
+              {/each}
+              <form class="code" onsubmit={event => { event.preventDefault(); void changeFolder(server, folder); }}>
+                <input aria-label="Logbook folder" placeholder="Pilot/Daily News" bind:value={folder} disabled={busy} required/>
+                <button disabled={busy || !folder.trim()}>Add</button>
+              </form>
             {/if}
             {#if tools.length}
               <h4>Tools</h4>
@@ -223,6 +245,8 @@
   .problem { padding:.5rem .7rem; border-inline-start:2px solid var(--danger); background:var(--pilot-background);
     color:var(--pilot-foreground); font-family:var(--pilot-font-mono); font-size:.74rem; max-height:11rem; overflow:auto; }
   .option { margin-top:.8rem; }
+  .code code { flex:1; white-space:break-spaces; }
+  .code button { font-size:.8rem; }
   ul { margin:0 0 .6rem; padding:0; list-style:none; }
   li { padding:.4rem 0; }
   li + li { border-top:1px solid var(--line); }
