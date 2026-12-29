@@ -366,7 +366,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   // A 429 can arrive while a notification is queued, a session is opening or a call is listing tools.
-  function checkLimit(c: Connection, operation: Operation) {
+  function checkLimit(c: Pick<Connection, 'server' | 'client' | 'changed'>, operation: Operation) {
     const wait = limits.get(c.server);
     if (!wait || wait === operation.override || Date.now() >= wait.until) return;
     if (c.changed !== 'expired' && (!operation.call || c.changed === operation)) {
@@ -590,9 +590,14 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           continue;
         }
       }
-      const idle = [...connections].find(c => c.idle);
-      if (idle) await retire(idle);
-      else await Promise.race(Array.from(connections, c => c.tail));
+      const idle = [...connections].filter(c => c.idle);
+      if (idle.length) {
+        // Check the caller's limit before closing a session that may belong to another server.
+        if (call) checkLimit({ server }, operation);
+        // A refused handshake leaves a closed client. Prefer its slot unless a call is still waiting to retry.
+        const unused = idle.find(c => c.client?.connectionState === 'closed' && (!c.listRetry || c.listRetry.abort?.aborted));
+        await retire(unused ?? idle[0]);
+      } else await Promise.race(Array.from(connections, c => c.tail));
     }
   }
 

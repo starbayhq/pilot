@@ -547,17 +547,20 @@ it('refreshes the tools of an already connected chat when Settings reads them ag
   expect(server.calls).toHaveLength(3);
 });
 
-const docsServer = { name: 'docs', url: 'https://docs.example/mcp', protocol: '2026-07-28' } as const;
+const docsServer = { name: 'docs', url: 'https://docs.example/mcp', protocol: '2026-07-28' as const };
 const readTool = { name: 'read', inputSchema: { type: 'object', properties: {} } };
 const limit = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
 type ToolList = object[] | Response | { tools: object[]; nextCursor?: string; ttlMs?: number };
 function mockCatalog(list: () => ToolList | Promise<ToolList>, { call, capabilities, listeners }: {
-  call?: Promise<Response>; capabilities?: () => object; listeners?: (() => void)[];
+  call?: Promise<Response>; capabilities?: (url: string) => object; listeners?: (() => void)[];
 } = {}) {
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const { id, method } = JSON.parse(String(init?.body));
     const reply = (result: object) => Response.json({ jsonrpc: '2.0', id, result });
-    if (method === 'server/discover') return reply({ supportedVersions: [docsServer.protocol], capabilities: capabilities?.() ?? { tools: { listChanged: !!listeners } } });
+    if (method === 'server/discover') return reply({ supportedVersions: [docsServer.protocol], capabilities: capabilities?.(String(url)) ?? { tools: { listChanged: !!listeners } } });
+    if (method === 'resources/list') return reply({ resources: [{ name: 'Guide', uri: 'docs://guide' }] });
+    if (method === 'resources/templates/list') return reply({ resourceTemplates: [] });
+    if (method === 'resources/read') return reply({ contents: [{ uri: 'docs://guide', text: 'Guide' }] });
     if (method === 'subscriptions/listen') return new Response(new ReadableStream({ start(controller) {
       listeners!.push(() => controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n')));
       init?.signal?.addEventListener('abort', () => controller.close());
@@ -724,8 +727,14 @@ it.each(['finish', 'stop', 'stop reconnecting'])('keeps a change while a second 
   const listeners: (() => void)[] = [], stop = new AbortController();
   const tool = { ...readTool, annotations: { readOnlyHint: true } };
   let lists = 0;
-  using fetch = mockCatalog(() => ++lists === 1 ? [tool] : [readTool], { listeners });
-  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const forum = { ...docsServer, name: 'forum', url: 'https://forum.example/mcp' };
+  using fetch = mockCatalog(() => ++lists === 1 ? [tool] : [readTool], {
+    listeners, capabilities: url => url === docsServer.url ? { resources: {} } : { tools: { listChanged: true } }
+  });
+  const mcp = await startCatalog({ servers: [forum, docsServer], fakeNodeBuiltins: true });
+  // Fill the other six slots with resource lists that belong to their sessions.
+  const docs = (conversationId: number, args = {}) => mcp.extensions()[1].tools![0].execute(args, { conversationId } as never, {} as never);
+  for (let id = 3; id <= 8; ++id) await docs(id);
   const read = mcp.extensions()[0].tools![0];
   await read.execute({}, { conversationId: 1 } as never, {} as never);
   fetch.mockResolvedValueOnce(limit(1)); // server/discover, before the second chat has a subscription.
@@ -745,6 +754,10 @@ it.each(['finish', 'stop', 'stop reconnecting'])('keeps a change while a second 
   expect(lists).toBe(2);
   expect(mcp.list()[0].tools[0].asks).toBe(true);
   expect(toolCalls(fetch)).toHaveLength(1);
+  expect((await docs(3, { uri: 'docs://guide' })).output).toEqual([{ type: 'text', text: 'Guide' }]);
+  const requests = fetch.mock.calls.filter(([url]) => String(url) === docsServer.url).map(([, init]) => JSON.parse(String(init?.body)).method);
+  expect(requests.filter(method => method === 'server/discover')).toHaveLength(6);
+  expect(requests.filter(method => method === 'resources/read')).toHaveLength(1);
 });
 
 it.each(['read', 'stopped read', 'archived read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
@@ -1652,19 +1665,21 @@ it('restores a parked approval from disk and asks again after a server changes u
   } finally { await restarted.close(); await changed.close(); await cached.close(); }
 }, 25_000);
 
-it('evicts the longest idle session, then releases the others after ten idle minutes', async () => {
+it('evicts the longest idle session only for an admitted call, then releases the others after ten idle minutes', async () => {
   const server = await serveMcp();
   cleanup.push(server.close);
-  const [extension] = await discover([{ name: 'docs', url: server.url + '/mcp' }]);
+  const [docs, forum] = await discover([{ name: 'docs', url: server.url + '/mcp' }, { name: 'forum', url: server.url + '/forum' }]);
   try {
-    const tool = extension.tools![0];
-    const call = (conversationId: number) => tool.execute({ topic: 'loopback' }, { conversationId } as never, {} as never);
+    const call = (conversationId: number, ext = docs) => ext.tools![0].execute({ topic: 'loopback' }, { conversationId } as never, {} as never);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    for (let id = 1; id <= 8; ++id) await call(id);
+    for (let id = 1; id <= 7; ++id) await call(id);
+    using _fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(limit(17));
+    await expect(call(8, forum)).rejects.toThrow('17 seconds');
+    await expect(call(9, forum)).rejects.toThrow('too many requests');
     expect(server.deletedSessions).toEqual([]);
     await call(1);
     await call(9);
-    expect(server.deletedSessions).toEqual(['fixture-2']);
+    expect(server.deletedSessions).toEqual(['fixture-3']); // Chat 2 opened the first session after the two discovery sessions.
     await vi.advanceTimersByTimeAsync(600_000);
     vi.useRealTimers();
     await vi.waitFor(() => expect(server.deletedSessions).toHaveLength(9), 5000);
