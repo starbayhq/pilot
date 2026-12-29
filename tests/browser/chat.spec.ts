@@ -336,6 +336,11 @@ test('sign in, stream, refresh, manage conversation and sign out', { tag: '@laun
   await expect(history.getByRole('link',{name:'First run', exact:true})).toBeVisible();
   expect(await codeBlock.evaluate(el => el.isConnected)).toBe(true);
   await openChatOptions(chatOptions);
+  const saving = page.waitForEvent('download');
+  await actions.getByRole('link', {name:'Save as Markdown'}).click();
+  expect((await saving).suggestedFilename()).toBe('Pilot-First-run.md');
+  await expect(chatOptions).toBeFocused();
+  await openChatOptions(chatOptions);
   await actions.getByRole('button', {name:'Archive', exact:true}).click();
   if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   await expect(page.getByRole('heading',{name:'First run'})).toBeVisible();
@@ -2536,9 +2541,9 @@ test('Tab leaves Chat options without covering the next chat or taking its focus
   const actions = history.getByRole('group', {name:'Chat options'});
   await trigger.press('Enter');
   await expect(actions.getByRole('button', {name:'Rename'})).toBeVisible();
-  for (const name of ['Rename', 'Pin', 'Routines', 'Archive']) {
+  for (const name of ['Rename', 'Pin', 'Routines', 'Save as Markdown', 'Archive']) {
     await page.keyboard.press('Tab');
-    await expect(actions.getByRole('button', {name})).toBeFocused();
+    await expect(actions.getByRole(name === 'Save as Markdown' ? 'link' : 'button', {name})).toBeFocused();
   }
   await page.keyboard.press('Tab');
   await expect(history.getByRole('link').nth(1)).toBeFocused();

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { ConversationPatch, ConversationSummary } from '@starbayhq/pilot-core/contracts';
+  import { apiPath } from './api';
   import Icon from './Icon.svelte';
 
   let { row, busy, created, running, save, routines }: {
@@ -103,6 +104,7 @@
       <Icon name="pin" />{row.pinnedAt === undefined ? 'Pin' : 'Unpin'}
     </button>
     <button class="action" type="button" aria-haspopup="dialog" onclick={() => { dismiss(); routines(); }} disabled={busy}><Icon name="calendar" />Routines</button>
+    <a class="action" href={apiPath('conversations/' + row.id + '/export')} download onclick={dismiss}><Icon name="down" />Save as Markdown</a>
     <button class="action" type="button" onclick={() => apply({archived:!row.archived})} disabled={busy || running}>
       <Icon name="archive" />{row.archived ? 'Restore' : 'Archive'}
     </button>
@@ -131,7 +133,7 @@
   @media (prefers-reduced-motion:reduce) { .row-options { transition:none; } }
   .actions {
     position:fixed; inset:auto; margin:0;
-    --panel-width:9.5rem; width:min(var(--panel-width), calc(100vw - 1rem)); padding:4px;
+    --panel-width:11.75rem; width:min(var(--panel-width), calc(100vw - 1rem)); padding:4px;
     color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border);
     border-radius:var(--radius); font:500 .82rem/1.4 var(--pilot-font); box-shadow:0 4px 14px #0002;
   }
@@ -146,6 +148,8 @@
     }
   }
   .action { display:flex; align-items:center; gap:.6rem; width:100%; padding:.5rem .6rem; border:0; background:transparent; }
+  a.action { flex-direction:row; justify-content:start; font:inherit; color:inherit; text-decoration:none; border-radius:var(--radius-sm); }
+  a.action:hover { background:var(--tint); }
   .action :global(svg) { color:var(--muted); }
   label { display:grid; gap:5px; font-size:.75rem; }
   input { width:100%; padding:.45rem; font-size:.85rem; }
@@ -153,7 +157,7 @@
   .form-actions button { padding:.35rem .65rem; }
   @media (pointer:coarse) {
     .row-options { width:44px; height:44px; }
-    .actions button,input { min-height:44px; }
+    .actions button,.action,input { min-height:44px; }
     input { font-size:1rem; }
   }
 </style>

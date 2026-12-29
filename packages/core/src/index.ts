@@ -35,6 +35,7 @@ import {
   topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
+import { chatExport } from './chat-export.ts';
 import { createSessionInfoReader } from './session-info.ts';
 import { createTranscriptIndex } from './transcript-search.ts';
 import { findArtifact } from './web-artifacts.ts';
@@ -1823,6 +1824,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!data) throw new RuntimeError(404, 'Artifact not found.');
       return data;
     },
+    async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {
       return readSessionInfo(await find(id), signal);
     },

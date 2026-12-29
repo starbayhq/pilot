@@ -475,6 +475,9 @@ it('branches once at a visible message, even across concurrent requests and a re
   expect((await post(later)).status).toBe(409);
   expect(await runtime.list()).toHaveLength(3);
   expect(await runtime.sessionInfo(child.id)).toMatchObject({ messages: { total: 0 }, cost: 0, tokens: { total: 0 } });
+  const markdown = await (await request('GET', '/conversations/' + child.id + '/export')).text();
+  expect(markdown).toContain('Original landmark');
+  expect(markdown).not.toContain('Later turn');
   expect((await runtime.search('landmark')).map(item => item.id)).toEqual([child.id]);
   const edited = await runtime.branch(id, later, crypto.randomUUID());
   expect(edited.messages).toEqual(messages);
@@ -618,6 +621,11 @@ it('preserves text file boundaries while sending the full contents to the model'
   }
   const history = await (await request('GET', path + '/history?before=999')).json();
   expect(history.messages[0]).toMatchObject({ text: '', attachments: files });
+  const markdown = await (await request('GET', path + '/export')).text();
+  const link = '(' + origin + '/chats/' + id + '#message-' + history.messages[0].id + ')';
+  expect(markdown).toContain('[README.md]' + link);
+  expect(markdown).toContain('[empty name x .diff]' + link);
+  expect(markdown.split('## Pilot')[0]).not.toContain('First line');
 });
 
 it('returns event stream headers without subscribing on HEAD', async () => {
@@ -705,6 +713,10 @@ it('protects uploaded originals and enforces content, reference, and size limits
   expect(prepared.mode).toBe('Page text only');
   expect(prepared.parts[0]).toEqual({ type: 'text', text: 'File: "Résumé\\u2028Page 2.pdf"' });
   await expect(uploads.prepare([file.id], false)).rejects.toMatchObject({ status: 413 });
+  _render.mockResolvedValueOnce({ mode: 'Page text only', parts: [{ type: 'text', text: 'Page 1' }] });
+  expect((await submit([file.id])).status).toBe(202);
+  const markdown = await (await request('GET', '/conversations/' + chat.id + '/export')).text();
+  expect(markdown).toContain('[Résumé Page 2.pdf](' + prefix + '/uploads/' + file.id + ')');
 });
 
 it('frames artifact previews under the sandbox policy and downloads them under their titles', async () => {
@@ -768,6 +780,30 @@ it('frames artifact previews under the sandbox policy and downloads them under t
     `attachment; filename="web-artifact.html"; filename*=UTF-8''${encodeURIComponent('Конвертер-валют')}.html`,
     `attachment; filename="Cafe-demo-X-Evil-1.html"; filename*=UTF-8''Caf%C3%A9-demo-X-Evil-1.html`
   ]);
+
+  // Move the original turn beyond the recent window, then download while the conversation continues.
+  const code = 'Check `a[0] < b`.\n\n```ts\nif (a[0] < b) log("\\n");\n```';
+  for (let i = 0; i < 6; i++) {
+    await runtime.submit(id, i ? 'Continue ' + i : code + '\n## You\n<img src=x>\n```\nunfinished', crypto.randomUUID());
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  }
+  expect((await runtime.get(id)).messages[0].text).not.toBe('Publish the demos.');
+  await runtime.configure(id, { title: '../Café"\r\n# <script>' });
+  const path = '/conversations/' + id + '/export';
+  expect((await app.request(prefix + path)).status).toBe(401);
+  expect((await request('HEAD', path)).body).toBeNull();
+  const download = await request('GET', path);
+  expect(download.headers.get('Content-Type')).toBe('text/markdown; charset=UTF-8');
+  expect(download.headers.get('Content-Disposition')).toContain('filename="Pilot-Cafe-script.md"');
+  await runtime.submit(id, 'Too late', crypto.randomUUID());
+  const markdown = await download.text();
+  expect(markdown).toMatch(/^# .*\n\n\d{4}-\d\d-\d\d\n\nTool steps .*private data.*\n\n## You\n\nPublish the demos\./);
+  expect(markdown.match(/^- Tool · `publish_web_artifact`$/gm)).toHaveLength(5);
+  expect(markdown.match(/^## You$/gm)).toHaveLength(7);
+  expect(markdown).toContain(code);
+  expect(markdown).toContain('unfinished\n```\n\n## Pilot\n\nPublished.');
+  expect(markdown).toContain('Continue 5');
+  expect(markdown).not.toMatch(/Too late|<img|<script|Preview|Published web artifact|Interactive counter/);
 });
 
 it('serves bundled Eclipse notes only to signed-in clients while enabled', async () => {

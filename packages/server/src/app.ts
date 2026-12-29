@@ -48,12 +48,12 @@ function attachmentDisposition(name: string, fallback = name.replace(/[^a-zA-Z0-
 
 // filename* (RFC 5987) keeps the title's letters and digits in any script, joined by hyphens.
 // The plain filename is an ASCII fallback. Neither can carry quotes, separators, or controls.
-function webArtifactDisposition(title: string) {
+function titledDownload(title: string, extension: '.html' | '.md') {
   const slug = (text: string, separators: RegExp) =>
     Array.from(text.replace(separators, '-')).slice(0, 60).join('').replace(/^-+|-+$/g, '') || 'web-artifact';
   const ascii = slug(title.normalize('NFKD'), /[^a-z0-9]+/gi);
   const unicode = slug(title.normalize('NFC'), /[^\p{L}\p{M}\p{N}]+/gu);
-  return attachmentDisposition(unicode + '.html', ascii + '.html');
+  return attachmentDisposition(unicode + extension, ascii + extension);
 }
 const name = boundedText(1, 160, true);
 const resumeRun = compileRequest(obj({ runId: taskId, expectedModel, offline }));
@@ -312,6 +312,22 @@ export function createApp(options: {
   const chat = api.basePath('/conversations/:id');
   chat.get('/', compress(), async c => jsonBody(c, await runtime.get(c.req.param('id'))));
   mountRoutines(api, runtime);
+  chat.get('/export', async c => {
+    const signal = AbortSignal.any([session(c), c.req.raw.signal, ...shutdown ? [shutdown] : []]);
+    const { title, markdown } = await runtime.exportChat(c.req.param('id'), origin + basePath, signal);
+    c.header('Content-Type', 'text/markdown; charset=UTF-8');
+    c.header('Content-Disposition', titledDownload('Pilot ' + title, '.md'));
+    if (c.req.method === 'HEAD') return c.body(null);
+    return c.body(new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const chunk = await markdown.next();
+        signal.throwIfAborted();
+        if (chunk.done) controller.close();
+        else controller.enqueue(Buffer.from(chunk.value));
+      },
+      async cancel() { await markdown.return(); }
+    }));
+  });
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
   chat.get('/changes', async c => c.json(await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
     AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]))));
@@ -349,7 +365,7 @@ export function createApp(options: {
       c.header('Content-Type', 'application/octet-stream');
       return c.body(Buffer.from(artifact.base64, 'base64'));
     }
-    c.header('Content-Disposition', webArtifactDisposition(artifact.title));
+    c.header('Content-Disposition', titledDownload(artifact.title, '.html'));
     return c.text(artifact.html);
   });
   chat.post('/messages', async c => {

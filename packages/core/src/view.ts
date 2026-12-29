@@ -74,7 +74,7 @@ export function messageId(entry: EntryRecord, index: number) {
   return `${entry.id}.${index}`;
 }
 
-function chatMessage(entry: EntryRecord, message: Message, index: number): ChatMessage {
+export function chatMessage(entry: EntryRecord, message: Message, index: number): ChatMessage {
   const id = messageId(entry, index);
   if (message.role === 'user' && (AttachmentMessage.is(entry) || QuestionAnswer.is(entry))) {
     return { id, timestamp: message.timestamp, role: 'user', ...entry.data };
