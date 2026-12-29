@@ -3,7 +3,7 @@ import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { defineExtension } from '@earendil-works/pi-durable';
-import type { ConversationActivity } from '@starbayhq/pilot-core/contracts';
+import type { ConversationActivity, Routine } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace, send } from './actions.ts';
 
@@ -460,10 +460,11 @@ test('still asks a question that many failed routines have pushed out of the cha
     const schedule = soon(3000);
     await Promise.all(Array.from({ length: 26 }, async (_, i) => expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`,
       { headers, data: { name: 'Routine ' + i, prompt: 'Check.', schedule } })).toBeOK()));
+    // One that is still due would run once the machine is back.
+    await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${id}/routines`)).json() as Routine[])
+      .filter(routine => routine.lastRun?.status === 'failed').length, { timeout: 15_000 }).toBe(26);
     await page.goto(host.url + 'chats/' + id);
-    const line = page.getByText(/^Routine “Routine \d+” could not start/);
-    await expect(line.first()).toBeVisible();
-    await expect.poll(async () => { await page.reload(); await expect(line.first()).toBeVisible(); return line.count(); }).toBe(24);
+    await expect(page.getByText(/^Routine “Routine \d+” could not start/)).toHaveCount(24);
     machine.online = true;
     await page.reload();
     await expect(page.getByRole('form', { name: 'Questions from the assistant' })).toContainText('Which format?');
