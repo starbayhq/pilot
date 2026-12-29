@@ -15,7 +15,7 @@ mkdir -p "$HOME/pilot-backups" &&
 
 ## What the archive holds
 
-Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records, ChatGPT credentials and Telegram bot token.
+Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records and Telegram bot token. The files `chatgpt-auth.json` and `grok-auth.json` can contain access and refresh tokens. Keep both files private (mode `0600`).
 
 | MCP files in the data directory | What they hold |
 | --- | --- |
@@ -45,8 +45,10 @@ Point `storage.data_dir` in a copy of the config to the restored directory. Chec
 
 Start the matching build with `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` (or use `pnpm dev` for development). Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments.
 
-**Check Settings → MCP servers.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list. You may need to reconnect ChatGPT too.
+**Check Settings → Account.** A backup can restore tokens you removed from Pilot. Disconnect any accounts you no longer use. If a provider rejects a restored token, reconnect [ChatGPT](server.md#connect-chatgpt) or [Grok](server.md#connect-grok).
+
+**Check Settings → MCP servers.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list.
 
 A restored local project has a new folder identity. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again and you can no longer resume an interrupted reply. Send a new message. Check for missed one-offs and recreate the project’s routines. For SSH, start a new chat if the machine or project identity changed.
 
-At startup Pilot resumes unfinished runs except expired runs and OpenCode Go replies and summaries interrupted by the restart. For those, choose **Resume response** or **Try again** in the chat. The response deadline (`runtime.run_timeout_ms`) includes downtime and defaults to 40 minutes with a project or 20 minutes without one. Pending approvals stay open and pause the clock. Bash commands and Git clones have their own timeouts. Keep the original directory until you have verified the restore.
+At startup Pilot resumes unfinished runs except expired runs and interrupted Grok or OpenCode Go replies and summaries. For those, choose **Resume response** or **Try again** in the chat. The response deadline (`runtime.run_timeout_ms`) includes downtime and defaults to 40 minutes with a project or 20 minutes without one. Pending approvals stay open and pause the clock. Bash commands and Git clones have their own timeouts. Keep the original directory until you have verified the restore.

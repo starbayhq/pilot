@@ -70,6 +70,10 @@ If you configure `auth = "token"` instead, read `/var/lib/pilot/access-token` on
 
 Connect the workspace once from **Settings → Account → Connect ChatGPT**. Approve access in the OpenAI tab. If that tab says **This site can’t be reached**, copy its entire address and paste it into **Return link** in the original Pilot tab. Once Pilot shows **Connected**, the saved connection works across devices. [Connect ChatGPT](server.md#connect-chatgpt)
 
+### Connect Grok from your browser
+
+For a private, single-user workspace, leave `OPENAI_CUSTOM_HEADERS` unset and choose **Settings → Account → Connect Grok**. Approve the code with xAI, then select a Grok model in the chat’s **Runtime** menu. Grok sign-in needs no inbound callback port. Keep another model available for scheduled runs. [Connect Grok](server.md#connect-grok)
+
 ## Configure a developer workspace
 
 Open **Settings → Workspace** to choose the allowed locations and the default for new chats. All locations are off by default, even if you configure SSH or Docker in TOML.

@@ -20,12 +20,12 @@
 **Pilot** keeps working. It is a minimal, durable AI harness: an
 open-source agent that runs on your own computer or server, and that you
 talk to in the browser. Close the tab in the middle of a reply and come
-back later. The reply is in the chat. Restart the server, and Pilot picks
-up the work it had not finished.
+back later. The reply is in the chat. Unfinished work survives a server
+restart.
 
 Your chats and files are stored on your own machine. What you ask, and
-what Pilot reads to answer it, goes to the model you choose, through your
-ChatGPT plan or with an API key for OpenAI, DeepSeek, Claude, Gemini,
+what Pilot reads to answer it, goes to the model you choose. You can connect
+ChatGPT or Grok, or use an API key for OpenAI, DeepSeek, Claude, Gemini,
 OpenRouter or OpenCode Go. With some models, web searches go to Exa. Pilot can also open
 a public page through Jina Reader.
 [You can turn both off](docs/server.md#configuration).
@@ -54,12 +54,13 @@ node pilot/scripts/first-start.mjs
 
 1. Leave the terminal running. Open the address it prints, usually **http://127.0.0.1:1969/**. ([Why 1969?](docs/server.md#why-port-1969))
 2. Click **Choose token file** and select `pilot/data/access-token`. Keep this file private.
-3. Choose **Connect ChatGPT** below the message box, or [add an API key](docs/server.md#api-models).
+3. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). For [Grok or OpenCode Go](docs/server.md#grok-and-opencode-go-in-chats), select the model in **Runtime** for each chat you start.
 4. Ask “How does a passkey work?”
 5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
 
 No model account at hand? Skip step 3. **Local echo** repeats your
-message for testing. After you connect a model, choose **New chat** to get an answer.
+message for testing. After you connect a model, choose it in **Runtime** to
+continue that chat.
 
 Press **Ctrl+C** to stop Pilot. To start it again, run `pnpm --dir pilot start`
 from the same folder.
@@ -104,7 +105,7 @@ search to a code change. To work on your projects, create the folder
 | You | Pilot |
 | --- | --- |
 | Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again. If you connected Telegram, your bot tells you when it is done. |
-| Restart the server | Resumes unfinished work from its database. Sign in again to see it. |
+| Restart the server | Resumes unfinished work from its database. For an interrupted Grok or OpenCode Go reply, sign in and resume it yourself. |
 | Think of something while it is working | Lets you **Steer** the current reply or **Send after this reply**. |
 | Stop a reply, or let it time out | Offers **Resume response** or **Try again**. |
 | Go to bed | Runs your routines and leaves the results in the chat. |
