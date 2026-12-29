@@ -105,15 +105,16 @@ const phoneAlt = 'The same chat on a phone. Pilot asks whether it may run the te
       <div class="words">
         <h2>Try it</h2>
         <p>Use Node.js 26 LTS (at least 26.13.1) and pnpm 12.30.1. Open Pilot in Safari 17.4, Firefox 125, Chrome 117 or later.</p>
+        <p>The second command installs what Pilot needs, builds it and starts it. Later, start it from the same folder with <code>pnpm --dir pilot start</code>.</p>
         <p>No model account yet? Skip step 3. <strong>Local echo</strong> only repeats your message. Connect a model to get an answer.</p>
         <p>To reach Pilot from another device, <a href={pagePath('deployment')}>put it on a server</a>.</p>
       </div>
       <div>
         <Commands />
         <ol class="steps">
-          <li>Wait for <code>ready</code> in the terminal. Open <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
-          <li>Unlock Pilot with the token from <code>data/access-token</code>.</li>
-          <li>Open <strong>Settings</strong> below the chat list and choose <strong>Connect ChatGPT</strong>, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
+          <li>Open the address in the terminal, usually <code>http://127.0.0.1:1969</code>. <a href={`${inPilot('docs/server.md')}#why-port-1969`}>Why 1969?</a></li>
+          <li>Click <strong>Choose token file</strong> and select <code>pilot/data/access-token</code>. Keep this file private.</li>
+          <li>Choose <strong>Connect ChatGPT</strong> below the message box, or <a href={`${inPilot('docs/server.md')}#api-models`}>set up a model with an API key</a>.</li>
           <li>Ask “How does a passkey work?”</li>
           <li>Want phone alerts? In <strong>Settings</strong>, choose <a href={pagePath('telegram') + '#you-connect-your-own-bot-in-settings'}><strong>Set up Telegram</strong></a>.</li>
         </ol>

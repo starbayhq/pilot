@@ -1,7 +1,7 @@
 ---
 import Icon from '../site/Icon.astro';
 import { pilot } from '../../data/handbook';
-const commands = [`git clone ${pilot.repo}.git`, 'cd pilot', 'pnpm install --frozen-lockfile', 'pnpm dev'];
+const commands = [`git clone ${pilot.repo}.git`, 'node pilot/scripts/first-start.mjs'];
 ---
 <div class="commands">
   <pre tabindex="0" aria-label="Commands to install and start Pilot"><code>{commands.map(command => <span>{command}{'\n'}</span>)}</code></pre>
