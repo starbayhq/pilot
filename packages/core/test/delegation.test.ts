@@ -71,8 +71,10 @@ it('starts two workspace-free tasks concurrently, keeps the parent responsive, a
   expect(childTools.every(names => !names.includes('delegate') && !names.includes('continue_delegate'))).toBe(true);
   expect(childTools.every(names => !names.some(name => /^(?:create_routine|list_routines|update_routine|pause_routine|delete_routine)$/.test(name)))).toBe(true);
   expect(await runtime.list()).toHaveLength(1);
-  const stranger = await runtime.create();
-  await expect(runtime.cancelDelegation(stranger.id, a.conversationId, a.assignmentId)).rejects.toMatchObject({ status: 404 });
+  const branch = await runtime.branch(parent.id, state.messages.at(-1)!.id, crypto.randomUUID());
+  expect(branch.delegations).toBeUndefined();
+  expect(branch.messages.some(message => message.delegation)).toBe(false);
+  await expect(runtime.cancelDelegation(branch.id, a.conversationId, a.assignmentId)).rejects.toMatchObject({ status: 404 });
   try {
     await runtime.cancelDelegation(parent.id, a.conversationId, a.assignmentId);
     expect((await runtime.get(parent.id)).delegations?.[0]).toEqual({ ...a, status: 'stopping' });
