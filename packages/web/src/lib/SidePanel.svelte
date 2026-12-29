@@ -18,7 +18,10 @@
   let dialog: HTMLDialogElement;
   let view = $state<ReturnType<PanelComponent>>();
   export function focus() { dialog.querySelector<HTMLElement>('header [aria-selected=true], header a')?.focus(); }
-  export function mayLeave(back: boolean) { return view?.beforeLeave?.(back) ?? true; }
+  // A view that never answers must not keep the phone's sheet over an approval. Notes keeps its unsaved text.
+  export async function mayLeave(back: boolean) {
+    return Promise.race([view?.beforeLeave?.(back) ?? true, new Promise<boolean>(done => setTimeout(done, 5000, true))]);
+  }
   const activeId = $derived(active?.id);
   let cursor = $derived(activeId);
   const tabs = $derived(views.filter((view): view is Exclude<PanelView, { href: string }> => !('href' in view)));
