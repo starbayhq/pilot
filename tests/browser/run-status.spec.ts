@@ -278,7 +278,7 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
     await page.clock.setSystemTime(Date.now() + 120_000);
     await page.clock.fastForward(15_000);
     await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running · 2 min'));
-    await expect(rows.locator('.milestone strong')).toHaveText(urls);
+    await expect(rows.locator('.milestone strong')).toHaveText(urls.toReversed());
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await page.getByRole('button', { name: 'Stop response', exact: true }).click();
     await expect(line).toContainText('5 failed');

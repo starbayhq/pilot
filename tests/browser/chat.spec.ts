@@ -1621,18 +1621,22 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await toggle.click();
   const group = page.getByRole('tabpanel', {name:'Tasks'});
   const rows = group.locator('.tool-activity');
-  await expect(rows.locator('summary .tool')).toHaveText(['system_overview · completed', 'top_processes · failed', 'top_processes · completed']);
+  await expect(rows.locator('summary .tool')).toHaveText(['top_processes · completed', 'top_processes · failed', 'system_overview · completed']);
   if (isMobile) {
     for (const heading of await group.locator('.activity-heading').all()) {
       expect((await heading.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
   }
   await expect(rows.nth(1).locator(':scope > summary')).toBeFocused();
-  await expect(rows.nth(2).locator('.preview')).toHaveText('No busy processes');
+  await page.keyboard.press('Shift+Tab');
+  await expect(rows.first().locator(':scope > summary')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(rows.nth(1).locator(':scope > summary')).toBeFocused();
+  await expect(rows.first().locator('.preview')).toHaveText('No busy processes');
   await expect(rows.nth(1).locator(':scope > pre')).toHaveText('Process lookup timed out');
   await expect(rows.nth(1).locator(':scope > pre')).toBeVisible();
   expect(requests).toEqual([]);
-  const first = rows.first(), summary = first.locator(':scope > summary');
+  const first = rows.last(), summary = first.locator(':scope > summary');
   await expect(summary).toContainText('2 pictures');
   await summary.click();
   const picture = first.getByRole('img', {name:'Picture 2 of 2 from system_overview'});
@@ -1873,7 +1877,7 @@ for (const location of ['chat', 'delegated transcript']) {
     await expect(page.getByText(snapshot.partial, {exact:true})).toBeVisible();
     if (snapshot === parent) {
       await expect(page.locator('.tool-activity[open] > pre')).toHaveText('First call only.');
-      await page.locator('.tool-activity').last().locator(':scope > summary').click();
+      await page.locator('.tool-activity').first().locator(':scope > summary').click();
     }
     if (specialist) expect(await specialist.evaluate(element => element.isConnected)).toBe(true);
     await expect(running).toHaveText(replacement.output);
@@ -4335,7 +4339,7 @@ test('shows requested replacements on demand alongside the actual result of succ
   await page.locator('.activity-line').click();
   await expect(page.locator('.tool-activity[open] > pre')).toHaveText('No match.');
   await page.locator('.tool-activity[open] > summary').click();
-  for (const [i, result] of ['Replaced one block.', 'No match.'].entries()) {
+  for (const [i, result] of ['No match.', 'Replaced one block.'].entries()) {
     const row = page.locator('.tool-activity').nth(i);
     const summary = row.locator(':scope > summary');
     const review = row.getByRole('region', {name:'Requested replacements'});

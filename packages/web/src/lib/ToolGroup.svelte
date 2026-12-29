@@ -10,14 +10,20 @@
   // Tasks lists the newest step first, so without a requested or running step it starts on the last page.
   const page = $derived(Math.max(0, Math.floor((at < 0 && !follow ? calls.length - 1 : at) / 100) * 100));
   let start = $derived(page), end = $derived(page + 100);
+  const visible = $derived(calls.slice(start, end));
 </script>
+
+{#snippet more(earlier: boolean)}
+  {#if earlier && start}<button onclick={() => start -= 100}>Show earlier steps</button>
+  {:else if !earlier && end < calls.length}<button onclick={() => end += 100}>Show later steps</button>{/if}
+{/snippet}
 
 {#if group.role === 'search'}
   <SearchActivity searches={group.searches} step={group.id} live={follow}/>
 {:else}
-  {#if start}<button onclick={() => start -= 100}>Show earlier steps</button>{/if}
-  {#each calls.slice(start, end) as call (call.key)}
+  {@render more(follow)}
+  {#each follow ? visible : visible.toReversed() as call (call.key)}
     <ToolActivity {call} followLive={follow}/>
   {/each}
-  {#if end < calls.length}<button onclick={() => end += 100}>Show later steps</button>{/if}
+  {@render more(!follow)}
 {/if}

@@ -60,8 +60,8 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     const group = page.getByRole('tabpanel', { name: 'Tasks' });
     const toggle = page.locator('.activity-line');
     const rows = group.locator('.tool-activity');
-    const first = rows.nth(0).locator(':scope > summary');
-    const second = rows.nth(1).locator(':scope > summary');
+    const first = rows.last().locator(':scope > summary');
+    const second = rows.first().locator(':scope > summary');
     const approval = page.getByRole('region', { name: 'Workspace approval' });
     const approve = approval.getByRole('button', { name: 'Approve', exact: true });
     try {
@@ -74,7 +74,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await toggle.click();
       await expect(first).toContainText('Check Node version');
       await expect(first).toContainText('bash · running');
-      await expect(rows.nth(0).locator(':scope > pre')).toContainText(process.version);
+      await expect(rows.last().locator(':scope > pre')).toContainText(process.version);
       await first.click();
       await expect(first).toContainText(process.version);
       await page.getByRole('button', { name: 'Close sidebar' }).click();
@@ -92,13 +92,13 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     await expect(first).toContainText('bash · completed');
     await expect(second).toContainText(command); // Calls without a description keep the actual command.
     await expect(second).toContainText('bash · failed');
-    await expect(rows.nth(1).locator(':scope > pre')).toHaveText(printed + 'Missing fixture dependency');
-    await expect(rows.nth(1).locator(':scope > p')).toHaveText('Project command exited with code 7.');
+    await expect(rows.first().locator(':scope > pre')).toHaveText(printed + 'Missing fixture dependency');
+    await expect(rows.first().locator(':scope > p')).toHaveText('Project command exited with code 7.');
     await second.click();
     await expect(second.locator('.preview')).toHaveText('Missing fixture dependency');
     await first.click();
-    await rows.nth(0).getByText('Arguments', { exact: true }).click();
-    await expect(rows.nth(0).locator('.arguments pre')).toContainText('"command": "node --version"');
+    await rows.last().getByText('Arguments', { exact: true }).click();
+    await expect(rows.last().locator('.arguments pre')).toContainText('"command": "node --version"');
   });
 });
 

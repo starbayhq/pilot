@@ -48,7 +48,8 @@
     const boundary = (row: Row) => row.role === 'user' || row.role === 'gap';
     while (start && !boundary(rows[start - 1])) start--;
     while (end < rows.length && !boundary(rows[end])) end++;
-    return { work: rows.slice(start, end).filter(isWork), gap: start && rows[start - 1].role === 'gap',
+    // Keep the newest steps first in the DOM. Chromium skips <details> when tabbing through a reversed reading-flow.
+    return { work: rows.slice(start, end).filter(isWork).reverse(), gap: start && rows[start - 1].role === 'gap',
       partial: !start && transcript.before, more: rows[end]?.role === 'gap' };
   });
 
@@ -131,8 +132,7 @@
   .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
   .tasks :global(.delegate-title) { flex:1 1 50%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
-  /* The newest step is on top: what Pilot does now, or did last, needs no scrolling. */
-  .tasks > .transcript-flow { display:flex; flex-direction:column-reverse; reading-flow:flex-visual; }
+  .tasks > .transcript-flow { display:flex; flex-direction:column; }
   h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
   h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }
