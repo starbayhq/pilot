@@ -1380,8 +1380,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   prefs.defaultLocation = 'docker';
   prefs.defaultYolo = true;
   options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
-    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, edits: [{ oldText: 'before', newText: 'after\u200b' }],
-      lines: [[1, 0, '-\treturn before;'], [0, 1, '+\treturn after\u200b;']] }
+    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, lines: [[1, 0, '-\treturn before;'], [0, 1, '+\treturn after\u200b;']] }
   ] });
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);

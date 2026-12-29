@@ -47,32 +47,22 @@ function changes(dir) {
         : git(...tracked, ...flags, 'HEAD', '--', path);
       if (!patch) continue; // A timestamp alone can put a file on the list.
       if (!patch.startsWith('diff --git ') || patch.includes('\ndiff --git ')) throw Error();
-      const edits = [], lines = [];
-      let plus = 0, minus = 0, side, old, next;
+      const lines = [];
+      let plus = 0, minus = 0, old, next;
       for (const line of patch.split('\n')) {
         const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
         if (hunk) {
           if (lines.length) lines.push([0, 0, '…']);
-          old = +hunk[1]; next = +hunk[2]; side = undefined;
-          continue;
+          old = +hunk[1]; next = +hunk[2];
+        } else if (old !== undefined && line) {
+          const sign = line[0];
+          if (sign === '+') plus++; else if (sign === '-') minus++;
+          lines.push(sign === '\\' ? [0, 0, line] : [sign === '+' ? 0 : old++, sign === '-' ? 0 : next++, line]);
         }
-        if (old === undefined || !line) continue;
-        const sign = line[0];
-        if (sign === '\\') {
-          if (side) edits.at(-1)[side] = edits.at(-1)[side].slice(0, -1);
-          lines.push([0, 0, line]);
-          continue;
-        }
-        lines.push([sign === '+' ? 0 : old++, sign === '-' ? 0 : next++, line]);
-        if (sign === ' ') { side = undefined; continue; }
-        if (!side) edits.push({ oldText: '', newText: '' });
-        side = sign === '+' ? 'newText' : 'oldText';
-        if (side === 'newText') plus++; else minus++;
-        edits.at(-1)[side] += line.slice(1) + '\n';
       }
-      const file = { path, plus, minus, edits, lines, binary: !edits.length && patch.includes('\nBinary files ') };
+      const file = { path, plus, minus, lines, binary: !lines.length && patch.includes('\nBinary files ') };
       const size = Buffer.byteLength(JSON.stringify(file));
-      if (size > remaining || edits.length > 100 || patch.includes('\0')) throw Error();
+      if (size > remaining || patch.includes('\0')) throw Error();
       remaining -= size;
       files.push(file);
     } catch { omitted = true; }

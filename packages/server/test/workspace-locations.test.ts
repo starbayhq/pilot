@@ -170,10 +170,8 @@ localTest('enables local execution through Settings, revokes outstanding approva
   for (const key of ['core.fsmonitor', 'filter.bad.clean', 'diff.bad.textconv', 'diff.external']) await git('config', key, 'touch ran; exit 1');
   const index = join(project, '.git/index'), before = await readFile(index);
   expect(await (await request('GET', changes)).json()).toEqual({ omitted: true, files: [
-    { path: 'marker.txt', plus: 2, minus: 1, binary: false, edits: [{ oldText: 'hello', newText: 'latest\nline two\n' }],
-      lines: [[1, 1, ' context'], [2, 0, '-hello'], [0, 0, '\\ No newline at end of file'], [0, 2, '+latest'], [0, 3, '+line two']] },
-    { path: 'new\nname', plus: 1, minus: 0, binary: false, edits: [{ oldText: '', newText: 'new' }],
-      lines: [[0, 1, '+new'], [0, 0, '\\ No newline at end of file']] }
+    { path: 'marker.txt', plus: 2, minus: 1, binary: false, lines: [[1, 1, ' context'], [2, 0, '-hello'], [0, 0, '\\ No newline at end of file'], [0, 2, '+latest'], [0, 3, '+line two']] },
+    { path: 'new\nname', plus: 1, minus: 0, binary: false, lines: [[0, 1, '+new'], [0, 0, '\\ No newline at end of file']] }
   ] });
   expect(existsSync(join(project, 'ran'))).toBe(false);
   expect(await readFile(index)).toEqual(before);
