@@ -98,9 +98,9 @@ export class ChatRuntime {
 
   clearCommand(command?: string) {
     // An ordinary /settings command must leave a new chat free to follow the new workspace default.
-    const overrides = !this.#id && (this.#settings.yolo !== undefined || this.#settings.offline !== undefined);
-    if (command !== '/new' && (overrides || pendingDelivery(this.draft))) this.updateDraft({ ...this.draft, text: '', attachments: [] });
-    else this.#workspace.drafts.delete(this.#id);
+    const followDefault = !this.#id && this.#settings.yolo === undefined && this.#settings.offline === undefined && !pendingDelivery(this.draft);
+    if (command === '/new' || followDefault) this.#workspace.drafts.delete(this.#id);
+    else this.updateDraft({ ...this.draft, text: '', attachments: [] });
   }
 
   #compatibleLevel(model: string, level?: ThinkingLevel | null) {

@@ -268,15 +268,17 @@ function mockStorage() {
   });
 }
 
-it('drops schedule retries with their composer and all remaining attempts on sign-out', () => {
+it('keeps schedule retries through an empty edit until the composer is discarded or the owner signs out', () => {
   mockStorage();
   const pending = { text: '', attachments: [], routines: [{ id: crypto.randomUUID(), digest: 'digest', offline: true }] };
   drafts.set('chat', draft);
   drafts.set('routine:chat', pending);
   drafts.set('routine:new:chat', pending);
+  drafts.set('chat', { ...draft, text: '' });
   sessionStorage.setItem(draftPrefix + 'routine:broken', JSON.stringify({ ...pending, routines: [null] }));
   const restored = new Drafts();
   restored.restore();
+  expect(restored.has('chat')).toBe(false);
   expect(restored.has('routine:broken')).toBe(false);
   expect(restored.get('routine:chat')).toEqual(pending);
   restored.delete('chat');

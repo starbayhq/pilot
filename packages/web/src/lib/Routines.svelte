@@ -27,8 +27,9 @@
     initial?: Routine; outdated?: true; draft?: Draft; key?: string; previous?: RoutineAttempt[]; separateFrom?: RoutineAttempt;
   };
   function newRoutine(draft?: Draft): Editor {
-    // A blank editor has no composer draft. Its retries survive clearing a slash command.
-    const key = 'routine:' + (draft && drafts.has(id) ? '' : 'new:') + id;
+    // A blank composer can still hold an unrelated message receipt.
+    if (draft?.text && !draft.text.trim()) draft = { ...draft, text: '' };
+    const key = 'routine:' + (draft?.text ? '' : 'new:') + id;
     return { id: crypto.randomUUID(), draft, key, previous: drafts.get(key)?.routines, expectedModel: draft?.settings?.model ?? activeModel?.id,
       offline: offline || !!draft?.settings?.offline, workspaceRevision: workspace?.revision };
   }
@@ -266,12 +267,12 @@
       const remember = (routines: RoutineAttempt[]) => drafts.set(key, { text: '', attachments: [], routines: routines.slice(0, 50) });
       // A late confirmation consumed the source, but this reopened editor is saving a different schedule.
       if (draft?.text && previous && !retry && !drafts.has(chat)) drafts.set(chat, draft);
-      if (key !== 'routine:' + chat || drafts.get(chat) === draft) remember([attempt, ...prior.filter(item => item.digest !== digest)]);
+      if (!draft?.text || drafts.get(chat) === draft) remember([attempt, ...prior.filter(item => item.digest !== digest)]);
       try {
         const result = await api<Routine>(path, 'POST', { ...input, ...options }, controlTimeout());
         if (!confirms(result, attempt.id, input)) throw new Unreachable();
         const active = drafts.get(key)?.routines;
-        if (active?.[0] === attempt && draft && !draft.attachments.length && drafts.get(chat) === draft) drafts.delete(chat);
+        if (active?.[0] === attempt && draft?.text && !draft.attachments.length && drafts.get(chat) === draft) drafts.delete(chat);
         else if (active?.includes(attempt)) remember(active.filter(item => item.id !== attempt.id));
         return result;
       } catch (e) {

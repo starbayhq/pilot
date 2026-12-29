@@ -4514,6 +4514,12 @@ test('recovers a scheduled draft after a lost reply and a new preview, then allo
   await page.reload();
   await expect(message).toHaveValue(prompt);
   expect(lost.bodies).toHaveLength(1);
+  await message.press('Control+a');
+  await message.press('Backspace');
+  await expect(message).toHaveValue('');
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(prompt);
+  await message.press('Control+z');
+  await expect(message).toHaveValue(prompt);
   // A stale preview would reject a fresh create, but the original routine already exists.
   await page.route('**/api/v1/routines/preview', route => route.fulfill({ json: { nextRunAt: 1 } }));
   // Echoing the request, even with the right ID, doesn't confirm a save.
@@ -4533,6 +4539,52 @@ test('recovers a scheduled draft after a lost reply and a new preview, then allo
   expect(await (await page.request.get(url)).json()).toHaveLength(2);
 });
 
+async function openScheduleFromSwitcher(page: Page, message: Locator) {
+  await message.press('Control+k');
+  const switcher = page.getByRole('dialog', { name: 'Quick switcher' });
+  await switcher.getByRole('combobox').fill('schedule');
+  await switcher.getByRole('option', { name: 'Schedule message /schedule', exact: true }).click();
+}
+
+test('retries a blank schedule without consuming a cleared message that Undo can restore', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id;
+  const lost = await loseReplies(page, url + '/routines', 201);
+  await page.goto(harness.url + '/chats/' + chat.id);
+  const dialog = page.getByRole('dialog');
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 16);
+  const schedule = async () => {
+    await openScheduleFromSwitcher(page, message);
+    await dialog.getByLabel('Name', { exact: true }).fill('Reminder');
+    await dialog.getByLabel('Prompt', { exact: true }).fill('Prepare report');
+    await dialog.getByLabel('Local date and time').fill(tomorrow);
+    await dialog.getByRole('button', { name: 'Schedule message' }).click();
+  };
+  await message.fill(' ');
+  await schedule();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  lost.found();
+  page.once('dialog', confirmation => confirmation.accept());
+  await page.reload();
+  await page.route(url + '/messages', async route => route.fulfill({ response: await route.fetch(), json: {} }), { times: 1 });
+  await sendMessage(page, 'Read once');
+  const notice = page.getByText(/Delivery is unconfirmed/);
+  await expect(notice).toBeVisible();
+  await message.press('Control+a');
+  await message.press('Backspace');
+  await expect(message).toHaveValue('');
+  await schedule();
+  await expect(dialog.getByRole('heading', { name: 'Reminder' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close routines' }).click();
+  expect(lost.bodies[1]).toEqual(lost.bodies[0]);
+  await message.press('Control+z');
+  await expect(message).toHaveValue('Read once');
+  await expect(notice).toBeVisible();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(message).toHaveValue('');
+  await expect(page.locator('article.user')).toHaveCount(1);
+});
+
 test('schedules the composer draft from the quick switcher and clears it from the composer', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Key rotation']);
   await page.goto(harness.url + '/chats/' + chat.id);
@@ -4544,10 +4596,7 @@ test('schedules the composer draft from the quick switcher and clears it from th
   await expect(page.locator('dialog.routines')).not.toBeAttached();
   await expect(message).toBeFocused();
   await page.keyboard.type('Remind me to rotate the keys.');
-  await message.press('Control+k');
-  const switcher = page.getByRole('dialog', { name: 'Quick switcher' });
-  await switcher.getByRole('combobox').fill('schedule');
-  await switcher.getByRole('option', { name: 'Schedule message /schedule', exact: true }).click();
+  await openScheduleFromSwitcher(page, message);
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Prompt', { exact: true })).toHaveValue('Remind me to rotate the keys.');
   const date = dialog.getByLabel('Local date and time');

@@ -44,7 +44,8 @@ export class Drafts extends SvelteMap<string, Draft> {
       draft = { ...draft, creation: { ...draft.creation, title: '' } };
     }
     if (!draft.text && !draft.attachments.length && !draft.run && !draft.routines?.length && !pendingDelivery(draft)) {
-      if (!hasSettings) { this.delete(id); return this; }
+      // Undo can bring back a scheduled draft. Its receipt lives under a separate key.
+      if (!hasSettings) { this.#forget(id); return this; }
       draft = { text: '', attachments: [], settings: draft.settings };
     }
     super.set(id, draft);
@@ -75,8 +76,12 @@ export class Drafts extends SvelteMap<string, Draft> {
   }
 
   override delete(id: string) {
-    // Clearing or sending a composer draft ends its unconfirmed scheduling attempts too.
-    if (this.has('routine:' + id)) this.delete('routine:' + id);
+    // Sending or explicitly discarding the draft ends its scheduling retries too.
+    if (this.has('routine:' + id)) this.#forget('routine:' + id);
+    return this.#forget(id);
+  }
+
+  #forget(id: string) {
     forgetSavedDraft(id);
     this.unsaved.delete(id);
     return super.delete(id);
