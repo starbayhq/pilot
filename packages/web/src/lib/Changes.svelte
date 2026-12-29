@@ -65,7 +65,8 @@
   {#if result?.files.length}
     <button disabled={!review} onclick={() => review?.('Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}>Ask for a review</button>
   {/if}
-  <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" disabled={busy || pending} onclick={() => pending = true}><Icon name="refresh"/></button>
+  <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
+    onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
 <div class="files">
   {#if error}<p role="status">{error}</p>
