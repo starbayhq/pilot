@@ -153,7 +153,7 @@ After an unconfirmed text-only first Send, any change triggers a warning, becaus
 
 <Callout type="gotcha" title="Sign-in is a different failure path">
 
-A restart ends your <Term id="browser-session">browser session</Term>. On a 401, Pilot locks the workspace. Sign in again in the same tab to recover unsent messages. If Pilot can’t keep you signed in or reports a missing passkey cookie, allow cookies for the site and try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
+A restart clears your <Term id="browser-session">browser session</Term> from the host’s memory. On a 401, Pilot locks the workspace. Sign in again in the same tab to recover unsent messages. If Pilot can’t keep you signed in or reports a missing passkey cookie, allow cookies for the site and try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/auth.ts" /> <Source file="packages/server/src/passkeys.ts" />
 
 </Callout>
 
@@ -298,7 +298,7 @@ In a copy of the config, set `storage.data_dir` to the absolute path in `restore
 
 Keep the original host stopped. Check which extensions and MCP programs could run before sign-in. Overdue routines can start at once. Expired runs get no finishing window. To continue an interrupted OpenCode Go request, choose **Resume response** or **Try again**. <Source file="packages/core/src/routines.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" />
 
-From the matching Pilot checkout with both builds in place, run `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` with your config path. If Pilot can’t open `durable.sqlite` or read `workspace-settings.json`, check permissions and the backup. Sign in with the restored token or a passkey for that hostname. Check a familiar chat and its attachments before discarding the original directory. If Pilot reports a missing or incomplete attachment, restore it from a backup or attach it again. <Source file="packages/server/src/uploads.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
+From the matching Pilot checkout with both builds in place, run `PILOT_CONFIG=/absolute/path/to/restored-config.toml pnpm start` with your config path. If Pilot can’t open `durable.sqlite` or read `workspace-settings.json`, check permissions and the backup. Sign in with the restored token or a passkey for that hostname. Pending approvals survive if the original workspace remains available. Check a familiar chat and its attachments before discarding the original directory. If Pilot reports a missing or incomplete attachment, restore it from a backup or attach it again. <Source file="packages/server/src/uploads.ts" /> <Source file="docs/backup.md" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/server/src/workspace-locations.ts" />
 
 Pilot finds Discourse profiles by filename in the restored directory. Test a topic read. A backup can’t undo a key revocation or token rotation. For **Sign-in needed**, choose **Sign in**. For a revoked program key, choose **Remove** and [connect again](/handbook/mcp-tools/#connect-a-discourse-forum). <Source file="packages/server/src/mcp-discourse.ts" /> <Source file="tests/mcp-signin.test.ts" />
 

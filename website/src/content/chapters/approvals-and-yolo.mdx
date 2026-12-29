@@ -168,7 +168,7 @@ In **This machine** and **SSH machine**, the scope fingerprints the account and 
 
 A file can change too while a `write` waits. The approved call replaces only the file that was there when Pilot asked. If the file has changed since, or one has appeared where there was none, the write fails and leaves it alone. `edit` checks its replacements against the current file. <Source file="packages/server/src/project-files.mjs" />
 
-When the owner disables a location in **Settings → Workspace**, `interruptLocations()` aborts runs with waiting workspace requests there. A connection failure can leave a request waiting at an enabled location. **Approve** still wakes the call, which then fails its binding check. Use **Retry connection** in the Workspace tab first, until the chat’s pinned workspace is available. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
+Changing the default location leaves existing chats on their chosen projects. When the owner disables a location in **Settings → Workspace**, `interruptLocations()` aborts runs with waiting workspace requests there. A connection failure can leave a request waiting at an enabled location. **Approve** still wakes the call, which then fails its binding check. Use **Retry connection** in the Workspace tab first, until the chat’s pinned workspace is available. <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/DeveloperWorkspace.svelte" />
 
 <Callout type="gotcha" title="The same project name can point to a different directory">
 

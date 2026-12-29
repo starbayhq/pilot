@@ -126,7 +126,7 @@ When a tool runs, Core checks the parent’s delegation permission. Automatic ap
 
 With Telegram connected, a request that has waited for a minute sends you an alert. It names the parent chat, because you decide the request there. <Source file="packages/core/src/owner-alerts.ts" />
 
-`cancel_delegate` and the parent’s HTTP cancellation endpoint both save a cancellation marker and wake the supervisor. The HTTP request must name the assignment you saw. If a follow-up has already started, Pilot returns 409 so you can review it before cancelling. The supervisor aborts the child’s active assignment and records the outcome. A separately managed service in the workspace can keep running. <Source file="packages/core/src/workers.ts" />
+`cancel_delegate` and the parent’s HTTP cancellation endpoint both save a cancellation marker and signal the supervisor in one commit. The HTTP request must name the assignment you saw. If a follow-up has already started, Pilot returns 409 so you can review it before cancelling. The supervisor aborts the child’s active assignment and records the outcome. A separately managed service in the workspace can keep running. <Source file="packages/core/src/workers.ts" />
 
 <Callout type="try" title="Read the continuation recovery case">
 

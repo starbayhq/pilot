@@ -165,7 +165,7 @@ export const Chat = defineDoc<Metadata>({
 
 | Field | What writes it |
 | --- | --- |
-| `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. A manual rename stops automatic titles. <Source file="packages/core/src/index.ts" /> |
+| `title`, `createdAt`, `autoTitleTurns` | Creation sets the title and time. Renaming the chat with PATCH stops automatic titles. <Source file="packages/core/src/index.ts" /> |
 | `branchedFrom` | A [branch](/handbook/using-pilot/#try-another-answer) records its source chat and message as `{id,messageId}`. <Source file="packages/core/src/index.ts" /> |
 | `archived`, `pinnedAt` | PATCH archives, restores, pins or unpins a chat. <Source file="packages/core/src/index.ts" /> |
 | `interactive` | Up to eight input IDs, continuations and question state. False for unattended work. <Source file="packages/core/src/chat.ts" /> |

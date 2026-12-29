@@ -95,7 +95,7 @@ When children edit a shared project, give them distinct files or independent rea
 
 ## Wait for a result, or continue other work
 
-`wait_delegate` takes an `id` and optional `seconds`. The default is 300 seconds, with a range of 1 to 300. Completion wakes a parked call immediately. Reaching the wait deadline returns the current state and leaves the child running. A completed task can be inspected without waiting through another interval. If another launch reports that all slots are busy, wait for an existing task to settle before trying again. A failed call leaves no queued assignment. <Source file="packages/core/src/workers.ts" />
+`wait_delegate` takes an `id` and optional `seconds`. The default is 300 seconds, with a range of 1 to 300. Completion wakes a parked call immediately. Reaching the wait deadline returns the current state and leaves the child running. A second wait with the same ID returns immediately if the child has finished. If another launch reports that all slots are busy, wait for an existing task to settle before trying again. A failed call leaves no queued assignment. <Source file="packages/core/src/workers.ts" />
 
 `delegation_status` gives the current tools and recent retained output while work runs, or the saved answer when it completes. Use a timed wait when you need the answer. Read the result before relying on it. A completed task might still report a failing test. <Source file="packages/core/src/workers.ts" /> <Source file="packages/core/src/index.ts" />
 
