@@ -711,11 +711,20 @@ it('protects uploaded originals and enforces content, reference, and size limits
   const uploads = createUploads(dir);
   const file = await uploads.save(encodeURIComponent('Résumé\u2028Page 2.pdf'), 'application/pdf', Buffer.from('%PDF-'));
   const pdfPath = '/uploads/' + file.id;
-  const framed = await request('HEAD', pdfPath, undefined, frame);
-  expect(framed.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
-  expect(framed.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'; frame-ancestors 'self'");
-  for (const headers of [{}, { ...frame, 'Sec-Fetch-Site': 'same-site' }]) {
-    expect((await request('HEAD', pdfPath, undefined, headers)).headers.get('X-Frame-Options')).toBe('DENY');
+  const published = '/conversations/' + chat.id + '/artifacts/1/download';
+  using artifact = vi.spyOn(runtime, 'downloadArtifact').mockResolvedValue({ title: file.name, base64: Buffer.from('%PDF-').toString('base64') });
+  for (const path of [pdfPath, published]) for (const headers of [{}, frame, { ...frame, 'Sec-Fetch-Site': 'same-site' }]) {
+    const response = await request('HEAD', path, undefined, headers);
+    expect(response.headers.get('Content-Type')).toBe('application/pdf');
+    expect(response.headers.get('Content-Disposition')).toBe("inline; filename*=UTF-8''" + encodeURIComponent(file.name));
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+    expect(response.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'");
+  }
+  for (const [title, bytes] of [['other.txt', '%PDF-'], ['other.pdf', '<html>']]) {
+    artifact.mockResolvedValueOnce({ title, base64: Buffer.from(bytes).toString('base64') });
+    const response = await request('GET', published);
+    expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(response.headers.get('Content-Disposition')).toMatch(/^attachment;/);
   }
   using _render = vi.spyOn(pdf, 'processPdf')
     .mockResolvedValueOnce({ mode: 'Page text only', parts: [{ type: 'text', text: 'Page 1' }] })

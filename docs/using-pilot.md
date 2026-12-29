@@ -80,7 +80,7 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 ## Files and images
 
-Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
+Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. PDFs open in a new tab if your browser can display them. Text you attached opens in its message.
 
 With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes, so an older save can still turn up there. Notes from a delegated task aren’t listed.
 

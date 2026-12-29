@@ -177,7 +177,7 @@
   {#each files as file (key(file))}
     {const info = $derived(describe(file))}
     {#snippet label()}
-      <Icon name={'artifact' in file ? 'page' : 'paperclip'}/>
+      <Icon name={info.kind === 'PDF' ? 'external' : 'artifact' in file ? 'page' : 'paperclip'}/>
       <span><strong dir="auto" title={info.name}>{info.name}</strong>
         <small title={file.timestamp ? chatTime.format(file.timestamp) : undefined}>
           {info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{file.timestamp ? ' · ' + relativeTime(file.timestamp, $now) : ''}

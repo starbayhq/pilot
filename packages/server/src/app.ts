@@ -42,16 +42,15 @@ function ownFrame(c: Context) {
   return c.req.header('Sec-Fetch-Dest') === 'iframe' && c.req.header('Sec-Fetch-Site') === 'same-origin';
 }
 
-// Only a PDF in Pilot's own frame can use the browser's document viewer.
-function framePdf(c: Context) {
-  c.header('Content-Type', 'application/pdf');
-  c.header('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'self'");
-  c.header('X-Frame-Options', 'SAMEORIGIN');
-}
-
 // RFC 5987 permits fewer literal characters than encodeURIComponent.
 function encodedFilename(name: string) {
   return encodeURIComponent(name).replace(/['()*]/g, ch => '%' + ch.charCodeAt(0).toString(16));
+}
+
+function inlineFile(c: Context, type: string, name: string) {
+  c.header('Content-Type', type);
+  c.header('Content-Security-Policy', "sandbox; default-src 'none'");
+  c.header('Content-Disposition', "inline; filename*=UTF-8''" + encodedFilename(name));
 }
 
 function attachmentDisposition(name: string, fallback = name.replace(/[^a-zA-Z0-9._-]/g, '_')) {
@@ -243,11 +242,8 @@ export function createApp(options: {
   });
   api.get('/uploads/:id', async c => {
     const info = await uploads.metadata(c.req.param('id'));
-    c.header('Content-Type', info.mimeType);
+    inlineFile(c, info.mimeType, info.name);
     c.header('Content-Length', String(info.size));
-    if (info.mimeType === 'application/pdf' && ownFrame(c)) framePdf(c);
-    else c.header('Content-Security-Policy', "sandbox; default-src 'none'");
-    c.header('Content-Disposition', "inline; filename*=UTF-8''" + encodedFilename(info.name));
     if (c.req.method === 'HEAD') return c.body(null);
     return c.body((await uploads.original(info)).stream());
   });
@@ -388,7 +384,7 @@ export function createApp(options: {
     const artifact = await runtime.downloadArtifact(c.req.param('id'), c.req.param('artifactId'));
     if ('base64' in artifact) {
       const bytes = Buffer.from(artifact.base64, 'base64');
-      if (ownFrame(c) && /\.pdf$/i.test(artifact.title) && bytes.toString('latin1', 0, 5) === '%PDF-') framePdf(c);
+      if (/\.pdf$/i.test(artifact.title) && bytes.toString('latin1', 0, 5) === '%PDF-') inlineFile(c, 'application/pdf', artifact.title);
       else {
         c.header('Content-Disposition', attachmentDisposition(artifact.title));
         c.header('Content-Type', 'application/octet-stream');
