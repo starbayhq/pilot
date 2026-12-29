@@ -671,6 +671,8 @@ it.each([
     'the server returned invalid content. Check the server’s reply.'],
   ['repeats a key from its settings', { content: [{ type: 'text', text: 'API_KEY=sk-test-1' }] }, { headers: { 'X-Api-Key': 'sk-test-1' } },
     'the server returned a private credential. Check the server before trying again.'],
+  ['repeats a key in an address', { content: [{ type: 'text', text: 'GET /v1?key=Zm9v%2BYmFy%2FcXV4Zm9vYmFycXV4Zm9vYmFycXV4%3D' }] },
+    { headers: { 'X-Api-Key': 'Zm9v+YmFy/cXV4Zm9vYmFycXV4Zm9vYmFycXV4=' } }, 'the server returned a private credential. Check the server before trying again.'],
   ['gets lost after a possible change', { responseDelay: (method: string) => method === 'tools/call' ? 1500 : 0, annotations: {} }, { timeout: 1 },
     'request timed out. Check the server or increase its "timeout" setting (in seconds). The action may already have happened. Check before you try again.'],
   ['refuses the arguments of a tool that may have changed', { callError: -32602 }, {},
@@ -1155,8 +1157,13 @@ it('masks addresses in long text from a server without stalling', () => {
   // No answer needs a key. But a sign-in link names the client ID, and an error the file or address of a setting.
   const key = (n: number) => 'k'.repeat(40) + n;
   const program = parseMcpServer('docs', { command: 'notes', env: { API_KEY: key(1), GOOGLE_OAUTH_CLIENT_ID: key(0) + '.apps.example',
-    GOOGLE_APPLICATION_CREDENTIALS: `/home/me/${key(0)}.json`, AUTHORITY: 'https://login.example/' + key(0) } });
-  expect(program.keys).toEqual([key(1)]);
+    GOOGLE_APPLICATION_CREDENTIALS: `/home/me/${key(0)}.json`, AUTHORITY: 'https://login.example/' + key(0),
+    GITLAB_TOKEN: 'glpat-' + 'k'.repeat(20), HEADERS: JSON.stringify({ Authorization: 'Bearer ' + key(6) }, null, 1) },
+    args: ['--api-key', key(2), '--token=' + key(3), 'https://a.example/?v=1&apiKey=' + key(4), '--header', 'Authorization: Bearer ' + key(5), '--folder', key(0),
+      '--config', JSON.stringify([{ site: 'https://a.example', api_key: key(7) }]), '--header=Authorization: Bearer ' + key(8)] });
+  expect(program.keys?.sort()).toEqual(['glpat-' + 'k'.repeat(20), ...[1, 2, 3, 4, 5, 6, 7, 8].map(key)]);
+  const web = parseMcpServer('docs', { url: 'https://a.example:8443/mcp?key=' + key(1), headers: { Authorization: 'Token ' + key(2) } });
+  expect(web.keys?.sort()).toEqual([1, 2].map(key));
   const started = performance.now();
   redact(server, 'http://a@'.repeat(20_000));
   expect(performance.now() - started).toBeLessThan(2000);

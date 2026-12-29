@@ -31,7 +31,7 @@ export function record(value: unknown): value is Record<string, unknown> {
 }
 
 const sensitive = /key|token|secret|password|passwd|authorization|credential|cookie|bearer|signature|auth|private|\b(?:pat|pass|pwd|dsn)\b/i;
-const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|eyJ|xox[baprs]-)/;
+const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|glpat-|eyJ|xox[baprs]-)/;
 const mask = '•••';
 
 /** Whether no answer needs this value. A sign-in link names the client ID, and an error the file or address of a setting. */
@@ -75,11 +75,17 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   if (timeout !== undefined && timeout > 2_147_483.647) throw invalid('timeout exceeds the supported range in seconds.');
   const options = { name, timeout, protocol, exposure: entry.exposure, approval: entry.approval, offline: entry.offline ? true : undefined } as const;
   const values: [string, string][] = [], keys: string[] = [];
+  // Also inside a value: --api-key=…, ?apiKey=…, Authorization: Bearer … and {"api_key": "…"}
+  const findKeys = (text: string) => {
+    const pairs = text.matchAll(/(?<![\w-])([\w-]+)["']?(?:=|:(?!\/\/)\s*)(?=["']?(?:(?:Bearer|Basic|Token|Api-?Key)\s+)?([^\s&?"']+))/gi);
+    for (const [, name, value] of pairs) if (isKey(name, value)) keys.push(value);
+  };
   const resolved = new Headers();
   for (const [key, value] of Object.entries((validated.kind === 'http' ? validated.config.headers : validated.config.env) ?? {})) {
     const expanded = expand(value);
-    const secret = expanded.replace(/^(?:Bearer|Basic)\s+/i, '');
+    const secret = expanded.replace(/^(?:Bearer|Basic|Token|Api-?Key)\s+/i, '');
     if (isKey(key, secret)) keys.push(secret);
+    findKeys(expanded);
     if (validated.kind === 'http') {
       if (value.trimStart().startsWith('!')) throw invalid('Command-valued headers (!command) are unsupported. Use a static value or an environment variable.');
       try {
@@ -101,6 +107,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
     if (endpoint.username || endpoint.password || url.includes('#') || url.includes('${')) {
       throw invalid('Use a URL without embedded credentials, fragments or unresolved variables.');
     }
+    findKeys(url);
     for (const value of endpoint.searchParams.values()) secrets.add(value);
     for (const part of endpoint.pathname.split('/')) if (opaque.test(part)) secrets.add(part);
     server = { ...options, url, headers: values.length ? Object.fromEntries(values) : undefined };
@@ -121,6 +128,8 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
     const args = validated.config.args?.map(expand) ?? [];
     for (const [i, arg] of args.entries()) {
       if (arg.includes('\0')) throw invalid('Invalid program argument.');
+      findKeys(arg);
+      if (/^-[^=]+$/.test(args[i - 1] ?? '') && isKey(args[i - 1], arg)) keys.push(arg);
       if (opaque.test(arg) || /:\/\/[^/]*@/.test(arg) || /[?&]\w+=/.test(arg)
         || /^(?:-e|-c|--eval|-H|--header)$/.test(args[i - 1] ?? '') || (sensitive.test(args[i - 1] ?? '') && !args[i - 1].includes('='))) secrets.add(arg);
       if (sensitive.test(arg) && arg.includes('=')) secrets.add(arg.slice(arg.indexOf('=') + 1));

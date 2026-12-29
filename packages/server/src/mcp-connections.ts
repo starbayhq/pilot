@@ -286,7 +286,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   // A server might echo its credentials in a tool definition or result. Keep that out of the cache and the chat.
   function checkReply(server: McpServer, reply: unknown) {
-    const secrets = [...server.credentials ?? [], ...server.keys ?? []];
+    // An error often names the address that failed, with the key in it.
+    const secrets = [...server.credentials ?? [], ...server.keys ?? []].flatMap(secret => [secret, encodeURIComponent(secret.toWellFormed())]);
     if (!secrets.length) return;
     const text = JSON.stringify(reply);
     if (secrets.some(secret => text.includes(JSON.stringify(secret).slice(1, -1)))) {
