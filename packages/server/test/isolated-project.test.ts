@@ -102,7 +102,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       await symlink('CLAUDE.md', file);
       expect(await updated('linked')).not.toContain('Run checks before publishing');
       await runtime.configure(id, { location: 'none' });
-      expect(await updated('off')).not.toContain('Pilot context from the project');
+      expect(await updated('off')).not.toContain('The rules of this project');
       // Bash has no network here. Without web access, a clone must not reach it either.
       offered = [];
       await runtime.submit((await runtime.create({ offline: true })).id, 'Change the notes.', 'offline');
