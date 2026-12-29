@@ -30,7 +30,7 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
-import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
@@ -45,7 +45,7 @@ import { modelFailure } from './model-failure.ts';
 import { historyText } from './history-excerpt.ts';
 import { taskFaultEvent } from './fault-log.ts';
 import { createRoutines, hasRoutines, routineReader, type AdmitRoutine, type RoutineServiceCheck } from './routines.ts';
-import { routineFlags, type RoutineNotifier } from './routine-notifications.ts';
+import type { RoutineNotifier } from './routine-notifications.ts';
 import { createDirectMessages, type DirectMessenger } from './direct-messages.ts';
 import { createAutoTitles } from './auto-titles.ts';
 import { createQuestions, isQuestionAnswer, openQuestion, openQuestions, questionReply, questionResponse, questionsFrom, restoreQuestion } from './questions.ts';
@@ -928,9 +928,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const summaries = async (ids: Iterable<ConversationId>) =>
       (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
     const ids = (entries: EntryId[]) => entries.map(entry => entry + '.0');
-    const results = await Promise.all(unread.map(async ({ id, entry, replies, failures }) => {
+    const results = await Promise.all(unread.map(async ({ id, entry, replies, failures, toolErrors }) => {
       const row = await storedSummary(id);
-      return row && { ...row, messageId: entry + '.0', ...(replies.length && { replies: ids(replies) }), ...(failures.length && { failures: ids(failures) }) };
+      return row && { ...row, messageId: entry + '.0', ...(replies.length && { replies: ids(replies) }),
+        ...(failures.length && { failures: ids(failures) }), ...(toolErrors && { toolErrors: ids(toolErrors) }) };
     }));
     return { waiting: await summaries(waiting), asking: await summaries(asking), running: await summaries(running),
       unread: results.filter(item => item !== undefined), assistantName: locations?.assistantName };

@@ -1,6 +1,7 @@
-import { LiveDoc, defineDocFamily, type ConversationId, type SubmissionId, type SubmissionRecord, type TaskId, type Tx } from '@earendil-works/pi-durable';
+import { LiveDoc, type SubmissionId, type SubmissionRecord, type TaskId, type Tx } from '@earendil-works/pi-durable';
 import { timeLimitError } from './contracts.ts';
 import { deliveryTask, readAnswer, type DeliveryTarget } from './message-delivery.ts';
+import { routineFlags } from './chat.ts';
 import { addResult, closeResult } from './unread.ts';
 
 export type RoutineNotification = {
@@ -13,17 +14,6 @@ export type RoutineNotifier = DeliveryTarget<RoutineNotification>;
 type Occurrence = {
   destination: string; name: string; timezone: string; scheduledAt: number; dispatchedAt: number;
 } & ({ error: string } | { submission: SubmissionId; run?: TaskId });
-
-// A later occurrence can replace lastRun, or the operator can delete the routine before delivery.
-// The submission also identifies an input withdrawn before its first generation.
-const RoutineFlags = defineDocFamily<{ expired?: true; toolError?: true }, null>({
-  kind: 'pilot.routine-deadline', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
-  initial: () => ({}), checkpointWhen: () => true
-});
-
-export function routineFlags(tx: Tx, chat: ConversationId, submission: SubmissionId) {
-  return tx.doc(RoutineFlags, chat, 'submission:' + submission, null);
-}
 
 async function notification(
   tx: Tx, occurrence: Occurrence, receipt: SubmissionRecord | undefined, lastRun: TaskId | undefined, readyAt: number

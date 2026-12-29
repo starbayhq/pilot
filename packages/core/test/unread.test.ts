@@ -322,6 +322,13 @@ it('keeps links and tool errors with the four preceding runs after a restart', a
   const [saved] = await reopened.routines.list(id);
   expect(saved.previousRuns?.map(run => run.messageId)).toEqual(replies.slice(1, 5));
   expect([saved.lastRun, ...saved.previousRuns!].map(run => run?.toolError)).toEqual([undefined, undefined, undefined, undefined, true]);
+  // The warning belongs to an unread reply even after the routine is gone.
+  await reopened.routines.remove(id, routine.id);
+  expect((await reopened.activity()).unread[0]).toMatchObject({ replies: replies.toReversed(), toolErrors: [replies[4]] });
+  await reopened.read([{ id, messageId: replies[4] }]);
+  const [remaining] = (await reopened.activity()).unread;
+  expect(remaining.replies).toHaveLength(5);
+  expect(remaining).not.toHaveProperty('toolErrors');
 });
 
 it('runs a routine now, in any state, without touching its schedule', async () => {

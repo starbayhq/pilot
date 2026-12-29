@@ -1,5 +1,5 @@
 import { defineDoc, LiveDoc, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type SubmissionRecord, type Tx } from '@earendil-works/pi-durable';
-import { Chat, Report, latestEntry, type TaskRef } from './chat.ts';
+import { Chat, Report, latestEntry, routineFlags, type TaskRef } from './chat.ts';
 import { readAssistant } from './message-delivery.ts';
 import { messages } from './view.ts';
 
@@ -7,7 +7,7 @@ import { messages } from './view.ts';
  * How a prompt ended: its entry `to`, and `entry`, the last message of the reply or of the attempt that `failed`. `posted`
  * marks one that goes to the channel for routines, and `told` one that an alert has covered.
  */
-type Outcome = { to: EntryId | 0; entry: EntryId; failed?: true; posted?: true; told?: true };
+type Outcome = { to: EntryId | 0; entry: EntryId; failed?: true; toolError?: true; posted?: true; told?: true };
 /**
  * A chat with something that the owner has not seen.
  * - `run`: the newest prompt and what steered it, as long as nobody has asked how they went.
@@ -73,7 +73,7 @@ async function settle(tx: Tx, item: Result & { reply?: Outcome; lost?: Outcome }
   item.run = receipts.filter(receipt => !ended.includes(receipt)).map(receipt => receipt.id);
   const posted = [...item.posted ?? []];
   if (!item.run.length) delete item.posted;
-  const { archived, timeLimit, interactive } = await tx.doc(Chat, item.id);
+  const { archived, timeLimit, interactive, routineZone, request } = await tx.doc(Chat, item.id);
   if (archived) {
     item.ended = [];
     item.failed = [];
@@ -97,7 +97,10 @@ async function settle(tx: Tx, item: Result & { reply?: Outcome; lost?: Outcome }
       const { assistant, cutoff } = await readAssistant(tx, answer);
       // The chat shows a question as the result of the call that asked it.
       const called = assistant?.content.some(block => block.type === 'toolCall');
-      found.push(ended(to, called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer, !!cutoff && !interactive));
+      const result = ended(to, called ? (await latestEntry(tx, item.id, range))?.id ?? to : answer, !!cutoff && !interactive);
+      // Resume keeps the original request but gets a new submission.
+      if (routineZone && request === id && !cutoff && (await routineFlags(tx, item.id, id)).toolError) result.toolError = true;
+      found.push(result);
     } else if (!found.some(outcome => outcome.failed) && (reason !== 'aborted' || timeLimit)) {
       // A prompt that ran out of time in the queue has no message at all, so it goes with the newest one.
       const entry = (await latestEntry(tx, item.id, range))?.id ?? to;
@@ -121,9 +124,14 @@ async function settleAll(tx: Tx) {
 export async function unreadResults(tx: Tx) {
   // The document is only valid within its transaction.
   return (await settleAll(tx)).map(item => {
-    const { failed = [], replies = [] } = Object.groupBy(item.ended, outcome => outcome.failed ? 'failed' : 'replies');
-    return { id: item.id, entry: newest(item), replies: replies.map(outcome => outcome.entry),
-      failures: [...new Set([...item.failed, ...failed.map(outcome => outcome.entry)])].sort((a, b) => a - b) };
+    const replies: EntryId[] = [], failures = new Set(item.failed);
+    let toolErrors: EntryId[] | undefined;
+    for (const { entry, failed, toolError } of item.ended) {
+      if (failed) failures.add(entry);
+      else replies.push(entry);
+      if (toolError) (toolErrors ??= []).push(entry);
+    }
+    return { id: item.id, entry: newest(item), replies, toolErrors, failures: [...failures].sort((a, b) => a - b) };
   });
 }
 

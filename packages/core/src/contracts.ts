@@ -256,6 +256,8 @@ export interface ConversationActivity {
 export interface UnreadResult extends ConversationSummary {
   messageId: string;
   replies?: string[];
+  /** IDs from replies whose completed routine reported a tool error. */
+  toolErrors?: string[];
   failures?: string[];
 }
 export interface ConversationSearchResult extends ConversationSummary {

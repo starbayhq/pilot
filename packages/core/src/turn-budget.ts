@@ -8,7 +8,7 @@ import {
   AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolTask, UserEntry, defineExtension, hook, section,
   type ConversationId, type EntryId, type Cursor, type Harness, type HookApi, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
-import { Chat, keepSteers, type InteractiveRun, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, keepSteers, routineFlags, type InteractiveRun, type Metadata, type WorkspacePin } from './chat.ts';
 import { modelFilename } from './attachments.ts';
 import { AttachmentMessage, ResumeMessage, RoutineMessage, approvalDenied, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
@@ -16,7 +16,6 @@ import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
-import { routineFlags } from './routine-notifications.ts';
 import { withRequestTime } from './request-time.ts';
 import { addSummaryCitations, citationNote, withCitations } from './search-metadata.ts';
 

@@ -1,6 +1,6 @@
 import type { Context } from '@earendil-works/chord/context';
 import {
-  CompactionEntry, defineDoc, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
+  CompactionEntry, defineDoc, defineDocFamily, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
   type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
 import type { ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
@@ -128,6 +128,17 @@ export const delegationTask = 'pilot.delegated-task';
 export async function delegateParentId(tx: Tx, id: ConversationId) {
   const owner = (await tx.conversation(id))?.owner;
   if (owner && (await tx.task(owner.taskId))?.kind === delegationTask) return owner.conversationId;
+}
+
+// A later occurrence can replace lastRun, or the owner can delete the routine before its reply is read or delivered.
+// The submission also identifies an input withdrawn before its first generation.
+const RoutineFlags = defineDocFamily<{ expired?: true; toolError?: true }, null>({
+  kind: 'pilot.routine-deadline', scope: 'conversation', family: true, history: 'latest', fork: 'initial', version: 1,
+  initial: () => ({}), checkpointWhen: () => true
+});
+
+export function routineFlags(tx: Tx, chat: ConversationId, submission: SubmissionId) {
+  return tx.doc(RoutineFlags, chat, 'submission:' + submission, null);
 }
 
 /**
