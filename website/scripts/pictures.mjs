@@ -87,6 +87,11 @@ const answers = {
   }
 };
 
+const settings = {
+  ...answers, extensions: [...common.extensions, 'pilot.mcp'],
+  telegram: { connected: false }, 'mcp/servers': { servers: [] }
+};
+
 /* The Files tab in the handbook’s train trip. Only the sidebar is in view. */
 const trip = { ...rows[1], title: 'Plan a train trip', status: 'idle', partial: '', liveTools: [], contextWindow: chat.contextWindow, messages: [
   { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18) },
@@ -147,6 +152,7 @@ const pictures = [
   ...palettes.map(palette => ({ file: `chat/${palette.id}.webp`, palette, options: desktop, view: '/changes' })),
   ...palettes.map(palette => ({ file: `chat-phone/${palette.id}.webp`, palette, options: phone(780), start: true })),
   ...[day, dawn].map(palette => ({ file: `approval-${palette.scheme}.webp`, palette, options: phone(915) })),
+  ...[day, dawn].map(palette => ({ file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: true })),
   ...[day, dawn].flatMap(palette => [
     { file: `mcp/files-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/files' },
     { file: `mcp/files-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/files' }
@@ -155,13 +161,13 @@ const pictures = [
   { file: 'notes.png', palette: day, options: gallery, view: 'eclipse' }
 ].filter(({ file }) => process.argv.length < 3 || process.argv.slice(2).some(word => file.includes(word)));
 
-async function take(browser, { file, palette, options, view, start }) {
+async function take(browser, { file, palette, options, view, start, forum }) {
   const page = await browser.newPage({ locale: 'en-US', colorScheme: palette.scheme, reducedMotion: 'reduce', serviceWorkers: 'block', ...options });
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => { throw error; });
   await page.clock.setFixedTime(now);
   const files = view === '/files';
-  const responses = files ? travel : options === gallery ? home : answers;
+  const responses = forum ? settings : files ? travel : options === gallery ? home : answers;
   const snapshot = files ? trip : chat;
   await page.route('**/*', route => {
     const request = route.request();
@@ -195,7 +201,17 @@ async function take(browser, { file, palette, options, view, start }) {
 
   await page.goto(url + 'chats/' + (options === gallery ? 'new' : snapshot.id));
   await expect(page.locator('html')).toHaveAttribute('data-palette', `eclipse-${palette.id}`);
-  if (files) {
+  if (forum) {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Extensions' }).click();
+    await page.getByRole('checkbox', { name: 'Discourse' }).check();
+    await page.getByRole('tab', { name: 'MCP servers' }).click();
+    await page.getByRole('button', { name: 'Discourse' }).click();
+    await page.getByLabel('Forum address').fill('https://forum.example/t/sourdough/8');
+    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
+    // Keep the heading and both action buttons in the same frame.
+    await page.getByRole('tabpanel', { name: 'MCP servers' }).evaluate(el => el.scrollTop = 17);
+  } else if (files) {
     if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Notes in Logbook' })).toBeVisible();
     await expect(page.getByText('Do I need a seat reservation?')).toBeVisible();
@@ -217,7 +233,8 @@ async function take(browser, { file, palette, options, view, start }) {
   const path = join(out, file);
   await mkdir(dirname(path), { recursive: true });
   const screenshot = { animations: 'disabled', caret: 'hide' };
-  if (files) await page.locator('#side-panel').screenshot({ ...screenshot, path });
+  if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
+  else if (files) await page.locator('#side-panel').screenshot({ ...screenshot, path });
   else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
   else await sharp(await page.screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   await page.close();
