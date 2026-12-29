@@ -46,6 +46,8 @@ export abstract class HostedSearchAdapter {
 
   protected setCall(index: number, call: WebSearchActivity) {
     const calls = this.metadata.searches ?? [];
+    if (call.status === 'running') call.startedAt ??= Date.now();
+    else delete call.startedAt;
     // Providers often repeat a completed call in their terminal snapshot. Keep
     // the array identity stable so only actual changes wake the live transcript.
     if (isDeepStrictEqual(calls[index], call)) return;

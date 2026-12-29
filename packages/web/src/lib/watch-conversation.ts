@@ -64,7 +64,7 @@ const compactionTask = { taskId: string, trigger: oneOf('threshold', 'overflow',
 const compactions = optional(list(shape({ ...compactionTask, blocking: boolean, attempt, retry: optional(shape(schedule)) })));
 const lastCompactionFailure = optional(shape({ ...compactionTask, reason: failureReason }));
 const search = shape({
-  id: string, status: oneOf('running', 'completed', 'failed', 'interrupted'), action: optional(string),
+  id: string, status: oneOf('running', 'completed', 'failed', 'interrupted'), startedAt: optional(index), action: optional(string),
   query: optional(string), queries: optional(list(string)), url: optional(string), pattern: optional(string)
 });
 const routineReview = shape({

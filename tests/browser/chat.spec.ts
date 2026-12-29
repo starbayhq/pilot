@@ -1954,7 +1954,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect(page.getByText('Waiting for response…')).toBeVisible();
 
   const searches: NonNullable<ConversationSnapshot['liveSearches']> = [
-    {id:'s1', status:'running', action:'search', query:'pi-durable documentation'}
+    {id:'s1', status:'running', startedAt:Date.now() - 135_000, action:'search', query:'pi-durable documentation'}
   ];
   snapshot.liveSearches = searches;
   snapshot.liveTools = [{name:'read_file', status:'running', output:''}];
@@ -1965,7 +1965,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await search.click();
   const activity = page.locator('.search-activity');
   await expect(activity.locator('.preview').filter({hasText:'pi-durable documentation'})).toBeVisible();
-  await expect(activity.getByText('running', {exact:true})).toBeVisible();
+  await expect(activity.getByText('running · 2 min', {exact:true})).toBeVisible();
   if (isMobile) expect((await activity.locator('.call-heading').boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await expect(page.locator('.tool-activity .tool')).toHaveText('read_file · running');
   searches[0].queries = ['pi-durable documentation', 'pi-durable examples'];

@@ -10,6 +10,7 @@
 <script lang="ts">
   import type { WebSearchActivity } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
+  import { now, runningTime } from './MessageActions.svelte';
 
   let { searches, step, live }: { step: string; searches: WebSearchActivity[]; live: boolean } = $props();
 
@@ -24,7 +25,7 @@
   let open = $derived(live);
   let failed = $derived(searches.filter(search => search.status === 'failed').length);
   let interrupted = $derived(searches.filter(search => search.status === 'interrupted').length);
-  let running = $derived(searches.some(search => search.status === 'running'));
+  let running = $derived(searches.find(search => search.status === 'running'));
 </script>
 
 <details bind:open data-step={step} class="search-activity">
@@ -35,7 +36,7 @@
     <span class="group-status">
       {#if failed}<span class="failed">{failed} failed</span>{/if}
       {#if interrupted}<span class="failed">{interrupted} interrupted</span>{/if}
-      {#if running}<span>Running</span>{/if}
+      {#if running}<span>{runningTime(running.startedAt, $now, 'Running')}</span>{/if}
       {#if searches.length && !failed && !interrupted && !running}
         <span class="success" role="img" aria-label="Completed" title="Completed"><Icon name="check" /></span>
       {/if}
@@ -64,7 +65,7 @@
           <strong class="empty">{action.label}</strong>
         {/if}
         {#if search.status !== 'completed'}
-          <span class={['status', { failed: search.status !== 'running' }]}>{search.status}</span>
+          <span class={['status', { failed: search.status !== 'running' }]}>{search.status === 'running' ? runningTime(search.startedAt, $now) : search.status}</span>
         {/if}
       </li>
     {/each}

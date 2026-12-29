@@ -94,7 +94,7 @@ it('keeps an unfinished hosted call in the record when the provider stream break
       item: { type: 'web_search_call', id: 'ws_interrupted', status: 'in_progress' } }
   ]) });
   expect(result).toMatchObject({
-    stopReason: 'error', pilot: { version: 1, searches: [{ id: 'ws_interrupted', status: 'running' }] }
+    stopReason: 'error', pilot: { version: 1, searches: [{ id: 'ws_interrupted', status: 'running', startedAt: expect.any(Number) }] }
   });
 });
 

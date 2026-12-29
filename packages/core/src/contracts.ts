@@ -265,6 +265,7 @@ export interface ConversationSearchResult extends ConversationSummary {
 }
 export interface WebSearchActivity {
   id: string;
+  startedAt?: number;
   status: 'running' | 'completed' | 'failed' | 'interrupted';
   action?: string;
   query?: string;
