@@ -154,7 +154,9 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, { s
   rememberInputs(active, run.inputs, ResetEntry.is(marker) ? undefined : steers);
   if (!CompactionEntry.is(marker)) return;
   const { inputs, attachment } = active;
-  let remaining = instructionBytes - Buffer.byteLength(reference(marker.head));
+  let remaining = instructionBytes;
+  // Only reserve room for a reference when it might sit beside a newer message.
+  if (inputs.length > 1) remaining -= Buffer.byteLength(reference(marker.head));
   let context = '';
   const exchanges: Message[] = [];
   for (let i = inputs.length - 1; i >= 0; i--) {

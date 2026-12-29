@@ -3888,16 +3888,24 @@ it('distinguishes a delayed Friday report from Run now on Monday without routine
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-29T08:55Z'));
   let runtime = await open();
   const { id } = await runtime.create();
-  const prompt = 'Cover last week relative to the scheduled date.';
+  // With the heading and timestamps, Friday's request fills 2 KiB. The Run now label costs one more byte.
+  const prompt = 'Cover last week relative to the scheduled date.'.padEnd(1845, '.') + '📅';
   const routine = await runtime.routines.create(id, {
     name: 'Weekly', prompt, schedule: { kind: 'cron', expression: '0 9 * * 5', timezone: 'Europe/London' }
   });
   await runtime.close();
+  await storeAgentChange(roots[0], id, { compaction: { keepRecentTokens: 1, reserveTokens: 128000, backgroundTokens: 0 } });
   clock.mockReturnValue(Date.parse('2027-02-01T09:00Z'));
-  const requests: string[] = [];
-  runtime = await open({ dataDir: roots[0], routinesEnabled: false, mockResponse: ({ messages }) => {
-    requests.push(contentText(messages.findLast(m => m.role === 'user')!.content));
-    return fauxAssistantMessage('Done.');
+  const requests: string[] = [], restored: string[] = [];
+  runtime = await open({ dataDir: roots[0], routinesEnabled: false, extensions: [workspaceTool().extension], maxTurns: 2, mockResponse: ctx => {
+    if (getCurrentSystemPrompt(ctx.messages).includes('context summarization assistant')) return fauxAssistantMessage('Draft saved.');
+    const { content } = ctx.messages.findLast(m => m.role === 'user')!;
+    if (lastMessage(ctx)?.role === 'toolResult') {
+      restored.push(contentText(content.slice(-1)));
+      return fauxAssistantMessage('Done.');
+    }
+    requests.push(contentText(content));
+    return fauxAssistantMessage(fauxToolCall('read', {}), { stopReason: 'toolUse' });
   } });
   await until(runtime, id, 'weekly report', s => s.status === 'idle' && s.messages.at(-1)?.text === 'Done.' ? s : undefined);
   await runtime.routines.run(id, routine.id);
@@ -3908,6 +3916,11 @@ it('distinguishes a delayed Friday report from Run now on Monday without routine
   expect(requests[0]).toContain('Routine scheduled for 2027-01-29T09:00:00.000Z (Europe/London)');
   expect(requests[1]).toContain('Owner chose Run now at 2027-02-01T09:00:00.000Z (Europe/London)');
   expect(requests[2]).not.toMatch(/Routine scheduled|Run now/);
+  expect(Buffer.byteLength(restored[0])).toBe(2048);
+  expect(restored[0]).toContain(prompt);
+  expect(restored[1]).toContain('Rely on the summary.');
+  expect(restored[1]).toContain('Owner chose Run now');
+  expect(restored[2]).toContain(prompt);
   expect(done.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual([prompt, prompt, prompt]);
 });
 
