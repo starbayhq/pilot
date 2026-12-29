@@ -191,14 +191,14 @@ export function isEmptyReply({ content }: AssistantMessage) {
     || (block.type === 'text' && block.text.trim() && !block.textSignature?.includes('"phase":"commentary"')));
 }
 
-export function resumableTask(meta: Metadata, live: LiveState, last?: EntryRecord): { taskId: TaskId; partial?: AssistantMessage } | undefined {
+export function resumableTask(id: ConversationId, meta: Metadata, live: LiveState, last?: EntryRecord): { taskId: TaskId; partial?: AssistantMessage } | undefined {
   if (live.run || meta.switchedSinceRun) return;
   const message = last?.model?.[0];
   const reply = message?.role === 'assistant' ? message : undefined;
   if (!live.runFailure) {
     if (meta.closeoutRun) return { taskId: meta.closeoutRun };
     // Pi keeps a length-limited answer in model context, so no excerpt is needed.
-    if (last?.byTaskId && reply && (reply.stopReason === 'length' || isEmptyReply(reply))) return { taskId: last.byTaskId };
+    if (last?.byTaskId && last.conversationId === id && reply && (reply.stopReason === 'length' || isEmptyReply(reply))) return { taskId: last.byTaskId };
     return;
   }
   const { taskId } = live.runFailure;
@@ -245,7 +245,7 @@ export function snapshot(
   const { searches } = readSearchMetadata(partial);
   const recent = earlier.length ? [...earlier, ...view.entries] : view.entries;
   const last = live.run ? undefined : recent.findLast(entry => !isAside(entry));
-  const resumable = !view.conversation.owner && !meta.archived && resumableTask(meta, live, last);
+  const resumable = !view.conversation.owner && !meta.archived && resumableTask(view.conversation.id, meta, live, last);
   const lost = undelivered(meta, live);
   const asked = kept ?? (!failure && !meta.closeoutRun && meta.interactive ? last : undefined);
   const question = questionsEnabled && asked && !meta.archived && !meta.switchedSinceRun

@@ -4643,9 +4643,15 @@ it('links a cut-off scheduled reply to its own answer after a tool round and a l
   const { id } = await runtime.create();
   await runtime.routines.create(id, { name: 'Report', prompt: 'Check both.', schedule: onceIn(200) });
   await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(1));
-  const messageId = (await runtime.get(id)).messages.at(-1)!.id;
+  const limited = await runtime.get(id);
+  const messageId = limited.messages.at(-1)!.id;
   await runtime.submit(id, 'New request', 'new');
-  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Later answer');
+  const later = await settled(runtime, id);
+  expect(later.messages.at(-1)?.text).toBe('Later answer');
+  const branch = await runtime.branch(id, later.messages.at(-2)!.id, crypto.randomUUID());
+  expect(branch.resumableRunId).toBeUndefined();
+  await expect(runtime.resume(branch.id, limited.resumableRunId!)).rejects.toMatchObject({ status: 409 });
+  expect(await runtime.routines.list(branch.id)).toEqual([]);
   expect(calls).toEqual(['read first']);
   const reason = 'Response cut short at the model’s output limit. Pilot skipped the tool calls in this message.';
   expect.soft(routineNotifier.send.mock.calls[0][0]).toMatchObject({ status: 'failed', detail: reason + '\nPartial text' });
