@@ -425,7 +425,7 @@
   .toast { margin-top:auto; font-size:var(--eclipse-meta,.75rem); line-height:1.5; overflow-wrap:anywhere; }
   @media (pointer:coarse), (max-width:760px) {
     .search { font-size:1rem; }
-    section button,.search { min-height:44px; }
-    .icon-button { width:44px; }
+    section button,.search,.source { min-width:44px; min-height:44px; }
+    .source { align-content:center; }
   }
 </style>
