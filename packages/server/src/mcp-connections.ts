@@ -24,7 +24,7 @@ export class CatalogError extends Error {}
 class ToolChanged extends Error {}
 export class RateLimit extends McpHttpError {
   readonly seconds: number;
-  get retryAt() { return Date.now() + (Number.isFinite(this.seconds) ? Math.max(1, this.seconds) : 30) * 1000; }
+  get retryAt() { return Date.now() + (Number.isFinite(this.seconds) ? Math.min(Math.max(1, this.seconds), 3600) : 30) * 1000; }
   constructor(value: string | null) {
     const wait = value && /^\d+$/.test(value) ? Number(value)
       : value?.endsWith(' GMT') ? Math.ceil((Date.parse(value) - Date.now()) / 1000) : Infinity;
@@ -363,6 +363,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
         checkReply(server, catalog);
         listed(server, catalog);
+        retryAt.delete(server);
         c.tools = tools;
         if (!call) return;
         if (toolChanged(c, call)) {

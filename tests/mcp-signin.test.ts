@@ -842,10 +842,12 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   expect(limits[1]).toMatchObject({ reason: { message: expect.stringContaining('40 seconds') } });
   await expect(call()).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(5);
-  advance += 40_000;
+  // Reading the tools again shows that the service answers, so the owner need not wait.
+  host.mcp.refresh('discourse');
+  await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
   server.toolError = true;
   await expect(call()).resolves.toMatchObject({ isError: true, output: [{ text: 'The operation parameters are invalid' }] });
-  expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(2);
+  expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(6);
   server.toolError = false;
   server.tools.splice(server.tools.indexOf('discourse_search'), 1);
   advance += server.ttl;
