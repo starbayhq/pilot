@@ -2220,7 +2220,7 @@ it.each(['parent', 'worker'] as const)('expires a recovered %s without ending th
   expect(mockResponse).toHaveBeenCalledTimes(1);
 });
 
-it('allows multi-round work past two minutes and gives a resumed run its own bounded budget', async () => {
+it('allows project work past twenty minutes and gives a resumed run its own bounded budget', async () => {
   const clock = manualClock();
   const { extension, agent, workspaceApproval, calls } = workspaceTool();
   const runtime = await open({
@@ -2232,14 +2232,14 @@ it('allows multi-round work past two minutes and gives a resumed run its own bou
   const { id } = await runtime.create({ yolo: true });
   await runtime.submit(id, 'Check notes', 'notes');
   await running(runtime, id);
-  await clock.advance(120_000);
+  await clock.advance(20 * 60_000);
   expect((await runtime.get(id)).status).toBe('running');
-  await clock.advance(18 * 60_000);
+  await clock.advance(20 * 60_000);
   const failed = await settled(runtime, id);
   expect(failed).toMatchObject({ error: 'time limit reached', resumableRunId: expect.any(String) });
   await runtime.resume(id, failed.resumableRunId!);
   await running(runtime, id);
-  await clock.advance(20 * 60_000 - 1);
+  await clock.advance(40 * 60_000 - 1);
   expect((await runtime.get(id)).status).toBe('running');
   await clock.advance(1);
   expect(await settled(runtime, id)).toMatchObject({ error: 'time limit reached' });
@@ -4224,8 +4224,9 @@ it('lists a chat as active while it or its specialist runs and reads no other ch
   using opening = vi.spyOn(Harness, 'open');
   const { extension, workspaceApproval } = workspaceTool();
   const release = Promise.withResolvers<void>();
+  const clock = manualClock();
   const runtime = await open({
-    extensions: [extension], workspaceApproval, delegationEnabled: true,
+    clock, extensions: [extension], workspaceApproval, delegationEnabled: true,
     mockResponse: async (ctx, options) => {
       if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Done.');
       const task = inputText(ctx.messages.findLast(message => message.role === 'user'));
@@ -4238,7 +4239,7 @@ it('lists a chat as active while it or its specialist runs and reads no other ch
   const harness: Harness = await opening.mock.results[0].value;
   const idle = await runtime.create({ title: 'Idle' });
   const parent = await runtime.create({ title: 'Parent' });
-  const plain = await runtime.create({ title: 'Plain' });
+  const plain = await runtime.create({ title: 'Plain', location: 'none' });
   const ids = async () => {
     const { waiting, asking, running } = await runtime.activity();
     return { waiting: waiting.map(row => row.title), asking: asking.map(row => row.title), running: running.map(row => row.title).sort() };
@@ -4250,6 +4251,12 @@ it('lists a chat as active while it or its specialist runs and reads no other ch
     // The parent's own reply has ended. Its specialist still runs.
     await stream.until('idle parent', s => s.status === 'idle' && s.delegations?.[0]?.status === 'running' || undefined);
     await runtime.submit(plain.id, 'Wait', 'plain');
+    const child = (await runtime.get(parent.id)).delegations![0];
+    for (const id of [parent.id, child.conversationId, plain.id]) {
+      const chat = Number(id) as ConversationId;
+      expect((await harness.snapshot(AgentDoc, chat, BACKGROUND_CONTEXT))?.maxTurns).toBe(id === plain.id ? 50 : 200);
+      expect((await harness.snapshot(Chat, chat, BACKGROUND_CONTEXT))?.deadline).toBe(clock.now() + (id === plain.id ? 1_200_000 : 2_400_000));
+    }
     // A private Pi conversation belongs to no chat and gains no chat document.
     const other = await harness.createConversation({
       ownership: { kind: 'ownerless' }, agent: { model: { provider: 'faux', modelId: 'faux-1' } }

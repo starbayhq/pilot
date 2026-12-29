@@ -205,7 +205,7 @@ export async function createRuntime(options: RuntimeOptions,
 async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof modelRegistry>, release: () => void) {
   const {
     delegationEnabled = true, routinesEnabled = true, questionsEnabled = true,
-    maxTurns = 20, maxConcurrentRuns = 2, workerMaxTurns = 100, workerTimeoutMs = 1_200_000, runTimeoutMs = 1_200_000,
+    maxConcurrentRuns = 2, maxTurns, workerMaxTurns, workerTimeoutMs, runTimeoutMs,
     toolStopMs = 10_000, clock = systemClock
   } = options;
   const extensions = [...options.extensions ?? []];
@@ -248,6 +248,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     };
   }
   for (const [key, value] of Object.entries({ maxTurns, maxConcurrentRuns, runTimeoutMs, workerMaxTurns, workerTimeoutMs, toolStopMs })) {
+    if (value === undefined) continue;
     if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) throw new Error(`Invalid runtime limit: ${key}`);
   }
 
@@ -279,10 +280,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const meta = await tx.doc(Chat, id);
     return { id, meta, stopping: meta.delegations?.some(task => task.child === child && task.stopping) };
   }
-  function workerSettings(meta: WorkspacePin, offline?: boolean) {
-    return { ...grants(true, boundWorkspace(meta), meta.location, { offline }),
-      maxTurns: Math.min(workerMaxTurns, agent.maxTurns ?? workerMaxTurns) };
-  }
   async function prepareChild(tx: Tx, parentId: ConversationId, parent: Metadata, childId: ConversationId, title: string) {
     if (!parent.delegations?.length) revealControls(await tx.doc(AgentDoc, parentId), workerControls);
     // Pi copies the owner's model, effort and filters. A child selects neither built-in extension.
@@ -290,7 +287,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     revealControls(childAgent, workerControls);
     revealControls(childAgent, routines.controls);
     const pin = executionWorkspace(parent);
-    await configure(tx, childId, workerSettings(pin, parent.offline));
+    await configure(tx, childId, grants(true, boundWorkspace(pin), pin.location, { offline: parent.offline }));
     const child = await tx.doc(Chat, childId);
     Object.assign(child, workspacePin(pin), { title, createdAt: Date.now() });
     if (parent.offline) child.offline = true;
@@ -309,9 +306,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       // Pi copies the parent's model at creation. A follow-up may be on a different provider.
       const owner = await tx.doc(AgentDoc, parentId);
       const changed = selectedModel(owner) !== selectedModel(await tx.doc(AgentDoc, id));
-      await configure(tx, id, { ...workerSettings(meta, meta.offline),
+      await configure(tx, id, { ...grants(true, boundWorkspace(meta), meta.location, { offline: meta.offline }),
         ...(changed && { model: owner.model, thinkingLevel: owner.thinkingLevel ?? null }) });
-      beginRun(meta, workerTimeoutMs);
+      beginRun(meta, true);
     },
     finishWait: id => exclusive(() => checkRunDeadline(id))
   });
@@ -461,17 +458,18 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       || (names && workspace?.extensions.includes(ext.name) && !names.includes(tool.name))));
     selected.push(turnBudget, chatHistory);
     if (!isChild) selected.push(naming);
-    return { instructions, extensions: selected, tools: removed.length ? { remove: removed } : null };
+    const ordinary = isChild ? 100 : workspaceAvailable() ? 50 : 20;
+    const limit = (isChild ? workerMaxTurns : maxTurns) ?? (backend && workspaceAvailable() ? 200 : ordinary);
+    return { instructions, extensions: selected, tools: removed.length ? { remove: removed } : null,
+      maxTurns: Math.min(agent.maxTurns ?? limit, limit) };
   }
   function settings(input: ConversationInput, backend?: WorkspaceBinding, location?: WorkspaceChoice, offline?: boolean): AgentChange {
-    const turnLimit = options.maxTurns === undefined && workspaceAvailable() ? 50 : maxTurns;
     const selection = modelSettings(input.model ?? agent.model ?? providers.defaultModel(), input.thinkingLevel, agent.thinkingLevel);
     if (!input.model && requiresInteractiveSession(selection.model?.provider)) throw new RuntimeError(400, 'Select OpenCode Go in the chat’s Runtime settings.');
     return {
       ...selection,
       ...grants(false, locations || location === 'none' ? backend : workspace, location, { provider: selection.model?.provider, offline }),
-      ...(initiallyHidden.length && { modelTools: { remove: initiallyHidden } }),
-      maxTurns: Math.min(agent.maxTurns ?? turnLimit, turnLimit)
+      ...(initiallyHidden.length && { modelTools: { remove: initiallyHidden } })
     };
   }
   function workspaceToolGranted(name: string) {
@@ -520,7 +518,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         .filter(model => model.provider === 'opencode-go' || model.contextWindow < 64_000)
         .map(({ provider, id, contextWindow }) => [`${provider}/${id}`, { backgroundTokens: 0,
           ...(contextWindow < 64_000 && { reserveTokens: contextWindow / 4, keepRecentTokens: contextWindow / 4 }) }])) },
-      extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs, 90_000), maxRetries: 0 },
+      extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs ?? 90_000, 90_000), maxRetries: 0 },
       retry: {
         // 0.5 to 32 seconds, about a minute in all, so a short provider outage does not end a long run.
         maxRetries: 7, baseDelayMs: 500, maxAgentDelayMs: 60_000,
@@ -1076,9 +1074,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   // Admission also counts Pi-only conversations and queued writes, which have no Pilot deadline.
   const pending = new Map<SubmissionId, ConversationId>();
   let closed: Promise<void> | undefined;
-  function beginRun(meta: Metadata, workerLimit?: number) {
-    meta.deadline = clock.now() + (workerLimit ?? runTimeoutMs);
-    if (!workerLimit) meta.replyGraceMs = Math.min(runTimeoutMs, 90_000);
+  function beginRun(meta: Metadata, worker = false) {
+    const timeout = (worker ? workerTimeoutMs : runTimeoutMs) ?? (projectScope(executionWorkspace(meta)) ? 2_400_000 : 1_200_000);
+    meta.deadline = clock.now() + timeout;
+    if (!worker) meta.replyGraceMs = Math.min(timeout, 90_000);
     delete meta.timeLimit;
     delete meta.toolTime;
     delete meta.closeoutRun;

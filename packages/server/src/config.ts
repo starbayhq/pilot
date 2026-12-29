@@ -28,7 +28,7 @@ const settings = compile(obj({
   })),
   runtime: opt(obj({
     max_concurrent_runs: opt(int({ minimum: 1, maximum: 16 })),
-    max_turns: opt(int({ minimum: 1, maximum: 100 })),
+    max_turns: opt(int({ minimum: 1, maximum: 200 })),
     worker_max_turns: opt(int({ minimum: 1, maximum: 500 })),
     worker_timeout_ms: timeout,
     run_timeout_ms: timeout,

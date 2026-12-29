@@ -22,15 +22,16 @@ instructions = "./agents/chat.md"
 
 [runtime]
 max_concurrent_runs = 2
-# New chats get 50 turns with pilot.coding or pilot.bash enabled, otherwise 20.
+# A project gives a reply 200 turns and 40 minutes. Without one it gets 20 minutes
+# and 50 turns if workspace tools are enabled on the host, otherwise 20 turns.
 # Pilot reserves the last turn for the answer unless max_turns is 1.
-# max_turns = 50
-# Each reply gets 20 minutes by default. Approval waits pause the clock. Git clones and Bash
+# max_turns = 200
+# Approval waits pause the clock. Git clones and Bash
 # use their own command timeouts. A reply already streaming gets one extra window of up to 90s.
-# run_timeout_ms = 1200000
-# Independent delegated tasks have their own time and turn budgets.
-# worker_timeout_ms = 1200000
-# worker_max_turns = 100
+# run_timeout_ms = 2400000
+# Delegated tasks get their own 200 turns and 40 minutes with a project, 100 and 20 without.
+# worker_timeout_ms = 2400000
+# worker_max_turns = 200
 # Set OPENAI_API_KEY in the server environment before enabling a catalog model.
 # openai_model = "gpt-4.1-mini"
 # Set DEEPSEEK_API_KEY in the server environment to enable a DeepSeek model.
