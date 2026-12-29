@@ -18,7 +18,7 @@
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
   import WorkspacePicker from './lib/WorkspacePicker.svelte';
   import Icon from './lib/Icon.svelte';
-  import { api, ApiError, setUnauthorizedHandler } from './lib/api';
+  import { api, ApiError, apiPath, setUnauthorizedHandler } from './lib/api';
   import { lazyDialog } from './lib/lazy-dialog';
   import './workspace.css';
 
@@ -103,6 +103,8 @@
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
+    { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
+      run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
     { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: () => { panel = 'side'; } },
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },

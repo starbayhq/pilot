@@ -2358,6 +2358,13 @@ test('edits a prompt in a new chat once after a lost reply and links back to the
   await expect(message).toHaveValue('');
   await expect(replies).toHaveCount(1);
 
+  await message.press('Control+k');
+  const switcher = page.getByRole('dialog', {name:'Quick switcher'});
+  await switcher.getByRole('combobox').fill('/export');
+  const download = page.waitForEvent('download');
+  await switcher.getByRole('option', {name:'Save chat as Markdown /export'}).click();
+  expect((await download).suggestedFilename()).toContain('Branch-Plan-a-river-walk.md');
+
   // The first prompt edits an ordinary, unsent New chat draft, even in inherited history.
   await sendMessage(page, '/new');
   await message.fill('Keep my other idea');

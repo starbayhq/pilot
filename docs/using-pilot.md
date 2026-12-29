@@ -44,7 +44,7 @@ The link under a branch’s title returns to the original message, even in an ar
 
 Both actions keep the current model, reasoning effort and workspace. The chats share the same workspace files. If the original workspace is unavailable when you edit the first message, the draft opens with **No workspace**. If web access was off, it stays off. YOLO starts off. Routines, active tasks, approvals and earlier costs stay with the original.
 
-Choose **Chat options** next to a chat in the sidebar, then **Save as Markdown**. The file includes earlier messages you haven’t loaded. Each tool step shows its name only because arguments and results can contain private data. Attachment links open the original upload or the message with the attached text. You’ll need to sign in to Pilot to follow them.
+Choose **Chat options** next to a chat in the sidebar, then **Save as Markdown**. For the open chat, you can also enter `/export` or choose **Save chat as Markdown** in the quick switcher. The file includes earlier messages you haven’t loaded. Each tool step shows its name only because arguments and results can contain private data. Attachment links open the original upload or the message with the attached text. You’ll need to sign in to Pilot to follow them.
 
 To ask something while Pilot works, such as “Which file are you changing?”, enter `/side`. The chat’s model answers from what the chat has so far. The work goes on, and the chat keeps neither the question nor the answer. It answers without tools and, in a long chat, sees the older messages only in part. To change the work, send a message instead.
 
