@@ -180,7 +180,7 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   let scanned = 0, uploads = 0, older = 0;
   scan: for await (const batch of pages) for (const entry of batch) {
     if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
-    const artifact = artifactMetadata(entry);
+    const artifact = artifactMetadata(entry, true);
     if (artifact) files.push({ artifact, messageId: messageId(entry, 0), timestamp: artifact.timestamp });
     if (AttachmentMessage.is(entry)) {
       if (entry.data.attachments.some(item => 'id' in item)) uploads++;

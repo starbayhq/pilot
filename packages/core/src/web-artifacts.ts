@@ -40,10 +40,10 @@ export async function findArtifact(tx: Tx, conversationId: ConversationId, id: s
   if ((await tx.scanEntries({ conversationId: root, minEntryId: entry.id, maxEntryId: entry.id }, 1)).items.length) return entry;
 }
 
-export function artifactMetadata(entry: EntryRecord): WebArtifactRef | undefined {
+export function artifactMetadata(entry: EntryRecord, dated = false): WebArtifactRef | undefined {
   if (isArtifact(entry)) {
     const { title, revises, timestamp } = entry.data;
-    return { id: String(entry.id), conversationId: String(entry.conversationId), title, ...(timestamp && { timestamp }),
+    return { id: String(entry.id), conversationId: String(entry.conversationId), title, ...(dated && timestamp && { timestamp }),
       ...(FileArtifactEntry.is(entry) && { kind: 'file' }), ...(revises !== undefined && { revises }) };
   }
 }
@@ -65,7 +65,7 @@ async function saveArtifact(api: ToolExecutionApi, ctx: Context, data: WebArtifa
     if (owner) {
       const child = await tx.doc(Chat, api.conversationId);
       child.published ??= [];
-      child.published.push(artifactMetadata(entry)!);
+      child.published.push(artifactMetadata(entry, true)!);
     }
     return entry.id;
   }, ctx);
