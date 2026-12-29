@@ -62,11 +62,9 @@ class ActiveConversation {
   archived = $derived(!!this.current?.archived);
   latestUser = $derived(this.current?.messages.findLast(item => item.role === 'user')?.id);
   // Text-only deltas retain both arrays, so they need no new approval announcement.
-  #liveTools = $derived(this.current?.liveTools);
   delegations = $derived(this.current?.delegations);
   readonly cancelling = new SvelteSet<string>();
-  approvalNotice = $derived((this.#liveTools ?? []).flatMap(({ name, approval }) =>
-    approval ? [`Approval needed for ${name}.`] : [])
+  approvalNotice = $derived(this.transcript.approvals.map(({ name }) => `Approval needed for ${name}.`)
     .concat((this.delegations ?? []).flatMap(delegationNotice)).join(' '));
 
   mark: ChatMark | undefined = $derived(this.approvalNotice ? 'approval' : this.current?.pendingQuestionId ? 'question'

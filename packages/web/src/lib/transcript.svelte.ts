@@ -59,6 +59,7 @@ export class Transcript {
 
   // A text delta doesn't change a tool or a search. Keep it out of both projections.
   #tools = $derived(this.snapshot?.liveTools);
+  approvals = $derived(this.#tools?.flatMap(({ name, approval }) => approval ? [{ name, approval }] : []) ?? []);
   #searches = $derived(this.snapshot?.liveSearches);
   #last = $derived(this.snapshot?.messages.at(-1)?.id);
   #run = $derived(this.snapshot?.runId ?? this.#last);
@@ -163,16 +164,6 @@ export class Transcript {
 
   activity(call: ToolCall) {
     return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.#liveCall(tool) === call);
-  }
-
-  liveToolKey(index: number) {
-    const snapshot = this.snapshot!;
-    // runId names the generation, which owns one ordered tool round.
-    if (snapshot.runId !== undefined) return `${snapshot.id}:run:${snapshot.runId}:${index}`;
-
-    const tool = snapshot.liveTools[index];
-    if (tool.approval) return `${snapshot.id}:approval:${tool.approval.taskId}`;
-    return tool;
   }
 
   readingActivity = false;

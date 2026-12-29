@@ -101,11 +101,9 @@
       <div class="waiting-response" role={task.retry ? 'timer' : 'status'}><Mark size={20} /> {describeCompaction(task, now)}</div>
     {/each}
   {/if}
-  {#each snapshot.liveTools as tool, index (transcript.liveToolKey(index))}
-    {#if anchor && tool.approval}
-      {#key tool.approval.taskId}
-        <WorkspaceApproval id={snapshot.id} name={tool.name} approval={tool.approval}/>
-      {/key}
-    {/if}
-  {/each}
+  {#if anchor}
+    {#each transcript.approvals as { name, approval } (approval.taskId)}
+      <WorkspaceApproval id={snapshot.id} {name} {approval}/>
+    {/each}
+  {/if}
 {/if}
