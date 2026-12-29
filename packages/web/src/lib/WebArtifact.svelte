@@ -1,3 +1,7 @@
+<script module lang="ts">
+  export const previewNotice = 'This preview can send data over WebRTC. Don’t enter sensitive information. Downloaded HTML runs outside Pilot’s sandbox.';
+</script>
+
 <script lang="ts">
   import type { WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { apiPath } from './api';
@@ -21,7 +25,7 @@
     {/if}
   </div>
   {#if artifact.kind !== 'file'}
-    <p id={noticeId}>This preview can send data over WebRTC. Don’t enter sensitive information. Downloaded HTML runs outside Pilot’s sandbox.</p>
+    <p id={noticeId}>{previewNotice}</p>
     {#if open}
       <iframe title={artifact.title + ' preview'} src={path + '/preview'} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
     {/if}

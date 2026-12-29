@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { readable } from 'svelte/store';
 
-  const now = readable(0, set => {
+  export const now = readable(0, set => {
     const update = () => set(Date.now());
     update();
     const interval = setInterval(update, 15_000);
@@ -9,7 +9,7 @@
   });
   const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeStyle: 'long' });
 
-  function relativeTime(timestamp: number, current: number) {
+  export function relativeTime(timestamp: number, current: number) {
     const minutes = Math.max(0, Math.floor((current - timestamp) / 60_000));
     if (minutes < 1) return 'now';
     if (minutes < 60) return minutes + 'm';
