@@ -77,7 +77,7 @@ class McpHttpTransport extends StreamableHttpTransport {
     }
     const sent = super.send(message, options);
     if (isJsonRpcNotification(message) && message.method === 'notifications/cancelled') {
-      this.cancellation = sent.catch(() => {});
+      this.cancellation = Promise.allSettled([this.cancellation, sent]).then(() => {});
     }
     return sent;
   }
@@ -125,7 +125,9 @@ function refused(error: unknown) {
   return error instanceof McpError && (error.code === JSON_RPC_ERROR_CODES.invalidParams || error.code === JSON_RPC_ERROR_CODES.methodNotFound);
 }
 
+type Readers = { idle: Promise<void>; sealed?: boolean };
 type Connection = {
+  readers?: Readers; admit?: Promise<void>;
   server: McpServer; chat?: string; client?: CatalogClient; transport?: StdioTransport | McpHttpTransport;
   tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
@@ -322,10 +324,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     return { pages, uris: new Set(resources.map(r => r.uri)), templates: templates.map(t => t.uriTemplate) };
   }
 
-  async function request(c: Connection, call?: Call, abort?: AbortSignal): Promise<CallToolResult | undefined> {
+  async function request(c: Connection, call?: Call, abort?: AbortSignal, readers?: Readers): Promise<CallToolResult | undefined> {
     const { server } = c;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
-    if (call && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.
@@ -336,6 +337,25 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const limit = Math.max(timeout, Math.min(10 * timeout, 600_000)), end = performance.now() + limit;
     if (report) timers.adopt(setTimeout(() => expired.abort(), limit).unref(), clearTimeout);
     const signal = AbortSignal.any([c.stop.signal, deadline, ...abort ? [abort] : []]);
+    // Shared reads release before waiting for exclusive recovery. Only the first closes the old session.
+    const initial = c.client, left = Promise.withResolvers<void>();
+    if (readers) {
+      readers.idle = Promise.all([readers.idle, left.promise]).then(() => {});
+      timers.defer(left.resolve);
+    }
+    async function exclusive(close: boolean) {
+      if (!readers) return close ? disconnect(c) : undefined;
+      readers.sealed = true;
+      left.resolve();
+      const next = Promise.withResolvers<void>(), stopped = Promise.withResolvers<void>();
+      timers.defer(next.resolve);
+      const ready = readers.idle.then(() => close && c.client === initial ? disconnect(c) : undefined);
+      readers.idle = ready.then(() => next.promise);
+      readers = undefined;
+      using _stop = addAbortListener(signal, () => stopped.resolve());
+      await Promise.race([ready, stopped.promise]);
+      if (signal.aborted) throw deadline.aborted ? new Error(`MCP mcp.${server.name}: request timed out.`) : new McpAbortError();
+    }
     let nextUpdate = 0;
     const onProgress = report && (({ progress, total, message }: ProgressNotification) => {
       if (signal.aborted || !Number.isFinite(progress)) return;
@@ -349,6 +369,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       report(text ? graphemeSlice(amount + ' · ' + text, 0, 140) : amount);
     });
     for (let retry = false; ; retry = true) {
+      if (call && !signal.aborted && Date.now() < (retryAt.get(server) ?? 0)) throw new Error(`MCP mcp.${server.name}: too many requests. Try again later.`);
       let sent = false;
       try {
         signal.throwIfAborted();
@@ -356,7 +377,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (!c.client) await open(c, signal, timeout);
         const client = c.client!;
         signal.throwIfAborted();
-        if (!call || !c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call)) {
+        if (!call || !readers && (!c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call))) {
           c.changed = false;
           const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
           signal.throwIfAborted();
@@ -405,11 +426,12 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         if (error instanceof ToolChanged) throw error;
         if (!retry && (!sent || call?.readOnly)) {
           if (error instanceof RateLimit && error.seconds <= 2) {
-            await delay(error.seconds * 1000, undefined, { signal }).catch(() => {});
+            await exclusive(false);
+            await delay(Math.max(1, error.seconds) * 1000, undefined, { signal }).catch(() => {});
             continue;
           }
           if (error instanceof McpSessionExpiredError) {
-            await disconnect(c);
+            await exclusive(true);
             continue;
           }
         }
@@ -438,7 +460,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           if (!signal.aborted || deadline.aborted) failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
             : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
             error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
-          await disconnect(c);
+          if (readers) void exclusive(true).catch(() => {});
+          else await disconnect(c);
         }
         if (uncertain) throw new Error(message + uncertainOutcome);
         if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
@@ -450,9 +473,24 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   function enqueue(c: Connection, call?: Call, abort?: AbortSignal) {
     clearTimeout(c.idle);
     c.idle = undefined;
-    const result = c.tail.then(() => request(c, call, abort));
-    const done = c.tail = result.then(() => {}, () => {}).then(() => {
+    // Let the next reader join immediately. Everything else waits for all earlier calls, including recovery.
+    const prior = c.tail, admitted = Promise.withResolvers<void>();
+    const result = (c.admit ?? prior).then(async () => {
+      if ('url' in c.server && call?.readOnly && call.name && !c.readers?.sealed && c.client?.connectionState === 'connected' &&
+          c.tools && !c.changed && Date.now() < c.client.toolsExpireAt && !toolChanged(c, call)) {
+        admitted.resolve();
+        return request(c, call, abort, c.readers ??= { idle: Promise.resolve() });
+      }
+      await prior;
+      c.readers = undefined;
+      return request(c, call, abort);
+    });
+    c.admit = admitted.promise;
+    const done = c.tail = Promise.allSettled([prior, result.then(() => {})]).then(async () => {
+      if (c.readers?.sealed) await c.readers.idle;
+      admitted.resolve();
       if (c.tail !== done) return;
+      c.readers = undefined;
       connections.delete(c);
       if (!c.client) return;
       connections.add(c); // oldest idle first

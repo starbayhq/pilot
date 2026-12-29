@@ -184,6 +184,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     if (!readOnly) writes.add(toolName);
     return {
       name: toolName, description: typeof description === 'string' && description.trim() ? description.slice(0, 32_768).toWellFormed() : 'Call this MCP tool.',
+      executionMode: readOnly && !resource && 'url' in server ? 'parallel' : 'sequential',
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never',

@@ -103,6 +103,8 @@ export async function serveMcp({ authorization, holdFirstCall = false, stateless
     if (req.url === '/offline') return res.writeHead(503).end();
     if (req.url === '/sse') return res.writeHead(405).end();
     if (session && req.url === '/expire/' + body.method) return res.writeHead(404).end();
+    if (session === 'fixture-1' && req.url === '/expire-reads' && body.method === 'tools/call' &&
+        body.params?.arguments?.topic !== 'slow') return res.writeHead(404).end();
     if (authorization && req.headers.authorization !== authorization) return res.writeHead(401).end();
     const reply = (payload: object, { sse = false, status = 200, sessionId }: {
       sse?: boolean; status?: number; sessionId?: string;

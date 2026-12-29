@@ -832,20 +832,25 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   server.rate = [1];
   await expect(call('discourse_create_post')).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(3);
-  using now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
-  server.rate = [40];
-  await expect(call()).rejects.toThrow(/40 seconds/);
+  const wall = Date.now;
+  let advance = 1000;
+  using _now = vi.spyOn(Date, 'now').mockImplementation(() => wall() + advance);
+  // The longer wait also applies to the short retry of a sibling.
+  server.rate = [1, 40];
+  const limits = await Promise.allSettled([call(), call()]);
+  expect(limits.map(r => r.status)).toEqual(['rejected', 'rejected']);
+  expect(limits[1]).toMatchObject({ reason: { message: expect.stringContaining('40 seconds') } });
   await expect(call()).rejects.toThrow(/too many requests/i);
-  expect(calls()).toBe(4);
-  now.mockReturnValue(Date.now() + 40_000);
+  expect(calls()).toBe(5);
+  advance += 40_000;
   server.toolError = true;
   await expect(call()).resolves.toMatchObject({ isError: true, output: [{ text: 'The operation parameters are invalid' }] });
   expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(2);
   server.toolError = false;
   server.tools.splice(server.tools.indexOf('discourse_search'), 1);
-  now.mockReturnValue(Date.now() + server.ttl);
+  advance += server.ttl;
   await expect(call('discourse_search')).rejects.toThrow(/permissions changed/);
-  expect(calls()).toBe(5);
+  expect(calls()).toBe(6);
   expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_search')).toBe(false);
   expect(host.mcp.list()[0].state).toBe('ready');
   server.tools.splice(server.tools.indexOf('discourse_create_post'), 1);
@@ -853,8 +858,13 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   await vi.waitFor(() => expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_create_post')).toBe(false));
   server.rate = [new Date(Date.now() + 1000).toUTCString()];
   await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
-  expect(calls()).toBe(8);
-  now.mockReturnValue(Date.now() + 1000); // The retry used a real timer while Date.now was frozen.
+  expect(calls()).toBe(9);
+  // Three requests sent with the old token share a single renewal and retry separately.
+  const grants = server.grants.length;
+  server.valid = '';
+  await Promise.all([call(), call(), call()]);
+  expect(server.grants).toHaveLength(grants + 1);
+  expect(calls()).toBe(15);
   server.parts = 5000; // Each would be a part of every later request.
   expect(await call()).toMatchObject({ output: [{ text: expect.stringContaining('truncated') }] });
   server.off = true;

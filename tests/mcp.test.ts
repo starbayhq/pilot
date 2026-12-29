@@ -217,23 +217,24 @@ it.each([
   } finally { await server.close(); }
 }, 15_000);
 
-it.each(['parent', 'task', 'earlier chat', 'lookup first', 'page first'])('asks in YOLO mode before sending an address alongside private text (%s)', async user => {
+it.each(['parent', 'task', 'earlier chat', 'lookup first', 'page first', 'page before change'])('asks in YOLO mode before sending an address alongside private text (%s)', async user => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
-  const server = await serveMcp();
+  const change = user === 'page before change';
+  const server = await serveMcp({ annotations: change ? {} : undefined });
   const url = 'https://docs.example.org/private';
   const connect = globalThis.fetch, reader = vi.fn(async () => new Response('Page'));
   using _fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((...args) =>
     String(args[0]).startsWith('https://r.jina.ai/') ? reader() : connect(...args));
   try {
     const runtime = await createRuntime({ dataDir: dir.path, workspaceApproval: { scope: 'test', extensions: ['work'] },
-      extensions: [{ name: 'work' }, publicWebExtension, ...await discover([{ name: 'docs', url: server.url }])],
+      extensions: [{ name: 'work' }, publicWebExtension, ...await discover([{ name: 'docs', url: server.url, approval: change ? 'never' : undefined }])],
       mockResponse: ctx => {
         const parent = getCurrentTools(ctx.messages).some(t => t.name === 'delegate');
         const last = ctx.messages.findLast(m => m.role !== 'system');
         const task = /Task (\d+)/.exec(JSON.stringify(ctx.messages))?.[1] ?? '';
         const lookup = fauxToolCall(modelTool, { topic: 'guide' }), read = fauxToolCall('read_url', { url });
-        if (user.endsWith('first') && last?.role === 'user') {
-          return fauxAssistantMessage(user === 'page first' ? [read, lookup] : [lookup, read], { stopReason: 'toolUse' });
+        if ((change || user.endsWith('first')) && last?.role === 'user') {
+          return fauxAssistantMessage(user === 'lookup first' ? [lookup, read] : [read, lookup], { stopReason: 'toolUse' });
         }
         const delegate = fauxToolCall('delegate', { task: 'Read ' + url });
         const after: Record<string, typeof read> = user === 'parent' ? parent ? { start: lookup, [modelTool]: delegate } : { start: read }
@@ -252,7 +253,7 @@ it.each(['parent', 'task', 'earlier chat', 'lookup first', 'page first'])('asks 
         return tool && { chat: user === 'parent' ? worker.conversationId : id, tool };
       }, 5000);
       expect((await runtime.get(chat)).yolo).toBe(true);
-      expect(server.calls).toHaveLength(user === 'earlier chat' || user === 'page first' ? 0 : 1);
+      await expect.poll(() => server.calls).toHaveLength(user === 'earlier chat' || change ? 0 : 1);
       expect(name).toBe('read_url');
       expect(approval!.arguments).toContain(url);
       await runtime.approveWorkspace(chat, approval!.taskId, false, approval!.park);
@@ -560,6 +561,18 @@ it('opens a fresh session just once after an expired session refuses a read', as
   expect(server.requests.filter(request => request.method === 'tools/call')).toHaveLength(2);
 });
 
+it('finishes the other read before reconnecting once for two expired requests', async () => {
+  const server = await serveMcp({ responseDelay: method => method === 'tools/call' ? 100 : 0 });
+  cleanup.push(server.close);
+  const [extension] = await discover([{ name: 'docs', url: server.url + '/expire-reads' }]);
+  const topics = ['slow', 'a', 'b'];
+  const replies = await Promise.all(topics.map(topic => extension.tools![0].execute({ topic }, { conversationId: 1 } as never, {} as never)));
+  expect(replies.map(r => r.output)).toEqual(topics.map(topic => [{ type: 'text', text: 'Documentation: ' + topic }]));
+  expect(server.requests.filter(r => r.method === 'initialize')).toHaveLength(2);
+  expect(server.requests.filter(r => r.method === 'tools/call')).toHaveLength(5);
+  expect(server.deletedSessions).toEqual(['fixture-1']);
+});
+
 const picture = { type: 'image', mimeType: animations[0][1], data: animations[0][2] };
 it.each([
   ['a JSON mirror', '{ "title": "Hello", "id": 1 }', { id: 1, title: 'Hello' }, undefined],
@@ -744,7 +757,7 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
     const config = await loadConfig(path);
     const runtime = await createRuntime({
       ...config,
-      mockResponse: () => fauxAssistantMessage(fauxToolCall(modelTool, { topic: 'hold' }), { stopReason: 'toolUse' })
+      mockResponse: () => fauxAssistantMessage(['one', 'two', 'three'].map(topic => fauxToolCall(modelTool, { topic })), { stopReason: 'toolUse' })
     }, async () => ({
       agent: { ...await loadAgent(config.agentInstructions), model: 'faux/faux-1' },
       extensions: await discover(config.mcpServers)
@@ -753,7 +766,11 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
       const { id } = await runtime.create({});
       await runtime.submit(id, 'Look up a page.', 'stop-mcp');
       const calls = () => server.requests.filter(request => request.method === 'tools/call');
-      await expect.poll(calls, { timeout: 5000 }).toHaveLength(1);
+      await expect.poll(calls, { timeout: 5000 }).toHaveLength(write ? 1 : 3);
+      if (!write) {
+        // Two siblings finish on the same connection while the first response stream stays open.
+        await expect.poll(async () => (await runtime.get(id)).messages.filter(m => m.role === 'tool' && !m.failed)).toHaveLength(2);
+      }
       const requestId = calls()[0].id;
       expect(requestId).toBeDefined();
 
@@ -764,7 +781,7 @@ it.each([['legacy', undefined, false], ['stateless', 'explicit-only', false], ['
         expect(server.cancelledRequestIds).toEqual(stateless ? [] : [requestId]);
         expect(server.deletedSessions).toEqual(stateless ? [] : ['fixture-1']);
       }, { timeout: 5000 });
-      expect(calls()).toHaveLength(1);
+      expect(calls()).toHaveLength(write ? 1 : 3);
       if (write) expect((await runtime.get(id)).messages.find(m => m.role === 'tool')?.text).toContain('may already have happened');
     } finally {
       await runtime.close();
