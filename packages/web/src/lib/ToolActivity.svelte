@@ -55,7 +55,7 @@
     <span class="caret"><Icon name="chevron"/></span>
     <span class={['tool', { 'visually-hidden': redundant }]} title={name}>{open ? name : toolLabel(name)}
       <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' || status === 'outcome unknown',
-        attention: status === 'running' || status === 'waiting for approval' }]}>
+        running: status === 'running', waiting: status === 'waiting for approval' }]}>
         · {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
       </span>
     </span>
@@ -111,7 +111,8 @@
   .compact .tool:not(:has(+ .milestone > strong)) { color:var(--pilot-foreground); }
   .compact .milestone > * { display:inline; font-weight:400; }
   .compact strong + .preview::before { content:' · '; }
-  .status.attention { color:var(--accent-text); font-weight:600; }
+  .status.running { color:var(--accent-text); }
+  .status.running, .status.waiting { font-weight:600; }
   .status, .count { color:var(--muted); }
   .tool .status { display:inline-block; font-family:var(--pilot-font); font-size:.75rem; }
   .count { flex:none; }
