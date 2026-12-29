@@ -196,11 +196,11 @@ test('docks the new-chat composer on narrow screens', async ({page,harness,isMob
   }
 });
 
-
-test('opens lazy workspace dialogs after a fresh load', async ({page,harness,isMobile}) => {
-  const dialogs: string[] = [];
+test('defers dialogs and sidebar views on a fresh load', async ({page,harness,isMobile}) => {
+  const lazyAsset = /\/assets\/(Settings|Routines|SessionDetails|SideFiles|SideTasks|SideQuestion|Changes|Notes)-.*\.(js|css)$/;
+  const deferred: string[] = [];
   page.on('request', request => {
-    if (/\/assets\/(Settings|Routines|SessionDetails)-.*\.js$/.test(request.url())) dialogs.push(request.url());
+    if (lazyAsset.test(request.url())) deferred.push(request.url());
   });
   await openWorkspace(page, harness);
   const main = await page.locator('script[type="module"]').getAttribute('src');
@@ -214,7 +214,7 @@ test('opens lazy workspace dialogs after a fresh load', async ({page,harness,isM
   if (isMobile) await navigation.click();
   await expect(settingsButton).toBeVisible();
   await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
-  expect(dialogs).toEqual([]);
+  expect(deferred).toEqual([]);
   await settingsButton.click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(settings.getByText('Pilot v' + pilot.version, { exact: true })).toBeVisible();

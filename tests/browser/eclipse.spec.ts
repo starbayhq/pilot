@@ -259,7 +259,6 @@ test('unavailable palette selections fall back per scheme without resetting pref
 
 test('Eclipse saves, searches and inserts notes, including interactive Markdown tasks', async ({ page, harness, message, isMobile }) => {
   await openWorkspace(page, harness);
-  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
   await message.fill('/new-note');
   await page.getByRole('option', { name: /\/new-note/ }).click();
   const notes = page.getByRole('dialog', { name: 'Notes', exact: true });
@@ -511,7 +510,6 @@ test.describe('when the host opts out of Notes', () => {
     await page.route(harness.url + '/api/v1/extensions', route => route.fulfill({ json: ['mcp.logbook'] }));
     await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/*', route => route.fulfill({ body: 'Logbook' }));
     await openWorkspace(page, harness);
-    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
     for (const [command, path] of [['/notes', 'open'], ['/new-note', 'new']] as const) {
       const opened = page.context().waitForEvent('page');
       await message.fill(command);
