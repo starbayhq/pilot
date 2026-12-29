@@ -237,14 +237,14 @@
   .row, .bar { display:flex; align-items:center; gap:.5rem; padding:0 .75rem; font-size:.8125rem; }
   .row { flex-wrap:wrap; gap:0; }
   .bar { min-height:42px; flex-wrap:wrap; border-bottom:1px solid var(--line); }
-  .bar strong { flex:1 1 4em; }
+  .bar strong { flex:1 1 4em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button, a { display:inline-flex; align-items:center; min-height:var(--composer-control,32px); padding:.3rem; text-align:start; }
   .bar :is(button,a), .row :is(button,a) { background:none; border:0; text-decoration:none; color:inherit; }
   .row > :first-child { flex:1 1 12rem; min-width:0; gap:.5rem; padding-block:.55rem; }
   .row:hover { background:var(--tint); }
   .jump-link { margin-left:auto; }
   .row span { flex:1; min-width:0; }
-  strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row strong { display:block; overflow-wrap:anywhere; }
   button.jump-link, small, p { color:var(--muted); font-size:.75rem; }
   small { display:block; margin-top:.15rem; overflow-wrap:anywhere; }
   p { padding:.6rem 1rem; line-height:1.5; }
