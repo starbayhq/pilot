@@ -129,7 +129,7 @@
   .tasks :global(:is(.delegation-head,.tool-activity,.search-activity)) { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; background:none; }
   /* Where a long title leaves no room beside it, the status takes a line of its own. */
   .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
-  .tasks :global(.delegate-title) { flex:1 1 60%; max-width:max-content; white-space:normal; }
+  .tasks :global(.delegate-title) { flex:1 1 50%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
   /* The newest step is on top: what Pilot does now, or did last, needs no scrolling. */
   .tasks > .transcript-flow { display:flex; flex-direction:column-reverse; reading-flow:flex-visual; }
