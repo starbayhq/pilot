@@ -426,13 +426,14 @@
             {/if}
           </div>
           {@render workspacePicker()}
-          {#if changesUrl}
-            <button title="Show changes" aria-label="Show changes" aria-expanded={sidePanel === 'changes'} aria-haspopup="dialog"
-              onclick={() => setSidePanel(sidePanel ? undefined : 'changes')}><Icon name="changes"/></button>
-          {/if}
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
+        {#if changesUrl}
+          {const label = $derived(sidePanel ? 'Hide sidebar' : 'Show sidebar')}
+          <button title={label} aria-label={label} aria-expanded={!!sidePanel} aria-controls="side-panel" aria-haspopup="dialog"
+            onclick={() => setSidePanel(sidePanel ? undefined : 'changes')}><Icon name="panel"/></button>
+        {/if}
       </header>
       {#key active}
         <ConversationThread bind:this={thread} {workspace} branch={async message => {

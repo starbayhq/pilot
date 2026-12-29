@@ -3,6 +3,7 @@
   import { SvelteSet } from 'svelte/reactivity';
   import { visibleArguments, type ConversationSnapshot, type ProjectChanges } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
+  import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
   import SidePanel from './SidePanel.svelte';
 
@@ -39,6 +40,18 @@
       if (!signal.aborted && !unauthorized(cause)) { result = undefined; error = (cause as Error).message; }
     } finally { busy = false; }
   }
+
+  function highlight(lines: ProjectChanges['files'][number]['lines']) {
+    const text = lines.map(line => visibleArguments(line[2].slice(1)).arguments);
+    const marks: ReturnType<typeof changedSpan>[] = [];
+    const signs = lines.map(line => line[2][0]).join('');
+    for (const { index, 1: removed, 2: added } of signs.matchAll(/(-+)(\+*)/g)) {
+      if (removed.length !== added.length) continue;
+      for (let i = index, j = i + removed.length; i < index + removed.length; i++, j++)
+        marks[i] = marks[j] = changedSpan(text[i], text[j]);
+    }
+    return { text, marks };
+  }
 </script>
 
 <SidePanel title="Changes" {close}>
@@ -65,12 +78,15 @@
       </summary>
       {#if !file.lines.length}<p>{file.binary ? 'Binary file. No preview.' : 'No lines changed.'}</p>
       {:else if expanded.has(file.path)}
+        {const diff = $derived(highlight(file.lines))}
         <table aria-label="Changed lines">
           <thead class="visually-hidden"><tr><th>Old</th><th>New</th><th>Change</th><th>Code</th></tr></thead>
           <tbody>
-            {#each file.lines as [old, next, text]}
+            {#each file.lines as [old, next, text], i}
+              {const part = $derived(diff.marks[i])}
               <tr class={{ plus: text[0] === '+', minus: text[0] === '-' }}>
-                <td>{old || ''}</td><td>{next || ''}</td><td>{text[0]}</td><td class="exact">{visibleArguments(text.slice(1)).arguments.replaceAll('\t', '\\t')}</td>
+                <td>{old || ''}</td><td>{next || ''}</td><td>{text[0]}</td>
+                <td class="exact">{#if part}{part.prefix}<mark>{old ? part.find : part.insert}</mark>{part.suffix}{:else}{diff.text[i]}{/if}</td>
               </tr>
             {/each}
           </tbody>
@@ -85,11 +101,12 @@
   details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; }
   summary { display:flex; align-items:center; gap:.5rem; min-height:44px; padding:.4rem 1rem; list-style:none; font-variant-numeric:tabular-nums; }
   code { min-width:0; margin-right:auto; white-space:break-spaces; overflow-wrap:anywhere; }
-  .plus { color:var(--syntax-green); }
-  .minus { color:var(--danger); }
+  .plus { --tone:var(--syntax-green); color:var(--tone); }
+  .minus { --tone:var(--danger); color:var(--tone); }
+  mark { background:color-mix(in srgb,var(--tone) 18%,transparent); color:inherit; font-weight:650; }
   table { width:100%; border-collapse:collapse; background:var(--pilot-background); font: .78rem/1.65 var(--pilot-font-mono); }
   tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 12%,transparent); }
   td { padding:0 .4em; vertical-align:top; }
   td:nth-child(-n+2) { text-align:right; color:var(--muted); user-select:none; }
-  td:last-child { width:100%; white-space:break-spaces; overflow-wrap:anywhere; color:var(--pilot-foreground); }
+  td:last-child { width:100%; white-space:break-spaces; overflow-wrap:anywhere; tab-size:2; color:var(--pilot-foreground); }
 </style>

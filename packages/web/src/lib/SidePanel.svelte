@@ -13,7 +13,7 @@
   function dismiss() { dialog.close(); close(); }
 </script>
 
-<dialog class="side-panel" bind:this={dialog} aria-label={title} oncancel={close}
+<dialog id="side-panel" bind:this={dialog} aria-label={title} oncancel={close}
   onkeydown={e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); dismiss(); } }}>
   <header>
     <h2>{title}</h2>
@@ -31,7 +31,7 @@
   h2 { font-size:.95rem; margin-right:auto; }
   header :global(button) { min-width:32px; min-height:32px; font-size:.8rem; }
   div { overflow:auto; overscroll-behavior:contain; }
-  @media (min-width:961px) { :global(body:has(dialog.side-panel) .shell) { margin-right:clamp(320px,42vw,720px); } }
+  @media (min-width:961px) { :global(body:has(#side-panel) .shell) { margin-right:clamp(320px,42vw,720px); } }
   @media (max-width:960px) {
     dialog { width:100%; border:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     header :global(button) { min-width:44px; min-height:44px; }

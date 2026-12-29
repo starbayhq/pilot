@@ -19,7 +19,7 @@
     pin: 'm14 3 7 7-2 2-1-1-5 5v4l-9-9h4l5-5-1-1zM8.5 15.5 3 21',
     archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
     calendar: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h3m4 0h3',
-    changes: 'M5 3h9l5 5v13H5z M14 3v6h5 M8 10h4m-2-2v4m-2 4h7',
+    panel: 'M3 4h18v16H3z M3 4v16h11V4z',
     refresh: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
     plus: 'M12 5v14M5 12h14',
     paperclip: 'm20 11-8.5 8.5a5.3 5.3 0 0 1-7.5-7.5l9-9a3.6 3.6 0 1 1 5.1 5.1l-9 9a1.9 1.9 0 0 1-2.7-2.7l8-8',
@@ -43,7 +43,7 @@
 <script lang="ts">
   let { name }: { name: keyof typeof paths } = $props();
 </script>
-<svg width="16" height="16" viewBox="0 0 24 24" fill={name === 'stop' ? 'currentColor' : 'none'}
+<svg width="16" height="16" viewBox="0 0 24 24" fill={name === 'stop' || name === 'panel' ? 'currentColor' : 'none'}
   stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d={paths[name]} />
 </svg>

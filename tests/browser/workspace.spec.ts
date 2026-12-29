@@ -1381,7 +1381,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   prefs.defaultYolo = true;
   options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
     { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, edits: [{ oldText: 'before', newText: 'after\u200b' }],
-      lines: [[1, 0, '-before'], [0, 1, '+after\u200b']] }
+      lines: [[1, 0, '-\treturn before;'], [0, 1, '+\treturn after\u200b;']] }
   ] });
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
@@ -1443,13 +1443,14 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await page.reload();
     await expect(change).toBeVisible();
     await expect(page.getByRole('article').getByText('Remember this conversation', { exact: true })).toBeVisible();
-    const show = page.getByRole('button', { name: 'Show changes' });
+    const show = page.getByRole('button', { name: 'Show sidebar' });
     const changes = page.getByRole('dialog', { name: 'Changes', exact: true });
     if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
     await show.click();
     await expect(changes.locator('summary')).toContainText('\\u202e<img>.ts');
     const lines = changes.getByRole('table', { name: 'Changed lines' });
-    await expect(lines).toContainText('after\\u200b');
+    await expect(lines.locator('mark')).toHaveText(['before', 'after\\u200b']);
+    expect(await lines.textContent()).toContain('\treturn after\\u200b;');
     expect(await changes.evaluate(el => el.matches(':modal'))).toBe(isMobile);
     if (isMobile) {
       expect((await changes.boundingBox())!.width).toBe(390);
@@ -1502,12 +1503,12 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(changes).toContainText('version 2');
     await page.getByRole('button', { name: 'Notes', exact: true }).click();
     await expect(changes).toHaveCount(0);
-    await page.getByRole('button', { name: 'Show changes' }).click();
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
     await expect(changes).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0);
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(changes).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show changes' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toHaveCount(0);
   });
 });
 

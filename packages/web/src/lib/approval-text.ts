@@ -35,6 +35,10 @@ export function replacement(oldText: string, newText: string) {
     (oldText !== newText && oldText.replace(/\s/g, '') === newText.replace(/\s/g, ''));
   const a = escaped ? visibleArguments(JSON.stringify(oldText)).arguments : oldText;
   const b = escaped ? visibleArguments(JSON.stringify(newText)).arguments : newText;
+  return { escaped, ...changedSpan(a, b) };
+}
+
+export function changedSpan(a: string, b: string) {
   const limit = Math.min(a.length, b.length);
   let start = 0, end = 0;
   while (start < limit && a[start] === b[start]) start++;
@@ -51,6 +55,6 @@ export function replacement(oldText: string, newText: string) {
     // Identical code units can belong to different flags on the two sides.
     end = left === right ? left : 0;
   }
-  return { escaped, prefix: a.slice(0, start), suffix: a.slice(a.length - end),
+  return { prefix: a.slice(0, start), suffix: a.slice(a.length - end),
     find: a.slice(start, a.length - end), insert: b.slice(start, b.length - end) };
 }

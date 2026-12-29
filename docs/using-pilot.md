@@ -152,7 +152,7 @@ To build under another account or on another machine, open **Advanced** in the W
 
 In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
 
-In a project chat, choose **Show changes** beside the workspace name or type `/changes`. The panel opens beside the chat on a wide screen and fills the screen on a phone. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
+In a project chat, choose **Show sidebar** at the right end of the chat header or type `/changes`. The panel opens beside the chat on a wide screen and fills the screen on a phone. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
 
 **Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 

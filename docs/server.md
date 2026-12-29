@@ -179,7 +179,7 @@ Enable **This machine** or **SSH machine** in **Settings → Workspace** to inst
 
 Use the workspace button beside the chat title to change locations in an idle chat. Choose an enabled location or **No workspace**, review the destination and click **Switch workspace**. Wait for running replies and delegated tasks to finish or stop them first. Switching clears YOLO and the option to resume an interrupted reply. Send a new message to continue. Files stay on the original machine or Docker volume. Background jobs keep running there.
 
-Choose **Show changes** beside the workspace name or enter `/changes`. The panel compares the working files with the last commit, including staged and unstaged edits and new files outside the project's ignore rules. It includes work from other chats and people who share the project. Open a file to see the old and new line numbers and up to three lines of context on each side of a change.
+Choose **Show sidebar** at the right end of the chat header or enter `/changes`. The panel compares the working files with the last commit, including staged and unstaged edits and new files outside the project's ignore rules. It includes work from other chats and people who share the project. Open a file to see the old and new line numbers and up to three lines of context on each side of a change.
 
 While the panel is visible, Pilot checks again after edits, writes, commands and completed replies. It makes one request at a time, at most once every two seconds. Use **Refresh changes** for work done elsewhere. **Ask for a review** adds an editable request after any text you've typed. Opening the panel sends nothing to the model. The request includes no file names or code from the list.
 
