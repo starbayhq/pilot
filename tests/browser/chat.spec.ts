@@ -1172,6 +1172,15 @@ test('sends pasted images and a PDF, retries by reference and reopens originals 
   const original = await page.request.get(new URL((await documentLink.getAttribute('href'))!, harness.url).href);
   expect(original.headers()['content-type']).toContain('application/pdf');
   expect(await original.body()).toEqual(pdf);
+
+  // A link in Chrome's built-in PDF viewer can navigate the tab that embeds it.
+  await page.evaluate(() => Object.defineProperty(navigator, 'pdfViewerEnabled', {value:true}));
+  await page.getByRole('button', {name:'Show sidebar'}).click();
+  await page.getByRole('tab', {name:'Files'}).click();
+  const link = page.getByRole('tabpanel', {name:'Files'}).getByRole('link', {name:/pear report.pdf/});
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(link).not.toHaveAttribute('download');
 });
 
 test('explains image support and PDF text mode on a text-only model', async ({page,harness}) => {

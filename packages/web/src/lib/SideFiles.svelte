@@ -157,8 +157,6 @@
     {#if detail.preview}
       {@render warning()}
       <iframe inert={!!typing} title={detail.name + ' preview'} src={detail.preview} sandbox="allow-scripts allow-forms allow-modals" referrerpolicy="no-referrer"></iframe>
-    {:else if detail.kind === 'PDF'}
-      <iframe title={detail.name} src={detail.url} referrerpolicy="no-referrer"></iframe>
     {:else if detail.kind === 'Image' && !failed}
       <img src={detail.url} alt={detail.name} onerror={() => failed = true}/>
     {:else if failed}
@@ -187,8 +185,9 @@
       </span>
     {/snippet}
     <div class="row">
-      {#if info.kind === 'File' || (info.kind === 'PDF' && !navigator.pdfViewerEnabled)}
-        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" download={info.kind === 'File'}>{@render label()}</a>
+      <!-- A link in Chrome's PDF viewer can replace the tab that embeds it. -->
+      {#if info.kind === 'File' || info.kind === 'PDF'}
+        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" download={info.kind === 'File' ? '' : undefined}>{@render label()}</a>
       {:else}
         <button id={'file-' + key(file)} aria-describedby={info.preview ? notice : undefined} onclick={() => info.url ? selected = file : show(file)}>{@render label()}</button>
       {/if}
