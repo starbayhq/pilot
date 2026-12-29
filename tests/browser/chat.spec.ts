@@ -3680,6 +3680,17 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
 });
 
+test('keeps scheduling off in a disconnected Grok chat', async ({page,harness,message}) => {
+  const [chat] = await seedChats(page.request,harness,['Draft']);
+  await openSnapshot(page,harness,{...chat,model:'xai/grok-4.7'});
+  await expect(page.getByText('xai/grok-4.7 is unavailable.',{exact:false})).toBeVisible();
+  await message.fill('/routines');
+  await message.press('Enter');
+  const dialog = page.getByRole('dialog',{name:'Routines'});
+  await expect(dialog).toContainText('Choose another model');
+  await expect(dialog.getByRole('button',{name:'New routine'})).toHaveCount(0);
+});
+
 test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
   const base = harness.url + '/api/v1/providers/xai/';
   let url = 'https://grok.com.example/device', cancelled = 0;

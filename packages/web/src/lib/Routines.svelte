@@ -10,13 +10,13 @@
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
   import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { id, title, initialRoutine, responseId, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
-    id: string; title: string; initialRoutine?: string; responseId?: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
+  let { id, title, initialRoutine, responseId, model, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
+    id: string; title: string; initialRoutine?: string; responseId?: string; model: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
     workspace?: { revision: number; name: string }; draft?: Draft; drafts: Drafts; serviceChecks: boolean; close: () => void;
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
   } = $props();
-  let interactiveOnly = $derived(requiresInteractiveSession(activeModel?.provider));
+  let interactiveOnly = $derived(requiresInteractiveSession(activeModel?.provider ?? model.split('/', 1)[0]));
   const handleUnauthorized = getUnauthorizedHandler();
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
