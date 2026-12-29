@@ -69,9 +69,14 @@
       if (request !== key) return;
       const row = body?.querySelector<HTMLDetailsElement>('[data-step="' + CSS.escape(request) + '"]');
       if (!row) return;
-      row.open = true;
       row.querySelector('summary')?.focus({ preventScroll: true });
-      row.scrollIntoView({ block: 'nearest' });
+      // The output mounts on the native toggle. Measuring the closed heading leaves the result below the fold.
+      const reveal = async () => {
+        await tick();
+        if (row.isConnected && row.open && key === request) row.scrollIntoView({ block: row.offsetHeight > body.clientHeight ? 'start' : 'nearest' });
+      };
+      if (row.open) void reveal();
+      else { row.addEventListener('toggle', reveal, { once: true }); row.open = true; }
     });
   });
 </script>
