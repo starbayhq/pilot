@@ -104,7 +104,10 @@ export class ChatRuntime {
   }
 
   #compatibleLevel(model: string, level?: ThinkingLevel | null) {
-    return level && this.models.find(item => item.id === model)?.thinkingLevels?.includes(level) ? level : null;
+    if (!level) return null;
+    // Keep the level until the catalog can tell us whether the model supports it.
+    const entry = this.models.find(item => item.id === model);
+    return !entry || entry.thinkingLevels?.includes(level) ? level : null;
   }
 
   openDraft() {
@@ -113,7 +116,7 @@ export class ChatRuntime {
     const pinned = keepWorkspace(draft);
     const workspace = pinned ? draft.settings : undefined;
     const model = saved?.model ?? this.agent?.model ?? '';
-    const thinkingLevel = saved ? saved.thinkingLevel : this.#compatibleLevel(model, this.agent?.thinkingLevel);
+    const thinkingLevel = this.#compatibleLevel(model, saved ? saved.thinkingLevel : this.agent?.thinkingLevel);
     // A draft from before location selection never opted into the new workspace.
     const location = workspace?.location ?? (pinned && this.managed ? 'none' : this.#defaultLocation);
     const project = location === 'none' ? undefined : workspace?.project ?? preferredProject(this.agent, location);
@@ -151,8 +154,11 @@ export class ChatRuntime {
 
   async savePreference(setting: 'web-access' | 'assistant-name', value: object) {
     const request = ++this.#agentRequest;
+    const owner = this.#workspace.active;
     const agent = await api<AgentInfo>('settings/' + setting, 'PUT', value);
-    if (request === this.#agentRequest) this.#applyAgent(agent);
+    if (request === this.#agentRequest) this.#syncAgent(agent)?.catch(error => {
+      if (owner === this.#workspace.active && request === this.#agentRequest) this.#workspace.report(error);
+    });
     this.#workspace.announceSettings();
   }
 
@@ -175,13 +181,13 @@ export class ChatRuntime {
     this.models = this.models.filter(model => model.provider !== 'xai');
   }
 
-  async refreshCatalog(next?: ProviderStatus) {
+  async refreshCatalog(next?: ProviderStatus, knownAgent?: AgentInfo) {
     const request = ++this.#catalogRequest;
-    const metadata = ++this.#agentRequest;
+    const metadata = knownAgent ? this.#agentRequest : ++this.#agentRequest;
     // Chromium can queue a fresh GET behind another tab's stalled request until its headers arrive.
     const init: RequestInit = { cache: 'no-store', signal: controlTimeout() };
     const result = await Promise.all([
-      get<ModelInfo[]>('models', init), get<AgentInfo>('agent', init),
+      get<ModelInfo[]>('models', init), knownAgent ?? get<AgentInfo>('agent', init),
       next ?? get<ProviderStatus>('providers/openai/status', init)
     ]).catch(error => { if (request === this.#catalogRequest) throw error; });
     if (!result || request !== this.#catalogRequest) return;
@@ -194,11 +200,20 @@ export class ChatRuntime {
     const request = ++this.#agentRequest;
     // Defaults belong to the session. Only report a failure in the chat that requested them.
     const owner = this.#workspace.active;
-    const agent = await get<AgentInfo>('agent', { cache: 'no-store' }).catch(error => {
+    try {
+      const agent = await get<AgentInfo>('agent', { cache: 'no-store' });
+      if (request === this.#agentRequest) await this.#syncAgent(agent, applyDefault);
+    } catch (error) {
       if (owner !== this.#workspace.active || request !== this.#agentRequest) return;
       if (applyDefault || (error instanceof ApiError && error.status === 401)) this.#workspace.report(error);
-    });
-    if (agent && request === this.#agentRequest) this.#applyAgent(agent, applyDefault);
+    }
+  }
+
+  #syncAgent(agent: AgentInfo, applyDefault = false) {
+    const changed = this.agent?.model !== agent.model;
+    this.#applyAgent(agent, applyDefault);
+    // Opening New chat can retry a failed catalog read. Background checks only follow a changed default.
+    if ((changed || applyDefault) && !this.models.some(item => item.id === agent.model)) return this.refreshCatalog(undefined, agent);
   }
 
   #applyAgent(agent: AgentInfo, applyDefault = false) {
@@ -212,8 +227,7 @@ export class ChatRuntime {
     const moved = !sameLocation || project !== this.#settings.project;
     const keep = keepModel(this.draft);
     const model = keep ? this.model : agent.model;
-    const thinkingLevel = keep && !this.activeModel ? this.thinkingLevel
-      : this.#compatibleLevel(model, keep ? this.thinkingLevel : agent.thinkingLevel);
+    const thinkingLevel = this.#compatibleLevel(model, keep ? this.thinkingLevel : agent.thinkingLevel);
     if (moved || model !== this.model || thinkingLevel !== this.thinkingLevel) {
       this.#settings = { ...this.#settings, model, thinkingLevel, location, project,
         yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined,

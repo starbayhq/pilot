@@ -3840,6 +3840,53 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
   await expect.poll(() => cancelled).toBe(3);
 });
 
+test('loads a newly available default model when New chat checks the workspace', async ({page,harness,message}) => {
+  const [chat] = await seedChats(page.request,harness,['Previous chat']);
+  const echo = {id:'faux/faux-1',name:'Local echo',provider:'faux',reasoning:false,thinkingLevels:[]};
+  const added = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:true,thinkingLevels:['high']};
+  const pending = Promise.withResolvers<Route>();
+  let available = false, reads = 0;
+  await page.route('**/api/v1/models',route => {
+    reads++;
+    if (reads === 2) return pending.resolve(route);
+    if (reads === 3) return route.fulfill({status:503,json:{error:'Could not load models.'}});
+    return route.fulfill({json:available ? [echo,added] : [echo]});
+  });
+  await page.route('**/api/v1/agent',route => route.fulfill({json:{
+    locations:[],model:available ? added.id : echo.id,thinkingLevel:available ? 'high' : null
+  }}));
+  await page.goto(harness.url+'/chats/'+chat.id);
+  await expect(message).toBeEditable();
+  const checked = page.waitForResponse('**/api/v1/agent');
+  await sendMessage(page,'/new');
+  await checked;
+  await page.goBack();
+  await expect(page).toHaveURL(harness.url+'/chats/'+chat.id);
+  expect(reads).toBe(1);
+  // Runtime's earlier request cannot replace a failed refresh. Reopening New chat can retry it.
+  available = true;
+  const runtime = page.getByRole('button',{name:/Runtime settings/});
+  await runtime.click();
+  const earlier = await pending.promise;
+  await page.keyboard.press('Escape');
+  await sendMessage(page,'/new');
+  await expect(page.getByRole('alert')).toHaveText('Could not load models.');
+  await message.fill('Use the new default.');
+  await earlier.fulfill({json:[echo,added]});
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+  await page.goBack();
+  await expect(page).toHaveURL(harness.url+'/chats/'+chat.id);
+  await page.goForward();
+  await expect(runtime).toHaveAccessibleName(/Test plan.*thinking High/);
+  await expect(message).toHaveValue('Use the new default.');
+  await expect(page.getByRole('button',{name:'Send',exact:true})).toBeEnabled();
+  expect(reads).toBe(4);
+  added.thinkingLevels = ['low'];
+  await page.reload();
+  await expect(message).toHaveValue('Use the new default.');
+  await expect(runtime).toHaveAccessibleName(/Test plan.*thinking Auto/);
+});
+
 for (const interruption of ['Back', 'Back during the refresh', 'a lost reply']) {
   test('refreshes the ChatGPT account and default model when '+interruption+' interrupts disconnect', async ({page,harness,message}) => {
     const base = harness.url + '/api/v1/providers/openai/';
