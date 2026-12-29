@@ -341,6 +341,14 @@ test('says on the approval card that service logs can contain secrets', async ({
       + 'and the model provider receives what it returns. YOLO does not cover it.');
     await expect(cards.last()).toContainText('https://mail.example/mcp');
     await expect(cards.last()).toContainText('This tool works outside the project and may change data there. YOLO does not cover it.');
+    // A press on one card must not hold up its own decision through the other.
+    const sent: string[] = [];
+    await page.route('**/workspace-approvals/*', route => {
+      sent.push(route.request().url().split('/').at(-1)!);
+      return route.fulfill({ json: { ok: true } });
+    });
+    await decide(cards.last().getByRole('button', { name: 'Approve', exact: true }));
+    await expect.poll(() => sent).toEqual(['8']);
   });
 });
 
@@ -438,8 +446,17 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     else await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(transcript).toHaveCount(0);
     await expect(approval).toHaveCount(1);
+    const approve = approval.getByRole('button', { name: 'Approve', exact: true });
+    await expect(approve).toBeEnabled();
+    // The second click of a double-click elsewhere can land on the card once the sidebar has closed.
+    await approve.evaluate(async button => {
+      document.querySelector('h1')!.click();
+      await new Promise(requestAnimationFrame);
+      (button as HTMLButtonElement).click();
+    });
+    await expect(approve).toBeEnabled();
     expect(executions()).toBe(0);
-    await decide(approval.getByRole('button', { name: 'Approve', exact: true }));
+    await decide(approve);
     await expect(page.getByText('Developer checked it.', { exact: true })).toBeVisible();
     expect(executions()).toBe(1);
     await expect(page.getByText('Delegated task “Check the directory.” finished.', { exact: true })).toBeVisible();

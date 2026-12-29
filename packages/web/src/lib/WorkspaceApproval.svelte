@@ -114,7 +114,9 @@
   }
 </script>
 
-<section aria-label="Workspace approval">
+<!-- The second click of a double-click elsewhere can land here once a panel has closed or the chat has moved. -->
+<svelte:document onclickcapture={({ target }) => { if (!(target as Element).closest('[data-approval]')) presses++; }}/>
+<section aria-label="Workspace approval" data-approval>
   <strong>
     {#if routine}{name === 'update_routine' ? 'Save this changed routine' : name === 'pause_routine' ? 'Resume this routine' : 'Schedule this routine'}?
     {:else if approval.external}Approve {toolLabel(name)}?
