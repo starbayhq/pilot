@@ -348,7 +348,7 @@
         <div class="extension-actions">{@render children()}</div>
         <div class="send-controls">
           {#if current?.contextWindow}
-            <ContextMeter window={current.contextWindow} model={current.model} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
+            <ContextMeter window={current.contextWindow} lastFailure={current.lastCompactionFailure} openStats={() => openPanel('session')}/>
           {/if}
           {#if running}
             {#key current?.responseId}

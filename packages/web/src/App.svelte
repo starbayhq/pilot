@@ -38,7 +38,7 @@
 
   let showLogin = $state(false);
   let showTelegram = $state(false);
-  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'session' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
+  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
@@ -117,12 +117,17 @@
     else (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
     return true;
   }
-  async function askSideQuestion() {
-    if (!await showPanel('/ask')) return;
+  async function openDetails(view: '/ask' | '/info') {
+    const owner = active;
+    if (!await showPanel(view)) return;
     const tab = document.activeElement;
-    await loadSideQuestion();
+    try { await (view === '/ask' ? loadSideQuestion() : loadSessionDetails()); }
+    catch { return; } // The view shows the load error.
     await tick();
-    if (tab === document.activeElement) document.getElementById('side-question')?.focus();
+    if (owner !== active || tab !== document.activeElement) return;
+    const target = document.getElementById(view === '/ask' ? 'side-question' : 'session-title');
+    target?.focus();
+    target?.scrollIntoView({ block: 'start' });
   }
   const panelNotice = $derived(approvalNotice ? 'Review approval in chat' : workspace.question ? 'Answer a question in chat'
     : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
@@ -175,10 +180,10 @@
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
     { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => { void showPanel('/changes'); } },
     { label: 'Show files', command: '/files', run: () => { void showPanel('/files'); } },
-    { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
+    { label: 'Show session info', command: '/session', run: () => openDetails('/info') },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
-    { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: askSideQuestion },
+    { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: () => openDetails('/ask') },
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
@@ -214,13 +219,14 @@
     };
   });
   $effect(() => {
-    if (panel === 'switcher' || workspace.mcpIssues?.length) extensions.ensureHost();
+    if (panel === 'switcher' || shownPanel === '/info' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
   $effect(() => { shownPanel = sideOpen && stage === 'ready' ? sideView?.id ?? null : null; });
   const views: PanelView[] = $derived.by(() => {
     // Wait for the host before falling back from a remembered extension.
     if (!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view)) return [];
     const views: PanelView[] = uiRegistry.panels(uiContext);
+    views.unshift({ id: '/info', title: 'Info', content: info });
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
     views.unshift({ id: '/files', title: 'Files', content: files });
     if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
@@ -428,6 +434,14 @@
   </dialog>
 {/snippet}
 
+{#snippet info()}
+  {#key active}
+    {#await loadSessionDetails() then SessionDetails}
+      <SessionDetails chat={current} {runtime} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}/>
+    {:catch}<p role="status">Could not load session info. Reload the page to try again.</p>{/await}
+  {/key}
+{/snippet}
+
 {#snippet ask()}
   {#key active}
     {#await loadSideQuestion() then SideQuestion}
@@ -555,7 +569,7 @@
         </ConversationThread>
       {/key}
       <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram} {mcpEnabled}
-        scrollToLatest={() => thread?.scrollToLatest()} openPanel={name => panel = name}>
+        scrollToLatest={() => thread?.scrollToLatest()} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
       </Composer>
     </main>
@@ -577,10 +591,6 @@
   {:else if panel === 'switcher'}
     <CommandSwitcher bind:this={switcher} items={switcherItems(actions, busy ? [] : workspace.rows, selected, choose)} {searchMessages}
       searchExtensions={query => extensions.search(query, uiContext)} {shortcut} select={launch} close={dismissPanel}/>
-  {:else if panel === 'session'}
-    {#await loadSessionDetails() then SessionDetails}
-      <SessionDetails id={selected} window={current?.contextWindow} {model} close={dismissPanel}/>
-    {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'all-routines' || ((panel === 'routines' || panel === 'schedule') && selected)}
     {#key panel}
       {#await loadRoutines() then Routines}

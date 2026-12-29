@@ -209,12 +209,12 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     await expect.poll(unread).toBe(0);
     // An open panel leaves the page usable, but on a phone it covers the end of the chat.
     await page.getByRole('button', { name: /^Context window/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Context window' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Info' })).toBeVisible();
     await other.say(id, 'Work');
     await expect(page.getByText('All done.', { exact: true })).toHaveCount(4);
     await refresh(page);
-    expect(await unread()).toBe(1);
-    await page.keyboard.press('Escape');
+    await expect.poll(unread).toBe(isMobile ? 1 : 0);
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect.poll(unread).toBe(0);
     await openList(page, isMobile);
     await expect.poll(() => outline(page)).toEqual(['# Today', 'Long']);

@@ -1,22 +1,20 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import type { ConversationSnapshot, SessionInfo } from '@starbayhq/pilot-core/contracts';
+  import { getAbortSignal } from 'svelte';
+  import { modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type SessionInfo } from '@starbayhq/pilot-core/contracts';
+  import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
-  import ContextUsage from './ContextUsage.svelte';
   import Icon from './Icon.svelte';
 
-  let { id, window: usage, model, close }: {
-    id: string;
-    window?: ConversationSnapshot['contextWindow'];
-    model: string;
-    close: () => void;
+  let { chat, runtime, visible, mcp }: {
+    chat?: ConversationSnapshot; runtime: ChatRuntime; visible: boolean; mcp: boolean;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
-  const controller = new AbortController();
-  let dialog: HTMLDialogElement;
-  let info = $state<SessionInfo>();
-  let error = $state('');
-  let loading = $state(false);
+  const id = $derived(chat?.id), usage = $derived(chat?.contextWindow);
+  let info = $state.raw<SessionInfo>();
+  let servers = $state.raw<McpServerView[]>();
+  const ready = $derived(servers?.filter(s => s.state === 'ready' && (!chat?.offline || s.offline)).map(s => s.name));
+  let error = $state(''), loading = $state(false), refresh = $state(0);
+  const fraction = $derived(usage?.limit ? usage.used / usage.limit : null);
   const count = new Intl.NumberFormat();
   const percent = new Intl.NumberFormat(undefined, { style:'percent', maximumFractionDigits:1 });
   const dollars = new Intl.NumberFormat(undefined, { style:'currency', currency:'USD', minimumFractionDigits:3 });
@@ -24,34 +22,62 @@
   let other = $derived(info ? info.messages.total - info.messages.user - info.messages.assistant - info.messages.toolResults : 0);
   function duration(ms: number | null) { return ms === null ? 'Unavailable' : seconds.format(ms / 1000); }
 
-  async function refresh() {
-    if (!id || loading) return;
-    error = '';
+  // A reply can span many tool calls. Only its end warrants another scan of the ledger.
+  let ended = $state<string>();
+  $effect(() => { if (chat && chat.status !== 'running') ended = chat.messages.at(-1)?.id; });
+  $effect(() => {
+    if (!visible || !id) return;
+    void ended; void refresh;
+    const signal = getAbortSignal();
     loading = true;
-    try {
-      const result = await request<SessionInfo>('conversations/' + id + '/session-info', { signal: controller.signal });
-      if (dialog?.isConnected) info = result;
-    } catch (e) {
-      if (dialog?.isConnected && !handleUnauthorized(e)) error = e instanceof Error ? e.message : 'Could not load session info.';
-    } finally { loading = false; }
-  }
-  onMount(() => {
-    dialog.showModal();
-    void refresh();
-    return () => controller.abort();
+    request<SessionInfo>('conversations/' + id + '/session-info', { signal })
+      .then(result => { if (!signal.aborted) { info = result; error = ''; } })
+      .catch(e => { if (!signal.aborted && !handleUnauthorized(e)) error = e.message; })
+      .finally(() => { if (!signal.aborted) loading = false; });
+  });
+  $effect(() => {
+    if (!visible || !mcp || !id) return;
+    void refresh;
+    const signal = getAbortSignal();
+    request<{ servers: McpServerView[] }>('mcp/servers', { signal })
+      .then(result => { if (!signal.aborted) servers = result.servers; })
+      .catch(e => { if (!signal.aborted && !handleUnauthorized(e)) servers = undefined; });
   });
 </script>
 
-<dialog class="workspace-dialog session" closedby="any" bind:this={dialog} aria-labelledby="session-title" onclose={close}>
+<div class="session">
   <div class="title-row">
-    <h2 id="session-title">Session info</h2>
-    {#if id}<button class="refresh" aria-disabled={loading} onclick={refresh}>{loading ? 'Refreshing…' : 'Refresh statistics'}</button>{/if}
-    <button class="dialog-close" aria-label="Close session info" onclick={() => dialog.close()}><Icon name="close"/></button>
+    <h2 id="session-title" tabindex="-1">Context and usage</h2>
+    {#if id}<button class="dialog-close" aria-label="Refresh statistics" title="Refresh statistics" aria-disabled={loading}
+      onclick={() => { if (!loading) refresh++; }}><Icon name="refresh"/></button>{/if}
   </div>
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
-  {#if !id}
+  {#if !chat || !usage}
     <p>Send a message to start a session.</p>
-  {:else if info}
+  {:else}
+    {#if chat.lastCompactionFailure}
+      <p class="error"><strong>Last compaction failure</strong><br/>{modelFailureReasons[chat.lastCompactionFailure.reason]}</p>
+    {/if}
+    <dl class="rows">
+      <dt>Model</dt><dd>{runtime.activeModel?.name ?? chat.model}</dd>
+      {#if chat.thinkingLevel}<dt>Thinking</dt><dd>{chat.thinkingLevel}</dd>{/if}
+      {#if chat.location || chat.project}<dt>Workspace</dt><dd>{chat.location ? workspaceName(chat.location, chat.project) : chat.project}{chat.workspaceUnavailable ? ' (unavailable)' : ''}</dd>{/if}
+      {#if chat.location && chat.location !== 'none' || runtime.agent?.workspace}<dt>Workspace approvals</dt><dd>{chat.yolo ? 'YOLO' : 'Ask'}</dd>{/if}
+      {#if runtime.agent?.web || chat.offline}<dt>Web access</dt><dd>{chat.offline ? 'Off' : 'On'}</dd>{/if}
+      {#if mcp}<dt>Ready MCP servers</dt><dd>{ready ? ready.join(', ') || 'None' : 'Unavailable'}</dd>{/if}
+    </dl>
+    <section>
+      <h3>Current context</h3>
+      <p>{chat.model} · {usage.source}</p>
+      <dl class="rows">
+        <dt>In context</dt><dd>{count.format(usage.used)}{#if fraction !== null} ({fraction > 0 && fraction < .001 ? '<0.1%' : percent.format(fraction)}){/if}</dd>
+        <dt>Free</dt><dd>{usage.limit === null ? 'Unknown' : count.format(Math.max(0, usage.limit - usage.used))}</dd>
+        <dt>Window</dt><dd>{usage.limit === null ? 'Unknown' : count.format(usage.limit)}</dd>
+      </dl>
+      {#if usage.limit}<progress aria-label="Context window used" max={usage.limit} value={usage.used}></progress>{/if}
+    </section>
+  {/if}
+  {#if error}<p role="alert" class="error">{info ? 'Statistics may be out of date. ' : ''}{error}</p>{/if}
+  {#if info}
     <dl class="metrics">
       <div><dt>Recorded time</dt><dd>{duration(info.timing.modelMs === null || info.timing.toolMs === null ? null : info.timing.modelMs + info.timing.toolMs)}</dd></div>
       <div><dt>Model time</dt><dd>{duration(info.timing.modelMs)}</dd></div>
@@ -60,12 +86,6 @@
     </dl>
     <p>Costs use reported charges or API prices. Totals exclude automatic chat titles and side questions.</p>
     <div class="groups">
-      {#if usage}
-        <section>
-          <h3>Current context</h3>
-          <ContextUsage window={usage} {model}/>
-        </section>
-      {/if}
       <section>
         <h3>{info.specialists ? 'Tokens in this chat' : 'Cumulative tokens'}</h3>
         <dl class="rows">
@@ -79,14 +99,14 @@
       {#if info.specialists}
         <section>
           <h3>Chat and delegated task usage</h3>
-          <table aria-label="Chat and delegated task usage">
+          <div class="table-wrap"><table aria-label="Chat and delegated task usage">
             <thead><tr><th>Conversation</th><th>Tokens</th><th>Est. cost</th></tr></thead>
             <tbody>
               <tr><th scope="row">This chat</th><td>{count.format(info.tokens.total)}</td><td>{dollars.format(info.cost)}</td></tr>
               <tr><th scope="row">Delegated tasks ({info.specialists.count})</th><td>{count.format(info.specialists.tokens)}</td><td>{dollars.format(info.specialists.cost)}</td></tr>
               <tr><th scope="row">Total</th><td>{count.format(info.tokens.total + info.specialists.tokens)}</td><td>{dollars.format(info.cost + info.specialists.cost)}</td></tr>
             </tbody>
-          </table>
+          </table></div>
         </section>
       {/if}
       <section>
@@ -132,20 +152,20 @@
   {:else if loading}
     <p role="status">Loading session info…</p>
   {/if}
-</dialog>
+</div>
 
 <style>
-  .session { width:min(48rem,calc(100% - 2rem)); padding:1.15rem 1.4rem calc(1.2rem + var(--dialog-bottom,0px)); }
-  .title-row { display:flex; align-items:center; gap:.6rem; }
-  h2 { margin-right:auto; font-size:1rem; }
-  .refresh { font-size:.75rem; }
-  .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.7rem; }
-  .metrics dt { font-size:.72rem; }
-  .metrics dd { margin:.25rem 0 0; font-size:clamp(1rem,2.7vw,1.45rem); }
-  .groups { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 2rem; }
+  .session { padding:.5rem 1rem 1rem; overflow-wrap:anywhere; }
+  .title-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; }
+  h2 { font-size:1rem; scroll-margin-top:1rem; }
+  button { min-width:44px; min-height:44px; }
+  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.7rem; }
+  .metrics dt { font-size:.75rem; }
+  .metrics dd { margin:.15rem 0 0; font-size:1.15rem; font-weight:600; }
+  .groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr)); gap:0 2rem; }
   section { margin-top:.8rem; padding-top:.75rem; border-top:1px solid var(--line); }
   h3 { margin:0; font-size:.85rem; }
-  .rows { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.25rem .75rem; margin:.5rem 0 0; font-size:.8rem; line-height:1.5; }
+  .rows { display:grid; grid-template-columns:fit-content(50%) minmax(0,1fr); gap:.25rem .75rem; margin:.5rem 0 0; font-size:.8rem; line-height:1.5; }
   p { margin:.65rem 0; font-size:.8rem; }
   dt,p { color:var(--muted); }
   dd,td { font-variant-numeric:tabular-nums; }
@@ -159,6 +179,8 @@
   th:last-child,td:last-child { padding-right:0; }
   th { font-weight:500; }
   thead th { color:var(--muted); border-bottom:1px solid var(--line); }
-  @media (max-width:760px) { .session { width:100%; padding:1.1rem 1rem calc(1rem + var(--dialog-bottom,0px)); } }
-  @media (max-width:36rem) { .groups { grid-template-columns:minmax(0,1fr); } .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  progress { display:block; appearance:none; width:100%; height:6px; margin:1rem 0 .25rem; border:0; background:var(--line); }
+  progress::-webkit-progress-bar { background:var(--line); }
+  progress::-webkit-progress-value { background:var(--pilot-accent); }
+  progress::-moz-progress-bar { background:var(--pilot-accent); }
 </style>

@@ -37,7 +37,7 @@
   <p id="side-hint">The model answers from what this chat has so far. The work goes on, and the chat keeps neither the question nor the answer.</p>
   <form onsubmit={ask}>
     <input id="side-question" bind:value={draft.question} readonly={!!asking} required autocomplete="off" aria-label="Question" aria-describedby="side-hint" placeholder="Ask about this chat…">
-    <button class:primary={!asking} type={asking ? 'button' : 'submit'} onclick={() => asking?.abort()}>{asking ? 'Cancel' : 'Ask'}</button>
+    <button class={{ primary: !asking }} type={asking ? 'button' : 'submit'} onclick={() => asking?.abort()}>{asking ? 'Cancel' : 'Ask'}</button>
   </form>
   {#if error}<p role="alert" class="error">{error}</p>{/if}
   <div role="status">

@@ -2892,7 +2892,7 @@ test('quick switcher opens actions and slash commands without submitting the dra
   await openSwitcher();
   await search.fill('/session');
   await search.press('Enter');
-  await expect(page.getByRole('dialog', {name:'Session info'})).toBeVisible();
+  await expect(page.getByRole('dialog', {name:'Info'})).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(message).toHaveValue('An unsent question.');
 
@@ -2907,7 +2907,7 @@ test('composer slash suggestions complete, dismiss and run commands without send
   const posts = conversationPosts(page);
   await openWorkspace(page, harness);
   const list = page.getByRole('listbox', {name:'Slash commands'});
-  const session = page.getByRole('dialog', {name:'Session info'});
+  const session = page.getByRole('dialog', {name:'Info'});
 
   await message.fill('/ses');
   await expect(list.getByRole('option', {name:/\/session/})).toBeVisible();
@@ -2939,7 +2939,7 @@ test('composer slash suggestions complete, dismiss and run commands without send
   if (isMobile) await option.tap();
   else await option.click();
   await expect(session).toBeVisible();
-  await page.keyboard.press('Escape');
+  await session.getByRole('button', {name:'Close sidebar'}).click();
   expect(posts).toHaveLength(0);
 
   await message.fill('/unknown');
@@ -3070,7 +3070,7 @@ test('appearance remembers each palette and follows the system when selected', a
 test('/session opens session info without adding a conversation or message', async ({page,harness,isMobile,message}) => {
   const posts = conversationPosts(page);
   await openWorkspace(page, harness);
-  const dialog = page.getByRole('dialog', {name:'Session info', exact:true});
+  const dialog = page.getByRole('dialog', {name:'Info', exact:true});
   await message.fill('/session');
   await message.press('Enter');
   await expect(dialog).toContainText('Send a message to start a session.');
@@ -3088,7 +3088,7 @@ test('/session opens session info without adding a conversation or message', asy
   await expect(dialog.locator('dt:text-is("Cached") + dd')).toHaveText(/^\d+ \(\d+%\)$/);
   expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   if (isMobile) {
-    const close = (await dialog.getByRole('button', {name:'Close session info'}).boundingBox())!;
+    const close = (await dialog.getByRole('button', {name:'Close sidebar'}).boundingBox())!;
     expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(44);
   }
   const id = new URL(page.url()).pathname.split('/').at(-1)!;
@@ -3110,7 +3110,7 @@ test('/session opens session info without adding a conversation or message', asy
   await refreshed;
   await expect(usage.getByRole('row', {name:/Tool · lookup/})).toContainText('$0.054');
   await expect(dialog.locator('.metrics')).toContainText('$0.054');
-  await dialog.getByRole('button', {name:'Close session info'}).click();
+  await dialog.getByRole('button', {name:'Close sidebar'}).click();
 
   if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
   await openChatOptions(page.getByRole('navigation', {name:'Conversations'}).getByRole('button', {name:/^Options for /}));
@@ -3118,15 +3118,13 @@ test('/session opens session info without adding a conversation or message', asy
   if (isMobile) await page.getByRole('button', {name:'Close navigation'}).click();
   await expect(message).toBeDisabled();
   const trigger = page.getByRole('button', {name:/Context window,/});
-  await trigger.click();
-  const card = page.getByRole('dialog', {name:'Context window'});
-  await expect(card).toContainText('In context');
   await expect(trigger).toHaveAccessibleDescription(/tokens in context/);
-  await expect(page.getByRole('tooltip')).toHaveCount(0);
-  await expect(card).toContainText('faux-1');
-  await card.getByRole('button', {name:'Session stats'}).click();
+  await trigger.click();
+  await expect(dialog.getByRole('heading', {name:'Context and usage'})).toBeFocused();
+  await expect(dialog).toContainText('In context');
+  await expect(dialog).toContainText('faux-1');
   await expect(messages.locator('dd').first()).toHaveText('3');
-  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', {name:'Close sidebar'}).click();
   await expect(trigger).toBeFocused();
   expect(posts).toEqual([harness.url + '/api/v1/conversations']);
 });
@@ -3134,7 +3132,7 @@ test('/session opens session info without adding a conversation or message', asy
 test('only a current session info request can lock the workspace', async ({page,harness,message}) => {
   const [chat] = await seedChats(page.request, harness, ['Session expiry']);
   await page.goto(harness.url + '/chats/' + chat.id);
-  const dialog = page.getByRole('dialog', {name:'Session info', exact:true});
+  const dialog = page.getByRole('dialog', {name:'Info', exact:true});
   const expired = { status:401, json:{error:'Session expired.'} };
   const pending = page.waitForEvent('requestfailed', request => request.url().endsWith('/session-info'));
   const held = Promise.withResolvers<Route>();
@@ -3142,7 +3140,7 @@ test('only a current session info request can lock the workspace', async ({page,
   await message.fill('/session');
   await message.press('Enter');
   const first = await held.promise;
-  await dialog.getByRole('button', {name:'Close session info'}).click();
+  await dialog.getByRole('button', {name:'Close sidebar'}).click();
   expect((await pending).failure()?.errorText).toMatch(/abort/i);
   await first.fulfill(expired);
 

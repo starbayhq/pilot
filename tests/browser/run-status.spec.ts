@@ -303,10 +303,10 @@ for (const mode of ['blocking', 'background']) {
         if (blocking) await expect(page.getByRole('alert')).toHaveText('Earlier messages could not be summarized. Try again or choose another model.');
         else await expect(page.getByRole('alert')).toHaveCount(0);
         await page.setViewportSize(isMobile ? { width: 690, height: 280 } : { width: 930, height: 360 });
-        await page.getByRole('button', { name: /^Context window,/ }).click();
-        const panel = page.getByRole('dialog', { name: 'Context window' });
+        await page.getByRole('button', { name: /^Context window, .*last compaction failed/ }).click();
+        const panel = page.getByRole('dialog', { name: 'Info' });
         await expect(panel).toBeInViewport({ ratio: 1 });
-        await expect(panel.getByRole('button', { name: 'Close context window' })).toBeInViewport({ ratio: 1 });
+        await expect(panel.getByRole('button', { name: 'Close sidebar' })).toBeInViewport({ ratio: 1 });
         await expect(panel.getByText('Last compaction failure')).toBeVisible();
         await expect(panel.getByText(/The provider rejected the credentials/)).toBeVisible();
         await expect(page.getByText(/private-provider-diagnostic/)).toHaveCount(0);

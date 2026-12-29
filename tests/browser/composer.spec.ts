@@ -88,7 +88,7 @@ test('Enter runs an ordinary suggestion and explicit selection still archives', 
   await openIdleChat(page, harness);
   await message.fill('/ses');
   await message.press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Session info' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Info' })).toBeVisible();
   await page.keyboard.press('Escape');
 
   await message.fill('/a');
