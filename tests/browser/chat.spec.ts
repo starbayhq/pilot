@@ -4301,6 +4301,82 @@ test('configures a recurring local service check in a chat', { tag: '@launcher' 
   expect(routine.condition).toBeUndefined();
 });
 
+async function trackRoutineReads(page: Page, due: number, skew: number, checks: number[]) {
+  const schedule = { kind: 'once', localTime: new Date(due).toISOString().slice(0, -1), timezone: 'UTC' };
+  return page.evaluateHandle(({ due, schedule, skew, checks }) => {
+    const times: number[] = [];
+    const original = window.fetch;
+    window.fetch = async (...args) => {
+      if (!String(args[0]).endsWith('/routines')) return original(...args);
+      const now = Date.now() + skew;
+      times.push(now - due);
+      return Response.json([
+        { id: '1', name: 'Pending report', state: 'active', schedule, nextRunAt: due, lastRun: null },
+        ...checks.map(checkedAt => ({
+          id: String(checkedAt), name: 'Watch ' + checkedAt, state: 'active', condition: { kind: 'service', name: 'web' },
+          schedule: { kind: 'cron', expression: '* * * * *', timezone: 'UTC' }, lastRun: null,
+          nextRunAt: now < checkedAt ? due : due + 60_000, lastCheck: now < checkedAt ? undefined : { checkedAt, status: 'active' }
+        }))
+      ], { headers: { 'X-Pilot-Now': String(now) } });
+    };
+    return times;
+  }, { due, schedule, skew, checks });
+}
+
+test('shows a routine coming due in Info and refreshes queued service checks without a chat event', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const due = Date.now() + 60_000;
+  await page.clock.install({ time: due - 120_000 });
+  await page.clock.pauseAt(due - 61_000);
+  await page.goto(harness.url + '/chats/' + chat.id);
+  const reads = await trackRoutineReads(page, due, 60_000, [due + 4000, due + 9000]);
+  await message.fill('/session');
+  await message.press('Enter');
+  const info = page.getByRole('tabpanel', { name: 'Info' });
+  await expect(info).toContainText('Next run ·');
+  const manage = info.getByRole('button', { name: 'Manage' }).last();
+  await manage.focus();
+  await page.clock.fastForward(1000);
+  await expect(info).toContainText(/Due · .*waiting to start/);
+  await expect(info).toContainText('Check due ·');
+  await expect(manage).toBeFocused();
+  const checks = info.getByText(/Next check ·/);
+  await page.clock.fastForward(6000);
+  await expect(checks).toHaveCount(1);
+  await page.clock.fastForward(4000);
+  await expect(checks).toHaveCount(2);
+  await expect(manage).toBeFocused();
+  await page.clock.fastForward(10_000);
+  expect(await reads.jsonValue()).toEqual([-1000, 0, 6000, 10_000]);
+});
+
+for (const opening of [false, true]) {
+  test(`refreshes a late service check when ${opening ? 'Info opens' : 'a report finishes'} during the probe`, async ({ page, harness, message }) => {
+    const [chat] = await seedChats(page.request, harness, ['Reports']);
+    const due = Date.now();
+    await page.clock.install({ time: due });
+    await page.clock.pauseAt(due + 60_000);
+    await openSnapshot(page, harness, chat);
+    const reads = await trackRoutineReads(page, due, -60_000, [due + 13_200]);
+    if (opening) await page.clock.runFor(9500);
+    await message.fill('/session');
+    await message.press('Enter');
+    const info = page.getByRole('tabpanel', { name: 'Info' });
+    await expect(info).toContainText('Check due ·');
+    if (!opening) {
+      await page.clock.runFor(9500);
+      chat.messages = [{ id: '1.0', role: 'user', routineName: 'Report', text: 'Report' }, { id: '2.0', role: 'assistant', text: 'Done' }];
+      await refreshSnapshot(page);
+      await expect.poll(() => reads.jsonValue()).toEqual([0, 6000, 9500]);
+    }
+    await page.clock.runFor(6000);
+    await expect(info).toContainText('Next check ·');
+    // The next check stalls. Timer reads must not keep extending its retry.
+    await page.clock.runFor(80_000);
+    expect(await reads.jsonValue()).toEqual([...(opening ? [] : [0, 6000]), 9500, 15_500, 66_000, 72_000]);
+  });
+}
+
 test('refreshes an open weekly edit on the host clock only after dispatch', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Reports']);
   const schedule = { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' };
@@ -4325,6 +4401,7 @@ test('refreshes an open weekly edit on the host clock only after dispatch', asyn
   await message.fill('/routines');
   await message.press('Enter');
   const form = page.getByRole('dialog');
+  await expect(form).toContainText('Next run ·');
   await form.getByRole('button', { name: 'Edit' }).click();
   const prompt = form.getByLabel('Prompt', { exact: true });
   await prompt.fill('Keep this edit');

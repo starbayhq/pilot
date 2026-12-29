@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
-  import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
+  import RoutineStatus, { listedRoutine, routineRequest } from './RoutineStatus.svelte';
 
   let { id, title, initialRoutine, responseId, model, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
     id: string; title: string; initialRoutine?: string; responseId?: string; model: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
@@ -35,6 +35,7 @@
   }
   let editor = $state.raw<Editor | undefined>(untrack(() => draft ? newRoutine(draft) : undefined));
   let groups = $state.raw<RoutineGroup[]>();
+  let serverNow = $state(0);
   let deleting = $state.raw<Routine>();
   let busy = $state(false);
   let starting = $state('');
@@ -85,13 +86,14 @@
     let failures = 0;
     async function refresh() {
       try {
-        const init = { signal: AbortSignal.any([signal, controlTimeout()]) };
+        const init = routineRequest(AbortSignal.any([signal, controlTimeout()]));
         const result = chat.conversationId
           ? [{ ...chat, routines: await request<Routine[]>(url, init) }]
           : await request<RoutineGroup[]>(url, init);
-        if (signal.aborted) return;
+        init.signal.throwIfAborted();
         groups = result.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
           .filter(group => group.routines.length);
+        serverNow = init.serverNow;
         // Drop a retry only after seeing a new definition or the routine's removal.
         if (id) for (const [key, saved] of drafts) {
           if (key.startsWith(runPrefix) && !groups[0]?.routines.some(item =>
@@ -395,7 +397,7 @@
                       {item.lastCheck.status === 'active' ? 'Active' : item.lastCheck.status === 'inactive' ? 'Inactive' : 'Status unavailable'}</p>
                   {/if}
                 {/if}
-                <RoutineStatus {item} {labelId} history open={message => openChat(group, message)}/>
+                <RoutineStatus {item} {serverNow} {labelId} history open={message => openChat(group, message)}/>
                 {#if id}
                   {const retry = $derived(starting !== item.id && drafts.get(runPrefix + item.id)?.run?.revision === item.revision)}
                   {#if error && failedRow === item}<p class="error" role="alert">{error.message}</p>

@@ -3,19 +3,29 @@
 
   // A completed one-off lives only in the chat. One that failed or waits still needs the owner.
   export const listedRoutine = (item: Routine) => item.state !== 'finished' || item.lastRun?.status !== 'completed';
+
+  // Keep the clock sample with its own request until the list is accepted. Older hosts omit it.
+  export function routineRequest(signal: AbortSignal) {
+    let now = 0;
+    return {
+      signal,
+      onHeaders(headers: Headers) { now = Number(headers.get('X-Pilot-Now')); },
+      get serverNow() { return Number.isSafeInteger(now) && now > 0 ? now : Date.now(); }
+    };
+  }
 </script>
 
 <script lang="ts">
   import { formatRoutineTime } from './routine-schedule';
   import { describeRoutineRun } from './status-text';
 
-  let { item, labelId, history, open }: {
-    item: Routine; labelId: string; history?: boolean; open: (message?: string) => void;
+  let { item, serverNow, labelId, history, open }: {
+    item: Routine; serverNow: number; labelId: string; history?: boolean; open: (message?: string) => void;
   } = $props();
 </script>
 
 {#if item.nextRunAt !== null}
-  {const due = $derived(item.nextRunAt <= Date.now())}
+  {const due = $derived(item.nextRunAt <= serverNow)}
   <p class="status">{item.condition ? (due ? 'Check due' : 'Next check') : (due ? 'Due' : 'Next run')} · {formatRoutineTime(item.nextRunAt, item.schedule.timezone)}{due ? ' · waiting to start' : ''}</p>
 {/if}
 <!-- A waiting run's workspace request shows in its chat, on the request's tool or a delegated task. -->

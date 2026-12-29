@@ -31,9 +31,15 @@ function trimSchedule(input: RoutineSchedule): RoutineSchedule {
   return input.kind === 'cron' ? { ...input, timezone, expression: input.expression.trim() } : { ...input, timezone };
 }
 
+function routineList(c: Context, items: object[]) {
+  // The scheduler's clock can differ from both the browser's and a proxy's Date header.
+  c.header('X-Pilot-Now', String(Date.now()));
+  return jsonBody(c, items);
+}
+
 export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   // Keep onError outside compression. Its small JSON replies have no Content-Length.
-  api.get('/routines', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.listAll(c.req.raw.signal))));
+  api.get('/routines', every(compress(), async (c: Context) => routineList(c, await runtime.routines.listAll(c.req.raw.signal))));
   api.post('/routines/preview', async c => {
     const request = await body(c, preview);
     const input = trimSchedule('kind' in request ? request : request.schedule);
@@ -48,7 +54,7 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
     return c.json({ ...first, following: [second, nextOccurrence(input, second)] });
   });
   const routines = api.basePath('/conversations/:id/routines');
-  routines.get('/', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.list(c.req.param('id')!))));
+  routines.get('/', every(compress(), async (c: Context) => routineList(c, await runtime.routines.list(c.req.param('id')!))));
   routines.post('/', async c => {
     const { id, schedule, workspaceRevision, expectedModel, offline, expectedNextRunAt, ...input } = await body(c, createRoutine);
     return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision,

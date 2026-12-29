@@ -4,7 +4,7 @@
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
-  import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
+  import RoutineStatus, { listedRoutine, routineRequest } from './RoutineStatus.svelte';
 
   let { chat, runtime, summary, visible, mcp, managing, waiting, manage, open }: {
     chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
@@ -47,23 +47,57 @@
   });
 
   let routines = $state.raw<Routine[]>(), stale = $state('');
+  let serverNow = $state(0);
   // A routine can fail to start in the middle of a different reply.
   const failure = $derived(messages?.findLast(m => m.role === 'system' && m.failed)?.id);
   $effect(() => {
     if (!visible || !id || managing) return;
     void run; void waiting; void ended; void failure; void archived; void refresh;
     const signal = getAbortSignal();
-    request<Routine[]>('conversations/' + id + '/routines', { signal }).then(async items => {
+    let timer: ReturnType<typeof setTimeout>;
+    let firstRead = 0;
+    function failed(e: Error) { if (!signal.aborted && !handleUnauthorized(e)) stale = e.message; }
+    async function load(previous = 0) {
+      const init = routineRequest(signal);
+      const items = await request<Routine[]>('conversations/' + id + '/routines', init);
       if (signal.aborted) return;
       const target = !routines && document.activeElement;
       routines = items.filter(listedRoutine);
+      serverNow = init.serverNow;
+      firstRead ||= serverNow;
       stale = '';
+      // Service checks run one at a time and unchanged results send no chat event.
+      // A delayed probe may be running when Info opens or a report finishes.
+      // Allow its full five-second timeout without extending the retry on timer reads.
+      const checkGrace = 6000;
+      const lastProbe = Math.max(...routines.map(item => item.lastCheck?.checkedAt ?? 0));
+      let next = Infinity;
+      for (const { nextRunAt, condition, lastCheck } of routines) {
+        if (nextRunAt === null) continue;
+        let at = nextRunAt;
+        if (condition && (!lastCheck || lastCheck.checkedAt < at)) {
+          at = Math.max(at, lastProbe) + checkGrace;
+          if (at <= serverNow) at = Math.max(at, firstRead) + checkGrace;
+        }
+        if (at > serverNow) next = Math.min(next, at);
+      }
+      // A long wait can exceed the browser timer limit. Never rearm from the same clock sample.
+      function schedule(delay: number) {
+        const step = Math.min(delay, 2_147_483_647);
+        timer = setTimeout(() => {
+          if (delay > step) schedule(delay - step);
+          else void load(serverNow).catch(failed);
+        }, step);
+      }
+      if (next < Infinity && serverNow !== previous) schedule(next - serverNow);
       // A direct jump can arrive before the list above it.
       if (target && target.matches('#session-title, #summary-title') && routines.length) {
         await tick();
         if (target === document.activeElement) target.scrollIntoView({ block: 'start' });
       }
-    }).catch(e => { if (!signal.aborted && !handleUnauthorized(e)) stale = e.message; });
+    }
+    void load().catch(failed);
+    return () => clearTimeout(timer);
   });
 </script>
 
@@ -78,7 +112,7 @@
           <h3 id={labelId}><bdi>{item.name}</bdi> <span>· {item.state}</span></h3>
           <button aria-describedby={labelId} onclick={() => manage(item.id)}>Manage</button>
         </div>
-        <RoutineStatus {item} {labelId} {open}/>
+        <RoutineStatus {item} {serverNow} {labelId} {open}/>
       </div>
     {/each}
   {/if}

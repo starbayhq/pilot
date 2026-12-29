@@ -28,7 +28,7 @@ export function apiPath(path: string) {
   return import.meta.env.BASE_URL + 'api/v1/' + path;
 }
 
-export async function request<T>(path: string, init: RequestInit, fallback = 'Request failed'): Promise<T> {
+export async function request<T>(path: string, init: RequestInit & { onHeaders?: (headers: Headers) => void }, fallback = 'Request failed'): Promise<T> {
   const lost = (cause: unknown) => {
     // A request that ran out of time never got an answer. The caller stopped any other.
     if (init.signal?.aborted && init.signal.reason?.name !== 'TimeoutError') throw cause;
@@ -42,6 +42,7 @@ export async function request<T>(path: string, init: RequestInit, fallback = 'Re
     if (response.status === 413 && path === 'uploads') fallback += ' The file exceeds the server’s upload limit.';
     throw new ApiError(response.status, body?.error ?? fallback, body?.code, body?.authorizationServer);
   }
+  init.onHeaders?.(response.headers);
   // The connection can also drop between the headers and the end of the body.
   return response.json().catch(lost);
 }
