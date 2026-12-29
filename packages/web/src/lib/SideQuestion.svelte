@@ -59,7 +59,7 @@
     <button disabled={!useAnswer} aria-describedby="draft-hint" onclick={() => useAnswer?.(draft.answer)}>Use in new chat</button>
     <p id="draft-hint">Opens a draft in this tab with web access off.</p>
   {:else if !asking && !draft.question}
-    <button onclick={suggestHandover}>Handover prompt</button>
+    <button onclick={suggestHandover}>Handover for a new chat</button>
   {/if}
 </div>
 
