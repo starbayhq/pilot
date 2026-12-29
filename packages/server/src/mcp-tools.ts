@@ -89,15 +89,36 @@ function checkInTime(name: string, parameters: object, args: unknown): Record<st
   }
 }
 
-// SQLite refuses a record with 1,000 levels, which stops Pilot. A provider refuses every request of a chat over half an emoji.
-function fitSchema(value: unknown, depth = 0): unknown {
+const fieldMaps = /^(properties|patternProperties|dependentSchemas|\$defs|definitions)$/;
+// What a keyword can hold. Older drafts and careless servers write something else, such as null.
+const keywords: [RegExp, (value: unknown) => boolean][] = [
+  [/^(const|default)$/, () => true],
+  [/^(required|enum|examples|anyOf|oneOf|allOf|prefixItems)$/, Array.isArray],
+  [fieldMaps, record],
+  [/^type$/, value => [value].flat().every(type => /^(string|number|integer|boolean|object|array|null)$/.test(type as string))],
+  // Some services refuse a pattern that looks ahead.
+  [/^pattern$/, value => typeof value === 'string' && !/\(\?<?[=!]/.test(value)],
+  [/^(exclusive|multipleOf|m(in|ax)[A-Zi])/, value => typeof value === 'number'],
+  [/^/, value => value !== null]
+];
+
+/**
+ * A provider refuses every request of a chat over one invalid keyword or half an emoji in a tool. SQLite refuses a record with
+ * 1,000 levels, which stops Pilot.
+ */
+function fitSchema(value: unknown, kind: 'schema' | 'fields' | 'data' = 'schema', depth = 0): unknown {
   if (typeof value === 'string') return value.toWellFormed();
   if (typeof value !== 'object' || value === null) return value;
-  if (Array.isArray(value)) return depth > 100 ? [] : value.map(item => fitSchema(item, depth + 1));
+  if (Array.isArray(value)) return depth > 101 ? [] : value.map(item => fitSchema(item, kind, depth + 1));
   if (depth > 100) return {};
-  const copy = Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== 'pattern' || typeof item !== 'string' || !/\(\?<?[=!]/.test(item))
-    .map(([key, item]) => [key.toWellFormed(), fitSchema(item, depth + 1)]));
-  return [copy.type].flat().includes('array') && !copy.items ? { ...copy, items: {} } : copy;
+  const copy = Object.fromEntries(Object.entries(value).filter(([key, item]) => kind !== 'schema' || keywords.find(([name]) => name.test(key))![1](item)).map(([key, item]) => {
+    if (kind === 'fields') item = record(item) ? item : {};
+    // Older drafts list the schema of each position here.
+    else if (kind === 'schema' && key === 'items' && Array.isArray(item)) item = item.length ? { anyOf: item } : {};
+    const inner = kind === 'fields' ? 'schema' : kind === 'data' || /^(const|default|enum|examples)$/.test(key) ? 'data' : fieldMaps.test(key) ? 'fields' : 'schema';
+    return [key.toWellFormed(), fitSchema(item, inner, depth + 1)];
+  }));
+  return kind === 'schema' && [copy.type].flat().includes('array') && !copy.items ? { ...copy, items: {} } : copy;
 }
 
 /**

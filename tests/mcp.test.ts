@@ -435,10 +435,12 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
   const topic = { type: 'string', pattern: '^(?!-)' }, id = { type: 'integer' };
   // SQLite can't store a chat with this many levels. Providers refuse half an emoji, which cutting a text can leave.
   const deep = JSON.parse('{"not":'.repeat(1000) + '{}' + '}'.repeat(1000)), half = 'Look it up \ud83d';
+  // Older drafts of JSON Schema allow this list and these flags, and careless servers write null for what they leave out.
+  const range = { type: 'array', items: [id, { type: 'number', minimum: 0, exclusiveMinimum: true }], required: true, enum: null, default: null };
   // Discourse's status tool repeats a field in its choices. Others name some fields only there.
   const choices = { not: { required: ['all'] }, oneOf: [
     { properties: { topic: { const: 'all' }, kind: { const: 'post' }, id }, required: ['id'] },
-    { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] }, size: { const: half } }, required: ['tags'] }
+    { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] }, size: { const: half }, range }, required: ['tags'] }
   ] };
   const plain = await serveMcp({ schema: topic, choices, description: half });
   const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic, deep } } });
@@ -470,7 +472,7 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
     expect(gpt.map((tool: { name: string }) => tool.name)).toEqual([modelTool, 'mcp__odd__lookup-page']);
     expect(gpt[0].parameters).toEqual({ type: 'object', required: ['topic'], properties: {
       topic: { type: 'string' }, kind: { anyOf: [{ const: 'post' }, { const: 'tag' }] }, id, tags: { type: ['array', 'null'], items: {} },
-      size: { const: half.toWellFormed() }
+      size: { const: half.toWellFormed() }, range: { type: 'array', items: { anyOf: [id, { type: 'number', minimum: 0 }] }, default: null }
     } });
     expect(docs.tools![0]).toMatchObject({ description: half.toWellFormed(), parameters: gpt[0].parameters });
     // Anthropic refuses a field name such as `$filter`.
