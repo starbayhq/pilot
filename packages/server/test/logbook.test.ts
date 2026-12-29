@@ -323,8 +323,10 @@ it('adds the tag after tool discovery when Logbook recovers with a large catalog
 
 it('leads to Logbook and to a new entry there', async () => {
   const fetch = logbookNotes({ name: 'logbook', url: 'https://notes.example/mcp' }, pool.call);
-  for (const [path, page] of [['/open', 'https://notes.example/'], ['/new', 'https://notes.example/log/new']]) {
-    const response = await fetch(new Request('https://pilot.example/'), path!);
+  for (const [path, page, query = ''] of [['/open', 'https://notes.example/'], ['/new', 'https://notes.example/log/new'],
+    ['/open', 'https://notes.example/note/Daily/a%3F%20b%23.md', '?path=Daily/a%3F%20b%23.md'],
+    ['/open', 'https://notes.example/', '?path=//evil.example/x'], ['/open', 'https://notes.example/', '?path=../x']]) {
+    const response = await fetch(new Request('https://pilot.example/' + query), path!);
     expect([response.status, response.headers.get('location')]).toEqual([302, page]);
     expect((await fetch(new Request('https://pilot.example/', { method: 'POST' }), path!)).status).toBe(404);
   }

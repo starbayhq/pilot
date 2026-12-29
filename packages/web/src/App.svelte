@@ -282,8 +282,7 @@
     if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
-  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view) && !('href' in view))
-    ?? views[0]);
+  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view)) ?? views[0]);
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
@@ -541,7 +540,7 @@
 
 {#snippet files()}
   {#await loadFiles() then Files}
-    <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} show={async file => {
+    <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} logbook={!!extensions.host?.includes('mcp.logbook')} show={async file => {
       const owner = active;
       const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
       if (child && !document.getElementById('task:' + child.conversationId)) {

@@ -476,10 +476,13 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   });
   await openWorkspace(page, harness);
   await page.getByRole('button', { name: 'Show sidebar' }).click();
-  const logbook = page.getByRole('link', { name: 'Logbook, opens in a new tab', exact: true });
+  // A tab shows something in place. Logbook is a link in Files, and no note of this chat is listed yet.
+  const files = page.getByRole('tabpanel', { name: 'Files' });
+  const logbook = files.getByRole('link');
+  await expect(logbook).toHaveText('Open Logbook');
   await expect(logbook).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
   await expect(logbook).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveText(['Files', 'Info']);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
   await send(page, 'Keep this');
   const reply = page.locator('.transcript [data-message-id] .markdown');
@@ -502,6 +505,21 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   await expect(message).toHaveValue(/^Write a handoff note[^]*Save it as a new note in Logbook[^]*write it in your reply\.$/);
   const own = await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes');
   expect((await own.json()).total).toBe(0);
+
+  // Files lists the notes that the chat saved or read, by the path that Logbook confirmed, newest first.
+  const chat = await (await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Brief' } })).json();
+  const call = (id: string, tool: string, args: object) => ({ id, name: 'mcp__logbook__' + tool, arguments: JSON.stringify(args) });
+  const result = (id: string, tool: string, text: string, failed?: boolean) => ({ id: 'r' + id, role: 'tool' as const, name: 'mcp__logbook__' + tool, callId: id, text, failed });
+  await streamSnapshot(page, { ...chat, messages: [
+    { id: '1', role: 'assistant', text: '', calls: [call('a', 'read', { paths: ['Daily/Old brief.md'] }), call('b', 'write', { path: 'Asked.md', text: 'x' }),
+      call('c', 'write', { path: 'Refused.md', text: 'x' }), call('d', 'edit', { path: 'Daily/Old brief.md', edits: [] })] },
+    result('a', 'read', '=== Daily/Old brief.md  (version 1a2b3c4d5e, 2 lines)'), result('b', 'write', 'Saved Daily/New? #1.md, version 9f8e7d6c5b.'),
+    result('c', 'write', 'Saved Refused.md, version 9f8e7d6c5b.', true), result('d', 'edit', 'Saved Daily/Old brief.md, version 2b3c4d5e6f.')] });
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await page.getByRole('tab', { name: 'Files' }).click();
+  await expect(files.getByRole('link')).toHaveText([/Old brief\s*Saved by Pilot · in Daily$/, /New\? #1\s*Saved by Pilot · in Daily$/, 'Open Logbook']);
+  await expect(files.getByRole('link').nth(1)).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open?path=Daily%2FNew%3F%20%231.md');
 });
 
 test.describe('when the host opts out of Notes', () => {

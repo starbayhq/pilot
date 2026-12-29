@@ -17,6 +17,7 @@ export function logbookPath(path: unknown): path is string {
     && !visibleArguments(path).hiddenCharacters && path.split('/').every(part => part && !part.startsWith('.') && part === part.trim());
 }
 
+const notePage = (path: string) => '/note/' + path.split('/').map(encodeURIComponent).join('/');
 const savedPath = (answer: string) => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
 const creating = (version: unknown) => version === undefined || version === '';
 // Arguments that a later Logbook adds could do more than these.
@@ -106,13 +107,15 @@ export function logbookNotes(server: McpServer & { url: string }, callMcpTool: R
       const answer = await call('write', { text });
       note = savedPath(answer);
     }
-    return new URL(note ? '/note/' + note.split('/').map(encodeURIComponent).join('/') : '/log', server.url).href;
+    return new URL(note ? notePage(note) : '/log', server.url).href;
   }
 
   return async (request, path) => {
     const reply = (value: object, status: number) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
     // Only the server knows the address. Logbook has its own sign-in.
-    const page = path === '/open' ? '/' : path === '/new' ? '/log/new' : undefined;
+    // A note of a chat opens by its path, always on the Logbook that Pilot is connected to.
+    const note = new URL(request.url).searchParams.get('path');
+    const page = path === '/open' ? logbookPath(note) ? notePage(note) : '/' : path === '/new' ? '/log/new' : undefined;
     if (page && request.method === 'GET') return Response.redirect(new URL(page, server.url).href);
     if (path !== '/notes' || request.method !== 'POST') return reply({ error: 'Unknown Logbook endpoint.' }, 404);
     const data: unknown = await request.json().catch(() => null);

@@ -10,7 +10,7 @@
   import Icon from './Icon.svelte';
   import SidebarResizer from './SidebarResizer.svelte';
 
-  let { views, active, chatKey, context, back, modal, notice, returnToChat, panel, resize }: {
+  let { views: tabs, active, chatKey, context, back, modal, notice, returnToChat, panel, resize }: {
     views: PanelView[]; active: PanelView; chatKey: object; context: UiContext; back: () => void;
     modal: boolean; notice: string; returnToChat: () => void;
     panel: { width: number; save: (width: number) => void }; resize: (width: number) => void;
@@ -26,7 +26,6 @@
   }
   const activeId = $derived(active.id);
   let cursor = $derived(activeId);
-  const tabs = $derived(views.filter((view): view is Exclude<PanelView, { href: string }> => !('href' in view)));
   $effect(() => {
     if (modal) dialog.showModal();
     else dialog.open = true; // Restoring the dock must not take focus from the chat.
@@ -59,20 +58,13 @@
     if (event.repeat) event.preventDefault(); else cancel(event);
   }}>
   <header>
-    <nav aria-label="Sidebar">
-      <div role="tablist" aria-label="Sidebar views">
-        {#each tabs as tab, index (tab.id)}
-          <button role="tab" title={tab.title} id={'side-tab-' + tab.id} aria-controls={'side-view-' + tab.id}
-            aria-selected={tab === active} tabindex={tab.id === cursor ? 0 : -1}
-            onfocus={() => cursor = tab.id} onclick={() => context.showPanel(tab.id)} onkeydown={event => navigate(event, index)}>{tab.title}</button>
-        {/each}
-      </div>
-      {#each views as view (view.id)}
-        {#if 'href' in view}
-          <a href={view.href} target="_blank" rel="noreferrer" aria-label={view.title + ', opens in a new tab'}>{view.title}<Icon name="external"/></a>
-        {/if}
+    <div role="tablist" aria-label="Sidebar views">
+      {#each tabs as tab, index (tab.id)}
+        <button role="tab" title={tab.title} id={'side-tab-' + tab.id} aria-controls={'side-view-' + tab.id}
+          aria-selected={tab === active} tabindex={tab.id === cursor ? 0 : -1}
+          onfocus={() => cursor = tab.id} onclick={() => context.showPanel(tab.id)} onkeydown={event => navigate(event, index)}>{tab.title}</button>
       {/each}
-    </nav>
+    </div>
     <button class="dialog-close" aria-label="Close sidebar" onclick={() => context.showPanel(null)}><Icon name="close"/></button>
   </header>
   {#if modal && notice}
@@ -104,18 +96,15 @@
   dialog[open], [role=tabpanel]:not([hidden]) { display:flex; flex-direction:column; }
   [role=tabpanel] { flex:1; overflow:auto; overscroll-behavior:contain; }
   header { display:flex; align-items:center; flex:none; min-height:48px; border-bottom:1px solid var(--line); padding:0 .5rem; }
-  nav, [role=tablist] { display:flex; align-self:stretch; }
-  nav { flex:1; overflow:auto; container-type:inline-size; }
-  header :is(button,a) { flex:none; display:grid; place-items:center; min-width:32px; min-height:32px; padding:0 .5rem; font-size:.8125rem;
-    color:var(--muted); background:transparent; border:0; text-decoration:none; outline-offset:-2px; white-space:nowrap; }
-  nav [role=tab] { display:block; overflow:hidden; text-overflow:ellipsis; max-width:100cqi; }
+  [role=tablist] { display:flex; align-self:stretch; flex:1; overflow:auto; container-type:inline-size; }
+  header button { flex:none; display:grid; place-items:center; min-width:32px; min-height:32px; padding:0 .5rem; font-size:.8125rem;
+    color:var(--muted); background:transparent; border:0; outline-offset:-2px; white-space:nowrap; }
+  [role=tab] { display:block; overflow:hidden; text-overflow:ellipsis; max-width:100cqi; }
   [role=tab][aria-selected=true] { color:var(--accent-text); font-weight:600; box-shadow:inset 0 -2px; border-radius:0; }
-  header nav a { display:flex; gap:.25em; }
-  a:hover { text-decoration:underline; }
   [role=status] button { width:100%; min-height:44px; color:var(--accent-text); font-size:.8125rem; }
   p { margin:1rem; font-size:.85rem; }
   @media (min-width:961px) { :global(.shell):has(> dialog) { margin-right:var(--panel-width); } }
-  @media (pointer:coarse), (max-width:960px) { header :is(button,a) { min-width:44px; min-height:44px; } }
+  @media (pointer:coarse), (max-width:960px) { header button { min-width:44px; min-height:44px; } }
   @media (max-width:960px) {
     dialog { width:100%; border:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   }

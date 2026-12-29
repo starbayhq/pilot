@@ -48,9 +48,7 @@ export interface UiSearchResult {
 }
 
 export type PanelComponent = Component<{ context: UiContext }, { beforeLeave?(back: boolean): boolean | Promise<boolean> }>;
-export type UiPanel = { title: string } & (
-  { component: PanelComponent } | { load: () => PanelComponent | Promise<PanelComponent> } | { href: string }
-);
+export type UiPanel = { title: string } & ({ component: PanelComponent } | { load: () => PanelComponent | Promise<PanelComponent> });
 
 export interface UiExtension {
   panel?(context: UiContext): UiPanel | undefined;

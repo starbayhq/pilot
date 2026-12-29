@@ -1,14 +1,14 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatSources, type ChatFile, type ChatFiles, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import { chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
   import { previewNotice } from './WebArtifact.svelte';
   import Icon from './Icon.svelte';
 
-  let { transcript, modal, show }: { transcript: Transcript; modal: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
+  let { transcript, modal, logbook, show }: { transcript: Transcript; modal: boolean; logbook: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
   const { id: chatId, messages, delegations, status } = $derived<Partial<ConversationSnapshot>>(transcript.snapshot ?? {});
   let selected = $state.raw<ChatFile>(), answer = $state.raw<ChatSource[]>();
   let direct = false;
@@ -38,6 +38,23 @@
     loaded.sort((a, b) => parseInt(b.messageId) - parseInt(a.messageId));
     return [...Map.groupBy(loaded, source => source.url).values()];
   });
+  // The notes that the loaded part of this chat saved or read in Logbook, newest first. A save counts by the path that Logbook confirmed.
+  const notes = $derived.by(() => {
+    const found = new Map<string, string>();
+    for (const row of logbook ? transcript.rows.toReversed() : []) {
+      for (const { name, status, output, arguments: args } of row.role === 'tools' ? row.calls.toReversed() : []) {
+        const [, tool] = /^mcp__logbook__(write|edit|read)$/.exec(name) ?? [];
+        if (!tool || status !== 'completed') continue;
+        let paths: unknown = [/^Saved (.+), version \w+\./.exec(output)?.[1]];
+        if (tool === 'read') try { paths = JSON.parse(args!).paths; } catch { continue; }
+        for (const path of Array.isArray(paths) ? paths : []) {
+          if (typeof path === 'string' && !found.has(path)) found.set(path, tool === 'read' ? 'Read' : 'Saved');
+        }
+      }
+    }
+    return [...found];
+  });
+  const openLogbook = apiPath('extensions/mcp.logbook/open');
   let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
@@ -183,6 +200,17 @@
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
   {:else if before}<p><button onclick={() => read = { id: chatId!, before }}>Look further back</button></p>
   {:else if !files.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
+  {#if logbook}
+    {#if notes.length}<h2>Notes in Logbook</h2>{/if}
+    {#each notes as [path, how] (path)}
+      {const [, folder, name] = $derived(/^(?:(.*)\/)?(.*?)(?:\.md)?$/.exec(visibleArguments(path).arguments)!)}
+      <div class="row">
+        <a href={openLogbook + '?path=' + encodeURIComponent(path)} target="_blank" rel="noreferrer"><Icon name="external"/>
+          <span><strong dir="auto" title={name}>{name}</strong><small>{how} by Pilot{folder ? ' · in ' + folder : ''}</small></span></a>
+      </div>
+    {/each}
+    <div class="row"><a href={openLogbook} target="_blank" rel="noreferrer"><Icon name="external"/>Open Logbook</a></div>
+  {/if}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
   <h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>

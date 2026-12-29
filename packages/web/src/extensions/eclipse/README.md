@@ -31,7 +31,7 @@ Select text in a chat and choose **Quote** to put it above your draft as a Markd
 
 Choose **Save note** to keep the selection in your notebook. A selection containing messages links back to the first selected message. Tool output alone links to the chat. The quick switcher searches note titles, and the search field inside Notes also matches body text.
 
-If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. The **Logbook** link in the sidebar and `/notes` open it in a new tab, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
+If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. **Files** in the sidebar lists the notes that the chat saved or read, each opening in Logbook in a new tab, with **Open Logbook** below them. `/notes` opens Logbook too, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
 
 All signed-in browsers and workspaces on the same Pilot instance share one notebook. Eclipse exposes no model tools. Pilot sends note text to the model only if you include it in a message or otherwise supply it as context.
 

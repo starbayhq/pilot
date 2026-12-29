@@ -23,8 +23,7 @@ export class UiRegistry {
       try {
         const view = panel(context);
         if (!view) continue;
-        if (typeof view.title !== 'string' || !view.title.trim() || ('href' in view ? typeof view.href !== 'string'
-          : typeof ('load' in view ? view.load : view.component) !== 'function')) throw new Error('Invalid panel.');
+        if (typeof view.title !== 'string' || !view.title.trim() || typeof ('load' in view ? view.load : view.component) !== 'function') throw new Error('Invalid panel.');
         views.push({ ...view, id });
       } catch (error) {
         views.push({ id, title: id, component: () => { throw error; } });
