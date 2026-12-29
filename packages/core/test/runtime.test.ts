@@ -3924,6 +3924,34 @@ it('distinguishes a delayed Friday report from Run now on Monday without routine
   expect(done.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual([prompt, prompt, prompt]);
 });
 
+it('retries Run now across a weekly delivery without sending either prompt twice', async () => {
+  const due = Date.parse('2032-01-05T09:00Z');
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(due - 60_000);
+  const routineNotifier = recordingNotifier();
+  let runtime = await open({ routineNotifier });
+  const { id } = await runtime.create();
+  const routine = await runtime.routines.create(id, { name: 'Weekly', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' } });
+  const requestId = crypto.randomUUID();
+  const run = (key: string = requestId) => runtime.routines.run(id, routine.id, routine.revision, { requestId: key });
+  await Promise.all([run(), run(requestId.toUpperCase())]);
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
+  await runtime.close();
+
+  // The manual receipt was lost. The weekly prompt has arrived by the time the owner retries.
+  clock.mockReturnValue(due);
+  runtime = await open({ dataDir: roots[0], routineNotifier });
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(2));
+  const [weekly] = await runtime.routines.list(id);
+  expect(weekly).toMatchObject({ lastRun: { scheduledAt: due }, previousRuns: [{ scheduledAt: due - 60_000 }] });
+  expect(await run()).toEqual(weekly);
+  await run(crypto.randomUUID());
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledTimes(3));
+  expect(routineNotifier.send.mock.calls.map(([notice]) => notice.scheduledAt)).toEqual([due - 60_000, due, due]);
+  expect((await runtime.get(id)).messages.filter(message => message.role === 'user')).toHaveLength(3);
+  await runtime.routines.setPaused(id, routine.id, true, routine.revision);
+  await expect(run()).rejects.toMatchObject({ code: 'routine_revision_conflict' });
+});
+
 it('resumes an overdue routine once, keeps its receipt and pauses the next alarm when archived', async () => {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-01T00:00:30Z'));
   const routineNotifier = recordingNotifier();

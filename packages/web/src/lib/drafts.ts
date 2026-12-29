@@ -35,7 +35,7 @@ export class Drafts extends SvelteMap<string, Draft> {
 
   override set(id: string, draft: Draft) {
     const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined);
-    if (!draft.text && !draft.attachments.length && !hasSettings && !draft.routines?.length) {
+    if (!draft.text && !draft.attachments.length && !hasSettings && !draft.run && !draft.routines?.length) {
       this.delete(id);
       return this;
     }
@@ -46,7 +46,8 @@ export class Drafts extends SvelteMap<string, Draft> {
     } catch {
       // A reload must never restore an earlier version as the current draft.
       forgetSavedDraft(id);
-      this.unsaved.add(id);
+      // Pending routine receipts have no unsent text to warn about on reload.
+      if (!draft.run && !draft.routines) this.unsaved.add(id);
     }
     return this;
   }

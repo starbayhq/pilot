@@ -200,7 +200,7 @@ export function routineReader(harness: Harness) {
 }
 
 /** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */
-export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
+export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string; requestId?: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
 export function createRoutines(options: {
   enabled?: boolean;
   notifier?: RoutineNotifier;
@@ -614,17 +614,20 @@ export function createRoutines(options: {
       await change(chat, removeChange(id, revision));
     },
     /** Send the prompt now, as a scheduled run would, whatever the routine's state. Its schedule stays as it is. */
-    async run(chat: string, id: string, revision?: number, expected?: Expected) {
+    async run(chat: string, id: string, revision?: number, expected?: Expected & { requestId?: string }) {
       const conv = await options.writable(chat);
       const ran = await options.exclusive(() => conv.commit(async tx => {
         const admit = options.prepare(conv);
         if (!admit) throw new RuntimeError(503, 'Pilot is shutting down.');
         const item = find(await tx.doc(Routines, conv.id), id, revision);
+        // Check the revision first. A retry returns the current routine, even after the run leaves its history.
+        const requestId = expected?.requestId ? `routine:${item.id}:now:${expected.requestId.toLowerCase()}` : undefined;
+        if (requestId && await tx.submissionByRequest(conv.id, requestId)) return copyJson(item) as StoredRoutine;
         checkOffline(await tx.doc(Chat, conv.id), expected?.offline);
         const { condition, name, workspace, schedule: { timezone } } = item;
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();
-        const submissionId = await admit(tx, { id: item.id, name, prompt, workspace, timezone }, now, true);
+        const submissionId = await admit(tx, { id: item.id, name, prompt, workspace, timezone, requestId }, now, true);
         const run = { scheduledAt: now, submissionId };
         recordRun(item, run);
         await notify(tx, conv.id, item, run, now);

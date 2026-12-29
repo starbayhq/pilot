@@ -21,7 +21,7 @@ const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceR
 const revision = opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
 const replaceRoutine = compileRequest(obj({ ...routine, revision, offline }));
 const pause = compileRequest(obj({ paused: bool(), revision, offline }));
-const runNow = compileRequest(obj({ revision, offline }));
+const runNow = compileRequest(obj({ revision, offline, requestId: opt(uuid) }));
 
 function trimSchedule(input: RoutineSchedule): RoutineSchedule {
   const timezone = input.timezone.trim();
@@ -55,8 +55,8 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
     return c.json(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision, { offline }));
   });
   routines.post('/:routine/run', async c => {
-    const { revision, offline } = await body(c, runNow);
-    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision, { offline }), 202);
+    const { revision, offline, requestId } = await body(c, runNow);
+    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision, { offline, requestId }), 202);
   });
   routines.delete('/:routine', async c => {
     const value = c.req.query('revision');

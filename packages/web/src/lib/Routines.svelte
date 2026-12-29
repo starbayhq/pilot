@@ -3,7 +3,7 @@
   import { requiresInteractiveSession, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
   import type { Draft, RoutineAttempt } from './attachments';
   import { messageDigest, type Drafts } from './drafts';
-  import { api, ApiError, getUnauthorizedHandler, request, Unreachable } from './api';
+  import { api, ApiError, controlTimeout, getUnauthorizedHandler, request, Unreachable } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
@@ -34,6 +34,7 @@
   let groups = $state.raw<RoutineGroup[]>();
   let deleting = $state.raw<Routine>();
   let busy = $state(false);
+  let starting = $state('');
   let dirty = $state(false);
   let error = $state.raw<Error>();
   let failedAction = $state<string>();
@@ -43,6 +44,8 @@
   // Each change or Refresh fetches the list again.
   let fetches = $state(0);
   let path = $derived('conversations/' + id + '/routines');
+  let runPrefix = $derived('run:' + id + ':');
+  const pendingOnOpen = untrack(() => [...drafts.keys()].filter(key => key.startsWith(runPrefix)));
   onMount(() => dialog.showModal());
 
   $effect(() => {
@@ -61,6 +64,8 @@
   $effect(() => {
     if (editor || !documentVisible) return;
     void fetches;
+    // An earlier dialog can still receive a reply after this one has shown the retry.
+    for (const key of pendingOnOpen) void drafts.get(key);
     const chat = { conversationId: id, title, archived };
     const url = id ? path : 'routines';
     const signal = getAbortSignal();
@@ -78,6 +83,11 @@
         const top = focused?.offsetTop;
         groups = result.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
           .filter(group => group.routines.length);
+        // Drop a retry only after seeing a new definition or the routine's removal.
+        if (id) for (const [key, saved] of drafts) {
+          if (key.startsWith(runPrefix) && !groups[0]?.routines.some(item =>
+              key === runPrefix + item.id && item.revision === saved.run?.revision)) drafts.delete(key);
+        }
         if (deleting && !groups[0]?.routines.some(confirmingDelete)) deleting = undefined;
         stale = ''; failures = 0;
         if (target) {
@@ -134,13 +144,16 @@
     dialog.querySelector<HTMLElement>(`[data-routine="${item.id}"] .${visible ? 'keep' : 'delete'}`)?.focus();
   }
   // The server's copy shows at once. The refetch that follows drops any older poll still in flight.
-  async function mutate(routine: string, action: () => Promise<Routine | undefined>) {
+  async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual = false) {
     if (busy) return false;
     const trigger = document.activeElement;
     busy = true; error = undefined;
     try {
+      const before = groups;
       const result = await action();
       if (result && editor && !editor.initial) routine = result.id;
+      // A slow receipt can be older than a poll that already showed the outcome.
+      if (manual && before !== groups) { fetches++; return true; }
       const current = groups?.[0]?.routines ?? [];
       const routines = !result ? current.filter(item => item.id !== routine)
         : current.some(item => item.id === result.id) ? current.map(item => item.id === result.id ? result : item) : [...current, result];
@@ -148,7 +161,8 @@
       deleting = undefined; editor = undefined; fetches++;
       return true;
     } catch (e) {
-      if (editor && !editor.initial && !dialog?.open) return false;
+      if (!dialog?.open) return false;
+      if (manual && e instanceof Unreachable) { fetches++; return false; }
       failedAction = editor ? undefined : routine;
       report(e);
       if (!editor && conflict === 'routine_revision_conflict') { deleting = undefined; fetches++; }
@@ -163,6 +177,25 @@
         if (!dialog.contains(document.activeElement) || document.activeElement?.matches(':disabled')) focusRoutine(routine);
       }
     }
+  }
+  async function runNow(item: Routine) {
+    const key = runPrefix + item.id;
+    const previous = drafts.get(key)?.run;
+    const retry = previous?.revision === item.revision ? previous : undefined;
+    const attempt = { revision: item.revision, offline: offline || !!retry?.offline, requestId: retry?.requestId ?? crypto.randomUUID() };
+    if (!retry) starting = item.id;
+    drafts.set(key, { text: '', attachments: [], run: attempt });
+    try {
+      const result = await api<Routine>(path + '/' + item.id + '/run', 'POST', attempt, controlTimeout());
+      if (result?.id !== item.id || !result.lastRun) throw new Unreachable();
+      if (drafts.get(key)?.run === attempt) drafts.delete(key);
+      return result;
+    } catch (e) {
+      // A temporary refusal on a retry says nothing about the earlier request.
+      if (e instanceof ApiError && drafts.get(key)?.run === attempt &&
+          (e.code || e.status === 400 || e.status === 404 || (!retry && (e.status === 409 || e.status === 429)))) drafts.delete(key);
+      throw e;
+    } finally { starting = ''; }
   }
   async function save(input: RoutineInput & { expectedNextRunAt?: number }) {
     if (!editor) return;
@@ -301,7 +334,9 @@
                 {/if}
                 <RoutineStatus {item} {labelId} history open={message => openChat(group, message)}/>
                 {#if id}
-                  {#if error && failedRow === item}<p class="error" role="alert">{error.message}</p>{/if}
+                  {const retry = $derived(starting !== item.id && drafts.get(runPrefix + item.id)?.run?.revision === item.revision)}
+                  {#if error && failedRow === item}<p class="error" role="alert">{error.message}</p>
+                  {:else if retry}<p class="error" role="alert">Run now wasn’t confirmed. Retrying won’t send it twice.</p>{/if}
                   <div class="actions">
                     {#if confirmingDelete(item)}
                       <span id={labelId + '-confirm'}>Delete this routine?</span>
@@ -311,7 +346,7 @@
                     {:else}
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
                       <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
-                        aria-describedby={labelId} onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id + '/run', 'POST', { revision: item.revision, offline }))}>Run now</button>
+                        aria-describedby={labelId} onclick={() => mutate(item.id, () => runNow(item), true)}>{retry ? 'Retry run' : 'Run now'}</button>
                       {#if item.state !== 'finished'}
                         <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
                           onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', {

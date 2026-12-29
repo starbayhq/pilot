@@ -4153,6 +4153,33 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   await expect(composer).toHaveValue('Unsent in the other chat');
 });
 
+test('retries a lost Run now receipt after reload and starts a new run only on request', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  await expect(await page.request.post(url, { headers: { Origin: harness.origin }, data: {
+    name: 'Weekly', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' }
+  } })).toBeOK();
+  const receipts = await loseReplies(page, url + '/*/run', 202);
+  const dialog = page.getByRole('dialog', { name: 'Routines', exact: true });
+  const run = dialog.getByRole('button', { name: 'Run now' });
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await message.fill('/routines');
+  await message.press('Enter');
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('Run now wasn’t confirmed');
+  receipts.found();
+  await page.reload();
+  await message.fill('/routines');
+  await message.press('Enter');
+  await dialog.getByRole('button', { name: 'Retry run' }).click();
+  await expect(run).toBeEnabled();
+  expect(receipts.bodies[1]).toEqual(receipts.bodies[0]);
+  await run.click();
+  await expect(run).toBeEnabled();
+  expect(receipts.bodies[2].requestId).not.toBe(receipts.bodies[0].requestId);
+  await expect(page.getByText('Local echo: Report', { exact: true })).toHaveCount(2);
+});
+
 test('schedules draft text directly without losing attached files or sending the draft', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Operations']);
   await page.goto(harness.url + '/chats/' + chat.id);
