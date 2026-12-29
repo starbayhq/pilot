@@ -148,11 +148,11 @@ type Operation = { chat?: string; call?: Call; abort?: AbortSignal; override?: {
 export const definition = ({ description, inputSchema, annotations }: Tool) => JSON.stringify([description, inputSchema, annotations]);
 
 /** Whether this connection has another tool than the chat, or than the one that the owner approved. */
-function toolChanged({ server, client, tools }: Connection, { name, known, readOnly }: Call) {
-  if (name === undefined) return !client?.serverCapabilities?.resources;
+function toolChanged(c: Connection, { name, known, readOnly }: Call, tools = c.tools) {
+  if (name === undefined) return !c.client?.serverCapabilities?.resources;
   if (!known) return false;
   const tool = tools?.find(t => t.name === name);
-  return !tool || (readOnly ? tool.annotations?.readOnlyHint !== true : server.approval !== 'never' && definition(tool) !== definition(known));
+  return !tool || (readOnly ? tool.annotations?.readOnlyHint !== true : c.server.approval !== 'never' && definition(tool) !== definition(known));
 }
 
 type ResourceList = { pages: string[]; uris: Set<string>; templates: string[] };
@@ -220,6 +220,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   const connections = new Set<Connection>();
   const limits = new WeakMap<McpServer, { until: number }>();
   const published = new WeakMap<McpServer, number>();
+  const lastList = new WeakMap<McpServer, { order: number; tools: Tool[] }>();
   const removed = new WeakSet<McpServer>();
   let sequence = 0;
   let closed = false;
@@ -442,12 +443,15 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         // A session can use its own list. Only a newer request can replace the shared catalog or cancel its retry.
         if (acceptResult(server, order)) {
           listed(server, catalog);
+          lastList.set(server, { order, tools });
           // Read again can clear the wait it started with, never a newer 429 from another chat.
           if (override && limits.get(server) === override) limits.delete(server);
         }
         if (c.changed === operation) c.changed = undefined;
         if (!call) return;
-        if (toolChanged(c, call)) {
+        // Check a newer catalog only if this session reported a change while its own list was in flight.
+        const newer = c.changed && lastList.get(server);
+        if (toolChanged(c, call) || newer && newer.order > order && toolChanged(c, call, newer.tools)) {
           throw new LocalRefusal('The tool or its permissions changed. Check the current tools before trying again.');
         }
       }

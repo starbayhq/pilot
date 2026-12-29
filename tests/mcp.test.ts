@@ -723,6 +723,33 @@ it.each(['retry', 'archive', 'pending', 'early reply', 'late reply'])('shares a 
   expect(toolCalls(fetch)).toHaveLength(2);
 });
 
+it.each(['read', 'write', 'still read-only', 'other chat only'])('checks a late list before sending a waiting call (%s)', async kind => {
+  const listeners: (() => void)[] = [], older = Promise.withResolvers<object[]>();
+  const known = kind === 'write' ? readTool : { ...readTool, annotations: { readOnlyHint: true } };
+  const same = kind === 'still read-only';
+  const updated = { ...same ? known : readTool, description: 'Updated' };
+  const replies = [{ tools: [known], ttlMs: 0 }, older.promise, limit(1), [updated]];
+  let lists = 0;
+  using fetch = mockCatalog(() => replies[lists++]!, { listeners });
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const tool = mcp.extensions()[0].tools![0];
+  const call = (conversationId: number) => tool.execute({}, { conversationId } as never, {} as never);
+  const first = call(1);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = call(2);
+  const checked = same ? expect(second).resolves.toMatchObject({ isError: false }) : expect(second).rejects.toThrow('permissions changed');
+  await vi.advanceTimersByTimeAsync(0);
+  if (kind !== 'other chat only') listeners[0]();
+  listeners[1]();
+  await vi.advanceTimersByTimeAsync(1000);
+  await checked;
+  older.resolve([known]);
+  if (same || kind === 'other chat only') await first;
+  else await expect(first).rejects.toThrow('permissions changed');
+  expect(lists).toBe(replies.length);
+  expect(toolCalls(fetch)).toHaveLength(same ? 2 : kind === 'other chat only' ? 1 : 0);
+});
+
 it.each(['finish', 'stop', 'stop reconnecting'])('keeps a change while a second chat retries its handshake (%s)', async action => {
   const listeners: (() => void)[] = [], stop = new AbortController();
   const tool = { ...readTool, annotations: { readOnlyHint: true } };
