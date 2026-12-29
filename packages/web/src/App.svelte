@@ -111,7 +111,7 @@
       catch (error) { report(error); }
       if (back && desktop.current) { focusChat(chatArchived, false); return false; }
     }
-    if (owner !== active) return false;
+    if (target && owner !== active) return false;
     taskTarget = target;
     if (!sideOpen && id !== null) opener = document.activeElement;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
