@@ -15,8 +15,8 @@
   let dateInput = $state<HTMLInputElement>();
   onMount(() => { void tick().then(() => (source && initialName ? dateInput : nameInput)?.focus()); });
 
-  let { initial, draft, serviceChecks, busy, dirty = $bindable(false), save, cancel }: {
-    initial?: Routine; draft?: Draft; serviceChecks: boolean; busy: boolean; dirty?: boolean; save: (input: RoutineInput) => Promise<void>;
+  let { initial, draft, serviceChecks, offline, busy, dirty = $bindable(false), save, cancel }: {
+    initial?: Routine; draft?: Draft; serviceChecks: boolean; offline: boolean; busy: boolean; dirty?: boolean; save: (input: RoutineInput) => Promise<void>;
     cancel: () => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -142,9 +142,10 @@
     <label>Name<input bind:this={nameInput} dir="auto" required maxlength="160" bind:value={name} placeholder="Morning system report"/></label>
     <label>Prompt<textarea rows="3" dir="auto" required bind:value={prompt} placeholder="What should Pilot do?"
       onpaste={event => guard.reject(event)} ondrop={event => guard.reject(event)}
-      aria-invalid={!!tooLong} aria-describedby={tooLong ? 'routine-prompt-limit' : undefined}></textarea></label>
+      aria-invalid={!!tooLong} aria-describedby={tooLong ? 'routine-prompt-limit' : offline ? 'routine-web' : undefined}></textarea></label>
     <PromptGuard bind:this={guard}/>
     {#if tooLong}<p role="alert" class="error" id="routine-prompt-limit">{tooLong}</p>{/if}
+    {#if offline}<p class="preview" id="routine-web" role="status">Web access is off in this chat. You can change it in Runtime.</p>{/if}
     {#if source?.attachments.length}
       <p class="preview">Only the text will be scheduled. Your draft and files will stay in the composer.</p>
     {/if}

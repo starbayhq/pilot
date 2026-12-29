@@ -223,7 +223,7 @@
   {#if editor}
     <!-- A reloaded routine starts a new editor, which compares its input with the routine as it is now. -->
     {#key editor.initial}
-      <RoutineEditor initial={editor.initial} draft={editor.draft} {serviceChecks} {busy} bind:dirty {save} cancel={cancelEdit}/>
+      <RoutineEditor initial={editor.initial} draft={editor.draft} {serviceChecks} {offline} {busy} bind:dirty {save} cancel={cancelEdit}/>
     {/key}
   {:else}
     {#if !groups && !stale}<p role="status">Loading routines…</p>

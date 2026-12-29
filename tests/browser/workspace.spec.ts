@@ -925,6 +925,7 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await editor.getByLabel('Name').fill('Private');
     await editor.getByLabel('Prompt', { exact: true }).fill('Read my notes');
     await setOffline(true);
+    await expect(editor.getByLabel('Prompt', { exact: true })).toHaveAccessibleDescription(/Web access is off in this chat/);
     // A phone hides the mark while the message box is collapsed.
     await expect(page.getByText('Web off', { exact: true })).toBeAttached();
     sent = body(/\/routines$/);
