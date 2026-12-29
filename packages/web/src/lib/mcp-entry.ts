@@ -209,7 +209,7 @@ export function logbookAddress(input: string) {
   const url = URL.parse(explicit ? text : 'https://' + text);
   if (!explicit && (text.startsWith('/') || !url?.hostname.includes('.') && url?.hostname !== 'localhost')) return;
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s|\\|\$\{/.test(text)) return;
-  return url.origin + url.pathname.replace(/(?:\/mcp)?\/*$/, '/mcp');
+  return url.origin + '/mcp';
 }
 
 /** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
