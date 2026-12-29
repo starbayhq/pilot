@@ -474,6 +474,7 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     await expect(toggle).toHaveCount(0);
     await expect(approval).toHaveCount(0);
     await send(page, '/session');
+    await page.getByText('All figures', { exact: true }).click();
     const usage = page.getByRole('table', { name: 'Chat and delegated task usage' });
     await expect(usage.getByRole('rowheader')).toHaveText(['This chat', 'Delegated tasks (1)', 'Total']);
     await page.getByRole('button', { name: 'Close sidebar' }).click();

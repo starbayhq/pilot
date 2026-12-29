@@ -17,7 +17,6 @@
   let servers = $state.raw<McpServerView[]>();
   const ready = $derived(servers?.filter(s => s.state === 'ready' && (!offline || s.offline)).map(s => s.name));
   let error = $state(''), loading = $state(false), refresh = $state(0);
-  const fraction = $derived(usage?.limit ? usage.used / usage.limit : null);
   const count = new Intl.NumberFormat();
   const percent = new Intl.NumberFormat(undefined, { style:'percent', maximumFractionDigits:1 });
   const dollars = new Intl.NumberFormat(undefined, { style:'currency', currency:'USD', minimumFractionDigits:3 });
@@ -105,93 +104,106 @@
       {#if chat.location && chat.location !== 'none' || runtime.agent?.workspace}<dt>Workspace approvals</dt><dd>{chat.yolo ? 'YOLO' : 'Ask'}</dd>{/if}
       {#if runtime.agent?.web || chat.offline}<dt>Web access</dt><dd>{chat.offline ? 'Off' : 'On'}</dd>{/if}
       {#if mcp}<dt>Ready MCP servers</dt><dd>{ready ? ready.join(', ') || 'None' : 'Unavailable'}</dd>{/if}
+      {#if info}<dt>Estimated total cost</dt><dd>{dollars.format(info.cost + (info.specialists?.cost ?? 0))}</dd>{/if}
+      <dt>{usage.source === 'estimated' ? 'Estimated context' : 'Context'}</dt>
+      <dd>
+        {count.format(usage.used)}
+        {#if usage.limit}
+          {const fraction = $derived(usage.used / usage.limit)}
+          of {count.format(usage.limit)} (<bdi>{fraction > 0 && fraction < .001 ? '<0.1%' : percent.format(fraction)}</bdi>)
+        {:else}
+          (limit unknown)
+        {/if}
+      </dd>
     </dl>
-    <section>
-      <h3>Current context</h3>
-      <p>{chat.model} · {usage.source}</p>
-      <dl class="rows">
-        <dt>In context</dt><dd>{count.format(usage.used)}{#if fraction !== null}{' ('}{fraction > 0 && fraction < .001 ? '<0.1%' : percent.format(fraction)}){/if}</dd>
-        <dt>Free</dt><dd>{usage.limit === null ? 'Unknown' : count.format(Math.max(0, usage.limit - usage.used))}</dd>
-        <dt>Window</dt><dd>{usage.limit === null ? 'Unknown' : count.format(usage.limit)}</dd>
-      </dl>
-      {#if usage.limit}<progress aria-label="Context window used" max={usage.limit} value={usage.used}></progress>{/if}
-    </section>
-  {/if}
-  {#if error}<p role="alert" class="error">{info ? 'Statistics may be out of date. ' : ''}{error}</p>{/if}
-  {#if info}
-    <dl class="metrics">
-      <div><dt>Recorded time</dt><dd>{duration(info.timing.modelMs === null || info.timing.toolMs === null ? null : info.timing.modelMs + info.timing.toolMs)}</dd></div>
-      <div><dt>Model time</dt><dd>{duration(info.timing.modelMs)}</dd></div>
-      <div><dt>Tool time</dt><dd>{duration(info.timing.toolMs)}</dd></div>
-      <div><dt>Estimated total cost</dt><dd>{dollars.format(info.cost + (info.specialists?.cost ?? 0))}</dd></div>
-    </dl>
-    <p>Costs use reported charges or API prices. Totals exclude automatic chat titles and side questions.</p>
-    <div class="groups">
+    {#if usage.limit}<progress aria-label="Context window used" max={usage.limit} value={usage.used}></progress>{/if}
+    {#if error}<p role="alert" class="error">{info ? 'Statistics may be out of date. ' : ''}{error}</p>{/if}
+    {#if loading && !info}<p role="status">Loading session info…</p>{/if}
+    <details>
+      <summary>All figures</summary>
       <section>
-        <h3>{info.specialists ? 'Tokens in this chat' : 'Cumulative tokens'}</h3>
+        <h3>Current context</h3>
+        <p>{chat.model} · {usage.source}</p>
         <dl class="rows">
-          <dt>Input</dt><dd>{count.format(info.tokens.input)}</dd>
-          <dt>Cached</dt><dd>{count.format(info.tokens.cached)}{#if info.tokens.input}{' ('}{percent.format(info.tokens.cached / info.tokens.input)}){/if}</dd>
-          <dt>Uncached</dt><dd>{count.format(info.tokens.uncached)}</dd>
-          <dt>Output</dt><dd>{count.format(info.tokens.output)}</dd>
-          <dt>Total tokens</dt><dd>{count.format(info.tokens.total)}</dd>
+          <dt>In context</dt><dd>{count.format(usage.used)}</dd>
+          <dt>Free</dt><dd>{usage.limit === null ? 'Unknown' : count.format(Math.max(0, usage.limit - usage.used))}</dd>
+          <dt>Window</dt><dd>{usage.limit === null ? 'Unknown' : count.format(usage.limit)}</dd>
         </dl>
       </section>
-      {#if info.specialists}
+      {#if info}
         <section>
-          <h3>Chat and delegated task usage</h3>
-          <div class="table-wrap"><table aria-label="Chat and delegated task usage">
-            <thead><tr><th>Conversation</th><th>Tokens</th><th>Est. cost</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">This chat</th><td>{count.format(info.tokens.total)}</td><td>{dollars.format(info.cost)}</td></tr>
-              <tr><th scope="row">Delegated tasks ({info.specialists.count})</th><td>{count.format(info.specialists.tokens)}</td><td>{dollars.format(info.specialists.cost)}</td></tr>
-              <tr><th scope="row">Total</th><td>{count.format(info.tokens.total + info.specialists.tokens)}</td><td>{dollars.format(info.cost + info.specialists.cost)}</td></tr>
-            </tbody>
-          </table></div>
+          <h3>Time</h3>
+          <dl class="rows">
+            <dt>Recorded</dt><dd>{duration(info.timing.modelMs === null || info.timing.toolMs === null ? null : info.timing.modelMs + info.timing.toolMs)}</dd>
+            <dt>Model</dt><dd>{duration(info.timing.modelMs)}</dd>
+            <dt>Tools</dt><dd>{duration(info.timing.toolMs)}</dd>
+          </dl>
         </section>
+        <section>
+          <h3>{info.specialists ? 'Tokens in this chat' : 'Cumulative tokens'}</h3>
+          <dl class="rows">
+            <dt>Input</dt><dd>{count.format(info.tokens.input)}</dd>
+            <dt>Cached</dt><dd>{count.format(info.tokens.cached)}{#if info.tokens.input}{' ('}{percent.format(info.tokens.cached / info.tokens.input)}){/if}</dd>
+            <dt>Uncached</dt><dd>{count.format(info.tokens.uncached)}</dd>
+            <dt>Output</dt><dd>{count.format(info.tokens.output)}</dd>
+            <dt>Total tokens</dt><dd>{count.format(info.tokens.total)}</dd>
+          </dl>
+        </section>
+        {#if info.specialists}
+          <section>
+            <h3>Chat and delegated task usage</h3>
+            <div class="table-wrap"><table aria-label="Chat and delegated task usage">
+              <thead><tr><th>Conversation</th><th>Tokens</th><th>Est. cost</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">This chat</th><td>{count.format(info.tokens.total)}</td><td>{dollars.format(info.cost)}</td></tr>
+                <tr><th scope="row">Delegated tasks ({info.specialists.count})</th><td>{count.format(info.specialists.tokens)}</td><td>{dollars.format(info.specialists.cost)}</td></tr>
+                <tr><th scope="row">Total</th><td>{count.format(info.tokens.total + info.specialists.tokens)}</td><td>{dollars.format(info.cost + info.specialists.cost)}</td></tr>
+              </tbody>
+            </table></div>
+          </section>
+        {/if}
+        <section>
+          <h3>Messages</h3>
+          <dl class="rows">
+            <dt>Total</dt><dd>{count.format(info.messages.total)}</dd>
+            <dt>User</dt><dd>{count.format(info.messages.user)}</dd>
+            <dt>Assistant</dt><dd>{count.format(info.messages.assistant)}</dd>
+            <dt>Tool calls</dt><dd>{count.format(info.messages.toolCalls)}</dd>
+            <dt>Tool results</dt><dd>{count.format(info.messages.toolResults)}</dd>
+            {#if other > 0}<dt>System / other</dt><dd>{count.format(other)}</dd>{/if}
+          </dl>
+        </section>
+        <section>
+          <h3>Cache activity estimates</h3>
+          <dl class="rows">
+            <dt>Re-billed tokens</dt><dd>{count.format(info.cacheRebilled.tokens)}</dd>
+            <dt>Cache misses</dt><dd>{count.format(info.cacheRebilled.misses)}</dd>
+            <dt>Re-billed cost in total</dt><dd>{info.cacheRebilled.cost === null ? 'Unavailable' : dollars.format(info.cacheRebilled.cost)}</dd>
+          </dl>
+        </section>
+        {#if info.models.length || info.tools?.length}
+          <section>
+            <h3 id="session-usage">Usage in this chat</h3>
+            <div class="table-wrap">
+              <table aria-labelledby="session-usage">
+                <thead><tr><th>{info.tools?.length ? 'Model or tool' : 'Model'}</th><th>Fresh input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Est. cost</th></tr></thead>
+                <tbody>
+                  {#each [...info.models, ...(info.tools ?? [])] as item}
+                    <tr><th scope="row">{'model' in item ? item.model : 'Tool · ' + item.tool}</th><td>{count.format(item.input)}</td><td>{count.format(item.cached)}</td>
+                      <td>{count.format(item.cacheWrite)}</td><td>{count.format(item.output)}</td><td>{dollars.format(item.cost)}</td></tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {/if}
+        <section>
+          <h3>Session storage</h3>
+          <dl class="rows identity"><dt>File</dt><dd>{info.storage}</dd><dt>ID</dt><dd>{info.id}</dd></dl>
+        </section>
+        <p>Costs use reported charges or API prices. Totals exclude automatic chat titles and side questions.</p>
       {/if}
-      <section>
-        <h3>Messages</h3>
-        <dl class="rows">
-          <dt>Total</dt><dd>{count.format(info.messages.total)}</dd>
-          <dt>User</dt><dd>{count.format(info.messages.user)}</dd>
-          <dt>Assistant</dt><dd>{count.format(info.messages.assistant)}</dd>
-          <dt>Tool calls</dt><dd>{count.format(info.messages.toolCalls)}</dd>
-          <dt>Tool results</dt><dd>{count.format(info.messages.toolResults)}</dd>
-          {#if other > 0}<dt>System / other</dt><dd>{count.format(other)}</dd>{/if}
-        </dl>
-      </section>
-      <section>
-        <h3>Cache activity estimates</h3>
-        <dl class="rows">
-          <dt>Re-billed tokens</dt><dd>{count.format(info.cacheRebilled.tokens)}</dd>
-          <dt>Cache misses</dt><dd>{count.format(info.cacheRebilled.misses)}</dd>
-          <dt>Re-billed cost in total</dt><dd>{info.cacheRebilled.cost === null ? 'Unavailable' : dollars.format(info.cacheRebilled.cost)}</dd>
-        </dl>
-      </section>
-    </div>
-    {#if info.models.length || info.tools?.length}
-      <section>
-        <h3 id="session-usage">Usage in this chat</h3>
-        <div class="table-wrap">
-          <table aria-labelledby="session-usage">
-            <thead><tr><th>{info.tools?.length ? 'Model or tool' : 'Model'}</th><th>Fresh input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Est. cost</th></tr></thead>
-            <tbody>
-              {#each [...info.models, ...(info.tools ?? [])] as item}
-                <tr><th scope="row">{'model' in item ? item.model : 'Tool · ' + item.tool}</th><td>{count.format(item.input)}</td><td>{count.format(item.cached)}</td>
-                  <td>{count.format(item.cacheWrite)}</td><td>{count.format(item.output)}</td><td>{dollars.format(item.cost)}</td></tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    {/if}
-    <section>
-      <h3>Session storage</h3>
-      <dl class="rows identity"><dt>File</dt><dd>{info.storage}</dd><dt>ID</dt><dd>{info.id}</dd></dl>
-    </section>
-  {:else if loading}
-    <p role="status">Loading session info…</p>
+    </details>
   {/if}
 </div>
 
@@ -205,11 +217,10 @@
   .title-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; }
   h2 { font-size:.9375rem; scroll-margin-top:1rem; }
   button { min-width:44px; min-height:44px; }
-  .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.7rem; }
-  .metrics dt { font-size:.75rem; }
-  .metrics dd { margin:.15rem 0 0; font-size:1.15rem; font-weight:600; }
-  .groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr)); gap:0 2rem; }
-  section { margin-top:.8rem; padding-top:.75rem; border-top:1px solid var(--line); }
+  details { margin:.35rem 0 0; padding:0; border:0; background:none; font-size:inherit; }
+  summary { min-height:44px; align-content:center; color:var(--accent-text); font-size:.8rem; }
+  details::details-content { padding-inline-start:.625rem; border-inline-start:1px solid var(--line); }
+  section + section { margin-top:.9rem; }
   h3 { margin:0; font-size:.85rem; }
   .rows { display:grid; grid-template-columns:fit-content(50%) minmax(0,1fr); gap:.25rem .75rem; margin:.5rem 0 0; font-size:.8rem; line-height:1.5; }
   p { margin:.65rem 0; font-size:.8rem; }
@@ -225,7 +236,7 @@
   th:last-child,td:last-child { padding-right:0; }
   th { font-weight:500; }
   thead th { color:var(--muted); border-bottom:1px solid var(--line); }
-  progress { display:block; appearance:none; width:100%; height:6px; margin:1rem 0 .25rem; border:0; background:var(--line); }
+  progress { display:block; appearance:none; width:100%; height:6px; margin:.55rem 0 0; border:0; background:var(--line); }
   progress::-webkit-progress-bar { background:var(--line); }
   progress::-webkit-progress-value { background:var(--pilot-accent); }
   progress::-moz-progress-bar { background:var(--pilot-accent); }

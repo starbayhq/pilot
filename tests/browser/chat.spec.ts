@@ -3341,10 +3341,18 @@ test('/session opens session info without adding a conversation or message', asy
   await expect(page.locator('.markdown')).toHaveText('Local echo: Count this turn.');
   await expect(page.locator('main footer').getByRole('status')).toHaveText('Reply finished');
   await sendMessage(page, '/session');
+  const cost = dialog.locator('dt:text-is("Estimated total cost") + dd');
+  await expect(cost).toBeVisible();
+  await expect(cost).toHaveText('$0.000');
+  await expect(dialog.getByText(/^[\d,]+ of [\d,]+ \(<?[\d.]+%\)$/)).toBeVisible();
+  await expect(dialog.getByRole('progressbar', {name:'Context window used'})).toBeVisible();
+  await expect(dialog.getByText('Session storage')).toBeHidden();
+  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  const figures = dialog.getByText('All figures', {exact:true});
+  await figures.press('Enter');
   const messages = dialog.locator('section').filter({has:page.getByRole('heading', {name:'Messages'})});
   await expect(messages.locator('dd')).toHaveText(['3', '1', '1', '0', '0', '1']);
   await expect(dialog.locator('dt:text-is("Cached") + dd')).toHaveText(/^\d+ \(\d+%\)$/);
-  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
   if (isMobile) {
     const close = (await dialog.getByRole('button', {name:'Close sidebar'}).boundingBox())!;
     expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(44);
@@ -3367,7 +3375,7 @@ test('/session opens session info without adding a conversation or message', asy
   await dialog.getByRole('button', {name:'Refresh statistics'}).click();
   await refreshed;
   await expect(usage.getByRole('row', {name:/Tool · lookup/})).toContainText('$0.054');
-  await expect(dialog.locator('.metrics')).toContainText('$0.054');
+  await expect(cost).toHaveText('$0.054');
   await dialog.getByRole('button', {name:'Close sidebar'}).click();
 
   if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
@@ -3379,8 +3387,9 @@ test('/session opens session info without adding a conversation or message', asy
   await expect(trigger).toHaveAccessibleDescription(/tokens in context/);
   await trigger.click();
   await expect(dialog.getByRole('heading', {name:'Context and usage'})).toBeFocused();
-  await expect(dialog).toContainText('In context');
-  await expect(dialog).toContainText('faux-1');
+  await figures.click();
+  await expect(dialog.getByText('In context')).toBeVisible();
+  await expect(dialog.getByText(/faux\/faux-1 · (reported|estimated)/)).toBeVisible();
   await expect(messages.locator('dd').first()).toHaveText('3');
   await dialog.getByRole('button', {name:'Close sidebar'}).click();
   await expect(trigger).toBeFocused();
