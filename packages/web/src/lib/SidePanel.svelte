@@ -20,7 +20,9 @@
   export function focus() { dialog.querySelector<HTMLElement>('header [aria-selected=true], header a')?.focus(); }
   // A view that never answers must not keep the phone's sheet over an approval. Notes keeps its unsaved text.
   export async function mayLeave(back: boolean) {
-    return Promise.race([view?.beforeLeave?.(back) ?? true, new Promise<boolean>(done => setTimeout(done, 5000, true))]);
+    const leaving = view?.beforeLeave?.(back) ?? true;
+    if (typeof leaving === 'boolean') return leaving;
+    return Promise.race([leaving, new Promise<boolean>(done => setTimeout(done, 5000, true))]);
   }
   const activeId = $derived(active?.id);
   let cursor = $derived(activeId);

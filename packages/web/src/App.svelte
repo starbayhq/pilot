@@ -270,9 +270,10 @@
     if (panel === 'switcher' || shownPanel === '/info' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
   $effect(() => { shownPanel = sideOpen && stage === 'ready' ? sideView?.id ?? null : null; });
+  // Wait for the host before falling back from a remembered extension. The built-in tabs are always available otherwise.
+  const waitingForPanel = $derived(!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view));
   const views: PanelView[] = $derived.by(() => {
-    // Wait for the host before falling back from a remembered extension.
-    if (!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view)) return [];
+    if (waitingForPanel) return [];
     const views: PanelView[] = uiRegistry.panels(uiContext);
     views.unshift({ id: '/info', title: 'Info', content: info });
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
@@ -379,7 +380,7 @@
     // A held Enter must not press the button that gets the focus next, such as Approve.
     if (event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.preventDefault();
     if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
-    if (!panel && !drawer && views.length && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === '.'
+    if (!panel && !drawer && !waitingForPanel && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === '.'
       && !event.defaultPrevented && !document.querySelector('dialog:modal:not(#side-panel), :popover-open')) {
       event.preventDefault();
       if (!event.repeat) void togglePanel();
@@ -644,7 +645,7 @@
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
-        {#if views.length}
+        {#if !waitingForPanel}
           {const label = $derived(sideOpen ? 'Hide sidebar' : 'Show sidebar')}
           <button bind:this={panelButton} title={label} aria-label={label} aria-expanded={sideOpen} aria-controls="side-panel"
             aria-haspopup="dialog" onclick={togglePanel}><Icon name="panel"/></button>
