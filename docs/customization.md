@@ -6,7 +6,7 @@ Publish your extension as a Git repository. The operator clones it on the machin
 
 Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Extensions** and reloading.
 
-[Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) is off by default. Its switch adds a button to **MCP servers** immediately. Pilot loads the form when you open it, including when you change access to a connected forum. This integration is specific to Settings and adds no public component slot.
+[Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) and [Logbook](../packages/web/src/lib/McpAdd.svelte) are off by default. Their switches show or hide setup buttons in **MCP servers** immediately. Pilot loads the forum form on demand. Logbook uses the standard add-server form with a fixed name. These buttons are specific to Settings and add no public component slot.
 
 ## Package an extension as a Git repository
 
@@ -34,7 +34,7 @@ Enabling a host module authorizes its code to run **at server startup**, with th
 
 ## Install from Git
 
-From the Pilot root, clone the extension into a sibling directory. Replace `<extension-repo-url>` and `<release-tag>` with the publisher’s URL and a compatible release. You can do this with `pnpm dev` running. Choose your own extension ID. Pilot reserves `prompt-starters`, `eclipse` and `discourse` for its bundled extensions.
+From the Pilot root, clone the extension into a sibling directory. Replace `<extension-repo-url>` and `<release-tag>` with the publisher’s URL and a compatible release. You can do this with `pnpm dev` running. Choose your own extension ID. Pilot reserves `prompt-starters`, `eclipse`, `discourse` and `logbook` for its bundled extensions.
 
 ```sh
 git clone --branch '<release-tag>' '<extension-repo-url>' ../pilot-checklist

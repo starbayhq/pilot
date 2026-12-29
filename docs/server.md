@@ -348,33 +348,32 @@ Pilot doesn’t support questions from servers during a call (elicitation) or mo
 
 ### Connect Logbook
 
-[Starbay Logbook](https://logbook.starbayhq.com/) keeps your notes as Markdown files ([source code](https://github.com/starbayhq/logbook)). Make a key under **Settings → Agents** in Logbook and set `LOGBOOK_KEY` in Pilot’s environment. In `config.toml`, set `config = "mcp.json"` under `[mcp]` and add `"mcp.logbook"` to `extensions.add`. Put this entry in `mcp.json` beside `config.toml`, then restart Pilot.
+1. In [Starbay Logbook](https://logbook.starbayhq.com/), make a key under **Settings → Agents**. Give Pilot search and read access to check for duplicates and write access to save passages.
+2. In Pilot, turn on **Settings → Extensions → Logbook**. The extension is off by default in each browser.
+3. Choose **MCP servers → Logbook**. Enter the address where you open Logbook and the key. Check the address that will receive the key, then choose **Connect**. Pilot adds `/mcp` and names the server `logbook`. If a server already has that name, open its row instead.
+
+Turning off the extension only hides the button. To see your original Notes again, choose **Turn off** on the server you added in Settings. Pilot keeps those notes separate.
+
+To [configure Logbook in a file](#configure-servers-in-a-file), set `LOGBOOK_KEY` in Pilot’s environment. In `config.toml`, set `config = "mcp.json"` under `[mcp]` and add `"mcp.logbook"` to `extensions.add`. Save `mcp.json` beside it and restart Pilot.
 
 ```json
 {
   "mcpServers": {
     "logbook": {
       "url": "https://notes.example.com/mcp",
-      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" },
-      "offline": true
+      "headers": { "Authorization": "Bearer ${LOGBOOK_KEY}" }
     }
   }
 }
 ```
 
-Use the address where you open Logbook yourself, also when both run on one machine. Links to your notes start with it. With `"offline": true`, the agent can use your notes also in chats with [web access off](using-pilot.md#keep-a-chat-off-the-web). Leave it out to keep the model from using Logbook in those chats.
+To disconnect a server from the file, remove `mcp.logbook` from the list, restart Pilot and reload the page.
 
-With this name, Logbook takes the place of the Notes panel. The notebook button and `/notes` open Logbook, and `/new-note` starts a new entry there. **Save note** in a chat becomes **Save to Logbook**: Pilot sends the passage, chat title and chat URL directly to Logbook, even with web access off. Saving the same passage again leads to the entry that is already there. Pilot ends it with the tag `#pilot`, and asks the agent to do the same with new notes that it writes, so a search for `#pilot` in Logbook finds both. Your own **Save to Logbook** needs no approval, while the agent follows the [server’s approval rules](#mcp-tools). A key that is read-only can search and read, but Pilot then cannot save.
+With Eclipse enabled, `/notes` opens Logbook and `/new-note` starts an entry. **Files** links to Logbook and the chat’s notes. **Save to Logbook** sends a selection, chat title and URL directly, without approval, even with [web access off](using-pilot.md#keep-a-chat-off-the-web). Saving the same passage again links to the existing entry. Pilot tags it `#pilot` and asks the agent to tag new notes too. The agent follows the [usual approval rules](#mcp-tools) and can read pictures and one PDF at a time. To let it use Logbook in chats without web access, choose **Keep in chats without web access** or set `"offline": true` in the file.
 
-Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
+To let a routine add notes without approval, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for file connections too. Any chat can add notes there and in subfolders. A web page could prompt unwanted additions. The same chat can replace a note it created, even after you edit it or put another note at its path. Other changes, moves, deletions and log entries without a path still ask.
 
-For a daily routine, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for a server from your file too. Pilot can create notes there and in subfolders, and edit or replace a note that the same chat created there, even after you edited it or put another note at its path. A note that was there before stays protected. A web page could prompt Pilot to add unwanted notes there. Other changes, moves, deletions and log entries without a path still ask.
-
-Pilot saves the folders for that server address in the private `logbook-folders.json`. They stay when you change the key, or remove the server and add the same address again. Pilot remembers up to 256 recent creations by path and chat, counting each delegated task separately. A restart, or a move, deletion or restore through Pilot, clears that memory, so edits ask again.
-
-The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
-
-Notes that you wrote in Pilot are kept, but are not copied to Logbook. To see them again, remove `"mcp.logbook"` from `extensions.add`, restart Pilot and reload the page.
+Pilot keeps folders by server address in `logbook-folders.json`, even across key changes or reconnections. It remembers up to 256 recent creations by path and chat, counting delegated tasks separately. A restart, move, deletion or restore through Pilot clears that memory, so edits ask again.
 
 ## Custom tool extensions
 
