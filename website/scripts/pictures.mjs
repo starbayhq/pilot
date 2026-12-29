@@ -46,14 +46,17 @@ const steps = [
   ['edit', { path: file, edits: [{ oldText: 'beforeEach(async () => {', newText: 'beforeAll(async () => {' }] },
     'Successfully replaced 1 block(s) in test/importer.test.ts.']
 ];
+function toolMessages(steps, first) {
+  return steps.flatMap(([name, args, text], i) => [
+    { id: `${2 * i + first}.0`, role: 'assistant', text: '', calls: [{ id: String(i), name, arguments: JSON.stringify(args) }] },
+    { id: `${2 * i + first + 1}.0`, role: 'tool', callId: String(i), name, text }
+  ]);
+}
 const chat = {
   ...rows[0], contextWindow: { used: 18_400, limit: 272_000, source: 'reported' }, status: 'running', runId: '7', partial: '',
   messages: [
     { id: '1.0', role: 'user', text: 'Our tests got slow. Find out why and fix it.', timestamp: minutes(3.2) },
-    ...steps.flatMap(([name, args, text], i) => [
-      { id: `${2 * i + 2}.0`, role: 'assistant', text: '', calls: [{ id: String(i), name, arguments: JSON.stringify(args) }] },
-      { id: `${2 * i + 3}.0`, role: 'tool', callId: String(i), name, text }
-    ]),
+    ...toolMessages(steps, 2),
     { id: '10.0', role: 'assistant', text: answer, timestamp: minutes(0.3), calls: [{ id: 'e', name: 'bash', arguments: '{"command":"pnpm test"}' }] }
   ],
   liveTools: [{ callId: 'e', name: 'bash', status: 'sleeping', output: '', approval: {
@@ -92,14 +95,33 @@ const settings = {
   telegram: { connected: false }, 'mcp/servers': { servers: [] }
 };
 
-/* The Files tab in the handbook’s train trip. Only the sidebar is in view. */
+/* The train trip, just before approval and after Pilot saves the plan. */
+const topic = 'Do I need a seat reservation?';
+const save = { id: 'save', name: 'mcp__logbook__write', arguments: JSON.stringify({
+  path: 'Travel/Trip plan.md', content: 'Take the 08:15 to York. A seat reservation is optional.'
+}) };
 const trip = { ...rows[1], title: 'Plan a train trip', status: 'idle', partial: '', liveTools: [], contextWindow: chat.contextWindow, messages: [
   { id: '1.0', role: 'user', text: 'Check the timetable and save our trip plan.', timestamp: minutes(18) },
   { id: '9.0', role: 'assistant', text: 'I saved the trip plan in Logbook.', timestamp: minutes(2) }
 ] };
+const planning = {
+  ...trip, status: 'running', runId: '8',
+  messages: [
+    trip.messages[0],
+    { id: '2.0', role: 'assistant', text: '', searches: [{ id: 'train', status: 'completed', action: 'search', query: 'Leeds to York trains' }] },
+    ...toolMessages([
+      ['mcp__logbook__read', { paths: ['Travel/Packing list.md'] }, 'KXQZPA === "Travel/Packing list.md"\nRailcard, tickets and a water bottle.'],
+      ['mcp__discourse__discourse_search', { query: 'seat reservations' }, JSON.stringify([{ id: 42, title: topic }])],
+      ['mcp__discourse__discourse_read_topic', { topic_id: 42 }, JSON.stringify({ title: topic, posts: ['You can travel without one.'] })],
+      ['read_url', { url: 'https://rail.example.org/york' }, 'Leeds to York · Weekdays\nDepart 08:15 · Arrive 08:40\nSeat reservation optional.']
+    ], 3),
+    { id: '11.0', role: 'assistant', text: 'May I save the plan in Logbook?', calls: [save] }
+  ],
+  liveTools: [{ callId: save.id, name: save.name, status: 'sleeping', output: '', approval: { taskId: '10', park: 1, arguments: save.arguments } }]
+};
 const travel = {
   ...common, extensions: [...common.extensions, 'pilot.mcp', 'mcp.logbook', 'mcp.discourse'],
-  models: [model], agent, conversations: [trip], [`conversations/${trip.id}`]: trip,
+  models: [model], agent, conversations: [trip],
   'conversations/activity': { waiting: [], running: [], asking: [], unread: [] },
   [`conversations/${trip.id}/files`]: {
     files: [
@@ -110,7 +132,7 @@ const travel = {
       { path: 'Travel/Trip plan.md', saved: true, timestamp: minutes(2) },
       { path: 'Travel/Packing list.md', saved: false, timestamp: minutes(16) }
     ],
-    topics: [{ url: 'https://forum.example.org/t/42', title: 'Do I need a seat reservation?' }]
+    topics: [{ url: 'https://forum.example.org/t/42', title: topic }]
   }
 };
 
@@ -153,10 +175,10 @@ const pictures = [
   ...palettes.map(palette => ({ file: `chat-phone/${palette.id}.webp`, palette, options: phone(780), start: true })),
   ...[day, dawn].map(palette => ({ file: `approval-${palette.scheme}.webp`, palette, options: phone(915) })),
   ...[day, dawn].map(palette => ({ file: `mcp/connect-desktop-${palette.scheme}.png`, palette, options: desktop, forum: true })),
-  ...[day, dawn].flatMap(palette => [
-    { file: `mcp/files-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/files' },
-    { file: `mcp/files-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/files' }
-  ]),
+  ...[day, dawn].flatMap(palette => ['files', 'tasks'].flatMap(tab => [
+    { file: `mcp/${tab}-desktop-${palette.scheme}.png`, palette, options: { ...desktop, viewport: { width: 1440, height: 490 } }, view: '/' + tab },
+    { file: `mcp/${tab}-phone-${palette.scheme}.png`, palette, options: phone(620), view: '/' + tab }
+  ])),
   { file: 'welcome.png', palette: dawn, options: gallery },
   { file: 'notes.png', palette: day, options: gallery, view: 'eclipse' }
 ].filter(({ file }) => process.argv.length < 3 || process.argv.slice(2).some(word => file.includes(word)));
@@ -166,9 +188,10 @@ async function take(browser, { file, palette, options, view, start, forum }) {
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => { throw error; });
   await page.clock.setFixedTime(now);
-  const files = view === '/files';
-  const responses = forum ? settings : files ? travel : options === gallery ? home : answers;
-  const snapshot = files ? trip : chat;
+  const sidebar = view === '/files' || view === '/tasks';
+  const snapshot = view === '/tasks' ? planning : sidebar ? trip : chat;
+  const responses = sidebar ? { ...travel, [`conversations/${trip.id}`]: snapshot }
+    : forum ? settings : options === gallery ? home : answers;
   await page.route('**/*', route => {
     const request = route.request();
     if (!request.url().startsWith(url) || request.method() !== 'GET') return route.abort();
@@ -180,10 +203,10 @@ async function take(browser, { file, palette, options, view, start, forum }) {
     }
     return route.fulfill({ path: join(client, request.isNavigationRequest() ? 'index.html' : path) });
   });
-  await page.addInitScript(({ base, palette, view, last, snapshot }) => {
+  await page.addInitScript(({ base, palette, view, sidebar, last, snapshot }) => {
     const { scheme, id } = palette;
     localStorage.setItem('pilot.appearance', JSON.stringify({ mode: scheme, [scheme + 'Theme']: 'eclipse-' + id }));
-    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: view === '/files' ? 520 : 360 }));
+    localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: !!view, view, width: sidebar ? 520 : 360 }));
     if (view === 'eclipse') {
       localStorage.setItem(`pilot.eclipse.${base}.notes.last`, last);
       localStorage.setItem(`pilot.eclipse.${base}.notes.preview`, '1');
@@ -197,7 +220,7 @@ async function take(browser, { file, palette, options, view, start, forum }) {
       }
       close() {}
     };
-  }, { base, palette, view, last: note.id, snapshot });
+  }, { base, palette, view, sidebar, last: note.id, snapshot });
 
   await page.goto(url + 'chats/' + (options === gallery ? 'new' : snapshot.id));
   await expect(page.locator('html')).toHaveAttribute('data-palette', `eclipse-${palette.id}`);
@@ -211,10 +234,18 @@ async function take(browser, { file, palette, options, view, start, forum }) {
     await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled();
     // Keep the heading and both action buttons in the same frame.
     await page.getByRole('tabpanel', { name: 'MCP servers' }).evaluate(el => el.scrollTop = 17);
-  } else if (files) {
+  } else if (sidebar) {
     if (options.isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Notes in Logbook' })).toBeVisible();
-    await expect(page.getByText('Do I need a seat reservation?')).toBeVisible();
+    const panel = page.locator('#side-panel');
+    if (view === '/files') {
+      await expect(panel.getByRole('heading', { name: 'Files in this chat' })).toBeVisible();
+      await expect(panel.getByText(topic)).toBeVisible();
+      await expect(panel.getByRole('link', { name: 'Open Logbook' })).toBeInViewport();
+    } else {
+      await panel.locator('summary').filter({ hasText: 'rail.example.org' }).click();
+      await expect(panel.getByText('Arguments')).toBeVisible();
+      await expect(panel.getByText('Leeds to York trains')).toBeInViewport();
+    }
   } else if (options === gallery) {
     await expect(page.getByRole('button', { name: 'Enabled features' })).toContainText('10 server');
     if (view) await expect(page.getByRole('heading', { name: 'Release checklist' })).toBeVisible();
@@ -234,7 +265,7 @@ async function take(browser, { file, palette, options, view, start, forum }) {
   await mkdir(dirname(path), { recursive: true });
   const screenshot = { animations: 'disabled', caret: 'hide' };
   if (forum) await page.getByRole('dialog', { name: 'Settings' }).screenshot({ ...screenshot, path });
-  else if (files) await page.locator('#side-panel').screenshot({ ...screenshot, path });
+  else if (sidebar) await page.locator('#side-panel').screenshot({ ...screenshot, path });
   else if (file.endsWith('.png')) await page.screenshot({ ...screenshot, path });
   else await sharp(await page.screenshot(screenshot)).webp({ lossless: true, effort: 6 }).toFile(path);
   await page.close();

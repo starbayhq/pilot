@@ -2,11 +2,11 @@
 import type { ImageMetadata } from 'astro';
 import { Image } from 'astro:assets';
 
-interface Props { step: 'connect' | 'consent' | 'ready' | 'files'; alt: string }
+interface Props { step: 'connect' | 'consent' | 'ready' | 'files' | 'tasks'; alt: string }
 const { step, alt } = Astro.props;
 const shots = import.meta.glob<{ default: ImageMetadata }>('../../assets/screenshots/mcp/*.png', { eager: true });
 const shot = (device: string, theme: string) => shots[`../../assets/screenshots/mcp/${step}-${device}-${theme}.png`].default;
-const sizes = step === 'ready' || step === 'files' ? '(width >= 40rem) 39.5rem, 100vw' : '(width >= 62rem) 62rem, 100vw';
+const sizes = step === 'ready' || step === 'files' || step === 'tasks' ? '(width >= 40rem) 39.5rem, 100vw' : '(width >= 62rem) 62rem, 100vw';
 ---
 {['light', 'dark'].map(theme => {
   const phone = shot('phone', theme);

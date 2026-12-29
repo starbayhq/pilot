@@ -5,6 +5,8 @@ terms:
     definition: A Svelte 5 compiler instruction that marks things such as reactive state, computed values, effects, or component inputs.
 ---
 
+import McpScreenshot from '../../components/mdx/McpScreenshot.astro';
+
 export const workspace = {
   id: 'app', label: 'App.svelte', layer: 'browser', row: true,
   body: 'App manages sign-in and dialogs. ChatWorkspace owns the chat list, drafts and pending sends. Each selection gets a fresh ActiveConversation with its own Transcript and stream.',
@@ -23,9 +25,9 @@ export const workspace = {
       { id: 'workspace', label: 'WorkspacePicker', body: 'Shows the current destination. Confirm a choice for a draft or switch the location of an existing chat.' }
     ] },
     { id: 'side', label: 'SidePanel', layer: 'browser', body: 'App chooses the available tabs. The right sidebar stays beside a wide chat and becomes a modal sheet on smaller screens.', children: [
-      { id: 'changes', label: 'Changes', body: 'Compares the project with its last Git commit, including edits made outside the chat.' },
-      { id: 'tasks', label: 'SideTasks', body: 'ToolGroup renders calls and searches. DelegateTranscript shows a selected child.' },
-      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources. Shows one preview at a time.' },
+      { id: 'changes', label: 'Changes', body: 'App checks for `.git` before hiding this tab. Changes compares the project with its last commit, including edits made outside the chat.' },
+      { id: 'files', label: 'SideFiles', body: 'Lists attachments, publications, Logbook notes and sources. A lone short text file from Pilot appears in the list.' },
+      { id: 'tasks', label: 'SideTasks', body: 'ToolGroup uses SearchActivity for web searches and ToolActivity for tool calls. DelegateTranscript shows a selected child.' },
       { id: 'ask', label: 'SideQuestion', body: 'Ask sends a question about the chat so far, including the reply in progress.' },
       { id: 'info', label: 'SessionDetails', body: 'Shows the chat’s routines, recorded summaries and usage in Info.' }
     ] },
@@ -129,7 +131,7 @@ On a 401, App locks the workspace. `Access` reuses the `access` request to choos
 
 App creates a `ChatWorkspace`. Each selection gets an `ActiveConversation` with its own stream and `Transcript`. You can leave a chat and come straight back without inheriting its unfinished history request. <Source file="packages/web/src/lib/chat-workspace.svelte.ts" />
 
-`Sidebar` lists chats on the left. **Show sidebar** reopens the selected tab in `SidePanel`. On a phone it opens **Tasks** during a reply. A waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
+`Sidebar` lists chats on the left. App remembers the [tab you chose](/handbook/using-pilot/#open-the-right-sidebar) in `SidePanel` on the right. On a phone, opening the panel during a reply shows **Tasks**. A waiting approval offers **Review approval in chat**. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/SidePanel.svelte" />
 
 In **New chat**, change the model. Its name updates in the composer and in the welcome panel that [Eclipse](/handbook/extending-the-ui/#eclipse-combines-the-extension-hooks) adds by default. Both read the same model from `ChatRuntime`. <Source file="packages/web/src/App.svelte" />
 
@@ -250,7 +252,7 @@ Saving workspace settings signals other tabs via `pilot.workspace:<base>` in loc
 
 </DeepDive>
 
-Click **Load earlier messages** and `ConversationThread` asks for the page before the messages you already have. It measures the height the page adds above you and shifts the scroll position to keep your place. While you follow a reply, it keeps the latest message in view as text arrives or the transcript changes height. Scrolling up lets you read in place. **Latest message**, a successful Send, or **Resume response** brings you back to the bottom. The last one reads **Try again** if the model hadn’t answered yet. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+Choose **Load earlier messages**. `ConversationThread` fetches the previous page and scrolls by its height to keep your place. During a reply, it keeps the latest message in view until you scroll up. **Latest message**, a successful Send, or **Resume response** brings you back to the bottom. The last one reads **Try again** if the model hadn’t answered yet. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 With a screen reader, move between Pilot’s replies by heading. You hear why Pilot is retrying without hearing each tick of the countdown. Pilot also announces an empty reply or one cut short at the output limit. <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/web/src/lib/status-text.ts" />
 
@@ -260,9 +262,15 @@ Pilot can end a turn with up to three questions. Choose an option or write your 
 
 ### One line opens the steps in Tasks
 
-Adjacent reads share a line, even across rounds. Select it to open that group in **Tasks**, newest step first. Press <Kbd>Tab</Kbd> to move through steps in that order. A step can lead with a topic, note or search query. Open it to see the arguments and any output, including pictures. Open **Tasks** directly for the running reply or the latest loaded reply with activity. **Load earlier messages** shows older steps. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+Adjacent reads share a chat line, even across rounds. Select it to open **Tasks**. The newest step comes first. Press <Kbd>Tab</Kbd> to follow that order. A closed web search shows its query. Each completed call fits on one line. Failures, unknown outcomes and approval requests stand out. <Source file="packages/web/src/lib/SearchActivity.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/tool-summary.ts" />
 
-Choose a delegated task to follow its transcript. Approvals and questions stay in the chat. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+Open a step to see what the tool returned. A thin line marks the indented output and pictures. Expand **Arguments** below to check the inputs. <Source file="packages/web/src/lib/ToolActivity.svelte" />
+
+<Figure caption="Pilot found the 08:15 train. Saving the plan in Logbook still needs your approval in chat.">
+  <McpScreenshot step="tasks" alt="Tasks shows an open timetable result above a forum topic, a forum search, a packing list and the web search for Leeds to York trains." />
+</Figure>
+
+Open **Tasks** directly for the running reply or the latest loaded reply with activity. **Load earlier messages** finds older steps. Select a delegated task for its transcript. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 `SentMessage` and `ToolActivity` display text literally, including angle brackets. <Source file="packages/web/src/lib/SentMessage.svelte" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
@@ -282,7 +290,7 @@ While you load history or inspect a selected step in **Tasks**, `Transcript` kee
 
 `Transcript` clears its call lookup at a gap, a user message or an assistant message. At a gap, it first marks unmatched calls whose results haven’t loaded. You can fetch the missing messages in **Tasks**. A system message, such as a routine that couldn’t start, can land in the middle of a round. Results match their calls by ID and name. The saved result takes precedence over live output. An unmatched result, artifact, delegation, visible text or search activity breaks up a group. <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
-`activitySummary()` chooses a step to open and describes the work for the chat. `SideTasks` follows its key to the matching saved step. `ToolGroup` shows up to 100 steps around the selected or running step. Otherwise **Tasks** starts on the newest page. You can load earlier or later steps from there. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
+`activitySummary()` describes the work in chat and gives `SideTasks` a step key to follow. `ToolGroup` shows the 100-call page containing the selected or running step, otherwise the newest page. Choose **Show earlier steps** or **Show later steps** for another page. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/ToolGroup.svelte" />
 
 The Markdown renderer keeps placeholders such as `<project>` visible and shows formulas it recognizes as LaTeX source, including line breaks. On an append, it leaves settled blocks in the document and lexes the open tail, so the last paragraph or fence can still change shape as text arrives. Reference definitions, raw HTML, and carriage returns can require a full render. The renderer sanitizes the fragments it creates and reuses code toolbars where available, preserving a button’s focus across the update when it can. If parsing takes longer than about a second, the reply stays plain text. <Source file="packages/web/src/lib/Markdown.svelte" />
 
