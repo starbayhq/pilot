@@ -275,7 +275,7 @@ it.each(['Telegram', 'routine', 'web'])('preserves the origin and request of a %
     directMessenger: { destination: 'telegram:dm:123:321', send: async () => {} },
     mockResponse: ({ messages }) => {
       if (getCurrentSystemPrompt(messages).includes('context summarization assistant')) return fauxAssistantMessage('Draft saved.');
-      requests.push(messages.filter(m => m.role === 'user').map(inputText));
+      requests.push(messages.filter(m => m.role === 'user').map(m => contentText(m.content)));
       return requests.length === 1 ? fauxAssistantMessage('Partial', { stopReason: 'length' }) : fauxAssistantMessage('Continuing '.repeat(500));
     }
   });
@@ -292,6 +292,10 @@ it.each(['Telegram', 'routine', 'web'])('preserves the origin and request of a %
   const active = await until(runtime, id, 'resumed reply', state => state.partial ? state : undefined);
   expect(requests[1][0]).toContain('Draft saved.');
   expect(requests[1].join('\n').split('Report')).toHaveLength(2);
+  if (origin === 'routine') {
+    const [routine] = await runtime.routines.list(id);
+    expect(requests[1][0]).toContain(`Routine scheduled for ${new Date(routine.lastRun!.scheduledAt).toISOString()} (UTC)`);
+  }
   expect(active.steering?.inputId).toBe(origin === 'web' ? resumed.id : undefined);
   await runtime.stop(id);
 });
@@ -3878,6 +3882,33 @@ it('keeps the chat scheduled after three crashes during the same service check',
   runtime = await open({ dataDir, routineServiceCheck });
   expect(routineServiceCheck).toHaveBeenCalledTimes(1);
   expect((await runtime.get(id)).messages.map(m => m.routineName ?? m.text)).toEqual(['Report', 'Local echo: Report']);
+});
+
+it('distinguishes a delayed Friday report from Run now on Monday without routine tools', async () => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-29T08:55Z'));
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const prompt = 'Cover last week relative to the scheduled date.';
+  const routine = await runtime.routines.create(id, {
+    name: 'Weekly', prompt, schedule: { kind: 'cron', expression: '0 9 * * 5', timezone: 'Europe/London' }
+  });
+  await runtime.close();
+  clock.mockReturnValue(Date.parse('2027-02-01T09:00Z'));
+  const requests: string[] = [];
+  runtime = await open({ dataDir: roots[0], routinesEnabled: false, mockResponse: ({ messages }) => {
+    requests.push(contentText(messages.findLast(m => m.role === 'user')!.content));
+    return fauxAssistantMessage('Done.');
+  } });
+  await until(runtime, id, 'weekly report', s => s.status === 'idle' && s.messages.at(-1)?.text === 'Done.' ? s : undefined);
+  await runtime.routines.run(id, routine.id);
+  await settled(runtime, id);
+  await runtime.submit(id, prompt, 'manual');
+  const done = await settled(runtime, id);
+  expect(requests[0]).toContain('<pilot_request_time>2027-02-01T09:00:00.000Z');
+  expect(requests[0]).toContain('Routine scheduled for 2027-01-29T09:00:00.000Z (Europe/London)');
+  expect(requests[1]).toContain('Owner chose Run now at 2027-02-01T09:00:00.000Z (Europe/London)');
+  expect(requests[2]).not.toMatch(/Routine scheduled|Run now/);
+  expect(done.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual([prompt, prompt, prompt]);
 });
 
 it('resumes an overdue routine once, keeps its receipt and pauses the next alarm when archived', async () => {

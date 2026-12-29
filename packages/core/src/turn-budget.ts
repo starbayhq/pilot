@@ -16,7 +16,7 @@ import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
-import { withRequestTime } from './request-time.ts';
+import { routineTime, withRequestTime } from './request-time.ts';
 import { addSummaryCitations, citationNote, withCitations } from './search-metadata.ts';
 
 // Keep the excerpt and the follow-up in one entry. A summary can be queued
@@ -113,7 +113,7 @@ async function modelWindow(api: HookApi, ctx: Context) {
 export function summarySource(messages: readonly Message[]) {
   // Pi serializes only text. Keep the date that "today" referred to, including in a plain-text fallback.
   const source = modelMessages(messages, message => message.role === 'user'
-    ? { ...message, content: new Date(message.timestamp).toISOString() + '\n' + contentText(message.content) }
+    ? { ...message, content: new Date(message.timestamp).toISOString() + routineTime(message) + '\n' + contentText(message.content) }
     : summaryToolResult(message));
   addSummaryCitations(source);
   return source;
@@ -174,12 +174,13 @@ async function earlierInstructions(tx: Tx, id: ConversationId, run: LiveRun, { s
     const reply = QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1];
     const text = reply && reply.type === 'text' ? reply.text
       : AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n')
-      : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
+      : RoutineMessage.is(entry) ? contentText(message.content) : UserEntry.is(entry) ? message.content : undefined;
     if (typeof text !== 'string') break;
-    const line = '\n\n' + new Date(message.timestamp).toISOString() + '\n' + text;
+    const date = new Date(message.timestamp).toISOString() + routineTime(message);
+    const line = '\n\n' + date + '\n' + text;
     remaining -= Buffer.byteLength(line);
     if (remaining < 0) {
-      context = reference(input.entry) + context;
+      context = reference(input.entry) + (RoutineMessage.is(entry) ? ' ' + date : '') + context;
       break;
     }
     if (reply && Array.isArray(message.content)) {

@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { createContextKey, type Context } from '@earendil-works/chord/context';
 import type { JsonValue } from '@earendil-works/chord/json';
+import { contentText } from '@earendil-works/pi-ai/utils/text';
 import {
   LiveDoc, UserEntry, defineSignal, type ConversationId, type EntryId, type Extension, type ToolExecutionApi, type ToolRegistration, type ToolSlot, type Tx
 } from '@earendil-works/pi-durable';
@@ -69,7 +70,7 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
         } else if (message?.role === 'user') {
           const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
             : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
-            : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
+            : RoutineMessage.is(entry) ? contentText(message.content) : UserEntry.is(entry) ? message.content : undefined;
           if (typeof text === 'string' && text.includes(handoverIntro)) seen.private = true;
           // Quoted lines come from others: a forwarded message, or a passage of a reply.
           const typed = !inherited && conversationId === chatId && typeof text === 'string' ? text : '';

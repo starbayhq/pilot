@@ -7,7 +7,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { int, obj, opt, str } from '@earendil-works/pi-schema';
 import { withCitations } from './search-metadata.ts';
-import { AttachmentMessage, ResumeMessage, readPages } from './view.ts';
+import { AttachmentMessage, ResumeMessage, RoutineMessage, readPages } from './view.ts';
 import { publishArtifactTool, readArtifactTool } from './web-artifacts.ts';
 
 export const historyTool = 'chat_history';
@@ -48,7 +48,8 @@ function saved(entry?: EntryRecord) {
   const message = entry?.model?.[0];
   if (!entry || !message || CompactionEntry.is(entry) || ResetEntry.is(entry)) return;
   // The user wrote nothing in a resume request but the guidance that the failed reply had missed.
-  const text = ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n') ?? '' : messageText(message);
+  const text = ResumeMessage.is(entry) ? entry.data?.steers?.join('\n\n') ?? ''
+    : RoutineMessage.is(entry) ? contentText(message.content) : messageText(message);
   if (!text.trim()) return;
   const from = message.role === 'toolResult' ? message.toolName + (message.isError ? ' (failed)' : '')
     // Pi runs no call of a reply that was cut off or failed.

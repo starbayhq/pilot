@@ -1456,7 +1456,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         throw new RuntimeError(409, 'The original routine workspace is unavailable.');
       }
       const previousWorkspace = pin?.workspaceRevision === meta.workspaceRevision ? undefined : pin;
-      const id = await place({ content: item.prompt, requestId,
+      // Keep the occurrence on its own input. Changing the system prompt each time breaks prefix caching.
+      const routineTime = `[${byOwner ? 'Owner chose Run now at' : 'Routine scheduled for'} ${new Date(scheduledAt).toISOString()} (${item.timezone})]`;
+      const prompt = { type: 'text' as const, text: item.prompt, routineTime };
+      const id = await place({ content: [prompt], requestId,
         entry: { kind: RoutineMessage.kind, data: { routineId: item.id, name: item.name, scheduledAt,
           ...(previousWorkspace?.location && { workspaceName: workspaceName(previousWorkspace.location, previousWorkspace.project) }) } }
       }, previousWorkspace);
