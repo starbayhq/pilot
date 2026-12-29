@@ -355,10 +355,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           checkReply(server, catalog);
           listed(server, catalog);
           c.tools = tools;
-        }
-        if (!call) return;
-        if (toolChanged(c, call)) {
-          throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
+          if (!call) return;
+          if (toolChanged(c, call)) {
+            throw new ToolChanged('The tool or its permissions changed. Check the current tools before trying again.');
+          }
         }
         signal.throwIfAborted();
         sent = true;
