@@ -60,14 +60,18 @@ async function standIn(page: Page, servers: McpServerView[] = [],
       return route.fulfill({ json: body.site.includes('old') ? { name, url: body.site + '/user-api-key/new?nonce=1', paste: true, hint }
         : { name, url: body.site + '/user-api-key/activate?code=K7QP-2M9X', code: 'K7QP-2M9X', hint } });
     } else if (path.startsWith('discourse/')) {
-      if (body.payload !== 'wrong') approve(server!.name);
-      else {
+      if (body.payload === 'wrong') {
         servers.splice(servers.indexOf(server!), 1);
         return route.fulfill({ status: 400, json: { error: 'The forum did not give Pilot a valid answer. Check the forum address and start again.' } });
       }
+      approve(server!.name);
+      return route.fulfill({ json: { ok: true } });
     } else if (path.endsWith('/sign-in')) return route.fulfill(signIn(body, server!.name));
     else if (!server) return route.fulfill({ status: 404, json: { error: 'MCP server not found.' } });
     else if (method === 'DELETE') {
+      if (server.connectedForum && new URL(request.url()).searchParams.get('pending') === '1') {
+        return route.fulfill({ status: 409, json: { error: 'This forum sign-in has already ended.' } });
+      }
       servers.splice(servers.indexOf(server!), 1);
       if (server!.target.includes('new.example.com')) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.' } });
       if (/npx.*old/.test(server!.target)) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.' } });
@@ -410,6 +414,10 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await notes.getByRole('button', { name: 'Turn off' }).click();
   await expect(notes.locator('summary')).toContainText('Turned off');
   expect(sent.slice(-3).map(item => item.body)).toEqual([{ approval: 'never' }, { offline: true }, { enabled: false }]);
+  await page.route('**/mcp/servers/notes', route => route.abort(), { times: 1 });
+  page.once('dialog', dialog => dialog.accept());
+  await notes.getByRole('button', { name: 'Remove' }).click();
+  await expect(notes.getByRole('alert')).toHaveText('Could not reach Pilot.');
   page.once('dialog', dialog => dialog.accept());
   await notes.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('status')).toHaveText('Removed notes.');
@@ -466,6 +474,11 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   const cancel = settings.getByRole('button', { name: 'Cancel' });
   await cancel.click();
   const removal = await removing.promise;
+  const close = settings.getByRole('button', { name: 'Close settings' });
+  await expect(close).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(8, 8);
+  await expect(settings).toBeVisible();
   approve('discourse');
   const response = page.waitForResponse('**/mcp/servers');
   poll.resolve();
@@ -475,6 +488,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   const warning = 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.';
   await removal.fulfill({ status: 502, json: { error: warning } });
   await expect(settings.getByRole('alert')).toHaveText(warning);
+  await expect(close).toBeEnabled();
 });
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
@@ -508,8 +522,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await page.clock.fastForward(2000);
   await expect(settings.getByRole('alert')).toContainText('The forum sign-in has expired.');
   await expect(link).toHaveCount(0);
-  const failDelete = () => page.route('**/mcp/servers/discourse', route => route.abort(), { times: 1 });
-  await failDelete();
+  const failDelete = (query = '') => page.route('**/mcp/servers/discourse' + query, route => route.abort(), { times: 1 });
+  await failDelete('?pending=1');
   await again.click();
   await expect(settings.getByRole('alert')).toHaveText('Could not reach Pilot.');
   expect(servers).toHaveLength(1);
@@ -537,13 +551,15 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   const form = await loading.promise;
   approve('discourse');
   await page.clock.fastForward(2000);
+  await expect(forum.locator('summary')).not.toContainText('Sign-in needed');
+  await page.clock.fastForward(2000);
   await expect(forum.locator('summary')).toContainText('Ready');
   await form.fallback();
   await expect(forum.getByRole('button', { name: 'Read again' })).toBeEnabled();
   expect(calls(1)).toEqual(['POST discourse']);
-  Object.assign(servers[0], waiting);
+  servers[0] = waiting;
   await forum.getByRole('button', { name: 'Read again' }).click();
-  await page.route('**/mcp/servers/discourse?pending=1', route => route.abort(), { times: 1 });
+  await failDelete('?pending=1');
   await again.click();
   await expect(forum.getByRole('alert')).toHaveText('Could not reach Pilot.');
   await again.click();
@@ -574,15 +590,38 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect.poll(() => prompt).toBe('Discard changes?');
   expect(calls(1)).toEqual(['POST discourse']);
   await expect(answer).toHaveValue(' encrypted ');
+  // Pilot already accepted the answer. A lost list must not invite another submission or restart.
+  await page.route('**/mcp/servers', route => route.abort(), { times: 1 });
   await finish.click();
+  await expect(settings.getByText(/^Added discourse\./)).toBeVisible();
+  await expect(answer).toHaveCount(0);
+  await expect(again).toHaveCount(0);
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  await settings.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(forum.locator('summary')).toBeVisible();
+  await page.clock.fastForward(2000);
   await expect(forum.locator('summary')).toContainText('Ready · Read only, with private messages · 11 tools');
   expect(sent.at(-1)).toEqual({ method: 'POST', path: 'discourse/discourse', body: { payload: 'encrypted' } });
 
-  // The forum did not confirm that it revoked the key. Pilot has removed the server and says where to finish.
+  // Change access removes the saved program first. A lost reply leaves its key in doubt.
+  const unconfirmed = 'Could not confirm removal of discourse. Revoke Pilot’s key in your forum preferences.';
+  await failDelete();
+  page.once('dialog', dialog => dialog.accept());
+  await forum.getByRole('button', { name: 'Change access' }).click();
+  await expect(forum.getByRole('alert')).toHaveText(unconfirmed);
+  await expect(forum.getByRole('alert')).toBeInViewport();
+
+  // The revocation warning must be visible even while the next list is on its way.
+  const list = Promise.withResolvers<Route>();
+  await page.route('**/mcp/servers', route => list.resolve(route), { times: 1 });
   page.once('dialog', dialog => dialog.accept());
   await forum.getByRole('button', { name: 'Remove' }).click();
   await expect(settings.getByRole('alert')).toContainText('Revoke Pilot’s key in your forum preferences.');
   await expect(forum).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Close settings' })).toBeEnabled();
+  await (await list.promise).abort();
+  await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await expect(settings.getByText(/Revoke Pilot’s key/)).toBeVisible();
 
   // Accepting the discard ends the attempt before the list refreshes.
   await setExtension(settings, 'Discourse', true);
@@ -603,6 +642,33 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
   await page.unroute('**/mcp/servers', failList);
   expect(calls(2)).toEqual(['POST discourse', 'DELETE servers/discourse']);
+
+  // Cancel never reached Pilot, or a second tab connected under the same name after this form stopped polling.
+  for (const [ended, action] of [[false, cancel], [true, again], [true, cancel]] as const) {
+    await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
+    await address.fill('forum.example.com');
+    await settings.getByRole('button', { name: 'Connect' }).click();
+    await expect(link).toBeVisible();
+    if (ended) {
+      servers[0].state = 'failed';
+      await page.clock.fastForward(2000);
+      await expect(again).toBeVisible();
+    } else await failDelete();
+    approve('discourse');
+    await action.click();
+    await expect(settings.getByRole('alert')).toContainText('To disconnect discourse, choose Remove.');
+    await expect(forum.locator('summary')).toContainText('Ready');
+    if (ended && action === cancel) {
+      // A stale Remove button can outlive the local entry.
+      servers.shift();
+      await failDelete();
+    }
+    page.once('dialog', dialog => dialog.accept());
+    await forum.getByRole('button', { name: 'Remove' }).click();
+  }
+  await expect(forum).toHaveCount(0);
+  await expect(settings.getByRole('alert')).toHaveText(unconfirmed);
+  await expect(settings.getByRole('alert')).toBeInViewport();
 
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
@@ -869,4 +935,17 @@ test('signs in to web servers that use another sign-in address or need a client,
   await link.click();
   await expect(settings.locator('details[open] summary')).toHaveText(/docs\s*Ready · 11 tools/);
   expect(new URL(page.url()).search).toBe('');
+
+  // A lost reply leaves revocation uncertain, whether or not the removal reached Pilot.
+  for (const removed of [false, true]) {
+    await page.route('**/mcp/servers/docs', route => {
+      if (removed) servers.shift();
+      return route.abort();
+    }, { times: 1 });
+    page.once('dialog', dialog => dialog.accept());
+    await docs.getByRole('button', { name: 'Remove' }).click();
+    await expect(docs).toHaveCount(removed ? 0 : 1);
+    await expect(settings.getByRole('alert')).toHaveText('Could not confirm removal of docs. Check your account settings on the service and revoke Pilot’s access if it’s still listed.');
+    await expect(settings.getByRole('alert')).toBeInViewport();
+  }
 });

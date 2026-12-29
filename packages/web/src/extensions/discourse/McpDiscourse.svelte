@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, getUnauthorizedHandler } from '../../lib/api';
+  import { api, ApiError, getUnauthorizedHandler } from '../../lib/api';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
   import { confirmDiscard } from '../../lib/lazy-dialog';
@@ -16,10 +16,10 @@
     unconfined?: boolean;
     passkeyMode: boolean;
     current: () => boolean;
-    remove: (name: string) => Promise<void>;
+    remove: (name: string, pendingOnly: boolean) => Promise<void>;
     loadError: string;
     reload: () => Promise<void>;
-    done: (name?: string) => void;
+    done: (name?: string, warning?: string) => void;
     cancel: () => void;
     dirty: boolean;
   } = $props();
@@ -42,37 +42,45 @@
   let payload = $state('');
   let busy = $state(false);
   let error = $state('');
+  let failedCancel = false;
   let pending = $derived(signIn && servers.find(server => server.name === signIn!.name));
   // Until a list arrives, keep the link and any answer for the attempt we just started.
   let waiting = $derived(pending ? pending.state === 'signin' : !!loadError);
   $effect(() => { dirty = signIn ? !!payload.trim() : site.trim() !== address; });
-  $effect(() => { if (!busy && pending && !native && !forumSignIn(pending)) done(pending.name); });
+  $effect(() => {
+    if (!busy && pending && !native && !forumSignIn(pending)) {
+      done(pending.name, failedCancel ? 'Pilot couldn’t cancel the sign-in. To disconnect ' + pending.name + ', choose Remove.' : undefined);
+    }
+  });
 
   async function send<T>(path: string, data: object) {
     busy = true;
     error = '';
+    failedCancel = false;
     try {
       if (passkeyMode) await confirmPasskey({ mcp: true }, current);
       if (!current()) return;
-      return await api<T>(path, 'POST', data);
+      const result = await api<T>(path, 'POST', data);
+      if (signIn) done(signIn.name); // Finish confirms the connection even if the next list fails.
+      else await reload();
+      return result;
     } catch (e) {
-      if (!handleUnauthorized(e)) error = passkeyError(e);
-    } finally {
-      await reload();
-      busy = false;
-    }
+      if (!handleUnauthorized(e)) { error = passkeyError(e); await reload(); }
+    } finally { busy = false; }
   }
-  // A sign-in that is over keeps its name for some minutes.
+  // Another tab can reuse a failed sign-in's name for a new connection.
   async function drop() {
     if (!current()) return false;
     busy = true;
     try {
-      if (signIn && (pending || loadError)) await remove(signIn.name);
+      if (signIn && (pending || loadError)) await remove(signIn.name, !waiting);
       return true;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 502) { done(undefined, e.message); return false; }
       if (!handleUnauthorized(e)) {
         error = passkeyError(e);
-        if (waiting) void reload();
+        failedCancel = true;
+        void reload();
       }
       busy = false;
       return false;

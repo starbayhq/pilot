@@ -43,6 +43,8 @@
   let dirty = $derived(workspaceDirty || mcpDirty);
   let applying = false;
   let signingOut = $state(false);
+  let removing = $state(false);
+  let locked = $derived(signingOut || removing);
   let signOutError = $state('');
   let extensionError = $state('');
   let { savedDisabled, needsReload } = $derived(extensions);
@@ -73,7 +75,7 @@
   });
 
   $effect(() => {
-    if (!dirty) return;
+    if (!dirty && !removing) return;
     const signal = getAbortSignal();
     // Reload to apply has its own confirmation. A different unsaved draft can still cancel the reload.
     window.addEventListener('beforeunload', event => {
@@ -82,7 +84,7 @@
     }, { signal });
     // Back and Forward between chats close Settings without unloading the page.
     window.navigation?.addEventListener('navigate', event => {
-      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && !confirmDiscard(true)) event.preventDefault();
+      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && (removing || !confirmDiscard(true))) event.preventDefault();
     }, { signal });
   });
 
@@ -111,15 +113,15 @@
   }
 </script>
 
-<dialog class="workspace-dialog settings" closedby="any" bind:this={dialog} aria-labelledby="settings-title" onclose={close}
-  onkeydown={event => escapeDialog(event, dirty && !signingOut)}
-  oncancel={event => { if (signingOut || !confirmDiscard(dirty)) event.preventDefault(); }}>
+<dialog class="workspace-dialog settings" closedby={locked ? 'none' : 'any'} bind:this={dialog} aria-labelledby="settings-title" onclose={close}
+  onkeydown={event => escapeDialog(event, dirty && !locked)}
+  oncancel={event => { if (locked || !confirmDiscard(dirty)) event.preventDefault(); }}>
   <header>
     <h2 id="settings-title">Settings</h2>
-    <button class="dialog-close" aria-label="Close settings" disabled={signingOut}
+    <button class="dialog-close" aria-label="Close settings" disabled={locked}
       onclick={() => { if (confirmDiscard(dirty)) dialog.close(); }}><Icon name="close" /></button>
   </header>
-  <fieldset class="layout" disabled={signingOut}>
+  <fieldset class="layout" disabled={locked}>
     <div role="tablist" aria-label="Settings sections" aria-orientation={compact.current ? 'horizontal' : 'vertical'}>
       {#each sections as section, index (section)}
         <button type="button" role="tab" id={'settings-tab-' + section} aria-controls={'settings-panel-' + section}
@@ -191,7 +193,7 @@
           {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
         {:else if section === 'MCP' && visited.MCP}
           {#await import('./McpServers.svelte') then { default: McpServers }}
-            <McpServers adding={addMcp} forms={extensions.mcpForms} {passkeyMode} bind:dirty={mcpDirty}/>
+            <McpServers adding={addMcp} forms={extensions.mcpForms} {passkeyMode} bind:dirty={mcpDirty} bind:removing/>
           {:catch}<p role="alert" class="error">Could not load MCP servers. Reload the page to try again.</p>{/await}
         {/if}
       </div>

@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
-  import { api, ApiError, getUnauthorizedHandler, setUnauthorizedHandler } from './api';
+  import { api, ApiError, controlTimeout, getUnauthorizedHandler, setUnauthorizedHandler, Unreachable } from './api';
   import { confirmDiscard } from './lazy-dialog';
   import { confirmPasskey, passkeyError } from './passkey';
   import Icon from './Icon.svelte';
@@ -11,7 +11,9 @@
   import McpSignIn from './McpSignIn.svelte';
   import './mcp.css';
 
-  let { adding, forms, passkeyMode, dirty = $bindable() }: { adding: boolean; forms: readonly string[]; passkeyMode: boolean; dirty: boolean } = $props();
+  let { adding, forms, passkeyMode, dirty = $bindable(), removing = $bindable() }: {
+    adding: boolean; forms: readonly string[]; passkeyMode: boolean; dirty: boolean; removing: boolean;
+  } = $props();
 
   const states: Record<McpState, { icon: 'check' | 'dots' | 'alert' | 'minus'; label: string }> = {
     ready: { icon: 'check', label: 'Ready' },
@@ -89,7 +91,7 @@
     return () => clearTimeout(timer);
   });
 
-  async function show(next: typeof view, name = '', forum?: McpServerView) {
+  async function show(next: typeof view, { name = '', forum, warning }: { name?: string; forum?: McpServerView; warning?: string } = {}) {
     if (view === 'list' && !confirmDiscard(dirty)) return;
     if (next === 'discourse') {
       // Load the form before disconnecting a forum to change its access.
@@ -106,15 +108,25 @@
       }
     }
     if (!current()) return;
+    // Finish already succeeded. A stale or failed list cannot offer to restart that sign-in.
+    if (name && view === 'discourse') {
+      applied = reads + 1;
+      servers = servers?.filter(row => row.name !== name || !forumSignIn(row));
+      if (!servers?.length) servers = undefined;
+    }
     dirty = false;
     view = next;
     opened = { [name]: true };
     retry = forum;
-    feedback = name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, chats with web access can use its tools from the next message.' } : undefined;
-    if (next === 'list') await load();
+    feedback = warning ? { role: 'alert', text: warning }
+      : name ? { role: 'status', text: 'Added ' + name + '. Once it is ready, chats with web access can use its tools from the next message.' } : undefined;
+    if (next === 'list') {
+      const refresh = load();
+      if (!warning) await refresh; // A warning above the list can take focus right away.
+    }
     await tick();
     if (view !== next || section?.contains(document.activeElement)) return;
-    section?.querySelector<HTMLElement>(name ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
+    section?.querySelector<HTMLElement>(name && !warning ? '[open] > summary' : next === 'list' ? 'h3' : 'textarea, input')?.focus();
   }
 
   /** `confirm`: the change gives the server more access, so a passkey confirms it. */
@@ -132,12 +144,11 @@
     }
     // A poll or Back to servers can still have a list from before this change.
     applied = reads + 1;
+    // Show an unconfirmed revocation as soon as the server disappears, even on a slow refresh.
+    feedback = result && { ...result, name };
+    if (!servers?.some(server => server.name === name)) { await tick(); section?.querySelector('h3')?.focus(); }
     await load();
-    // A forum can be removed here although it did not confirm that the key is gone. The answer says so.
-    const kept = servers?.some(server => server.name === name);
-    feedback = result && { ...result, name: kept ? name : undefined };
     busy = false;
-    if (!kept) { await tick(); section?.querySelector('h3')?.focus(); }
   }
 
   async function remove(name: string, pending = false) {
@@ -145,12 +156,19 @@
     clearTimeout(timer);
     applied = reads + 1;
     let warning;
-    try { await api('mcp/servers/' + encodeURIComponent(name) + (pending ? '?pending=1' : ''), 'DELETE'); }
+    removing = true;
+    try { await api('mcp/servers/' + encodeURIComponent(name) + (pending ? '?pending=1' : ''), 'DELETE', undefined, controlTimeout()); }
     catch (e) {
+      if (e instanceof Unreachable && !pending) {
+        const row = servers?.find(server => server.name === name);
+        const message = 'Could not confirm removal of ' + name + '. ';
+        if (row?.kind === 'web') throw new Unreachable(e, message + 'Check your account settings on the service and revoke Pilot’s access if it’s still listed.');
+        if (row?.discourse && !forumSignIn(row)) throw new Unreachable(e, message + 'Revoke Pilot’s key in your forum preferences.');
+      }
       // An expired attempt may already be gone. Pilot reports failed revocation after local removal.
       if (!(e instanceof ApiError) || e.status !== 404 && e.status !== 502) throw e;
       if (e.status === 502) warning = e;
-    }
+    } finally { removing = false; }
     servers = servers?.filter(row => row.name !== name);
     loadError = '';
     if (warning) throw warning;
@@ -191,8 +209,11 @@
   {#if view !== 'list'}
     {const Form = $derived(view === 'discourse' ? McpDiscourse! : McpAdd)}
     <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} {remove} {loadError} reload={load} bind:dirty
-      done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
+      done={(name?: string, warning?: string) => void show('list', { name, warning })} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
+    {#if feedback && !servers?.some(row => row.name === feedback?.name)}
+      <p class={{ error: feedback.role === 'alert' }} role={feedback.role} {@attach el => el.scrollIntoView({ block: 'center' })}>{feedback.text}</p>
+    {/if}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
     {#if servers}
       <div class="actions">
@@ -286,14 +307,14 @@
             <div class="actions">
               {#if forum}
                 <!-- The link and the code of a sign-in are shown once. A new start gives new ones. -->
-                <button type="button" disabled={busy} onclick={() => show('discourse', '', server)}>Start again</button>
+                <button type="button" disabled={busy} onclick={() => show('discourse', { forum: server })}>Start again</button>
               {:else if !unknown}
                 <button type="button" disabled={busy || state === 'off'} onclick={() => restart(server)}>Read again</button>
               {/if}
               {#if own}<button type="button" disabled={busy} onclick={() => restart(server, { enabled: state === 'off' })}>{state === 'off' ? 'Turn on' : 'Turn off'}</button>{/if}
               {#if own && server.connectedForum}
                 <button type="button" disabled={busy} onclick={() => {
-                  if (window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) void show('discourse', '', server);
+                  if (window.confirm('Pilot disconnects ' + name + ' first. Then you choose the new access and sign in again.')) void show('discourse', { forum: server });
                 }}>Change access</button>
               {/if}
               {#if own || forum}
@@ -312,7 +333,6 @@
       <p class="error" role="alert">Could not refresh the list. {loadError}</p>
       <button type="button" class="retry" disabled={busy} onclick={() => { loadError = ''; void load(); }}>Retry</button>
     {/if}
-    {#if feedback && !feedback.name}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
   {/if}
 </section>
 
