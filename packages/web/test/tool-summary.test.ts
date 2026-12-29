@@ -82,6 +82,8 @@ it('names an MCP tool before its server and shows what a search looks for', () =
   expect(toolOutcome(call.name, ' \n' + call.output, false)).toBe('');
   expect(toolOutcome(call.name, '\t[{"id":42}]', false)).toBe('');
   expect(toolOutcome(call.name, 'First line\nSecond line', false)).toBe('First line');
+  const unread = '[PDF file:///plan.pdf was not read: The PDF is password-protected.]';
+  expect(toolOutcome(call.name, unread, false)).toBe(unread);
   expect(toolOutcome(call.name, '{"error":"Access denied"}', true)).toBe('{"error":"Access denied"}');
   const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls: [call] }).text;
   expect(line()).toBe('read on docs · ' + JSON.stringify('<b>Guide</b> " · failed\\u202e' + 'x'.repeat(110) + '…'));
