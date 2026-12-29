@@ -341,6 +341,10 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .stop { border:1px solid var(--danger); color:var(--danger); background:color-mix(in srgb,var(--danger) 10%,var(--pilot-background)); }
 .stop:hover:not(:disabled) { background:color-mix(in srgb,var(--danger) 18%,var(--pilot-background)); }
 @media (hover:none) and (pointer:coarse) {
+  /* Chromium restyles long drafts for ::placeholder under .collapsed or :has() and for universal child selectors under :has(). */
+  .dock .dock-inner .composer .message-form .composer-body > textarea::placeholder {
+    white-space:inherit; text-overflow:inherit; overflow:var(--placeholder-overflow,revert);
+  }
   /* Keep the real input in the reading bar so one tap can open the keyboard. */
   .message-form.collapsed .composer-body:not(:has(.extension-actions:not(:empty))) {
     flex-direction:row; align-items:center; padding:.375rem; gap:4px;
@@ -348,9 +352,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     .attach-files { order:-1; margin:0; }
     textarea {
       flex:1; min-width:0; height:var(--composer-control); line-height:var(--composer-control); padding-block:0;
-      white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; --placeholder-overflow:hidden;
     }
-    textarea::placeholder { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
     .runtime-chip { flex:none; max-width:50%; }
     .send-controls { flex-wrap:nowrap; }
     /* With large text, Stop and Steer get a row of their own before the field becomes too narrow to read. */
@@ -359,7 +362,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     &:has(.stop):has(textarea:not(:placeholder-shown)) .attach-files { display:none; }
     @container (max-width:36rem) {
       .runtime-chip { justify-content:center; min-width:var(--composer-control); padding:0; }
-      .runtime-chip > :not(.yolo,.runtime-icon) { display:none; }
+      .runtime-chip > :where(span,svg):not(.yolo,.runtime-icon) { display:none; }
       .runtime-icon { display:flex; }
     }
     @container (max-width:26rem) {
