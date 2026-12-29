@@ -208,7 +208,7 @@ export function logbookAddress(input: string) {
   const explicit = text.includes('://');
   const url = URL.parse(explicit ? text : 'https://' + text);
   if (!explicit && (text.startsWith('/') || !url?.hostname.includes('.') && url?.hostname !== 'localhost')) return;
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s|\\|\$\{/.test(text)) return;
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s|\\|\$\{/.test(text + url.origin)) return;
   return url.origin + '/mcp';
 }
 

@@ -115,7 +115,7 @@
           {#if error}<p class="error" id="telegram-error" role="alert">{error}</p>{/if}
           <label for="telegram-token">Bot token</label>
           <input id="telegram-token" type="password" bind:value={token} aria-describedby={error ? 'telegram-error telegram-help' : 'telegram-help'}
-            autocomplete="off" spellcheck="false" disabled={request.busy} required />
+            autocomplete="new-password" spellcheck="false" disabled={request.busy} required />
           <button class="primary" disabled={request.busy || !token.trim()}>{request.busy ? 'Checking…' : 'Continue'}</button>
         </form>
       </li>

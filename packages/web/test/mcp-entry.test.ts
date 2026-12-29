@@ -17,7 +17,7 @@ it('reads a web address and suggests a name from its host', () => {
   expect(logbookAddress(' notes.example.com/ ')).toBe('https://notes.example.com/mcp');
   expect(logbookAddress('http://localhost:4200/note/Daily/Brief.md?edit=1#today')).toBe('http://localhost:4200/mcp');
   expect(logbookAddress('https://notes.example.com/mcp')).toBe('https://notes.example.com/mcp');
-  for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}']) expect(logbookAddress(address)).toBeUndefined();
+  for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}', 'https://%24%7Bhost%7D.example']) expect(logbookAddress(address)).toBeUndefined();
   expect(discourseHint('https://forum.example.com/')).toMatch(/Settings → Extensions/);
   expect(read('https://forum.example.com/')[0].entry).toEqual({ url: 'https://forum.example.com/' });
   expect(brief('https://forum.example.com/mcp')).toEqual([{ name: 'example', url: 'https://forum.example.com/mcp' }]);

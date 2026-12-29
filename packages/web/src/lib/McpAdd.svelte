@@ -65,6 +65,7 @@
 
 <form onsubmit={event => { event.preventDefault(); void add(); }}>
   <fieldset disabled={busy}>
+    <!-- Browsers ignore "off" for passwords and could fill in Pilot's own access token. -->
     {#if logbook}
       <label>Logbook address
         <input bind:value={text} oninput={understand} inputmode="url" required placeholder="https://notes.example.com"
@@ -72,7 +73,7 @@
       </label>
       <p id="logbook-address">{#if url}Pilot connects to <strong>{url}</strong>{:else}Use the address where you open Logbook.{/if}</p>
       <label>Agent key
-        <input type="password" bind:value={key} oninput={understand} required aria-describedby="logbook-key" autocomplete="off">
+        <input type="password" bind:value={key} oninput={understand} required aria-describedby="logbook-key" autocomplete="new-password">
       </label>
       <p id="logbook-key">Make a key in Logbook under <strong>Settings → Agents</strong>. Saving passages needs search, read and write access.</p>
       <p>Your model provider sees the notes the agent reads.</p>
@@ -103,7 +104,7 @@
             {#each draft.fields as field, at (at)}
               <label><span>{field.label}{#if field.prefix.trim()}{' '}<small>after “{field.prefix.trim()}”</small>{/if}{#if field.suffix.trim()}{' '}<small>before “{field.suffix.trim()}”</small>{/if}</span>
                 <input type={field.hint ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={!!field.hint} placeholder={field.hint}
-                  autocapitalize="off" autocomplete="off" spellcheck="false">
+                  autocapitalize="off" autocomplete={field.hint ? 'new-password' : 'off'} spellcheck="false">
               </label>
             {/each}
             {#if draft.error}<p class="error" role="alert">{draft.error}</p>{/if}

@@ -74,7 +74,7 @@
         <label>Client ID<input bind:value={clientId} required autocapitalize="off" autocomplete="off" spellcheck="false"></label>
         {#if !answer.hint}
           <label><span>Client secret <small>if the service gave you one</small></span>
-            <input type="password" bind:value={clientSecret} autocomplete="off">
+            <input type="password" bind:value={clientSecret} autocomplete="new-password">
           </label>
         {/if}
       {/if}
