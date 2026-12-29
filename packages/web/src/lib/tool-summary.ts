@@ -58,6 +58,7 @@ export function toolPurpose(name: string, args?: string, title = '') {
       case 'search_chats': return excerpt((values.archived ? 'Search archived chats for ' : 'Search other chats for ') + field('query'));
       case 'read_skill': return excerpt('Read skill ' + field('name'));
       case 'edit': return field('path') && excerpt('Edit ' + field('path'));
+      case 'publish_file': return field('path') && excerpt('Publish ' + field('path'));
       case 'write': return field('path') && excerpt('Write ' + field('path'));
       case 'ls':
       case 'workspace_list': return excerpt('List ' + (field('path') || '.'));
@@ -129,7 +130,7 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
 }
 
 function purpose(call: Step) {
-  const label = toolLabel(call.name), detail = toolPurpose(call.name, call.arguments, mcpTitle(call));
+  const label = toolLabel(call.name), detail = call.name === 'publish_file' ? '' : toolPurpose(call.name, call.arguments, mcpTitle(call));
   if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
   if (call.name === publicWebSearchTool) return [call.status === 'running' ? 'Searching the web…' : 'Web search', detail].filter(Boolean).join(' · ');
   if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;

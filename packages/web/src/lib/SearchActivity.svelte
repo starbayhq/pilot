@@ -1,99 +1,69 @@
-<script module lang="ts">
-  const actions: Record<string, { label: string; icon: 'search' | 'page' | 'find' }> = {
-    search: { label: 'Search', icon: 'search' },
-    open_page: { label: 'Open page', icon: 'page' },
-    find: { label: 'Find on page', icon: 'find' },
-    find_in_page: { label: 'Find on page', icon: 'find' }
-  };
-</script>
-
 <script lang="ts">
-  import type { WebSearchActivity } from '@starbayhq/pilot-core/contracts';
+  import { visibleArguments, type WebSearchActivity } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
   import { now, runningTime } from './MessageActions.svelte';
+  import { excerpt } from './tool-summary';
 
   let { searches, step, live }: { step: string; searches: WebSearchActivity[]; live: boolean } = $props();
 
-  function previewText(input: string | undefined, search: WebSearchActivity) {
-    const url = search.url && URL.parse(search.url);
-    if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) return input;
-    if (input === search.url) return url.host + url.pathname;
-    if (input === search.pattern) return '“' + search.pattern + '” · ' + url.host;
-    return input;
+  function action(search: WebSearchActivity) {
+    if (search.action === 'open_page') return 'Open page';
+    if (search.action === 'find' || search.action === 'find_in_page') return 'Find on page';
+    return 'Search';
   }
 
   let open = $derived(live);
-  let failed = $derived(searches.filter(search => search.status === 'failed').length);
-  let interrupted = $derived(searches.filter(search => search.status === 'interrupted').length);
-  let running = $derived(searches.find(search => search.status === 'running'));
+  const failed = $derived(searches.filter(search => search.status === 'failed'));
+  const interrupted = $derived(searches.filter(search => search.status === 'interrupted'));
+  const running = $derived(searches.find(search => search.status === 'running'));
+  const sample = $derived(running ?? failed[0] ?? interrupted[0] ?? searches[0]);
+  const hint = $derived(excerpt(sample.query || sample.queries?.[0] || sample.pattern || sample.url || ''));
+  const single = $derived(searches.length === 1);
+  const complete = $derived(!running && !failed.length && !interrupted.length);
 </script>
 
 <details bind:open data-step={step} class="search-activity">
   <summary class="activity-heading">
     <span class="caret"><Icon name="chevron" /></span>
-    <strong>Web search</strong>
-    <span class="count">· {searches.length} {searches.length === 1 ? 'step' : 'steps'}</span>
+    <span class="label">{single && action(sample) !== 'Search' ? action(sample) : 'Web search'}</span>
+    {#if !open && hint}<bdi class="preview">“{hint}”</bdi>{/if}
     <span class="group-status">
-      {#if failed}<span class="failed">{failed} failed</span>{/if}
-      {#if interrupted}<span class="failed">{interrupted} interrupted</span>{/if}
-      {#if running}<span>{runningTime(running.startedAt, $now, 'Running')}</span>{/if}
-      {#if searches.length && !failed && !interrupted && !running}
-        <span class="success" role="img" aria-label="Completed" title="Completed"><Icon name="check" /></span>
-      {/if}
+      <span class={{ 'visually-hidden': single || !complete }}>{searches.length} {single ? 'step' : 'steps'}</span>
+      {#if failed.length}<span class="failed">{failed.length} failed</span>{/if}
+      {#if interrupted.length}<span class="failed">{interrupted.length} interrupted</span>{/if}
+      {#if running}<span class="running">{runningTime(running.startedAt, $now)}</span>{/if}
+      {#if complete}<span class="visually-hidden">Completed</span>{/if}
     </span>
   </summary>
   {#if open}<ol>
-    {#each searches as search (search.id)}
-      {const action = $derived(actions[search.action ?? 'search'] ?? { label: 'Web search', icon: 'search' as const })}
-      {const queries = $derived([...new Set([search.query, ...(search.queries ?? [])].filter(Boolean))])}
-      {const inputs = $derived([...queries, search.pattern, search.url].filter(Boolean))}
+    {#each live ? searches : searches.toReversed() as search (search.id)}
+      {const inputs = $derived(new Set([search.query, ...(search.queries ?? []), search.pattern, search.url]
+        .filter((input): input is string => !!input)))}
       <li>
-        <span class="node"><Icon name={action.icon} /></span>
-        {#if inputs.length}
-          <details class="call">
-            <summary class="call-heading activity-heading">
-              <strong>{action.label}</strong>
-              <span class="preview">{previewText(inputs[0], search)}</span>
-              {#if queries.length > 1}<span class="extra">+{queries.length - 1} {queries.length === 2 ? 'query' : 'queries'}</span>{/if}
-              <span class="caret"><Icon name="chevron" /></span>
-            </summary>
-            <div class="inputs">
-              {#each inputs as input}<div>{input}</div>{/each}
-            </div>
-          </details>
-        {:else}
-          <strong class="empty">{action.label}</strong>
+        {#if !single || !inputs.size}<strong>{action(search)}</strong>{/if}
+        {#if !single && search.status !== 'completed'}
+          <span class={{ failed: search.status !== 'running' }}>{search.status === 'running' ? runningTime(search.startedAt, $now) : search.status}</span>
         {/if}
-        {#if search.status !== 'completed'}
-          <span class={['status', { failed: search.status !== 'running' }]}>{search.status === 'running' ? runningTime(search.startedAt, $now) : search.status}</span>
-        {/if}
+        {#each inputs as input}<bdi>“{visibleArguments(input).arguments}”</bdi>{/each}
       </li>
     {/each}
   </ol>{/if}
 </details>
 
 <style>
-  .search-activity { margin:0 0 .75rem; }
-  .activity-heading { flex-wrap:wrap; gap:.4rem; }
-  .group-status { display:flex; flex-wrap:wrap; justify-content:end; gap:.4rem; margin-inline-start:auto; font-size:.72rem; }
-  .node, .success { display:inline-flex; align-items:center; }
-  .caret { align-items:center; flex:none; color:var(--muted); }
-  strong { font-weight:550; }
-  .count, .group-status, .preview, .extra, .status { color:var(--muted); }
-  .success { color:var(--syntax-green); }
-  ol { --call-height:var(--activity-height,1.9rem); margin:0; padding:.35rem .7rem; list-style:none; border-top:1px solid var(--line); }
-  li { position:relative; display:grid; grid-template-columns:1rem minmax(0,1fr) auto; align-items:start; column-gap:.45rem; }
-  li:not(:last-child)::before { content:''; position:absolute; inset-inline-start:.5rem; top:calc(var(--call-height)/2); bottom:calc(var(--call-height)/-2); border-inline-start:1px solid var(--line); }
-  .node { position:relative; margin-top:calc(var(--call-height)/2 - .5rem); background:var(--surface); color:var(--muted); }
-  .call { margin:0; border:0; background:transparent; }
-  .call > .call-heading { min-height:var(--call-height); padding:.2rem .15rem; }
-  .call-heading strong, .extra { overflow-wrap:anywhere; }
-  .preview { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .call-heading .caret { margin-inline-start:auto; }
-  .call[open] .preview, .call[open] .extra { display:none; }
-  .inputs { padding:0 .15rem .45rem; line-height:1.5; overflow-wrap:anywhere; }
-  .inputs div + div { margin-top:.25rem; }
-  .empty, .status { min-height:var(--call-height); align-content:center; }
-  .extra, .status { font-size:.72rem; }
+  .search-activity { margin:0 0 .75rem; line-height:1.5; overflow-wrap:anywhere; }
+  .activity-heading { gap:.5rem; }
+  summary:hover { background:var(--tint); }
+  .label { color:var(--pilot-foreground); }
+  details[open] .label { font-weight:550; }
+  .label, .group-status { flex:none; max-width:40%; }
+  .group-status { display:flex; flex-wrap:wrap; justify-content:end; gap:.4rem; margin-inline-start:auto; font-size:.75rem; }
+  .caret, .group-status, .preview, li bdi { color:var(--muted); }
+  .preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .running { color:var(--accent-text); font-weight:600; }
   .failed { color:var(--danger); }
+  ol { margin:0 .7rem .5rem 1.95rem; padding:.1rem 0 .1rem 1rem; list-style:none; border-inline-start:1px solid var(--line); }
+  li + li { margin-top:.5rem; }
+  strong { font-weight:550; margin-inline-end:.4rem; }
+  li bdi { display:block; white-space:pre-wrap; }
 </style>

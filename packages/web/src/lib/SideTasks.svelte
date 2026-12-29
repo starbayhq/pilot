@@ -127,12 +127,12 @@
   .tasks { overflow:auto; padding:1rem; font-size:.8125rem; overflow-wrap:anywhere; }
   .back { position:sticky; top:0; z-index:1; }
   .plain { padding:0 .7rem .8rem; line-height:1.6; }
-  .tasks :global(:is(.delegation-head,.tool-activity,.search-activity)) { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; background:none; }
+  .tasks :global(:is(.delegation-head,.tool-activity,.search-activity)) { margin:0; border:0; border-radius:0; background:none; }
   /* Where a long title leaves no room beside it, the status takes a line of its own. */
   .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
   .tasks :global(.delegate-title) { flex:1 1 50%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
-  .tasks > .transcript-flow { display:flex; flex-direction:column; }
+  .tasks > .transcript-flow { border-top:1px solid var(--line); }
   h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
   h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }

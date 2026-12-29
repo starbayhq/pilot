@@ -22,7 +22,8 @@
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
-  let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
+  const redundant = $derived(compact && !!purpose && ['write', 'edit', 'read', 'workspace_read', 'ls', 'workspace_list', 'publish_file'].includes(name));
+  let preview = $derived(!open && !argsOnly && !redundant && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box = $state<HTMLPreElement>();
   let follow = $state(true);
@@ -52,19 +53,19 @@
 <details class="tool-activity" data-step={call.key} bind:open>
   <summary class={['activity-heading', { compact }]}>
     <span class="caret"><Icon name="chevron"/></span>
-    <span class="tool" title={name}>{toolLabel(name)}
-      <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>
+    <span class={['tool', { 'visually-hidden': redundant }]} title={name}>{open ? name : toolLabel(name)}
+      <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' || status === 'outcome unknown',
+        attention: status === 'running' || status === 'waiting for approval' }]}>
         · {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
       </span>
     </span>
     {#if purpose || preview}
       <span class="milestone">
         {#if purpose}<strong>{purpose}</strong>{/if}
-        {#if preview}<span class="preview">{preview}</span>{/if}
+        {#if preview}<span class="preview">{name.startsWith('mcp__') ? JSON.stringify(preview) : preview}</span>{/if}
       </span>
     {/if}
     {#if !open && pictures}<span class="count">{pictureLabel(pictures.count)}</span>{/if}
-    {#if compact}<span class="success" title="Completed"><Icon name="check"/></span>{/if}
   </summary>
   {#if open}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
@@ -101,22 +102,24 @@
   .caret { flex:none; color:var(--muted); }
   .milestone { flex:1; display:grid; gap:.12rem; min-width:0; }
   .milestone > * { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .tool-activity[open] .milestone > * { display:block; }
   .milestone strong { color:var(--pilot-foreground); font-weight:550; }
   .preview, .tool { color:var(--muted); }
   summary:not(.compact) .tool:has(+ .milestone), .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
   .compact .tool, .compact .milestone { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .compact .tool:has(+ .milestone) { max-width:40%; }
-  .compact .tool:has(+ .milestone > strong) { max-width:33%; }
-  .compact .tool:not(:has(+ .milestone > strong)) { font-weight:600; color:var(--pilot-foreground); }
+  .compact .tool:has(+ .milestone) { max-width:40%; font-family:var(--pilot-font); }
+  .compact .tool:not(:has(+ .milestone > strong)) { color:var(--pilot-foreground); }
   .compact .milestone > * { display:inline; font-weight:400; }
   .compact strong + .preview::before { content:' · '; }
-  .success { display:flex; flex:none; order:2; margin-inline-start:auto; color:var(--syntax-green); }
+  .status.attention { color:var(--accent-text); font-weight:600; }
   .status, .count { color:var(--muted); }
-  .tool .status { display:inline-block; }
+  .tool .status { display:inline-block; font-family:var(--pilot-font); font-size:.75rem; }
   .count { flex:none; }
   .failed { color:var(--danger); }
   .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding:.5rem .7rem; }
   p { padding:.45rem .7rem; white-space:pre-wrap; }
-  pre { max-height:min(24rem,50dvh); white-space:pre-wrap; }
-  .arguments { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; }
+  .tool-activity > pre { margin-inline-start:1.95rem; }
+  .tool-activity pre { border:0; padding:.6rem .7rem; max-height:min(24rem,50dvh); white-space:pre-wrap; }
+  .arguments { margin:0 0 .4rem 1.95rem; border:0; background:none; }
+  .arguments .activity-heading { color:var(--muted); }
 </style>
