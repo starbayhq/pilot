@@ -58,18 +58,14 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
       const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
       for await (const entries of pages) for (const entry of entries) {
         const message = entry.model?.[0];
-        if (entry.conversationId !== conversationId) {
-          // Delegates may have brought back private data. Neither written nor approved URLs confer access in a branch.
-          if (message?.role === 'toolResult' && (brings(message.toolName) || message.toolName === 'delegate')) seen.private = true;
-          seen.through = entry.id;
-          continue;
-        }
+        // What a branch inherits grants nothing, and its delegates' own chats stay with the original.
+        const inherited = entry.conversationId !== conversationId;
         if (message?.role === 'toolResult') {
-          if (brings(message.toolName)) seen.private = true;
-          const details = message.details;
+          if (brings(message.toolName) || inherited && message.toolName === 'delegate') seen.private = true;
+          const details = !inherited && message.details;
           if (message.toolName === 'read_url' && !message.isError && details && typeof details === 'object'
               && 'approvedUrl' in details && typeof details.approvedUrl === 'string') seen.approved.add(details.approvedUrl);
-        } else if (message?.role === 'user' && conversationId === chatId) {
+        } else if (message?.role === 'user' && !inherited && conversationId === chatId) {
           const text = AttachmentMessage.is(entry) ? entry.data.text : ResumeMessage.is(entry) ? entry.data?.steers?.join('\n')
             : QuestionAnswer.is(entry) && Array.isArray(message.content) && message.content[1]?.type === 'text' ? message.content[1].text
             : UserEntry.is(entry) || RoutineMessage.is(entry) ? message.content : undefined;
