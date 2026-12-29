@@ -11,6 +11,8 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   offline?: true;
   redactions?: string[];
   credentials?: string[];
+  /** Configured keys that no answer needs. Other values, such as a folder or a language, can be part of one. */
+  keys?: string[];
   problem?: string;
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
 
@@ -68,10 +70,12 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   const { timeout, protocol } = validated.config;
   if (timeout !== undefined && timeout > 2_147_483.647) throw invalid('timeout exceeds the supported range in seconds.');
   const options = { name, timeout, protocol, exposure: entry.exposure, approval: entry.approval, offline: entry.offline ? true : undefined } as const;
-  const values: [string, string][] = [];
+  const values: [string, string][] = [], keys: string[] = [];
   const resolved = new Headers();
   for (const [key, value] of Object.entries((validated.kind === 'http' ? validated.config.headers : validated.config.env) ?? {})) {
     const expanded = expand(value);
+    const secret = expanded.replace(/^(?:Bearer|Basic)\s+/i, '');
+    if (sensitive.test(key) && opaque.test(secret)) keys.push(secret);
     if (validated.kind === 'http') {
       if (value.trimStart().startsWith('!')) throw invalid('Command-valued headers (!command) are unsupported. Use a static value or an environment variable.');
       try {
@@ -81,7 +85,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
       } catch {
         throw invalid('Headers must use valid, distinct names and values. HTTP and MCP protocol headers are managed by Pilot.');
       }
-      secrets.add(expanded.replace(/^(?:Bearer|Basic)\s+/i, ''));
+      secrets.add(secret);
     } else if (!key || /[=\0]/.test(key) || expanded.includes('\0')) throw invalid('Invalid environment variable.');
     secrets.add(expanded);
     values.push([key, expanded]);
@@ -120,6 +124,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
     server = { ...options, command, args, cwd, env: Object.fromEntries(values) };
   }
   secrets.delete('');
+  if (keys.length) server.keys = keys;
   if (secrets.size) server.redactions = [...secrets].sort((a, b) => b.length - a.length);
   return server;
 }

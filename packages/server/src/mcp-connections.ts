@@ -286,9 +286,10 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
 
   // A server might echo its credentials in a tool definition or result. Keep that out of the cache and the chat.
   function checkReply(server: McpServer, reply: unknown) {
-    if (!server.credentials?.length) return;
+    const secrets = [...server.credentials ?? [], ...server.keys ?? []];
+    if (!secrets.length) return;
     const text = JSON.stringify(reply);
-    if (server.credentials.some(secret => text.includes(JSON.stringify(secret).slice(1, -1)))) {
+    if (secrets.some(secret => text.includes(JSON.stringify(secret).slice(1, -1)))) {
       throw new CatalogError('the server returned a private credential. Check the server before trying again');
     }
   }
