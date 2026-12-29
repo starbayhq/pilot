@@ -1,88 +1,267 @@
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
-@@ -396,6 +396,8 @@ export function convertResponsesTools(tools, options) {
+@@ -396,12 +396,21 @@ export function convertResponsesTools(tools, options) {
  }
  export async function processResponsesStream(openaiStream, output, stream, model, options) {
      let sawTerminalResponseEvent = false;
-+    const messageSlots = model.provider === "openai" || model.provider === "opencode-go" ? [] : undefined;
-+    let completedOutput;
++    const messageSlots = ["openai", "opencode-go", "xai"].includes(model.provider) ? [] : undefined;
++    let completedOutput, limitedOutput;
++    const grokSlots = model.provider === "xai" ? new Map() : undefined;
++    const grokCalls = grokSlots && new Map();
++    const isCall = (item) => item.type === "function_call" || item.type === "custom_tool_call";
++    const matchesCall = (slot, item) => item.type === "function_call" && slot?.input?.kind === "json" && item.id && item.call_id && item.name &&
++        slot.block.id === `${item.call_id}|${item.id}` && slot.block.name === item.name;
++    const unconfirmedCall = () => { throw new Error("xAI stream ended before all tool calls were confirmed"); };
++    let grokAnswer = false, expectedCalls = 0, incompleteGrokCall = false;
      const outputSlots = new Map();
      // Tool calls whose output_item.done has not arrived yet.
      const unfinishedToolCalls = new Set();
-@@ -436,7 +438,8 @@ export async function processResponsesStream(openaiStream, output, stream, model
+     const reasoningBlocksById = new Map();
+     const applyMessagePhaseStopReason = (item) => {
+-        if (item.type === "message" && item.phase === "final_answer") {
++        if ((!grokSlots || !sawTerminalResponseEvent) && item.type === "message" && item.phase === "final_answer") {
+             output.stopReason = "stop";
+         }
+     };
+@@ -420,6 +429,16 @@ export async function processResponsesStream(openaiStream, output, stream, model
+         });
+     };
+     const createSlot = (outputIndex, item) => {
++        // Retain Grok's output positions even after an item closes. Late items can arrive in any order.
++        if (grokSlots && outputIndex != null && item.type === "message" &&
++            (grokSlots.has(outputIndex) || (item.id && messageSlots.some(slot => slot.id === item.id && slot.order != null))))
++            return undefined;
++        const slot = makeSlot(outputIndex, item);
++        if (slot)
++            grokSlots?.set(outputIndex, slot);
++        return slot;
++    };
++    const makeSlot = (outputIndex, item) => {
+         if (item.type === "reasoning") {
+             const block = { type: "thinking", thinking: "" };
+             output.content.push(block);
+@@ -436,7 +455,9 @@ export async function processResponsesStream(openaiStream, output, stream, model
              applyMessagePhaseStopReason(item);
              const block = { type: "text", text: "" };
              output.content.push(block);
 -            const slot = { type: "text", block, contentIndex: output.content.length - 1 };
-+            const slot = { type: "text", block, contentIndex: output.content.length - 1, id: item.id, agent: item.agent, phase: item.phase };
++            const slot = { type: "text", block, contentIndex: output.content.length - 1,
++                id: item.id, agent: item.agent, phase: item.phase, order: grokSlots && outputIndex };
 +            messageSlots?.push(slot);
              outputSlots.set(outputIndex, slot);
              stream.push({ type: "text_start", contentIndex: slot.contentIndex, partial: output });
              return slot;
-@@ -489,6 +492,7 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -489,6 +510,51 @@ export async function processResponsesStream(openaiStream, output, stream, model
      const getOrCreateSlot = (outputIndex, item) => {
          return outputSlots.get(outputIndex) ?? createSlot(outputIndex, item);
      };
 +    const messageText = (item) => item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
++    const visible = (item) => (!item.agent || item.agent === "/root") && (item.phase == null || item.phase === "final_answer");
++    const isAnswer = (item) => item?.type === "message" && item.role === "assistant" &&
++        (item.status === "completed" || (limitedOutput && item.status === "incomplete")) &&
++        typeof item.id === "string" && item.id && visible(item) &&
++        (Array.isArray(item.content) || (grokSlots && item.content == null));
++    const lastGrokMessage = (snapshot) => {
++        let last = snapshot.findLastIndex(isAnswer);
++        // A later streamed answer can supersede an unphased snapshot.
++        for (const slot of messageSlots)
++            if (slot.order > last && visible(slot))
++                last = slot.order;
++        return last;
++    };
++    const grokTextReady = (snapshot) => {
++        // Check both terminal kinds against the same open messages, independently of tool confirmation.
++        const last = lastGrokMessage(snapshot);
++        for (const [index, slot] of outputSlots) {
++            if (slot.type !== "text") {
++                if (!limitedOutput)
++                    return false;
++                continue;
++            }
++            if (!visible(slot) || (index < last && slot.phase !== "final_answer"))
++                continue;
++            const item = index == null ? snapshot.find(entry => entry.id === slot.id) : snapshot[index];
++            if (item && slot.id === item.id && !visible(item))
++                continue;
++            const text = isAnswer(item) && slot.id === item.id ? messageText(item) : "";
++            if (!text.trim() || (!limitedOutput && !text.startsWith(slot.block.text)))
++                return false;
++        }
++        // A listed answer can precede its first event. An empty close has already settled it.
++        const answer = snapshot[last];
++        if (isAnswer(answer)) {
++            const settled = grokSlots.get(last);
++            if (settled?.id === answer.id && visible(settled) && settled.block.textSignature)
++                return true;
++            if (messageText(answer).trim())
++                return true;
++            if (!grokSlots.has(last) && !messageSlots.some(slot => slot.id === answer.id))
++                return false;
++        }
++        return !!(limitedOutput || grokCalls.size || grokAnswer);
++    };
      // Azure OpenAI can omit reasoning.encrypted_content from response.output_item.done
      // and provide it only in response.completed.response.output. Backfill the
      // persisted reasoning signature from the terminal response to keep store:false
-@@ -669,7 +673,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -556,6 +622,21 @@ export async function processResponsesStream(openaiStream, output, stream, model
+     };
+     for await (const event of openaiStream) {
+         await options?.onProviderStreamEvent?.(event, model);
++        if (grokSlots && (event.type === "response.output_text.delta" || event.type === "response.refusal.delta")) {
++            const slot = getSlot(event.output_index, "text");
++            if (slot?.id && event.item_id && slot.id !== event.item_id)
++                continue;
++            if (slot)
++                slot.id ??= event.item_id;
++        }
++        if (grokCalls && (event.type === "response.function_call_arguments.delta" || event.type === "response.function_call_arguments.done")) {
++            const slot = getSlot(event.output_index, "toolCall");
++            if (slot?.input.kind !== "json" || (event.item_id && !slot.block.id.endsWith("|" + event.item_id)) ||
++                (event.arguments !== undefined && !event.arguments.startsWith(slot.input.arguments.text)))
++                unconfirmedCall();
++            if (event.type === "response.function_call_arguments.done")
++                slot.finalArguments = event.arguments;
++        }
+         if (event.type === "response.created") {
+             output.responseId = event.response.id;
+         }
+@@ -654,6 +735,17 @@ export async function processResponsesStream(openaiStream, output, stream, model
+             const item = event.item;
+             applyMessagePhaseStopReason(item);
+             const slot = getOrCreateSlot(event.output_index, item);
++            if (grokCalls && isCall(item)) {
++                // A cut-off call can precede response.incomplete, which carries the reason and usage.
++                if (item.status === "incomplete")
++                    incompleteGrokCall = true;
++                else if (!matchesCall(slot, item) ||
++                    (item.status && item.status !== "completed") || grokCalls.has(event.output_index) ||
++                    typeof item.arguments !== "string" || !item.arguments.trim() || !item.arguments.startsWith(slot.input.arguments.text) ||
++                    (slot.finalArguments !== undefined && slot.finalArguments !== item.arguments))
++                    unconfirmedCall();
++                grokCalls.set(event.output_index, item);
++            }
+             if (item.type === "reasoning" && slot?.type === "thinking") {
+                 const summaryText = item.summary?.map((s) => s.text).join("\n\n") || "";
+                 const contentText = item.content?.map((c) => c.text).join("\n\n") || "";
+@@ -669,7 +761,19 @@ export async function processResponsesStream(openaiStream, output, stream, model
                  outputSlots.delete(event.output_index);
              }
              else if (item.type === "message" && slot?.type === "text") {
 -                slot.block.text = item.content?.map((c) => (c.type === "output_text" ? c.text : c.refusal)).join("") || "";
++                if (grokSlots && slot.id && item.id && slot.id !== item.id)
++                    continue;
++                // An empty or shorter close must not erase matching Grok deltas.
++                const text = messageText(item);
++                const keep = grokSlots && item.id && slot.id === item.id && visible(slot) && visible(item)
++                    && slot.block.text.startsWith(text);
 +                slot.id = item.id;
 +                slot.agent ??= item.agent;
 +                slot.phase ??= item.phase;
-+                slot.block.text = messageText(item);
++                if (!keep)
++                    slot.block.text = text;
++                if (grokSlots && isAnswer(item) && visible(slot) && slot.block.text.trim())
++                    grokAnswer = true;
                  slot.block.textSignature = encodeTextSignatureV1(item.id, item.phase ?? undefined);
                  stream.push({
                      type: "text_end",
-@@ -709,7 +716,11 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -683,6 +787,8 @@ export async function processResponsesStream(openaiStream, output, stream, model
+                 if (item.arguments)
+                     slot.input.arguments.replace(item.arguments);
+                 Object.assign(slot.block, slot.input.arguments.finish());
++                if (grokCalls && slot.block.argumentsError)
++                    incompleteGrokCall = true;
+                 if (item.namespace !== undefined)
+                     slot.block.namespace = item.namespace;
+                 unfinishedToolCalls.delete(slot.block);
+@@ -709,7 +815,19 @@ export async function processResponsesStream(openaiStream, output, stream, model
              }
          }
          else if (event.type === "response.completed" || event.type === "response.incomplete") {
-+            const complete = messageSlots && event.type === "response.completed" && event.response.status === "completed" &&
-+                (!output.responseId || !event.response.id || output.responseId === event.response.id);
++            const matches = !output.responseId || !event.response.id || output.responseId === event.response.id;
              finalizeResponse(event.response);
-+            if (complete)
++            if (matches && messageSlots && event.type === "response.completed" && event.response.status === "completed") {
 +                completedOutput = event.response.output ?? [];
++                if (grokCalls)
++                    expectedCalls = completedOutput.filter(isCall).length;
++            }
++            if (grokCalls && event.type === "response.incomplete") {
++                if (output.stopReason === "error")
++                    break;
++                if (matches && output.stopReason === "length")
++                    limitedOutput = event.response.output ?? [];
++            }
          }
          else if (event.type === "error") {
              throw new Error(`Error Code ${event.code}: ${event.message}` || "Unknown error");
-@@ -726,6 +737,10 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -726,10 +844,37 @@ export async function processResponsesStream(openaiStream, output, stream, model
                      : "Unknown error (no error details in response)";
              throw new Error(msg);
          }
-+        // The last output_item.done can follow response.completed. Keep reading
-+        // until both arrive, then finish without waiting for EOF.
-+        if (completedOutput && !outputSlots.size && !unfinishedToolCalls.size)
++        if (completedOutput && incompleteGrokCall)
++            unconfirmedCall();
++        // At the limit, listed calls need only their streamed arguments. None can run.
++        if (limitedOutput?.every((item, index) => {
++            if (!isCall(item) || grokCalls.has(index))
++                return true;
++            const slot = getSlot(index, "toolCall");
++            return matchesCall(slot, item) && slot.input.arguments.text === item.arguments;
++        }) && grokTextReady(limitedOutput))
++            break;
++        // Without a count, read a Grok tool round through EOF to keep late parallel calls.
++        if (completedOutput && !unfinishedToolCalls.size && (grokCalls
++            ? grokCalls.size === expectedCalls && grokTextReady(completedOutput) : !outputSlots.size))
 +            break;
      }
      if (!sawTerminalResponseEvent) {
          throw new Error("OpenAI Responses stream ended before a terminal response event");
-@@ -738,6 +753,40 @@ export async function processResponsesStream(openaiStream, output, stream, model
+     }
++    if (grokCalls && (output.stopReason === "stop" || output.stopReason === "toolUse")) {
++        // A snapshot may confirm a call but must never supply its arguments or create it.
++        if (unfinishedToolCalls.size || (grokCalls.size && !completedOutput) || (expectedCalls && expectedCalls !== grokCalls.size))
++            unconfirmedCall();
++        for (const [index, item] of (completedOutput ?? []).entries()) {
++            const call = grokCalls.get(index);
++            if ((call || isCall(item)) && (!call || item.type !== call.type || item.id !== call.id || item.call_id !== call.call_id ||
++                item.name !== call.name || item.arguments !== call.arguments || (item.status && item.status !== "completed")))
++                unconfirmedCall();
++        }
++        if (grokCalls.size)
++            output.stopReason = "toolUse";
++    }
+     // The agent runs every tool call in the final message. Refuse to hand over calls whose
+     // output_item.done never arrived: their arguments may be cut off or mixed up, e.g. when a
+     // non-compliant server omits output_index.
+@@ -738,6 +883,53 @@ export async function processResponsesStream(openaiStream, output, stream, model
              throw new Error(`OpenAI Responses stream completed with an unfinished tool call: ${toolCall.name} (${toolCall.id})`);
          }
      }
++    if (limitedOutput) {
++        for (const slot of outputSlots.values())
++            if (slot.input?.kind === "json")
++                Object.assign(slot.block, slot.input.arguments.finish());
++    }
 +    // Recover only a missing answer or an exact extension, after all deltas and tool checks.
-+    if (output.stopReason === "stop" && completedOutput?.length) {
++    const snapshot = limitedOutput ?? (grokSlots || output.stopReason === "stop" ? completedOutput : undefined);
++    if (snapshot?.length) {
 +        const streamed = messageSlots.length;
-+        for (const [index, item] of completedOutput.entries()) {
-+            if (item.type !== "message" || item.role !== "assistant" || item.status !== "completed" ||
-+                typeof item.id !== "string" || !item.id || (item.agent && item.agent !== "/root") || !Array.isArray(item.content))
++        const last = grokSlots ? snapshot[lastGrokMessage(snapshot)] : snapshot.at(-1);
++        for (const [index, item] of snapshot.entries()) {
++            if (!isAnswer(item))
 +                continue;
 +            let slot = messageSlots.findLast((message) => message.id === item.id);
++            // Both the ID and the output index must agree, even for a closed item.
++            if (grokSlots && ((slot?.order != null && slot.order !== index) ||
++                (grokSlots.has(index) && grokSlots.get(index) !== slot)))
++                continue;
 +            const phase = item.phase ?? slot?.phase;
 +            if ((!slot && getSlot(index, "text")) || (slot?.agent && slot.agent !== "/root") || slot?.phase === "commentary" ||
-+                (phase !== "final_answer" && (phase != null || item !== completedOutput.at(-1))))
++                (phase !== "final_answer" && (phase != null || item !== last)))
 +                continue;
 +            const text = messageText(item);
 +            if (!text)
 +                continue;
-+            slot ??= createSlot(undefined, item);
++            slot ??= createSlot(grokSlots ? index : undefined, item);
 +            slot.order = index;
 +            const { block, contentIndex } = slot;
 +            if ((block.textSignature && text.length <= block.text.length) || !text.startsWith(block.text))
@@ -95,12 +274,15 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
 +        }
 +        // A missing earlier answer was appended after an already streamed one.
 +        // Restore only answer positions in the final message, keeping other blocks in place.
-+        if (streamed && messageSlots.length > streamed) {
++        if (!grokSlots && streamed && messageSlots.length > streamed) {
 +            const answers = messageSlots.filter((slot) => slot.order !== undefined);
 +            const ordered = answers.toSorted((a, b) => a.order - b.order);
 +            answers.forEach((slot, i) => output.content[slot.contentIndex] = ordered[i].block);
 +        }
 +    }
++    // Pi executes calls in content order. Keep text and calls together in provider order.
++    if (grokSlots && grokSlots.size > 1 && grokSlots.size === output.content.length)
++        output.content = [...grokSlots].sort(([a], [b]) => a - b).map(([, slot]) => slot.block);
  }
  /**
   * Record the replayed reasoning items the API withheld from the model, with the reason for each.
