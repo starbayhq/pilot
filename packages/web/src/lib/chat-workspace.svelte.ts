@@ -345,7 +345,7 @@ export class ChatWorkspace {
   clear() {
     ++this.#session;
     this.#reset();
-    this.runtime.invalidate(true);
+    this.runtime.invalidate();
     this.rows = [];
     this.mcpIssues = undefined;
     this.#marks.clear();
@@ -421,7 +421,6 @@ export class ChatWorkspace {
   }
   #select(id: string, initial?: ConversationSnapshot, refresh = true) {
     this.#reset(id);
-    this.runtime.invalidate();
     try {
       if (id) sessionStorage.setItem(currentKey, id);
       else sessionStorage.removeItem(currentKey);

@@ -398,7 +398,7 @@
   onMount(() => {
     void bootstrap();
     return () => {
-      runtime.invalidate(true);
+      runtime.invalidate();
       active.close();
     };
   });

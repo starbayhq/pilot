@@ -152,7 +152,7 @@ export class ChatRuntime {
   async savePreference(setting: 'web-access' | 'assistant-name', value: object) {
     const request = ++this.#agentRequest;
     const agent = await api<AgentInfo>('settings/' + setting, 'PUT', value);
-    if (request === this.#agentRequest) this.agent = agent;
+    if (request === this.#agentRequest) this.#applyAgent(agent);
     this.#workspace.announceSettings();
   }
 
@@ -163,9 +163,10 @@ export class ChatRuntime {
     if (this.telegram === known) this.telegram = status;
   }
 
-  invalidate(all = false) {
-    if (all) { ++this.#catalogRequest; this.telegram = undefined; }
+  invalidate() {
+    ++this.#catalogRequest;
     ++this.#agentRequest;
+    this.telegram = undefined;
   }
   async updateGrok(connected: boolean) {
     if (connected) return this.refreshCatalog();
@@ -185,23 +186,17 @@ export class ChatRuntime {
     ]).catch(error => { if (request === this.#catalogRequest) throw error; });
     if (!result || request !== this.#catalogRequest) return;
     [this.models, , this.provider] = result;
-    if (metadata === this.#agentRequest) this.#applyAgent(result[1]);
-    if (this.#id) return;
-    // A connection change may alter both the default and the set of billable providers.
-    const keep = keepModel(this.draft);
-    if (keep && !this.activeModel) return;
-    const model = keep ? this.model : (this.agent?.model ?? '');
-    const thinkingLevel = this.#compatibleLevel(model, this.thinkingLevel);
-    if (model !== this.model || thinkingLevel !== this.thinkingLevel) {
-      this.#settings = { ...this.#settings, model, thinkingLevel };
-      if (this.#workspace.drafts.has('')) this.updateDraft(this.draft);
-    }
+    const agent = metadata === this.#agentRequest ? result[1] : this.agent;
+    if (agent) this.#applyAgent(agent);
   }
 
   async refreshAgent(applyDefault = false) {
     const request = ++this.#agentRequest;
+    // Defaults belong to the session. Only report a failure in the chat that requested them.
+    const owner = this.#workspace.active;
     const agent = await get<AgentInfo>('agent', { cache: 'no-store' }).catch(error => {
-      if (request === this.#agentRequest && (applyDefault || (error instanceof ApiError && error.status === 401))) this.#workspace.report(error);
+      if (owner !== this.#workspace.active || request !== this.#agentRequest) return;
+      if (applyDefault || (error instanceof ApiError && error.status === 401)) this.#workspace.report(error);
     });
     if (agent && request === this.#agentRequest) this.#applyAgent(agent, applyDefault);
   }
@@ -214,9 +209,15 @@ export class ChatRuntime {
     const location = followDefault ? this.#defaultLocation : previous;
     const sameLocation = location === previous;
     const project = (sameLocation ? this.#settings.project : undefined) ?? preferredProject(agent, location);
-    if (!sameLocation || project !== this.#settings.project) {
-      this.#settings = { ...this.#settings, location, project,
-        yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined, offline: this.#settings.offline || undefined };
+    const moved = !sameLocation || project !== this.#settings.project;
+    const keep = keepModel(this.draft);
+    const model = keep ? this.model : agent.model;
+    const thinkingLevel = keep && !this.activeModel ? this.thinkingLevel
+      : this.#compatibleLevel(model, keep ? this.thinkingLevel : agent.thinkingLevel);
+    if (moved || model !== this.model || thinkingLevel !== this.thinkingLevel) {
+      this.#settings = { ...this.#settings, model, thinkingLevel, location, project,
+        yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined,
+        offline: moved ? this.#settings.offline || undefined : this.#settings.offline };
       if (this.#workspace.drafts.has('')) this.updateDraft(this.draft);
     }
   }

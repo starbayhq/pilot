@@ -3840,7 +3840,7 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
   await expect.poll(() => cancelled).toBe(3);
 });
 
-for (const interruption of ['Back', 'a lost reply']) {
+for (const interruption of ['Back', 'Back during the refresh', 'a lost reply']) {
   test('refreshes the ChatGPT account and default model when '+interruption+' interrupts disconnect', async ({page,harness,message}) => {
     const base = harness.url + '/api/v1/providers/openai/';
     const model = {id:'openai/test',name:'Test plan',provider:'openai',reasoning:false,thinkingLevels:[]};
@@ -3851,9 +3851,14 @@ for (const interruption of ['Back', 'a lost reply']) {
     await page.route(base+'connection',route => { changes++; disconnect.resolve(route); });
     await page.route('**/api/v1/models',route => connected ? route.fulfill({json:[model]}) : route.fallback());
     await page.route('**/api/v1/agent',route => connected ? route.fulfill({json:{model:model.id}}) : route.fallback());
-    await openWorkspace(page,harness);
+    if (interruption === 'Back during the refresh') {
+      const [chat] = await seedChats(page.request,harness,['Previous chat']);
+      await page.goto(harness.url+'/chats/'+chat.id);
+      await message.fill('/new');
+      await message.press('Enter');
+    } else await openWorkspace(page,harness);
     await expect(page.getByRole('button',{name:/Runtime settings, Test plan/})).toBeVisible();
-    await page.evaluate(() => history.pushState(null,'',location.href));
+    if (interruption === 'Back') await page.evaluate(() => history.pushState(null,'',location.href));
     await message.fill('/settings');
     await message.press('Enter');
     await page.getByRole('button',{name:'Manage connection'}).click();
@@ -3865,6 +3870,15 @@ for (const interruption of ['Back', 'a lost reply']) {
       await page.goBack();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await reply.fulfill({json:status()});
+    } else if (interruption === 'Back during the refresh') {
+      const agent = Promise.withResolvers<Route>();
+      await page.route('**/api/v1/agent',route => agent.resolve(route),{times:1});
+      await reply.fulfill({json:status()});
+      const late = await agent.promise;
+      await page.goBack();
+      await expect(page).toHaveURL(/chats\/\d+$/);
+      await late.continue();
+      await sendMessage(page,'/new');
     } else {
       await reply.abort();
       await expect(page.getByRole('radio',{name:'Connection 1'})).toBeChecked();
@@ -3873,6 +3887,7 @@ for (const interruption of ['Back', 'a lost reply']) {
     }
     await expect(page.getByRole('button',{name:'Connect ChatGPT'})).toBeVisible();
     await sendMessage(page,'Use the new default.');
+    await expect(page.locator('.markdown')).toHaveText('Local echo: Use the new default.');
     await expect(message).toHaveValue('');
     expect(changes).toBe(1);
   });
