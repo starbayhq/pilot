@@ -591,7 +591,7 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages` and `thinkingLevels`. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
 | GET, PUT, DELETE | `/extensions/pilot.skills/` | List skills as `{name,text,purpose}` entries. PUT `{name,text,base?}` to save, DELETE `{name,base}` to remove the whole folder. Send the previous text as `base` for changes. A conflict returns 409. |
-| GET | `/extensions/mcp.logbook/open`, `/extensions/mcp.logbook/new` | Redirect to Logbook or its new entry page. |
+| GET | `/extensions/mcp.logbook/open`, `/extensions/mcp.logbook/new` | Redirect to Logbook or its new entry page. `open?path=Daily/Brief.md` leads to that note. |
 | POST | `/extensions/mcp.logbook/notes` | Send `{id,body,source:{url,title}}` to [save a passage](#connect-logbook). Returns 201 with `{url}`, or 502 if Logbook did not confirm the save. |
 | GET, POST, PATCH, DELETE | `/extensions/eclipse/notes`, `/extensions/eclipse/notes/:id`, `/extensions/eclipse/notes/:id/restore` | List, search, create, read, edit, delete and restore [Eclipse notes](../packages/server/src/extensions/eclipse/notes.mjs) when enabled. |
 | GET | `/settings/workspace` | Return the revision, enabled locations, default location, `defaultYolo`, `offline` and connection details for this signed-in installation. |
