@@ -10,7 +10,7 @@ export default defineConfig({
     rolldownOptions: {
       // Native bindings, package-relative workers and optional heavy transports load from disk.
       external: [
-        /^@earendil-works\/pi-codemode(?:\/|$)/, '@earendil-works/pi-mcp',
+        /^@earendil-works\/pi-codemode(?:\/|$)/,
         '@earendil-works/pi-durable/images/pi-images/node', '@simplewebauthn/server',
         '@napi-rs/canvas', /^pdfjs-dist(?:\/|$)/, 'smol-toml'
       ],
