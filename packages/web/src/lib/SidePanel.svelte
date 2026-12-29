@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import SidebarResizer from './SidebarResizer.svelte';
 
@@ -26,6 +26,14 @@
   }
   const activeId = $derived(active.id);
   let cursor = $derived(activeId);
+  // Another session can remove the selected view or the tab reached with the arrow keys.
+  $effect.pre(() => {
+    if (!tabs.some(tab => tab.id === cursor)) cursor = activeId;
+    const focused = document.activeElement;
+    if (dialog?.contains(focused)) void tick().then(() => {
+      if (!focused?.isConnected && dialog?.open && document.activeElement === document.body) focus();
+    });
+  });
   $effect(() => {
     if (modal) dialog.showModal();
     else dialog.open = true; // Restoring the dock must not take focus from the chat.

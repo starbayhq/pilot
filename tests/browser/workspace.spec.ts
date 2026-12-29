@@ -1673,6 +1673,18 @@ test('closes an outdated workspace confirmation when another session switches th
     await send(page, 'Continue without a workspace');
     expect((await message).postDataJSON()).toMatchObject({ workspaceRevision: 1 });
     await expect(page.getByText('Local echo: Continue without a workspace', { exact: true })).toBeVisible();
+    // Another session can remove the tab under the keyboard before it is selected.
+    expect(await page.request.patch(url, { headers, data: { location: 'docker', workspaceRevision: 1 } })).toBeOK();
+    await expect(chip).toContainText('Docker');
+    await page.keyboard.press('Control+.');
+    const files = page.getByRole('tab', { name: 'Files' });
+    await files.press('Enter');
+    await files.press('Home');
+    await expect(page.getByRole('tab', { name: 'Changes' })).toBeFocused();
+    expect(await page.request.patch(url, { headers, data: { location: 'none', workspaceRevision: 2 } })).toBeOK();
+    await expect(files).toBeFocused();
+    await expect(files).toHaveAttribute('tabindex', '0');
+    await page.keyboard.press('Control+.');
     await chip.click();
     await dialog.getByRole('button', { name: 'Manage workspaces' }).click();
     await expect(page.getByRole('tab', { name: 'Workspace', exact: true })).toHaveAttribute('aria-selected', 'true');
