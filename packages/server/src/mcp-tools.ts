@@ -1,0 +1,221 @@
+import { mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { runInNewContext } from 'node:vm';
+import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
+import { GenerationTask, hook, section, ToolTask } from '@earendil-works/pi-durable';
+import { fitImages } from '@earendil-works/pi-durable/images/fit';
+import {
+  createMcpToolName, isMcpInputSchemaDeclarable, limitMcpContent, McpAbortError, normalizeMcpInputSchema, toMcpModelContent, type CallToolResult, type Tool
+} from '@earendil-works/pi-mcp';
+import type { GuardedTool, HostExtension } from '@starbayhq/pilot-core';
+import { logbookExtensionName, mcpExtensionPrefix, mcpToolPrefix } from './extension-names.ts';
+import { imageLimits, images } from './images.ts';
+import { digest, record, redact, type McpServer } from './mcp-config.ts';
+import { CatalogError, definition, type mcpConnections, uncertainOutcome, type Catalog } from './mcp-connections.ts';
+import { processPdf, type PdfPart } from './pdf.ts';
+
+const deferredCatalogBytes = 24 * 1024;
+const forumBasics = new Set(['discourse_search', 'discourse_read_topic', 'discourse_topic_list', 'discourse_create_post', 'discourse_create_topic']);
+
+// Most servers mirror their JSON in the first text block. Memory and Filesystem also wrap a list, file or image in one field.
+function includeFields({ content, structuredContent: data }: CallToolResult) {
+  if (data === undefined || !content.length) return;
+  const text = content.find(block => block.type === 'text')?.text;
+  let parsed: unknown;
+  if (text) try { parsed = JSON.parse(text); } catch { /* plain text */ }
+  const repeated = (value: unknown) => value === text || isDeepStrictEqual(value, parsed) || isDeepStrictEqual(value, content);
+  if (repeated(data)) return;
+  if (record(data)) {
+    const extra = Object.entries(data).filter(([key, value]) => {
+      if (record(parsed) && isDeepStrictEqual(value, parsed[key])) return false;
+      // A bare count or flag doesn't say what it measures. Keep its field name.
+      return typeof value === 'number' || typeof value === 'boolean' || value === null || !repeated(value);
+    });
+    if (!extra.length) return;
+    data = Object.fromEntries(extra);
+  }
+  content.push({ type: 'text', text: JSON.stringify(data) });
+}
+
+type Pdf = { uri: string; blob: string };
+const pdfIn = (block: CallToolResult['content'][number]): Pdf | undefined =>
+  block.type === 'resource' && 'blob' in block.resource && block.resource.mimeType === 'application/pdf' ? block.resource : undefined;
+
+// Each PDF starts a process, so chats take turns.
+let pdfTurn: Promise<unknown> = Promise.resolve();
+
+// Give the model a PDF like one that the user attaches: its text, and its pages if the model sees images.
+function readPdf({ uri, blob }: Pdf, vision: boolean, abort?: AbortSignal): Promise<PdfPart[]> {
+  const read = pdfTurn.then(async (): Promise<PdfPart[]> => {
+    if (abort?.aborted) throw new McpAbortError();
+    try {
+      await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-mcp-pdf-'));
+      const path = join(dir.path, 'original');
+      await writeFile(path, Buffer.from(blob, 'base64'), { mode: 0o600 });
+      const { parts, mode } = await processPdf(path, vision);
+      return [{ type: 'text', text: `[PDF ${uri}: ${mode}]` }, ...parts];
+    } catch (error) {
+      return [{ type: 'text', text: `[PDF ${uri} was not read: ${error instanceof Error ? error.message : 'unknown error'}]` }];
+    }
+  });
+  pdfTurn = read.catch(() => {});
+  return read;
+}
+
+// A provider refuses every later request of a chat over one picture that it can't read or that is too large, and over too many.
+async function fitPictures(content: Awaited<ReturnType<typeof toMcpModelContent>>, abort?: AbortSignal) {
+  let left = 12;
+  // Uploads wait for the same decoder.
+  const signal = AbortSignal.any([AbortSignal.timeout(20_000), ...abort ? [abort] : []]);
+  const kept = content.filter(block => block.type !== 'image' || left-- > 0);
+  const fitted = await fitImages(kept, imageLimits, {
+    prepare: (bytes, mimeType, limits) => images.prepare(bytes, mimeType, limits, signal)
+  });
+  const notes = fitted.kind === 'fitted' ? [...fitted.notes] : [];
+  if (left < 0) notes.push(`${-left} more images were left out.`);
+  return [...(fitted.kind === 'fitted' ? fitted.content : kept), ...notes.map(text => ({ type: 'text' as const, text }))];
+}
+
+// The server wrote the schema. Nested choices or a bad pattern can take hours to check, and Pi checks on the main thread,
+// again after a restart. Check with a time limit first, also what `declaration` made of it.
+function checkInTime(name: string, parameters: object, args: unknown): Record<string, unknown> {
+  const check = () => validateToolArguments({ name, description: '', parameters }, { type: 'toolCall', id: '', name, arguments: args as never });
+  try { return runInNewContext('check()', { check }, { timeout: 500 }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw error;
+    throw new Error('The MCP server describes these arguments in a way that takes too long to check.');
+  }
+}
+
+/**
+ * What the model sees of the arguments. OpenAI and Anthropic refuse every request of a chat over one tool with a choice at the
+ * top, OpenAI also over a list without items, and some services over a pattern that looks ahead. Calls are checked against the original.
+ */
+function declaration(input: Record<string, unknown>) {
+  const fields = new Map<string, unknown[]>();
+  for (const branch of [input.anyOf, input.oneOf, input.allOf].flat()) {
+    if (!record(branch) || !record(branch.properties)) continue;
+    for (const [name, field] of Object.entries(branch.properties)) fields.getOrInsert(name, []).push(field);
+  }
+  const choices = Object.fromEntries(Array.from(fields, ([name, all]) => [name, all.length > 1 ? { anyOf: all } : all[0]]));
+  const root = Object.entries({ ...input, properties: { ...choices, ...input.properties as object } })
+    .filter(([key]) => !/^(anyOf|oneOf|allOf|not|if|then|else|enum)$/.test(key));
+  return JSON.parse(JSON.stringify(Object.fromEntries(root), (key, value) =>
+    key === 'pattern' && typeof value === 'string' && /\(\?<?[=!]/.test(value) ? undefined
+      : record(value) && [value.type].flat().includes('array') && !value.items ? { ...value, items: {} } : value));
+}
+
+const resources: Tool = {
+  name: 'resources', description: 'List resources and templates, or read a listed URI.', annotations: { readOnlyHint: true },
+  inputSchema: { type: 'object', properties: { uri: { type: 'string', minLength: 1 }, page: { type: 'integer', minimum: 1 } }, additionalProperties: false }
+};
+export function offered(catalog: Catalog) {
+  if (!catalog.resources) return catalog.tools;
+  // Keep the names of existing remote tools when adding Pilot's resource reader.
+  let name = resources.name;
+  for (let suffix = 2; catalog.tools.some(tool => tool.name === name); suffix++) name = 'resources_' + suffix;
+  return [...catalog.tools, { ...resources, name }];
+}
+
+export function mcpExtension(server: McpServer, id: string, catalog: Catalog, allowSearch: boolean, call: ReturnType<typeof mcpConnections>['call'], discourse: boolean): HostExtension {
+  const name = mcpExtensionPrefix + server.name;
+  const logbook = name === logbookExtensionName && 'url' in server;
+  const remoteNames = new Set<string>();
+  const writes = new Set<string>();
+  const serverUrl = 'url' in server ? redact(server, server.url) : undefined;
+  // Not for an address that is partly masked.
+  const site = discourse && 'url' in server && serverUrl === server.url && serverUrl.endsWith('/mcp') ? serverUrl.slice(0, -4) : undefined;
+  const offeredTools = offered(catalog);
+  let tools = offeredTools.map((tool, index): GuardedTool => {
+    const { name: remoteName, description, inputSchema, annotations } = tool;
+    const resource = index === catalog.tools.length;
+    const input = normalizeMcpInputSchema(inputSchema);
+    if (!remoteName || remoteNames.has(remoteName) || input.type !== 'object' || !record(input.properties)) {
+      throw new CatalogError('invalid or duplicate tool definition');
+    }
+    const parameters = declaration(input);
+    remoteNames.add(remoteName);
+    const readOnly = annotations?.readOnlyHint === true;
+    const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
+    // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
+    // Hash other lossy names and ambiguous separators regardless of present peers. A restart may
+    // change the catalog, so assigning the plain name to the first tool seen is unsafe.
+    const plain = /^[\w-]{1,64}$/.test(raw) && !server.name.includes('__') && !server.name.endsWith('_') && !/_[a-f0-9]{8}$/.test(raw);
+    const toolName = plain ? raw : createMcpToolName(server.name, remoteName, () => true);
+    if (!readOnly) writes.add(toolName);
+    return {
+      name: toolName, description: typeof description === 'string' && description.trim() ? description : 'Call this MCP tool.',
+      parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
+      // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
+      approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
+      // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
+      outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
+      async execute(args, api, ctx) {
+        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, tool,
+          ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
+        includeFields(result);
+        const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
+        const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
+        const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
+        // Logbook limits its answers itself. Without their middle, an agent would replace a note that it has not read whole.
+        const output = logbook ? content : (await limitMcpContent(content)).content;
+        if (pdf) {
+          const { model } = await api.agent(ctx);
+          const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
+          // The reader has its own limits per PDF, so only one goes into an answer.
+          output.push(...await readPdf(pdf, Boolean(vision), ctx.abortSignal),
+            ...others.map(({ uri }) => ({ type: 'text' as const, text: `[PDF ${uri} was not read: only one fits in an answer. Read it in a call of its own.]` })));
+        }
+        return { isError: result.isError === true, output };
+      }
+    };
+  });
+  const sections = [];
+  const instructions = catalog.instructions?.trim().slice(0, 4000);
+  if (tools.length && instructions) {
+    sections.push(section(`mcp_instructions_${server.name}`,
+      () => `The MCP server ${name} describes its tools like this:\n${instructions}`, { tag: !/[A-Z]/.test(server.name) }));
+  }
+  if (site) sections.push(section('mcp_forum_' + server.name,
+    () => `In answers and posting confirmations for ${name}, link to ${site}/t/{topic_id} for a topic or ${site}/p/{post_id} for a post.`, { tag: false }));
+  if (allowSearch && server.exposure !== 'direct') {
+    const definitions = tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
+    if (tools.length > 64 || Buffer.byteLength(JSON.stringify(definitions)) >= deferredCatalogBytes) {
+      // Each server names itself, so a chat hears only of those that it has.
+      sections.push(section(`mcp_discovery_${server.name}`,
+        () => `The MCP server ${name} has more tools. Use tool_search to find them when needed.`, { tag: false }));
+      tools = tools.map((tool, i) => server.discourse && forumBasics.has(offeredTools[i].name) ? tool : { ...tool, deferred: true });
+    }
+  }
+  if (logbook && remoteNames.has('write')) {
+    sections.push(section('logbook_tag',
+      () => 'When you create a note in Logbook, end it with a line that says #pilot. Do not add this to notes that already exist.'));
+  }
+  // Stop replaces execute's error with Pi's abort diagnostic. A call still waiting for approval never ran.
+  const hooks = writes.size ? [hook(ToolTask, {
+    afterTool(call, result) {
+      if (!writes.has(call.name) || record(result.details) && 'workspaceScope' in result.details) return;
+      if (result.diagnostics?.some(d => d.code === 'aborted')) {
+        return { ...result, diagnostics: result.diagnostics.map(d => d.code === 'aborted' ? { ...d, message: d.message + '.' + uncertainOutcome } : d) };
+      }
+    }
+  })] : [];
+  return { name, ...(!server.offline && { online: true }), sections, tools, hooks };
+}
+
+// Requests to newer models repeat every tool that the chat ever had, also from a server that is gone or from an older Pilot.
+// So go by each saved declaration, in every chat. One field named like `$filter` makes Anthropic refuse every request of the
+// chat, so its models don't get that tool.
+export const mcpDeclarations: HostExtension = { name: 'pilot.mcp-declarations', hooks: [hook(GenerationTask, {
+  async beforeRequest({ messages }, api, ctx) {
+    const { model } = await api.agent(ctx);
+    const anthropic = model && api.models.getModel(model.provider, model.modelId)?.api === 'anthropic-messages';
+    const refused = new Set<string>();
+    return { messages: messages.map(msg => msg.role !== 'system' ? msg : { ...msg,
+      toolsRemoved: msg.toolsRemoved?.filter(tool => !refused.delete(tool.name)),
+      toolsAdded: msg.toolsAdded?.map(tool => tool.name.startsWith(mcpToolPrefix) ? { ...tool, parameters: declaration(tool.parameters as Record<string, unknown>) } : tool)
+        .filter(tool => !anthropic || isMcpInputSchemaDeclarable(tool.parameters) || !refused.add(tool.name)) }) };
+  }
+})] };

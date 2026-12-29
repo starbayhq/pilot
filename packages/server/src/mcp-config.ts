@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { validateMcpServerConfig, type McpHttpServerConfig, type McpStdioServerConfig } from '@earendil-works/pi-mcp';
 
@@ -20,6 +21,8 @@ const reservedHeaders = new Set([
   'host', 'connection', 'transfer-encoding', 'content-length', 'content-type', 'accept',
   'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'
 ]);
+
+export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('base64url');
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
