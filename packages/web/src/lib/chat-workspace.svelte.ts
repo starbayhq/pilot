@@ -47,6 +47,7 @@ function delegationNotice(child: Delegation) {
 class ActiveConversation {
   readonly id: string;
   readonly transcript = new Transcript();
+  readonly sideQuestion = $state({ question: '', expectedModel: '', asked: '', answer: '' });
   watch?: ReturnType<typeof watchConversation>;
   connection = $state('Connecting');
   follow = $state(true);

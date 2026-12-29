@@ -1,62 +1,59 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { api, ApiError, getUnauthorizedHandler } from './api';
-  import Icon from './Icon.svelte';
+  import type { ChatWorkspace } from './chat-workspace.svelte';
   import Markdown from './Markdown.svelte';
 
-  let { id, model, close }: { id: string; model: string; close: () => void } = $props();
+  let { chat, model }: { chat: ChatWorkspace['active']; model: string } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
-  const controller = new AbortController();
+  const draft = untrack(() => chat.sideQuestion);
   // Another tab can choose a model of another provider meanwhile. The server then refuses the question once.
-  let expectedModel: string | undefined = untrack(() => model);
-  let dialog: HTMLDialogElement;
-  let question = $state('');
-  let answer = $state('');
+  draft.expectedModel ||= untrack(() => model);
   let error = $state('');
-  let asking = $state(false);
+  let asking = $state<AbortController>();
+  onDestroy(() => asking?.abort());
 
   async function ask(event: SubmitEvent) {
     event.preventDefault();
     if (asking) return;
-    asking = true;
-    expectedModel ??= model;
-    answer = error = '';
+    const { signal } = asking = new AbortController();
+    draft.expectedModel ||= model;
+    error = '';
     try {
-      ({ answer } = await api<{ answer: string }>('conversations/' + id + '/side-questions', 'POST',
-        { question, expectedModel }, controller.signal));
+      const { question, expectedModel } = draft;
+      const { answer } = await api<{ answer: string }>('conversations/' + chat.id + '/side-questions', 'POST',
+        { question, expectedModel }, signal);
+      if (!signal.aborted) Object.assign(draft, { question: '', asked: question, answer });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) expectedModel = undefined;
-      if (!controller.signal.aborted && !handleUnauthorized(e)) error = e instanceof Error ? e.message : 'Could not answer.';
-    } finally { asking = false; }
+      if (signal.aborted || handleUnauthorized(e)) return;
+      if (e instanceof ApiError && e.status === 409) draft.expectedModel = '';
+      error = e instanceof Error ? e.message : 'Could not answer.';
+    } finally { asking = undefined; }
   }
-  onMount(() => {
-    dialog.showModal();
-    return () => controller.abort();
-  });
 </script>
 
-<dialog class="workspace-dialog side" closedby="any" bind:this={dialog} aria-labelledby="side-title" onclose={close}>
-  <div class="title-row">
-    <h2 id="side-title">Side question</h2>
-    <button class="dialog-close" aria-label="Close side question" onclick={() => dialog.close()}><Icon name="close"/></button>
-  </div>
+<div class="side">
+  <h2>Side question</h2>
   <p id="side-hint">The model answers from what this chat has so far. The work goes on, and the chat keeps neither the question nor the answer.</p>
   <form onsubmit={ask}>
-    <!-- svelte-ignore a11y_autofocus -->
-    <input bind:value={question} readonly={asking} required autofocus autocomplete="off" aria-label="Question" aria-describedby="side-hint" placeholder="Which file are you changing?">
-    <button class="primary" aria-disabled={asking}>{asking ? 'Asking…' : 'Ask'}</button>
+    <input id="side-question" bind:value={draft.question} readonly={!!asking} required autocomplete="off" aria-label="Question" aria-describedby="side-hint" placeholder="Ask about this chat…">
+    <button class:primary={!asking} type={asking ? 'button' : 'submit'} onclick={() => asking?.abort()}>{asking ? 'Cancel' : 'Ask'}</button>
   </form>
-  <div role="status">{#if answer}<Markdown text={answer}/>{/if}</div>
   {#if error}<p role="alert" class="error">{error}</p>{/if}
-</dialog>
+  <div role="status">
+    {#if asking}Asking…
+    {:else if draft.answer}<h3 dir="auto">{draft.asked}</h3><Markdown text={draft.answer}/>{/if}
+  </div>
+</div>
 
 <style>
-  .side { width:min(40rem,calc(100% - 2rem)); padding:1.15rem 1.4rem calc(1.2rem + var(--dialog-bottom,0px)); }
-  .title-row,form { display:flex; align-items:center; gap:.6rem; }
-  h2 { margin-right:auto; font-size:1rem; }
+  .side { padding:1rem; font-size:.875rem; line-height:1.5; overflow-wrap:anywhere; }
+  h2 { font-size:1rem; }
+  h3 { color:var(--accent-text); font-size:.8125rem; margin:0 0 .4rem; }
   p { margin:.5rem 0 .9rem; font-size:.8rem; }
-  p:not(.error) { color:var(--muted); }
-  input { flex:1; min-width:0; }
-  [role=status]:not(:empty) { margin-top:1rem; overflow-wrap:anywhere; }
-  @media (max-width:760px) { .side { width:100%; padding:1.1rem 1rem calc(1rem + var(--dialog-bottom,0px)); } }
+  #side-hint, input::placeholder { color:var(--muted); }
+  form { display:flex; flex-wrap:wrap; gap:.5rem; }
+  input { flex:1 1 8rem; min-width:0; padding:.5rem; }
+  [role=status] { margin-top:1rem; }
+  @media (max-width:960px), (pointer:coarse) { input,button { min-height:44px; } input { font-size:1rem; } }
 </style>

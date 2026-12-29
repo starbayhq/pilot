@@ -38,7 +38,7 @@
 
   let showLogin = $state(false);
   let showTelegram = $state(false);
-  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'session' | 'side' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
+  let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'session' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
@@ -117,6 +117,13 @@
     else (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
     return true;
   }
+  async function askSideQuestion() {
+    if (!await showPanel('/ask')) return;
+    const tab = document.activeElement;
+    await loadSideQuestion();
+    await tick();
+    if (tab === document.activeElement) document.getElementById('side-question')?.focus();
+  }
   const panelNotice = $derived(approvalNotice ? 'Review approval in chat' : workspace.question ? 'Answer a question in chat'
     : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
     : ['Reconnecting', 'Disconnected'].includes(active.connection) ? 'Connection lost. Return to chat' : '');
@@ -171,7 +178,7 @@
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
-    { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: () => { panel = 'side'; } },
+    { label: 'Ask a side question', command: '/side', available: hasConversation && !!activeModel, run: askSideQuestion },
     { label: 'Manage routines', command: '/routines', available: !!selectedRow, run: () => { panel = 'routines'; } },
     { label: 'Schedule message', command: '/schedule', available: hasConversation && !chatArchived && !!activeModel && !requiresInteractiveSession(activeModel.provider) && !runtime.draftOutdated, run: () => { panel = 'schedule'; } },
     { label: 'ChatGPT connection', command: '/login', run: openProvider },
@@ -214,6 +221,7 @@
     // Wait for the host before falling back from a remembered extension.
     if (!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view)) return [];
     const views: PanelView[] = uiRegistry.panels(uiContext);
+    if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
     views.unshift({ id: '/files', title: 'Files', content: files });
     if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
@@ -420,6 +428,14 @@
   </dialog>
 {/snippet}
 
+{#snippet ask()}
+  {#key active}
+    {#await loadSideQuestion() then SideQuestion}
+      {#if current}<SideQuestion chat={active} {model}/>{/if}
+    {:catch}<p role="status">Could not load side questions. Reload the page to try again.</p>{/await}
+  {/key}
+{/snippet}
+
 {#snippet files()}
   {#key active}
     {#await loadFiles() then Files}
@@ -564,10 +580,6 @@
   {:else if panel === 'session'}
     {#await loadSessionDetails() then SessionDetails}
       <SessionDetails id={selected} window={current?.contextWindow} {model} close={dismissPanel}/>
-    {:catch}{@render dialogLoadError()}{/await}
-  {:else if panel === 'side' && selected}
-    {#await loadSideQuestion() then SideQuestion}
-      <SideQuestion id={selected} {model} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}
   {:else if panel === 'all-routines' || ((panel === 'routines' || panel === 'schedule') && selected)}
     {#key panel}

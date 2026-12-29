@@ -43,7 +43,7 @@ test('answers a side question while the response goes on, and keeps it out of th
       const message = page.getByRole('textbox', { name: 'Message', exact: true });
       await message.fill('/side');
       await page.getByRole('option', { name: /\/side/ }).click();
-      const dialog = page.getByRole('dialog', { name: 'Side question' });
+      const dialog = page.getByRole('dialog', { name: 'Ask' });
       const question = dialog.getByLabel('Question', { exact: true });
       await expect(question).toBeFocused();
       if (isMobile) expect((await question.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -51,7 +51,12 @@ test('answers a side question while the response goes on, and keeps it out of th
       await page.keyboard.press('Enter');
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
       expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
-      await page.keyboard.press('Escape');
+      await question.fill('And next?');
+      await page.getByRole('tab', { name: 'Files' }).click();
+      await page.getByRole('tab', { name: 'Ask' }).click();
+      await expect(question).toHaveValue('And next?');
+      await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
+      await dialog.getByRole('button', { name: 'Close sidebar' }).click();
       await expect(dialog).toBeHidden();
       await expect(message).toHaveValue('');
       release.resolve();
