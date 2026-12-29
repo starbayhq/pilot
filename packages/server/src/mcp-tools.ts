@@ -200,7 +200,9 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
           output.push(...await readPdf(pdf, Boolean(vision), ctx.abortSignal),
             ...others.map(({ uri }) => ({ type: 'text' as const, text: `[PDF ${uri} was not read: only one fits in an answer. Read it in a call of its own.]` })));
         }
-        return { isError: result.isError === true, output };
+        // Anthropic refuses every later request of a chat over an empty text or an error without content.
+        const kept = output.filter(block => block.type !== 'text' || block.text.trim());
+        return { isError: result.isError === true, output: kept.length ? kept : [{ type: 'text', text: 'The server returned nothing.' }] };
       }
     };
   });

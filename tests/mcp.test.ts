@@ -571,18 +571,24 @@ it.each([
   expect(output).toEqual(extra ? [block, { type: 'text', text: extra }] : [block]);
 });
 
-it('passes on only pictures that every provider accepts', async () => {
+it('passes on only pictures, texts and errors that every provider accepts', async () => {
+  const blank = { type: 'text', text: ' \n' };
   const others = [['image/svg+xml', Buffer.from('<svg/>')], ['image/bmp', redBmp]] as const;
   const server = await serveMcp({ content: [
-    ...others.map(([mimeType, bytes]) => ({ type: 'image', mimeType, data: bytes.toString('base64') })), ...Array<object>(12).fill(picture)
+    ...others.map(([mimeType, bytes]) => ({ type: 'image', mimeType, data: bytes.toString('base64') })), blank, ...Array<object>(12).fill(picture)
   ] });
-  cleanup.push(server.close);
+  const silent = await serveMcp({ content: [blank] });
+  cleanup.push(server.close, silent.close);
   const [ext] = await discover([{ name: 'docs', url: server.url }]);
   const { output } = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
   const notes = ['An image (image/svg+xml) cannot be prepared for the model and was left out.', 'Converted from image/bmp to image/png.', '2 more images were left out.'];
   expect(output).toEqual([
     { type: 'image', mimeType: 'image/png', data: expect.any(String) }, ...Array<object>(10).fill(picture), ...notes.map(text => ({ type: 'text', text }))
   ]);
+  // Anthropic takes no empty text, and no error without content.
+  const [failing] = await discover([{ name: 'docs', url: silent.url }]);
+  expect(await failing.tools![0].execute({ topic: 'missing' }, {} as never, {} as never))
+    .toEqual({ isError: true, output: [{ type: 'text', text: 'The server returned nothing.' }] });
   const timeout = AbortSignal.timeout;
   using deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms === 20_000 ? AbortSignal.abort() : timeout(ms));
   const late = await ext.tools![0].execute({ topic: 'guide' }, {} as never, {} as never);
