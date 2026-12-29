@@ -334,6 +334,9 @@
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
       <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
+        changesUrl={selected && workspaceChoice !== 'none' && !selectedRow?.workspaceUnavailable
+          ? `conversations/${selected}/changes?workspaceRevision=${selectedRow?.workspaceRevision ?? 0}` : undefined}
+        review={() => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}
         disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(task => task.status === 'running' || task.status === 'waiting' || task.status === 'stopping')}
         apply={(location, project) => {
           // Switching workspaces replaces the button that opened the dialog.

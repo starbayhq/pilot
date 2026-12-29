@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { tick } from 'svelte';
-  import { developmentProjectName, workspaceName, type AgentInfo, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+  import { getAbortSignal, tick } from 'svelte';
+  import { developmentProjectName, visibleArguments, workspaceName, type AgentInfo, type ProjectChanges, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+  import { api, getUnauthorizedHandler } from './api';
+  import EditReview from './EditReview.svelte';
   import { dockerShellHint, localShellHint, preferredProject } from './workspace-choice';
   import Icon from './Icon.svelte';
 
-  let { agent, location, project, existing, disabled, tasksRunning, apply, manage, refresh }: {
+  let { agent, location, project, existing, disabled, tasksRunning, apply, manage, refresh, changesUrl, review }: {
     agent: AgentInfo;
     location: WorkspaceChoice;
     project?: string;
@@ -14,6 +16,8 @@
     apply: (location: WorkspaceChoice, project?: string) => void;
     manage: () => void;
     refresh: () => void;
+    changesUrl?: string;
+    review: () => void;
   } = $props();
 
   const descriptions = {
@@ -31,11 +35,21 @@
   let access = $derived(agent.locations?.find(item => item.id === destination));
   let choices = $derived([...(agent.locations ?? []), { id: 'none' as const, unavailable: false }]);
   let changed = $derived(location !== destination);
+  const unauthorized = getUnauthorizedHandler();
+  const changes = $derived(visible && changesUrl && !changed ? load(changesUrl, getAbortSignal()) : undefined);
+  let expanded = $state<boolean[]>([]);
+  async function load(url: string, signal: AbortSignal) {
+    try { return await api<ProjectChanges>(url, 'GET', undefined, signal); }
+    catch (error) {
+      if (!signal.aborted && !unauthorized(error)) throw error;
+    }
+  }
   let invalid = $derived(destination !== 'none' && (!access || access.unavailable ||
     (access.canCreateProjects ? !developmentProjectName.test(name ?? '') : access.projects && !access.projects.includes(name ?? ''))));
   let blocked = $derived(disabled || tasksRunning || !!invalid || (!changed && (existing || name === project)));
 
   function choose(next: WorkspaceChoice) {
+    expanded = [];
     destination = next;
     name = next === location ? project : preferredProject(agent, next);
   }
@@ -76,6 +90,37 @@
       <button type="button" class="close" aria-label="Close workspace" onclick={() => dialog.close()}><Icon name="close"/></button>
     </header>
     <p>Current · {current}</p>
+    {#if changes}
+      {#await changes}
+        <p role="status">Checking for changes…</p>
+      {:then result}
+        {#if result && (result.files.length || result.omitted)}
+          <details class="changes">
+            <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Changes since last commit</summary>
+            {#if result.omitted}<p>Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.</p>{/if}
+            {#each result.files as file, i}
+              <details bind:open={expanded[i]}>
+                <summary class="activity-heading">
+                  <span class="caret"><Icon name="chevron"/></span>
+                  <code class="exact">{visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments}</code>
+                  {#if file.binary}Binary{:else}
+                    <span class="plus">+{file.plus}<span class="visually-hidden"> added</span></span>
+                    <span class="minus">−{file.minus}<span class="visually-hidden"> removed</span></span>
+                  {/if}
+                </summary>
+                {#if !file.edits.length}<p>{file.binary ? 'Binary file. No preview.' : 'No lines changed.'}</p>
+                {:else if expanded[i]}<EditReview edit={file} changes/>{/if}
+              </details>
+            {/each}
+            {#if result.files.length}
+              <button type="button" {disabled} onclick={() => { dialog.close(); review(); }}>Draft review request</button>
+            {/if}
+          </details>
+        {/if}
+      {:catch error}
+        <p role="status">{error.message}</p>
+      {/await}
+    {/if}
     <div class="choices">
       {#each choices as item (item.id)}
         <label class={{ chosen: destination === item.id }}>
@@ -122,6 +167,17 @@
 </dialog>
 
 <style>
+  .changes { margin-top:.8rem; border-color:var(--control-border); padding:0 .7rem; container-type:inline-size; }
+  .changes > summary { font-weight:600; }
+  .changes details { border:0; border-top:1px solid var(--line); border-radius:0; margin:0; padding:0; }
+  .changes details[open] { padding-bottom:.65rem; }
+  summary { display:flex; align-items:center; gap:.5rem; min-height:max(2.4rem,var(--composer-control)); list-style:none; }
+  summary code { min-width:0; margin-right:auto; white-space:break-spaces; }
+  .plus,.minus { flex:none; font-variant-numeric:tabular-nums; }
+  .plus { color:var(--syntax-green); }
+  .minus { color:var(--danger); }
+  .changes button { width:100%; font-size:inherit; margin:.45rem 0 .7rem; }
+  .changes p { margin:0 0 .65rem; }
   .workspace-chip {
     display:inline-flex; align-items:center; min-width:0; gap:5px; height:var(--composer-control);
     padding:0 .45rem; border:0; background:transparent; color:var(--muted); font:500 .8rem/1.2 var(--pilot-font);

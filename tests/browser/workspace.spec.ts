@@ -1379,6 +1379,9 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   prefs.enabled = ['docker', 'local'];
   prefs.defaultLocation = 'docker';
   prefs.defaultYolo = true;
+  options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
+    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, edits: [{ oldText: 'before', newText: 'after\u200b' }] }
+  ] });
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
     const chip = page.getByRole('button', { name: /^Workspace, / });
@@ -1439,6 +1442,14 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await page.reload();
     await expect(change).toBeVisible();
     await expect(page.getByRole('article').getByText('Remember this conversation', { exact: true })).toBeVisible();
+    await chip.click();
+    await dialog.getByText('Changes since last commit').click();
+    const file = dialog.locator('summary').filter({ hasText: '\\u202e<img>.ts' });
+    await file.press('Enter');
+    await expect(dialog.getByRole('region', { name: 'Changed lines' })).toContainText('after\\u200b');
+    await dialog.getByRole('button', { name: 'Draft review request' }).click();
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes since the last commit[^<]*files\.$/);
     await chip.click();
     await dialog.getByRole('radio', { name: 'No workspace' }).check();
     await switchButton.click();
