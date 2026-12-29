@@ -15,4 +15,5 @@
   --palette-cyan: #83c092;
   --palette-blue: #7fbbb3;
   --palette-magenta: #d699b6;
+  #side-panel { --tint: var(--surface); }
 }
