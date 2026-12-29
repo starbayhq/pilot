@@ -350,9 +350,9 @@ With this name, Logbook takes the place of the Notes panel. The notebook button 
 
 Pilot needs permission to search and read notes before saving a passage. If that check fails, Pilot stops to avoid making a duplicate.
 
-For a daily routine, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for a server from your file too. Pilot can create notes there and in subfolders, and edit or replace notes it created at the same path in the same chat. A web page could prompt Pilot to add unwanted notes there. Other changes, moves, deletions and log entries without a path still ask.
+For a daily routine, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for a server from your file too. Pilot can create notes there and in subfolders, and edit or replace a note that the same chat created there, even after you edited it. A note that was there before stays protected. A web page could prompt Pilot to add unwanted notes there. Other changes, moves, deletions and log entries without a path still ask.
 
-Pilot saves the folders for that server address in the private `logbook-folders.json`. Changing the key keeps them. Pilot remembers up to 256 recent creations by path and chat, counting each delegated task separately. A restart, or a move, deletion or restore through Pilot, clears that memory, so edits ask again.
+Pilot saves the folders for that server address in the private `logbook-folders.json`. They stay when you change the key, or remove the server and add the same address again. Pilot remembers up to 256 recent creations by path and chat, counting each delegated task separately. A restart, or a move, deletion or restore through Pilot, clears that memory, so edits ask again.
 
 The agent can also look at the pictures and PDFs in your notes, [one PDF at a time](#mcp-tools).
 

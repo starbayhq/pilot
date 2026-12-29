@@ -22,6 +22,7 @@ Keep the archive private. It includes chats, original uploads, workspace setting
 | `mcp.json` | Servers added in Settings, including any keys you entered directly. |
 | `mcp-oauth.json` | Pending sign-ins, OAuth client details (including secrets), access tokens and refresh tokens. Forums with their own MCP server use this file. |
 | `mcp-discourse-*.json` | One profile per Discourse program connection, with the forum address, client ID and user API key. |
+| `logbook-folders.json` | Logbook folders where Pilot may add notes without asking. |
 | `mcp-tools.json` | Cached tool definitions and server instructions. Pilot refreshes them at startup. |
 | `mcp-home/` | Programs’ files, which can include keys. If `CACHE_DIRECTORY` is set, save its `mcp-home/` separately. The supplied unit puts it in `/var/cache/pilot/mcp-home/`. |
 

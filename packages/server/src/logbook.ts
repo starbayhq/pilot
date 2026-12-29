@@ -1,4 +1,5 @@
 import { hash, randomUUID } from 'node:crypto';
+import type { CallToolResult } from '@earendil-works/pi-mcp';
 import { compile, obj, str } from '@earendil-works/pi-schema';
 import { visibleArguments } from '@starbayhq/pilot-core/contracts';
 import type { ExtensionFetch } from './extensions.ts';
@@ -12,34 +13,41 @@ const passage = compile(obj({
 class SaveError extends Error {}
 
 export function logbookPath(path: unknown): path is string {
-  return typeof path === 'string' && path.length <= 4096 && path.isWellFormed() && !/[\\\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(path)
+  return typeof path === 'string' && path.length <= 4096 && !/[\\\n\t]/.test(path)
     && !visibleArguments(path).hiddenCharacters && path.split('/').every(part => part && !part.startsWith('.') && part === part.trim());
 }
 
 const savedPath = (answer: string) => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
 const creating = (version: unknown) => version === undefined || version === '';
+// Arguments that a later Logbook adds could do more than these.
+const known = new Set(['path', 'text', 'version', 'edits', 'append', 'heading']);
 
 /** Keep recent creations with this connection across tool list refreshes. Only the folders survive a restart. */
 export function logbookFolders(folders: string[]) {
   const view = { id: randomUUID(), folders };
   const created = new Map<string, string>();
+  const allowed = (path: unknown): path is string => logbookPath(path) && view.folders.some(folder => path.startsWith(folder + '/'));
   return {
     view,
     logbookFolder(args: string) {
       const { path, version } = JSON.parse(args);
       if (creating(version) && logbookPath(path) && path.includes('/')) return { id: view.id, folder: path.slice(0, path.lastIndexOf('/')) };
     },
-    asks(tool: string, { path, version }: Record<string, unknown>, chat: string) {
-      if (!logbookPath(path) || !view.folders.some(folder => path.startsWith(folder + '/'))) return true;
-      if (version !== undefined && typeof version !== 'string') return true;
-      if (tool === 'write' && creating(version)) return;
-      // Logbook can add .md to an edit. The call must name the very same note.
-      if (created.get(path) !== chat || tool === 'edit' && !/\.md$/i.test(path)) return true;
+    asks(tool: string, args: Record<string, unknown>, chat: string) {
+      const { path, version } = args;
+      if (!allowed(path) || Object.keys(args).some(key => !known.has(key))) return true;
+      if (!(tool === 'write' && creating(version)) && created.get(path) !== chat) return true;
     },
-    saved(tool: string, { path, version }: Record<string, unknown>, chat: string, answer: string) {
+    /** Logbook also says Saved to a write that repeats the text of an existing note. Look first, so that no chat can claim one. */
+    async absent(tool: string, { path, version }: Record<string, unknown>, read: (args: object) => Promise<CallToolResult>) {
+      if (tool !== 'write' || !creating(version) || !allowed(path)) return false;
+      const { isError, content: [part] } = await read({ paths: [path], lines: 1 });
+      return isError === true && part?.type === 'text' && part.text.startsWith(`There is no note at ${path}.`);
+    },
+    saved(tool: string, path: unknown, chat: string, answer: string, absent: boolean) {
       if (tool === 'move' || tool === 'trash' || tool === 'restore') created.clear();
-      if (tool !== 'write' || !creating(version) || !logbookPath(path) || savedPath(answer) !== path) return;
-      created.set(path, chat);
+      if (!absent || savedPath(answer) !== path) return;
+      created.set(path as string, chat);
       if (created.size > 256) created.delete(created.keys().next().value!);
     }
   };

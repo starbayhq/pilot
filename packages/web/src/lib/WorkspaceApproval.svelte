@@ -184,7 +184,7 @@
       <span>Don’t ask again for new notes in this folder, or to correct them in the same chat.
         <code class="exact">{approval.logbookFolder.folder}</code></span>
     </label>
-    <p class="note">Subfolders count too. A web page Pilot reads could get it to add an unwanted note there. Pilot still asks before it changes other notes, or moves or deletes any.</p>
+    <p class="note">Subfolders count too, and so do notes from this chat that you edited since. A web page Pilot reads could get it to add an unwanted note there. Pilot still asks before it changes other notes, or moves or deletes any.</p>
   {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
   <div class="decisions" bind:this={actions}>

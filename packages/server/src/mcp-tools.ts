@@ -174,11 +174,6 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     remoteNames.add(remoteName);
     const readOnly = annotations?.readOnlyHint === true;
     const reviewNotes = notes && !readOnly && !server.approval && (remoteName === 'write' || remoteName === 'edit');
-    // Pi drops null for an optional string. A supplied version must never turn into permission to create.
-    const version = input.properties.version;
-    if (reviewNotes && record(version) && version.type === 'string') {
-      input.properties = { ...input.properties, version: { ...version, type: ['string', 'null'] } };
-    }
     const parameters = declaration(input);
     const raw = `${mcpToolPrefix}${server.name}__${remoteName}`;
     // Every provider accepts hyphens. Pi would replace them for code mode, which cannot call these tools.
@@ -198,11 +193,12 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         } },
       // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
-      async execute(args, api, ctx) {
-        const result = await call(server, String(api.conversationId), resource ? undefined : remoteName, args as Record<string, unknown>, tool,
+      async execute(params, api, ctx) {
+        const args = params as Record<string, unknown>, chat = String(api.conversationId);
+        const absent = await notes?.absent(remoteName, args, look => call(server, chat, 'read', look as typeof args, undefined, ctx.abortSignal)).catch(() => false);
+        const result = await call(server, chat, resource ? undefined : remoteName, args, tool,
           ctx.abortSignal, mcpProgress => { void api.details({ mcpProgress }, ctx).catch(() => {}); });
-        if (notes && !result.isError) notes.saved(remoteName, args as Record<string, unknown>, String(api.conversationId),
-          result.content.find(part => part.type === 'text')?.text ?? '');
+        if (!result.isError) notes?.saved(remoteName, args.path, chat, result.content.find(part => part.type === 'text')?.text ?? '', absent === true);
         includeFields(result);
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;

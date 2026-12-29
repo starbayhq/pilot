@@ -14,7 +14,7 @@ import { createRuntime } from '@starbayhq/pilot-core';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-type Call = { name: string; arguments: { text: string; query: string; paths: string[]; line: number } };
+type Call = { name: string; arguments: { path?: string; text: string; query: string; paths: string[]; line: number } };
 let pool: ReturnType<typeof mcpConnections>;
 let server: Server, url: string, written: Call[], calls: Call[];
 let failedLookup: string | undefined;
@@ -22,11 +22,12 @@ let answer: { isError?: boolean; text: string } | undefined; // to a write. With
 
 /** Searches and reads what was written like Logbook, where the first entry is one.md. */
 function look({ name, arguments: { query, paths, line } }: Call) {
-  const notes = written.map(({ arguments: { text } }, i) => ({ path: ['Logs/one.md', 'Logs/two.md', 'Logs/three.md'][i]!, text }));
+  const notes = written.map(({ arguments: { path, text } }, i) => ({ path: path ?? ['Logs/one.md', 'Logs/two.md', 'Logs/three.md'][i]!, text }));
   if (name === 'search') {
     const found = notes.filter(note => note.text.includes(query.slice(1, -1)));
     return found.length ? `${found.length} notes.\n` + found.map(note => `\n"${note.path}"  (Thu 2026-12-24 09:30 +01:00, pinned)\n3: From …\n`).join('') : 'No notes found.';
   }
+  if (!notes.some(note => paths.includes(note.path))) return `There is no note at ${paths[0]}. Use search to find its path.`;
   return notes.filter(note => paths.includes(note.path)).map(({ path, text }) => {
     const lines = text.trimEnd().split('\n');
     if (line > lines.length) {
@@ -61,7 +62,7 @@ beforeEach(async () => {
       : method === 'tools/list' ? { tools: [{ name: req.url === '/read' ? 'read' : 'write', inputSchema: { type: 'object', properties: {} },
         description: req.url === '/large' ? 'x'.repeat(25_000) : 'A tool' }] }
       : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
-      : looks ? { isError: text.startsWith('This note ends'), content: [{ type: 'text', text }] }
+      : looks ? { isError: /^(This note ends|There is no note)/.test(text), content: [{ type: 'text', text }] }
       : { ...answer, content: [{ type: 'text', text: answer?.text }] };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result }));
   }).listen(0, '127.0.0.1');
@@ -203,7 +204,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
     expect(await run('edit', correction)).toBeUndefined();
     expect(await run('write', { ...note, version: '35af894786' })).toBeUndefined();
-    expect(calls.map(call => call.name)).toEqual(['write', 'edit', 'write']);
+    expect(calls.map(call => call.name)).toEqual(['read', 'write', 'edit', 'write']);
     const second = { path: folder + '/second.md', text: 'Next', version: '' };
     answer = { text: 'Saved ' + second.path + ', version 35af894786.' };
     expect(await run('write', second)).toBeUndefined();
@@ -213,7 +214,8 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await asks('edit', { ...correction, path: path.slice(0, -3) });
     await asks('edit', { ...correction, path: folder + '/existing.md' });
     await asks('write', { ...note, path: folder + '/existing.md', version: '35af894786' });
-    for (const version of [null, false, 0]) await asks('write', { ...note, path: folder + '/new.md', version });
+    await asks('write', { ...note, path: folder + '/new.md', to: 'Private/n.md' }, folder);
+    for (const version of [false, 0]) await asks('write', { ...note, path: folder + '/new.md', version });
     for (const other of ['Other', folder + ' 2', 'pilot/Daily News']) await asks('write', { ...note, path: other + '/n.md' }, other);
     for (const bad of ['..', '.', '.hidden', '', 'a\\b', 'a\nb', 'tab\t', '\u200b', '\u2066', '\u2800', 'x\u00a0y']) {
       await asks('write', { ...note, path: folder + '/' + bad + '/n.md' });
@@ -228,6 +230,16 @@ it('lets a routine create notes and correct only its own in the folders the owne
       expect(await run('write', { ...note, path })).toBeUndefined();
       await asks('edit', { ...correction, path });
     }
+    // Repeating the text of the owner's note, or a failed look, must not make it a note of this chat.
+    for (const lookup of [undefined, 'read']) {
+      const owned = { path: `${folder}/owned by ${lookup}.md`, text: 'Mine' };
+      written.push({ name: 'write', arguments: owned as Call['arguments'] });
+      failedLookup = lookup;
+      answer = { text: 'Saved ' + owned.path + ', version 35af894786.' };
+      expect(await run('write', owned)).toBeUndefined();
+      await asks('edit', { ...correction, path: owned.path });
+    }
+    failedLookup = undefined;
     await mcp.change('logbook', { logbookFolder: { ...logbookFolder, remove: true } });
     await asks('edit', correction);
     await mcp.change('logbook', { logbookFolder });

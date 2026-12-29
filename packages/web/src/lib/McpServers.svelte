@@ -167,7 +167,7 @@
             {/if}
             {#if server.newNotes && !server.approval}
               <h4>New notes without asking</h4>
-              <p>Pilot can add notes here and in subfolders, then correct notes it added in the same chat. It still asks to change other notes or to move or delete any note.</p>
+              <p>Pilot can add notes here and in subfolders, then correct notes it added in the same chat, even after you edited them. It still asks to change other notes or to move or delete any note.</p>
               <p>A web page Pilot reads could get it to add an unwanted note here.</p>
               {#each server.newNotes.folders as path}
                 <div class="code"><code class="exact">{path}</code>
