@@ -8,6 +8,8 @@
   import { createExtensions } from './lib/workspace-extensions.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
   import SidePanel, { type PanelView } from './lib/SidePanel.svelte';
+  import type SideFiles from './lib/SideFiles.svelte';
+  import { setOpenArtifact } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
   import { workspaceLabel, workspaceSettingsKey } from './lib/workspace-choice';
@@ -25,6 +27,7 @@
   import './workspace.css';
 
   const loadChanges = lazyDialog(() => import('./lib/Changes.svelte'));
+  const loadFiles = lazyDialog(() => import('./lib/SideFiles.svelte'));
   const loadSettings = lazyDialog(() => import('./lib/Settings.svelte'));
   const loadSessionDetails = lazyDialog(() => import('./lib/SessionDetails.svelte'));
   const loadSideQuestion = lazyDialog(() => import('./lib/SideQuestion.svelte'));
@@ -81,6 +84,14 @@
   let shownPanel = $state<string | null>(null);
   let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
+  let fileView = $state<ReturnType<typeof SideFiles>>();
+  setOpenArtifact(async artifact => {
+    const owner = active;
+    try {
+      await loadFiles();
+      if (owner === active && await showPanel('/files')) fileView?.open(artifact);
+    } catch (error) { report(error); }
+  });
   let opener: Element | null, panelButton = $state<HTMLButtonElement>();
   function rememberPanel(width = saved.width) {
     if (desktop.current) saved.open = sideOpen;
@@ -90,7 +101,7 @@
   async function showPanel(id: string | null, back = false) {
     const owner = active;
     if (sidePanel && id !== sideView?.id) {
-      try { if (!await sidePanel.mayLeave(back)) return false; }
+      try { if (fileView?.beforeLeave(back) === false || !await sidePanel.mayLeave(back)) return false; }
       catch (error) { report(error); }
       if (back && desktop.current) { focusChat(chatArchived, false); return false; }
     }
@@ -156,6 +167,7 @@
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
     { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => { void showPanel('/changes'); } },
+    { label: 'Show files', command: '/files', run: () => { void showPanel('/files'); } },
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
@@ -197,11 +209,12 @@
   $effect(() => {
     if (panel === 'switcher' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
-  $effect(() => { shownPanel = sideOpen ? sideView?.id ?? null : null; });
+  $effect(() => { shownPanel = sideOpen && stage === 'ready' ? sideView?.id ?? null : null; });
   const views: PanelView[] = $derived.by(() => {
-    // Wait for the host before falling back from a remembered extension to Changes.
+    // Wait for the host before falling back from a remembered extension.
     if (!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view)) return [];
     const views: PanelView[] = uiRegistry.panels(uiContext);
+    views.unshift({ id: '/files', title: 'Files', content: files });
     if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
@@ -405,6 +418,17 @@
     <p role="alert">Could not load this panel. Reload the page to try again.</p>
     <form method="dialog"><button>Close</button></form>
   </dialog>
+{/snippet}
+
+{#snippet files()}
+  {#key active}
+    {#await loadFiles() then Files}
+      <Files bind:this={fileView} chat={current} show={async file => {
+        const owner = active;
+        if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file });
+      }}/>
+    {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
+  {/key}
 {/snippet}
 
 {#snippet changes()}

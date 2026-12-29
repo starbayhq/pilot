@@ -1,15 +1,20 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
-  import type { ChatFile, ChatFiles, ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+  import type { ChatFile, ChatFiles, ConversationSnapshot, WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
   import { previewNotice } from './WebArtifact.svelte';
   import Icon from './Icon.svelte';
 
-  let { chat, selected = $bindable(), show }: {
-    chat?: ConversationSnapshot; selected?: ChatFile; show: (file: ChatFile) => void;
-  } = $props();
+  let { chat, show }: { chat?: ConversationSnapshot; show: (file: ChatFile) => void } = $props();
+  let selected = $state.raw<ChatFile>();
+  export function open(artifact: WebArtifactRef) { selected = { artifact, messageId: artifact.id + '.0' }; }
+  export function beforeLeave(escape: boolean) {
+    if (!escape || !selected) return true;
+    void back();
+    return false;
+  }
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
   let read = $state.raw<{ id: string; before?: string }>(), busy = $state(false);
@@ -86,8 +91,7 @@
 
 {#if selected && detail}
   {const item = $derived(selected)}
-  <!-- svelte-ignore a11y_no_static_element_interactions (Escape belongs to the whole detail.) -->
-  <div class="viewer" onkeydown={e => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); void back(); } }}>
+  <div class="viewer">
     <div class="bar">
       <button {@attach el => { el.focus(); }} onclick={back}>‹ Files</button>
       <strong title={detail.name}>{detail.name}</strong>
@@ -154,6 +158,5 @@
   iframe { background:white; color-scheme:light; }
   img { object-fit:contain; }
   pre { overflow:auto; margin:0; padding:1rem; white-space:pre-wrap; overflow-wrap:anywhere; }
-  :global(body:has(.divider.dragging)) iframe { pointer-events:none; }
   @media (max-width:960px), (pointer:coarse) { a, button { min-height:44px; min-width:44px; } }
 </style>

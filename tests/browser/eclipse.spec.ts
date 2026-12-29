@@ -39,7 +39,7 @@ test('keeps focus inside Enabled features and restores it without sending a draf
 
 test('Eclipse starts in Starship Dawn and restores saved choices after a browser opt-out', async ({ page, harness, isMobile, message }) => {
   const root = page.locator('html');
-  const notes = page.getByRole('button', { name: 'Show sidebar', exact: true });
+  const showSidebar = page.getByRole('button', { name: 'Show sidebar', exact: true });
   const home = page.getByRole('heading', { name: 'What are we working on?' });
   const palettes = page.locator('meta[name="pilot-theme"][data-extension="eclipse"]');
   const requests: string[] = [];
@@ -61,7 +61,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
 
   await openWorkspace(page, harness);
   await expect(home).toBeInViewport();
-  await expect(notes).toBeVisible();
+  await expect(showSidebar).toBeVisible();
   await expect(root).toHaveAttribute('data-mode', 'dark');
   await expect(root).toHaveAttribute('data-dark-theme', 'eclipse-starship-dawn');
   await expect(root).toHaveAttribute('data-light-theme', 'eclipse-starship-day');
@@ -93,7 +93,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   const showHome = appearance.getByRole('checkbox', { name: 'Show Eclipse home panel' });
   await showHome.uncheck();
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
-  await expect(notes).toBeVisible();
+  await expect(showSidebar).toBeVisible();
   await showHome.check();
   await expect(home).toBeVisible();
   await page.keyboard.press('Escape');
@@ -105,7 +105,9 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await toggle(false);
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
   await expect(home).toHaveCount(0);
-  await expect(notes).toHaveCount(0);
+  await showSidebar.click();
+  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(root).not.toHaveAttribute('data-palette');
   await expect(root).not.toHaveAttribute('data-eclipse-ui-font');
   await expect(root).not.toHaveAttribute('data-eclipse-chat-font');
@@ -117,7 +119,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await message.clear();
   await toggle(true);
   await expect(home).toBeVisible();
-  await expect(notes).toBeVisible();
+  await expect(showSidebar).toBeVisible();
   await expect(root).toHaveAttribute('data-palette', 'eclipse-kanagawa');
   await expect(root).toHaveCSS('font-family', /JetBrains Mono/);
   await expect(message).toHaveCSS('font-family', /^system-ui/);
@@ -314,6 +316,7 @@ test('opening Notes leaves room for chat and preserves the preferred sidebar wid
   await sidebar.press('End');
   await expect(sidebar).toHaveAttribute('aria-valuenow', preferred);
   await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+  await page.getByRole('tab', { name: 'Notes' }).click();
   await page.getByRole('separator', { name: 'Resize side panel' }).press('End');
   await expect(sidebar).not.toHaveAttribute('aria-valuenow', preferred);
   await expect.poll(() => page.locator('.work').evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(360);
@@ -524,7 +527,9 @@ test.describe('when the host opts out of Notes', () => {
     await openWorkspace(page, harness);
     const features = page.getByRole('button', { name: 'Enabled features' });
     await expect(features).toHaveText(/\d+ server/);
-    await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
     for (const command of ['/notes', '/handoff']) {
       await message.fill(command);
       await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);

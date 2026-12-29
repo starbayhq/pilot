@@ -1466,7 +1466,8 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await switchButton.click();
     await expect(chip).toContainText('No workspace');
     await expect(changes).toHaveCount(0);
-    await expect(show).toHaveCount(0);
+    if (isMobile) await expect(show).toBeVisible();
+    else await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     await send(page, '/new');
     await expect(chip).toContainText('Docker');
     expect(prefs.defaultLocation).toBe('docker');
@@ -1501,7 +1502,10 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await decide(approve);
     await expect(changes).toContainText('version 2');
     const notes = page.getByRole('tab', { name: 'Notes' });
+    const files = page.getByRole('tab', { name: 'Files' });
     await changes.getByRole('tab', { name: 'Changes' }).press('ArrowRight');
+    await expect(files).toBeFocused();
+    await files.press('ArrowRight');
     await expect(notes).toBeFocused();
     await expect(changes).toContainText('version 2');
     await notes.press('Enter');
@@ -1519,7 +1523,7 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(changes).toContainText('version 3');
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Changes' })).toHaveCount(0);
-    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    await expect(files).toHaveAttribute('aria-selected', 'true');
   });
 });
 

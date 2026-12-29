@@ -85,6 +85,9 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(row).toHaveAccessibleDescription(/can send data over WebRTC/);
     await row.click();
     await expect(preview.getByRole('button', { name: 'Count 0' })).toBeVisible();
+    await panel.getByRole('tab', { name: 'Files' }).press('Escape');
+    await expect(row).toBeFocused();
+    await row.click();
     expect(reads).toHaveLength(1);
     await panel.getByRole('button', { name: 'Show in chat' }).click();
     await expect(card).toBeFocused();
@@ -123,7 +126,12 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(page.getByText('Later reply')).toBeVisible();
     await expect(card).toHaveCount(0);
     const open = page.getByRole('button', { name: 'Show sidebar' });
-    await open.click();
+    if (isMobile) await open.click();
+    else {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: /Search chats/ }).fill('/files');
+      await page.getByRole('option', { name: 'Show files /files' }).click();
+    }
     await panel.getByRole('button', { name: 'Show in chat' }).click();
     await expect(card).toBeFocused();
     await expect(page.getByRole('button', { name: 'Load messages in between' })).toBeVisible();

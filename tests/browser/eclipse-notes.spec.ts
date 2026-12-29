@@ -12,6 +12,7 @@ async function openNote(page: Page, harness: Harness) {
   await expect(created).toBeOK();
   const url = endpoint + '/' + (await created.json()).id;
   await opener.click();
+  await page.getByRole('tab', { name: 'Notes' }).click();
   const notes = page.getByRole('dialog', { name: 'Notes', exact: true });
   await notes.getByRole('option', { name: /Original/ }).click();
   const editor = notes.getByRole('textbox', { name: 'Note', exact: true });
