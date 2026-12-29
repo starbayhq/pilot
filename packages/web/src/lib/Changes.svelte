@@ -14,8 +14,9 @@
   let result = $state.raw<ProjectChanges>(), error = $state('');
   let pending = $state(true), busy = $state(false), nextRead = 0;
   const signal = $derived(visible ? getAbortSignal() : undefined);
-  const step = $derived(chat.messages.findLast(m => m.role === 'tool' && /^(edit|write|bash|bash_background|powershell|git_clone)$/.test(m.name ?? ''))?.id);
-  const ended = $derived(chat.status !== 'running' && chat.messages.at(-1)?.id);
+  const { messages, status } = $derived(chat);
+  const step = $derived(messages.findLast(m => m.role === 'tool' && /^(edit|write|bash|bash_background|powershell|git_clone)$/.test(m.name ?? ''))?.id);
+  const ended = $derived(status !== 'running' && messages.at(-1)?.id);
   $effect(() => { void step; if (visible) pending = true; });
   $effect(() => { if (ended) pending = true; });
   $effect(() => {

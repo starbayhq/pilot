@@ -11,10 +11,11 @@
     manage: (id: string) => void; open: (message?: string) => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
-  const id = $derived(chat?.id), usage = $derived(chat?.contextWindow);
+  const { id, contextWindow: usage, status, messages, responseId: run, archived, offline } =
+    $derived<Partial<ConversationSnapshot>>(chat ?? {});
   let info = $state.raw<SessionInfo>();
   let servers = $state.raw<McpServerView[]>();
-  const ready = $derived(servers?.filter(s => s.state === 'ready' && (!chat?.offline || s.offline)).map(s => s.name));
+  const ready = $derived(servers?.filter(s => s.state === 'ready' && (!offline || s.offline)).map(s => s.name));
   let error = $state(''), loading = $state(false), refresh = $state(0);
   const fraction = $derived(usage?.limit ? usage.used / usage.limit : null);
   const count = new Intl.NumberFormat();
@@ -26,7 +27,7 @@
 
   // A reply can span many tool calls. Only its end warrants another scan of the ledger.
   let ended = $state<string>();
-  $effect(() => { if (chat && chat.status !== 'running') ended = chat.messages.at(-1)?.id; });
+  $effect(() => { if (status && status !== 'running') ended = messages?.at(-1)?.id; });
   $effect(() => {
     if (!visible || !id) return;
     void ended; void refresh;
@@ -47,9 +48,8 @@
   });
 
   let routines = $state.raw<Routine[]>(), stale = $state('');
-  const run = $derived(chat?.responseId), archived = $derived(chat?.archived);
   // A routine can fail to start in the middle of a different reply.
-  const failure = $derived(chat?.messages.findLast(m => m.role === 'system' && m.failed)?.id);
+  const failure = $derived(messages?.findLast(m => m.role === 'system' && m.failed)?.id);
   $effect(() => {
     if (!visible || !id || managing) return;
     void run; void waiting; void ended; void failure; void archived; void refresh;

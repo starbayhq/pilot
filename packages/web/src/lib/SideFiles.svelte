@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatSources, type ChatFile, type ChatFiles, type ChatSource, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import { chatSources, type ChatFile, type ChatFiles, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
 
   let { transcript, modal, show }: { transcript: Transcript; modal: boolean; show: (file: ChatFile | ChatSource) => void } = $props();
-  const chat = $derived(transcript.snapshot);
+  const { id: chatId, messages, delegations, status } = $derived<Partial<ConversationSnapshot>>(transcript.snapshot ?? {});
   let selected = $state.raw<ChatFile>(), answer = $state.raw<ChatSource[]>();
   let direct = false;
   export function open(target: WebArtifactRef | ChatSource[]) {
@@ -39,19 +39,18 @@
     return [...Map.groupBy(loaded, source => source.url).values()];
   });
   let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
-  const chatId = $derived(chat?.id);
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
   // Tasks can hand back a page after the parent has already published a newer one.
   const seen = new Set<string>();
   let pending = false, paged = false;
   $effect(() => {
-    if (!chat) return;
+    if (!chatId || !messages) return;
     const count = seen.size;
-    for (const m of chat.messages) if (m.artifact || m.attachments?.length) seen.add(m.id);
-    for (const task of chat.delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
+    for (const m of messages) if (m.artifact || m.attachments?.length) seen.add(m.id);
+    for (const task of delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
     if (seen.size > count) pending = true;
-    if (!read || (pending && chat.status !== 'running')) { read = { id: chat.id }; pending = false; }
+    if (!read || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
   });
 
   $effect(() => {
@@ -182,7 +181,7 @@
   {/each}
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
-  {:else if before}<p><button onclick={() => read = { id: chat!.id, before }}>Look further back</button></p>
+  {:else if before}<p><button onclick={() => read = { id: chatId!, before }}>Look further back</button></p>
   {:else if !files.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
@@ -201,7 +200,7 @@
       {/if}
     </div>
   {/each}
-  {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chat!.id, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}
+  {#if !answer && sourceBefore && !busy}<p><button onclick={() => read = { id: chatId!, before: sourceBefore, sources: true }}>Look for older sources</button></p>{/if}
 {/if}
 
 <style>
