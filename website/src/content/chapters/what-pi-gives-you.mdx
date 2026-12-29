@@ -133,7 +133,7 @@ export const oneRun = {
 
 Pilot opens a Pi Durable <Term id="harness">harness</Term>, the machinery that runs conversations on one open store, before its HTTP server starts listening. The workspace catalog fixes all six Pi libraries at one version. <Source file="packages/server/src/host.ts" /> <Source file="pnpm-workspace.yaml" />
 
-Pilot applies two patches to the pinned packages. One changes how Pi Durable handles a dropped connection, among other things. The other changes how Pi AI handles OpenAI replies and ChatGPT sign-in. If you’re reading Pi’s own guides alongside this handbook, check the two files under `patches/` too. <Source file="pnpm-workspace.yaml" />
+Pilot applies three patches to the pinned packages. One changes how Pi Durable handles a dropped connection, among other things. Another changes how Pi AI handles OpenAI replies, ChatGPT sign-in and odd tool calls. A small one limits how deeply saved data can nest. If you’re reading Pi’s own guides alongside this handbook, check the files under `patches/` too. <Source file="pnpm-workspace.yaml" />
 
 <Aside>
 
@@ -161,7 +161,7 @@ Local echo is a small way to see the same interface at work. Pi AI offers an in-
 
 **Pi MCP talks to services that offer tools.** It speaks the <Term id="mcp">Model Context Protocol</Term> and handles the exchange of requests and replies. Pilot uses `McpClient` to ask for a list of tools. It talks to programs over standard input and output and to web services over Streamable HTTP. [Connecting tools with MCP](/handbook/mcp-tools/) shows what the model and the service each receive. <Source repo="pi" file="packages/mcp/README.md" /> <Source file="packages/server/src/mcp-connections.ts" />
 
-<DeepDive title="What the two patches change">
+<DeepDive title="What the three patches change">
 
 **Pi Durable.** Imagine seeing half the answer, losing the connection to the provider and paying to generate those words again. Pilot’s `preventsReplay()` can block that automatic retry. The patch also gives Pilot a way to stop just the run you saw on screen. `abortRun()` checks the run ID and withdraws queued guidance in the same transaction that marks the abort. A late click cannot stop the next reply. <Source file="patches/pi-durable-1.12.0-runtime.patch" />
 
@@ -170,6 +170,10 @@ A second use of the patch is easy to miss. Before counting busy conversations, P
 Pi’s README says an `onYield` continuation starts the run’s turn count over. The patch keeps the count, so when Pilot asks the model to finish an empty reply, that request still counts toward the run’s limit. <Source file="patches/pi-durable-1.12.0-runtime.patch" /> <Source file="packages/core/src/turn-budget.ts" />
 
 **Pi AI.** For OpenAI and OpenCode Go, Pi can finish reading a Responses stream after the completion event once all output items and tool calls are complete. If the stream left out the answer or its ending, Pi can recover the missing text from the completed response. For ChatGPT sign-in, the patch lets Pilot reuse a registered client ID and rejects a callback that supplies a different one. <Source file="patches/pi-ai-1.12.0-openai.patch" />
+
+Pi repeats a saved tool call in later requests. A provider can refuse the whole chat because of one odd name, a missing call ID or half an emoji. The patch sends a repaired copy and leaves the saved chat as it is. <Source file="packages/core/test/api-models.test.ts" />
+
+**Chord.** SQLite can’t save JSON with 1,000 levels, and a failed save stops Pilot. A model stuck in brackets gets an error at 200 levels of tool arguments. For everything else Pi Durable saves, the limit is 900. <Source file="patches/chord-1.12.0-json.patch" />
 
 </DeepDive>
 

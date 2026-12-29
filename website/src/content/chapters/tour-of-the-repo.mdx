@@ -60,7 +60,7 @@ export const checkout = [
     ]}
   ]},
   {name: 'agents/', kind: 'dir', note: 'The shared chat.md instructions'},
-  {name: 'patches/', kind: 'dir', note: 'Pi Durable runtime and Pi AI OpenAI patches'},
+  {name: 'patches/', kind: 'dir', note: 'Changes to Pi Durable, Pi AI and Chord'},
   {name: 'assets/', kind: 'dir', note: 'Project logo and adaptive icon'},
   {name: 'branding/', kind: 'dir', note: 'Logo sources and the export script'},
   {name: 'docs/', kind: 'dir', note: 'Operator guides and decisions'},
@@ -201,7 +201,7 @@ Read `config.example.toml` for an example. Follow the fallback in `loadConfig()`
 
 The server bundle starts in `start.mjs`. If the operator explicitly enables a configured host module, startup imports the source version of `host.ts`. A host module imports the installed Pi packages. Loading the host from source lets both use the same Pi registry for signals. <Source file="packages/server/src/start.mjs" />
 
-To find the two changesets Pilot applies to Pi at install time, look under `patchedDependencies` in `pnpm-workspace.yaml`. The files in `patches/` cover Pi Durable’s runtime and Pi AI’s handling of OpenAI requests and sign-in. [What Pi gives you](/handbook/what-pi-gives-you/) explains how they affect a chat. <Source file="pnpm-workspace.yaml" />
+To find the three changesets Pilot applies to Pi at install time, look under `patchedDependencies` in `pnpm-workspace.yaml`. The files in `patches/` cover Pi Durable’s runtime, Pi AI’s requests and ChatGPT sign-in, and how deeply saved data can nest. [What Pi gives you](/handbook/what-pi-gives-you/) explains how they affect a chat. <Source file="pnpm-workspace.yaml" />
 
 </DeepDive>
 

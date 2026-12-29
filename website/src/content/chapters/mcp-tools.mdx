@@ -96,7 +96,7 @@ The lock protects Pilot’s files except the program’s own Discourse profile. 
 
 ## When the model searches the catalog
 
-Pilot normally gives the model a server’s whole tool list. If a server has more than 64 tools or their definitions take up at least 24 KiB, the model uses `tool_search` to find and load the ones it needs. Common Discourse tools such as search and reading a topic stay available directly. If you installed your own tool search extension, Pilot offers all the tools directly. <Source file="packages/server/src/mcp.ts" />
+Pilot normally gives the model a server’s whole tool list. If a server has more than 64 tools or their definitions take up at least 24 KiB, the model uses `tool_search` to find and load the ones it needs. Common Discourse tools such as search and reading a topic stay available directly. If you installed your own tool search extension, Pilot offers all the tools directly. <Source file="packages/server/src/mcp-tools.ts" />
 
 Some servers also list documents or other *resources*. Pilot can read one without asking if its address or a matching address pattern appeared on the list for this chat’s current connection. After reconnecting, Pilot needs to list them again. <Source file="packages/server/src/mcp-connections.ts" />
 
@@ -182,17 +182,17 @@ A chat, an approval card and a delegated task’s notice all put the action firs
 
 <DeepDive title="How a chat keeps its connection">
 
-`loadMcpExtensions()` restores saved definitions that match the connection settings. Once the runtime opens, Pilot refreshes them in the background. It also listens for tool changes. A server can supply up to 1,024 tools within 8 MiB and up to 4,000 characters of instructions for the model. Resources and templates share a separate allowance of 1,024 entries and 8 MiB. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
+`loadMcpExtensions()` restores saved definitions that match the connection settings. Once the runtime opens, Pilot refreshes them in the background. It also listens for tool changes. A server can supply up to 1,024 tools within 4 MiB and up to 4,000 characters of instructions for the model. Resources and templates share a separate allowance of 1,024 entries and 4 MiB. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
 
 A chat reuses its own program or HTTP session. Calls on it take turns. Pilot keeps up to eight connections, closing the oldest idle one when it needs room. Archiving a chat or leaving a connection idle for ten minutes closes it too. If a server goes down, Pilot retries discovery after five seconds, doubling the delay up to five minutes. A server can ask it to wait longer. <Source file="packages/server/src/mcp-connections.ts" /> <Source file="packages/server/src/mcp.ts" />
 
 The `timeout` in seconds covers setup and the call. It defaults to 30, or 120 when starting a program. Progress restarts the timer up to ten times the original timeout or ten minutes in total, whichever comes first. A longer explicit timeout still stands. <Source file="packages/server/src/mcp-connections.ts" />
 
-Model providers can refuse every message in a chat because of one tool. If a tool offers alternatives at the top of its input, `declaration()` lists their fields for the model instead. Pilot still checks each call against the original. Claude doesn’t get a tool with a field name such as `$filter`. <Source file="packages/server/src/mcp.ts" />
+Model providers can refuse every message in a chat because of one tool. If a tool offers alternatives at the top of its input, `declaration()` lists their fields for the model instead. Pilot still checks each call against the original. Claude doesn’t get a tool with a field name such as `$filter`. <Source file="packages/server/src/mcp-tools.ts" />
 
-An answer can be up to 8 MiB. Pilot passes up to 12 pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It scales large pictures down and leaves out what it can’t decode, such as SVG. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. <Source file="packages/server/src/mcp.ts" />
+An answer can be up to 8 MiB. Pilot passes up to 12 pictures, up to 20 KiB of text and one [PDF](/handbook/files-and-artifacts/) to the model. It scales large pictures down and leaves out what it can’t decode, such as SVG. It adds structured fields missing from the text. Logbook limits its own text, so Pilot skips the usual cut in the middle. It leaves out audio and other binary files. If an answer repeats a key Pilot recognizes from the setup, Pilot refuses it. A disguised key can still get through. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/server/src/mcp-connections.ts" />
 
-With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A waiting call can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) if its tool definition changes or the saved approval didn’t include that definition. <Source file="packages/server/src/mcp.ts" /> <Source file="docs/server.md" />
+With `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for web servers in your file before resuming replies. A waiting call can [ask again](/handbook/approvals-and-yolo/#the-request-can-wait-for-you) if its tool definition changes or the saved approval didn’t include that definition. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="docs/server.md" />
 
 If Pilot stops during removal, it finishes cleaning up the next time it starts with `pilot.mcp` enabled. `removeUnused()` tries to revoke leftover tokens and forum keys. It deletes unused profiles and program homes too. <Source file="packages/server/src/mcp.ts" /> <Source file="packages/server/src/mcp-discourse.ts" />
 

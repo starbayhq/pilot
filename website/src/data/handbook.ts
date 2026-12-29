@@ -15,11 +15,11 @@ export const handbook = {
 
 /** The version of Pilot that every explanation, quote and source link was checked against. */
 export const pilot = {
-  version: '0.5.2',
-  checked: '2026-12-28',
+  version: '0.5.3',
+  checked: '2026-12-29',
   repo: 'https://github.com/starbayhq/pilot',
   /** Links to GitHub point at this commit, and `pnpm source:sync` reads it from your checkout. */
-  commit: 'df505ce4f131579dbdcdb0014dae789853bfa8b4',
+  commit: '40d1b76747a5f9d0b796e33f2102f50654fb1842',
   /** The Pi packages in Pilot's pnpm catalog. */
   pi: { version: '1.12.0', repo: 'https://github.com/earendil-works/pi', commit: '145f6b3a1f9239e82e587ad60a17290227ae1b55' }
 } as const;
@@ -184,6 +184,7 @@ export const chapters: Chapter[] = [
     sources: [
       'patches/pi-durable-1.12.0-runtime.patch',
       'patches/pi-ai-1.12.0-openai.patch',
+      'patches/chord-1.12.0-json.patch',
       'node_modules/@earendil-works/pi-durable/README.md',
       'node_modules/@earendil-works/pi-ai/README.md',
       'node_modules/@earendil-works/chord/README.md',
@@ -390,6 +391,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/mcp-oauth.ts',
       'packages/server/src/mcp-confine.ts',
       'packages/server/src/mcp.ts',
+      'packages/server/src/mcp-tools.ts',
       'packages/server/src/mcp-connections.ts',
       'packages/server/src/mcp-config.ts',
       'packages/server/src/logbook.ts',
@@ -676,6 +678,7 @@ export const chapters: Chapter[] = [
       'packages/server/src/workspace-locations.ts',
       'patches/pi-durable-1.12.0-runtime.patch',
       'patches/pi-ai-1.12.0-openai.patch',
+      'patches/chord-1.12.0-json.patch',
       'packages/core/src/index.ts'
     ]
   }
