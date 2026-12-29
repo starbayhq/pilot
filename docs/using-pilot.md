@@ -70,7 +70,7 @@ Both kinds of message appear above the message box while they wait. Use **Copy**
 
 Use delegation for small independent tasks: Pilot can start several child agents, continue its own work, and collect their results. Children receive an explicit assignment and inherit the parent’s model, thinking level and workspace. Their status and approval requests appear in the parent chat. **Stop response** ends the parent reply and shows how many delegated tasks remain active. When a task ends after the reply, the chat says so and appears under **Needs attention**. Open **Tasks** in the sidebar or enter `/tasks` to see each task and its result. Select a task to read its transcript. Approval requests stay in the parent chat. Choose **Cancel** on a task to stop its current assignment. If it stays at **stopping**, you can choose **Cancel** again. This leaves background jobs running and preserves completed actions.
 
-Select an activity line in the chat to open that group of steps in **Tasks**. Expand a step to read its output, inspect **Arguments** or compare an edit. Opening **Tasks** directly shows the running reply or the latest loaded reply with activity. The newest step comes first. After a minute, running steps and delegated tasks show how long they’ve been running. On a phone, **Show sidebar** opens **Tasks** while Pilot works. Choose **Load earlier messages** if the beginning is missing.
+Select an activity line in the chat to open that group of steps in **Tasks**. Expand a step to read its output, inspect **Arguments** or compare an edit. Opening **Tasks** directly shows the running reply or the latest loaded reply with activity. The newest step comes first. After a minute, running steps and delegated tasks show how long they’ve been running. A delegated task’s time includes its waits for approval. On a phone, **Show sidebar** opens **Tasks** while Pilot works. Choose **Load earlier messages** if the beginning is missing.
 
 If a tool returned pictures, expand its step in **Tasks** to see them below the text. Select a picture to open the saved copy at full size in a new tab.
 
@@ -82,7 +82,7 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
 
-With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes.
+With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes, so an older save can still turn up there. Notes from a delegated task aren’t listed.
 
 If an answer cites more than three sources, select the source count below it to see the numbered list in **Files**. **Copy source links** copies all the addresses for that answer. Open **Files** directly for the sources in the messages you’ve loaded. Each address appears once, with a **Show in chat** link for each answer that cited it. Choose **Look for older sources** to check earlier messages.
 

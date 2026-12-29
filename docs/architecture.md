@@ -445,7 +445,7 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 | `undelivered` | Accepted steers and follow-ups as `{id, text, earlier?}` that no request included before its run failed. Resume skips `earlier` items from an older run or a disabled workspace | `pilot.chat` `steers` |
 | `partial` | Text of the in-flight response, `''` when none | `pi.live.generation.message` |
 | `liveSearches` | Hosted searches of the in-flight response, present only when nonempty | `pilot` metadata on that partial |
-| `liveTools` | The current tool round as `{callId?, name, status, output, approval?}`, with `status` one of `pending`, `running`, `sleeping`, `waiting`, or `done`. A call awaiting a decision carries a [workspace or external approval request](server.md#http-interface). `output` carries live MCP progress when available and stays empty for `read_web_artifact`. | `pi.live.tools` |
+| `liveTools` | The current tool round as `{callId?, name, status, output, startedAt?, approval?}`, with `status` one of `pending`, `running`, `sleeping`, `waiting`, or `done`. A running call has `startedAt` unless it waited for approval. A call awaiting a decision carries a [workspace or external approval request](server.md#http-interface). `output` carries live MCP progress when available and stays empty for `read_web_artifact`. | `pi.live.tools` |
 | `contextWindow` | `{used, limit, source}`, as [Context and usage](#context-and-usage) describes | `readSnapshot()` in `index.ts` |
 
 | `ChatMessage` field | Present on | Meaning and source |
