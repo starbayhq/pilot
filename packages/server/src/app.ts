@@ -28,6 +28,7 @@ function jsonBody(c: Context, value: object) {
 
 const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
+const branch = compileRequest(obj({ messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }), requestId: uuid, expectedModel, offline, workspaceRevision }));
 const cancelAssignment = compileRequest(obj({ assignmentId: taskId }));
 const readChats = compileRequest(obj({
   chats: arr(obj({ id: taskId, messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.[0-9]{1,9}$' }), responseId: opt(taskId) }), { minItems: 1, maxItems: 300 })
@@ -314,6 +315,10 @@ export function createApp(options: {
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
   chat.get('/changes', async c => c.json(await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
     AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]))));
+  chat.post('/branches', async c => {
+    const { messageId, requestId, ...expected } = await body(c, branch);
+    return c.json(await runtime.branch(c.req.param('id'), messageId, requestId, expected), 201);
+  });
   chat.post('/side-questions', async c => {
     const { question, expectedModel } = await body(c, sideQuestion);
     return c.json(await runtime.askAside(c.req.param('id'), question, c.req.raw.signal, expectedModel));

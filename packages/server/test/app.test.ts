@@ -440,6 +440,50 @@ it('accepts one first text message across concurrent creation, lost replies and 
   expect(user).toMatchObject([{ id: messageId, text: 'Hello' }]);
 });
 
+it('branches once at a visible message, even across concurrent requests and a restart before reading the answer', async () => {
+  const options = { extensions: [defineExtension({ name: 'work' })], workspaceApproval: { scope: 'here', extensions: ['work'] } };
+  await restart(options);
+  const { id } = await runtime.create({ title: 'Plans', offline: true, yolo: true });
+  const path = '/conversations/' + id + '/branches';
+  const other = await runtime.create();
+  const send = async (text: string) => {
+    await runtime.submit(id, text, crypto.randomUUID());
+    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  };
+  await send('Original landmark');
+  const { messages } = await runtime.get(id);
+  const reply = messages.at(-1)!.id;
+  const payload = { requestId: crypto.randomUUID(), messageId: reply };
+  const post = (messageId: string) => request('POST', path, { ...payload, messageId });
+  expect((await request('POST', path, payload, { Cookie: '' })).status).toBe(401);
+  expect((await request('POST', '/conversations/' + other.id + '/branches', payload)).status).toBe(404);
+  for (const value of ['0.0', '1x0', '1.1', '9007199254740992.0']) expect((await post(value)).status).toBe(400);
+  expect((await post('99999.0')).status).toBe(404);
+  expect((await post(messages[0].id)).status).toBe(409);
+  await send('Later turn');
+  const later = (await runtime.get(id)).messages.find(m => m.text === 'Later turn')!.id;
+  const [a, b] = await Promise.all([post(reply), post(reply)]);
+  expect([a.status, b.status]).toEqual([201, 201]);
+  await restart(options);
+  await runtime.configure(id, { archived: true, title: 'Renamed' });
+  const child = await (await post(reply)).json();
+  expect(await a.json()).toEqual(child);
+  expect(await b.json()).toEqual(child);
+  expect(child).toMatchObject({ title: 'Branch · Plans', offline: true, archived: false, status: 'idle', messages,
+    branchedFrom: { id, messageId: reply } });
+  expect(child.yolo).toBeUndefined();
+  expect((await post(later)).status).toBe(409);
+  expect(await runtime.list()).toHaveLength(3);
+  expect(await runtime.sessionInfo(child.id)).toMatchObject({ messages: { total: 0 }, cost: 0, tokens: { total: 0 } });
+  expect((await runtime.search('landmark')).map(item => item.id)).toEqual([child.id]);
+  const edited = await runtime.branch(id, later, crypto.randomUUID());
+  expect(edited.messages).toEqual(messages);
+  await runtime.submit(edited.id, 'Changed turn', 'changed');
+  await vi.waitFor(async () => expect((await runtime.get(edited.id)).status).toBe('idle'));
+  expect((await runtime.get(id)).messages.at(-2)?.text).toBe('Later turn');
+  expect((await runtime.branch(edited.id, reply, crypto.randomUUID())).messages).toEqual(messages);
+});
+
 it('keeps a rejected first send bound to the empty chat and its settings', async () => {
   const gate = Promise.withResolvers<void>();
   await restart({ maxConcurrentRuns: 1, mockResponse: async () => { await gate.promise; return fauxAssistantMessage('Done'); } });

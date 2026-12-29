@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { AgentState, ConversationId, ConversationView, Cursor, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
-import { CompactionEntry, defineEntry } from '@earendil-works/pi-durable';
+import { AssistantEntry, CompactionEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
 import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
@@ -109,7 +109,7 @@ function chatMessage(entry: EntryRecord, message: Message, index: number): ChatM
   };
 }
 
-export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
+export function messages(entries: readonly EntryRecord[], chat?: ConversationId): ChatMessage[] {
   const result: ChatMessage[] = [];
   for (const entry of entries) {
     if (WorkspaceChange.is(entry)) result.push({ id: entry.id + '.0', role: 'system', workspaceChange: true, text: entry.data.text });
@@ -119,6 +119,7 @@ export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
     }
     if (Report.is(entry)) {
       const { failed, ...data } = entry.data;
+      if (chat && entry.conversationId !== chat) delete data.delegation;
       result.push({ id: entry.id + '.0', role: 'system', ...(failed ? { failed } : { workspaceChange: true }), ...data });
     }
     const artifact = artifactMetadata(entry);
@@ -128,6 +129,13 @@ export function messages(entries: readonly EntryRecord[]): ChatMessage[] {
       const row = chatMessage(entry, message, index);
       if (message.role === 'assistant' && !row.text && !row.calls?.length && !row.searches && !row.sources
           && !row.outputLimited && message.content.some(b => b.type === 'toolCall' && b.name === questionTool)) return;
+      if (index === 0 && entry.model?.length === 1 && (
+        (row.role === 'user' && (UserEntry.is(entry) || AttachmentMessage.is(entry))) ||
+        (AssistantEntry.is(entry) && message.role === 'assistant' && message.stopReason === 'stop'
+          && !isEmptyReply(message) && !message.content.some(block => block.type === 'toolCall'))
+      )) row.branchable = true;
+      // An inherited tool result is history, not access to the original task's live transcript.
+      if (chat && entry.conversationId !== chat) delete row.delegation;
       result.push(row);
     });
   }
@@ -218,7 +226,7 @@ function retrySchedule(retry: { from: number; at: number; error: string }): Retr
 export function snapshot(
   meta: Metadata, view: ConversationView, contextWindow: ConversationSnapshot['contextWindow'], workspace: WorkspaceStatus,
   approvalRequest: (meta: Metadata, slot: ToolSlot) => WorkspaceApprovalRequest | undefined, requests?: SpecialistRequests,
-  transcript = messages(view.entries), questionsEnabled = false,
+  transcript = messages(view.entries, view.conversation.id), questionsEnabled = false,
   /** The entries before the window that routines which could not start have pushed out of it. */
   earlier: readonly EntryRecord[] = [],
   /** The entry of `meta.question` once the chat is idle. */
@@ -245,6 +253,7 @@ export function snapshot(
     && asked.model[0].toolName === questionTool && messages([asked]).find(message => message.questions);
   return {
     ...summary(view.conversation.id, meta, view.docs['pi.agent'] as AgentState, workspace),
+    ...(meta.branchedFrom && { branchedFrom: meta.branchedFrom }),
     messages: transcript, before: view.before, contextWindow,
     status: live.run ? 'running' : error ? 'failed' : reason === 'aborted' ? 'stopped' : 'idle',
     ...(live.run && { runId: String(live.run.taskId), responseId: String(live.run.first ?? live.run.taskId) }),

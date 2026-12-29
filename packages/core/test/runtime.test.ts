@@ -1237,6 +1237,10 @@ it('lets saved chats publish and revise artifacts without putting the source in 
   const revision = second.messages.find(msg => msg.artifact?.revises === originalId)?.artifact;
   expect(revision).toMatchObject({ conversationId: id, title: 'Demo', revises: originalId });
   expect(JSON.stringify(second)).not.toContain('doctype');
+  await expect(runtime.branch(id, first.messages.find(m => m.calls?.length)!.id, crypto.randomUUID())).rejects.toMatchObject({ status: 409 });
+  const branch = await runtime.branch(id, first.messages.at(-1)!.id, crypto.randomUUID());
+  expect(await runtime.webArtifact(branch.id, originalId)).toEqual({ title: 'Demo', html });
+  await expect(runtime.webArtifact(branch.id, revision!.id)).rejects.toMatchObject({ status: 404 });
   await runtime.submit(other, 'cross-chat', 'other');
   const denied = await settled(runtime, other);
   expect(denied.messages.some(msg => msg.artifact)).toBe(false);

@@ -342,6 +342,8 @@ Older pages use the `before` cursor. The [history route](server.md#http-interfac
 
 Pilot adds no tables to `durable.sqlite`. A chat is a Pi Durable conversation plus Pilot’s `pilot.chat` document, and passkey mode keeps its records in a separate SQLite file. Pilot’s other records in the store use Pi’s own record types: entries, documents, signals and tasks. The table below describes the main ones. The browser sees JSON projections that `view.ts` and `index.ts` build from Pi records, and the JSON types live in `contracts.ts`. [Chat state](../packages/core/src/chat.ts) · [Projection](../packages/core/src/view.ts) · [Shared types](../packages/core/src/contracts.ts)
 
+A branch uses Pi’s `tx.forkConversation` in the same commit as the chat creation receipt. Its immutable history ends at the selected reply or just before the selected prompt. The new `pilot.chat` records the source chat and message in `branchedFrom`. Pilot applies the current model and workspace binding, rebuilds tool access and keeps web access off if it was off. The branch has its own provider session, usage ledger, activity and approvals. Reading a page checks inherited private tool results and treats delegated work as potentially private. Only URLs written or approved in the new chat can exempt a request. Session statistics start after the fork point, while search and context include the prefix.
+
 ### Durable records
 
 | Record | Writer | What Pilot stores or reads |

@@ -58,6 +58,12 @@ export function pageReview(brings: (tool: string) => boolean, normalize: (url: s
       const pages = readPages(cursor => api.commit(tx => tx.scanEntries({ conversationId, minEntryId, order: 'ascending' }, 8, cursor), ctx), ctx.abortSignal);
       for await (const entries of pages) for (const entry of entries) {
         const message = entry.model?.[0];
+        if (entry.conversationId !== conversationId) {
+          // Delegates may have brought back private data. Neither written nor approved URLs confer access in a branch.
+          if (message?.role === 'toolResult' && (brings(message.toolName) || message.toolName === 'delegate')) seen.private = true;
+          seen.through = entry.id;
+          continue;
+        }
         if (message?.role === 'toolResult') {
           if (brings(message.toolName)) seen.private = true;
           const details = message.details;

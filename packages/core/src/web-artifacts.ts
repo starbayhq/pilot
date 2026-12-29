@@ -33,7 +33,11 @@ export async function findArtifact(tx: Tx, conversationId: ConversationId, id: s
   if (!idPattern.test(id) || !Number.isSafeInteger(entryId)) return;
   const entry = await tx.entry(entryId as EntryId);
   if (!isArtifact(entry)) return;
-  if (entry.conversationId === conversationId || await treeRoot(tx, entry.conversationId) === await treeRoot(tx, conversationId)) return entry;
+  if (entry.conversationId === conversationId) return entry;
+  const root = await treeRoot(tx, conversationId);
+  if (await treeRoot(tx, entry.conversationId) === root) return entry;
+  // A branch can read only the artifacts that are actually in its prefix.
+  if ((await tx.scanEntries({ conversationId: root, minEntryId: entry.id, maxEntryId: entry.id }, 1)).items.length) return entry;
 }
 
 export function artifactMetadata(entry: EntryRecord): WebArtifactRef | undefined {

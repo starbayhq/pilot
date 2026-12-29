@@ -61,10 +61,10 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
   try {
     const { id } = await runtime.create({});
     let step = 0;
-    async function run(next: typeof call, prompt = 'Read it.') {
+    async function run(next: typeof call, prompt = 'Read it.', chat = id) {
       call = next;
-      await runtime.submit(id, prompt, String(++step));
-      for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
+      await runtime.submit(chat, prompt, String(++step));
+      for await (const state of runtime.watch(chat, AbortSignal.timeout(5000))) {
         if (state.liveTools[0]?.approval || state.status !== 'running') return state.liveTools[0]?.approval;
       }
       throw new Error('Chat ended.');
@@ -85,7 +85,11 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
     }
     expect(await run(fauxToolCall('read_url', { url: url + '#more', offset: 24001 }))).toBeUndefined();
     expect(request).toHaveBeenCalledTimes(4);
+    const anchor = (await runtime.get(id)).messages.at(-1)!.id;
+    const child = await runtime.branch(id, anchor, crypto.randomUUID());
+    expect(await run(fauxToolCall('read_url', { url, offset: 24001 }), 'Continue.', child.id)).toBeDefined();
     expect(await run(fauxToolCall('read_url', { url: url + '2', offset: 24001 }))).toBeDefined();
+    await expect(runtime.branch(id, anchor, crypto.randomUUID())).rejects.toThrow(/Wait for the reply/);
     await runtime.stop(id);
     expect(await run(fauxToolCall('read_url', { url }))).toBeDefined();
     expect(request).toHaveBeenCalledTimes(4);

@@ -50,6 +50,7 @@ function readLedger(conversation: Conversation) {
   // paged scan can release the commit line while a running conversation advances.
   return conversation.commit(async tx => {
     const maxEntryId = await tx.latestEntryId(conversation.id);
+    const inherited = (await tx.conversation(conversation.id))?.parent?.at ?? 0;
     const ledger = await tx.doc(UsageDoc, conversation.id);
     const models = Object.entries(ledger.models).map(([model, item]) => ({ model, ...usageRow(item) }));
     const tools = Object.entries(ledger.tools).map(([tool, item]) => ({ tool, ...usageRow(item) }));
@@ -60,7 +61,7 @@ function readLedger(conversation: Conversation) {
       specialists.tokens += usage.total;
       specialists.cost += usage.cost;
     }
-    return { maxEntryId, usage: usageTotals(ledger), models, tools, specialists };
+    return { maxEntryId, inherited, usage: usageTotals(ledger), models, tools, specialists };
   }, context);
 }
 
@@ -74,15 +75,15 @@ export function createSessionInfoReader(storage: string, recordedModel: Recorded
   return async (conversation: Conversation, signal?: AbortSignal): Promise<SessionInfo> => {
     signal?.throwIfAborted();
     const request = ++latest;
-    const { maxEntryId, usage, models, tools, specialists } = await readLedger(conversation);
+    const { maxEntryId, inherited, usage, models, tools, specialists } = await readLedger(conversation);
     signal?.throwIfAborted();
     const prior = last?.id === conversation.id && last.through <= (maxEntryId ?? 0) ? last : undefined;
     const counts = prior ? { ...prior.counts } : { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 };
     const timing = prior ? { ...prior.timing } : { modelMs: 0, toolMs: 0 };
     const estimate = prior?.estimate.copy() ?? createCacheRebilledEstimate(recordedModel);
-    if (maxEntryId !== undefined && maxEntryId !== prior?.through) {
+    if (maxEntryId !== undefined && maxEntryId > inherited && maxEntryId !== prior?.through) {
       // Each row can include full-resolution model input for an attachment turn.
-      const minEntryId = ((prior?.through ?? 0) + 1) as EntryId;
+      const minEntryId = ((prior?.through ?? inherited) + 1) as EntryId;
       const pages = readPages(cursor => conversation.entries({ order: 'ascending', minEntryId, maxEntryId }, 16, cursor, context), signal);
       for await (const entries of pages) {
         for (const entry of entries) {

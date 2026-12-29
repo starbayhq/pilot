@@ -96,7 +96,7 @@ it('accepts only the exact numbered key for the saved workspace and park', () =>
 
 it('checks live MCP calls and indexes only owner text across summaries, once per entry', async () => {
   const url = 'https://docs.example.org/';
-  const user = (id: number, kind: string, content: string, data?: object) => ({ id, kind, model: [{ role: 'user', content: url + content }], data });
+  const user = (id: number, kind: string, content: string, data?: object) => ({ id, kind, conversationId: 1, model: [{ role: 'user', content: url + content }], data });
   const entries = [user(1, UserEntry.kind, 'before'), user(2, CompactionEntry.kind, 'summary'),
     user(3, AttachmentMessage.kind, 'file', { text: `> ${url}forwarded\nWhat is (${url}caption)? And ${url}page_(draft)?` }), user(4, RoutineMessage.kind, 'routine')];
   const scanEntries = vi.fn(({ minEntryId }: { minEntryId: number }) => ({ items: entries.filter(entry => entry.id >= minEntryId) }));

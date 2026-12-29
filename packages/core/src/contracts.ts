@@ -330,6 +330,8 @@ export type AttachmentInfo = {
   mode?: string;
 };
 export interface ChatMessage extends HostedSearchMetadata {
+  /** A committed prompt or complete reply. A prompt also needs a previous entry to fork at. */
+  branchable?: true;
   id: string;
   role: 'user' | 'assistant' | 'tool' | 'system';
   text: string;
@@ -380,6 +382,7 @@ export type ChatCompaction = {
   taskId: string; trigger: CompactionTrigger; blocking: boolean; attempt: number; retry?: RetrySchedule;
 };
 export interface ConversationSnapshot extends ConversationSummary {
+  branchedFrom?: { id: string; messageId: string };
   contextWindow: { used: number; limit: number | null; source: 'reported' | 'estimated' };
   messages: ChatMessage[];
   status: 'idle' | 'running' | 'failed' | 'stopped';

@@ -25,7 +25,7 @@ import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   ProjectChanges, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
-import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
+import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
@@ -681,8 +681,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             const { entries } = current;
             if (entries !== previousEntries) {
               if (transcript && previousEntries?.every((entry, i) => entries[i] === entry)) {
-                transcript = transcript.concat(messages(entries.slice(previousEntries.length)));
-              } else transcript = messages(entries);
+                transcript = transcript.concat(messages(entries.slice(previousEntries.length), conv.id));
+              } else transcript = messages(entries, conv.id);
               // A window grows at its end. What lies before it changes only when it drops its oldest entries.
               if (entries[0] !== previousEntries?.[0]) earlier = await displacedEntries(conv, current);
               previousEntries = entries;
@@ -801,6 +801,44 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (typeof saved === 'object') throw new RuntimeError(503, 'The development project could not be opened.');
     }
     return (await harness.conversation(saved, context))!;
+  }
+  async function branch(id: string, messageId: string, requestId: string, expected: Pick<SubmitOptions, 'workspaceRevision' | 'offline' | 'expectedModel'> = {}) {
+    const source = await writable(id);
+    const entryId = Number(messageId.slice(0, -2)) as EntryId;
+    if (!/^[1-9]\d*\.0$/.test(messageId) || !Number.isSafeInteger(entryId)) throw new RuntimeError(400, 'Invalid message ID.');
+    const saved = await source.commit(async tx => {
+      checkOpen();
+      const receipt = await tx.doc(ChatCreation, requestId.toLowerCase(), null);
+      const input = 'branch:' + id + ':' + messageId;
+      if (receipt.input !== undefined && receipt.input !== input) throw submissionConflict('Request ID already used for another conversation.');
+      if (receipt.id) return receipt.id;
+      if ((await tx.doc(LiveDoc, source.id)).run) throw new RuntimeError(409, 'Wait for the reply to finish before branching.');
+      // The range is inclusive and follows forks. A global entry lookup could expose another chat.
+      const { items: [entry, previous] } = await tx.scanEntries({ conversationId: source.id, maxEntryId: entryId }, 2);
+      if (entry?.id !== entryId) throw new RuntimeError(404, 'Message not found in this chat.');
+      const [message] = messages([entry]);
+      if (!message?.branchable) throw new RuntimeError(409, 'Choose your message or a finished reply.');
+      const at = message.role === 'user' ? previous : entry;
+      if (!at) throw new RuntimeError(409, 'There is no earlier message to branch from.');
+      const parent = await tx.doc(Chat, source.id);
+      checkWorkspaceRevision(parent, expected.workspaceRevision);
+      checkOffline(parent, expected.offline);
+      const agent = await tx.doc(AgentDoc, source.id);
+      const change = settings({ model: selectedModel(agent, expected.expectedModel), thinkingLevel: agent.thinkingLevel ?? null },
+        boundWorkspace(parent), parent.location, parent.offline);
+      const child = await tx.forkConversation(source.id, at.id, { ownership: { kind: 'ownerless' } });
+      await configure(tx, child.id, change);
+      const meta = await tx.doc(Chat, child.id);
+      Object.assign(meta, workspacePin(parent));
+      if (parent.offline) meta.offline = true;
+      meta.title = graphemeSlice('Branch · ' + parent.title, 0, 160);
+      meta.createdAt = Date.now();
+      meta.branchedFrom = { id, messageId };
+      receipt.input = input;
+      receipt.id = child.id;
+      return child.id;
+    }, context);
+    return currentSnapshot((await harness.conversation(saved, context))!);
   }
   async function list(signal?: AbortSignal) {
     const items: ConversationSummary[] = [];
@@ -1695,7 +1733,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const limit = around === undefined || around === before ? transcriptPageSize : transcriptPageSize / 2;
       const { items } = await conv.entries({ maxEntryId: (around ?? before) as EntryId }, limit + 1, undefined, context);
       const earlier = items.slice(0, limit);
-      page.push(...messages(earlier.reverse()));
+      page.push(...messages(earlier.reverse(), conv.id));
       remaining -= earlier.length;
       older = items[limit]?.id;
     }
@@ -1703,7 +1741,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (forward !== undefined && forward <= before) {
       const { items } = await conv.entries({ minEntryId: forward as EntryId, maxEntryId: before as EntryId, order: 'ascending' },
         remaining + 1, undefined, context);
-      page.push(...messages(items.slice(0, remaining)));
+      page.push(...messages(items.slice(0, remaining), conv.id));
       next = items[remaining]?.id;
     }
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
@@ -1772,6 +1810,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     // Sidebar actions need no transcript window, attachments or model context.
     async configureSummary(id: string, changes: ConversationPatch) { return patch(await writable(id), changes); },
+    branch,
     async create(input: ConversationInput = {}, requestId?: string) { return currentSnapshot(await createConversation(input, requestId)); },
     async get(id: string) { return currentSnapshot(await find(id)); },
     async webArtifact(id: string, artifactId: string) {

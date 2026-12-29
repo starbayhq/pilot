@@ -3,7 +3,7 @@ import {
   CompactionEntry, defineDoc, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
   type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
-import type { Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
+import type { ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import type { Worker } from './workers.ts';
 
@@ -70,6 +70,7 @@ export type InteractiveRun = {
 
 /** `timeLimit` marks a deadline abort until the conversation's next run. */
 export type Metadata = WorkspacePin & {
+  branchedFrom?: ConversationSnapshot['branchedFrom'];
   /** Only interactive runs accept guidance from the web composer. */
   interactive?: false | InteractiveRun;
   /** The routine prompt or Telegram message that an automated run answers, also after Resume. */

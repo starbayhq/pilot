@@ -112,6 +112,9 @@ it('finds a fact that the summary dropped, and offers the tool only from the sum
   const { messages } = await chat.runtime.get(chat.id);
   const { id } = messages.find(message => message.text === brief)!;
   expect(JSON.stringify(chat.requests[3])).toContain(`chat_history, entry ${parseInt(id, 10)}`);
+  const branch = await chat.runtime.branch(chat.id, messages.at(-1)!.id, crypto.randomUUID());
+  await chat.ask('Read the original.', [search({ entry: chat.results[0].matches![0].entry })], branch.id);
+  expect(chat.results.at(-1)?.text).toContain('zebra-4821');
 });
 
 it('reads a long result in parts, continues a search past its limit and stays inside its chat', async () => {

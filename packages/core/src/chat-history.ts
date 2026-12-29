@@ -88,8 +88,9 @@ async function search(api: ToolExecutionApi, ctx: Context, query: string, before
 }
 
 async function read(api: ToolExecutionApi, ctx: Context, id: string, offset = 0) {
-  const entry = await api.commit(tx => tx.entry(Number(id) as EntryId), ctx);
-  const found = entry?.conversationId === api.conversationId ? saved(entry) : undefined;
+  const key = Number(id) as EntryId;
+  const { items } = await api.commit(tx => tx.scanEntries({ conversationId: api.conversationId, minEntryId: key, maxEntryId: key }, 1), ctx);
+  const found = saved(items[0]);
   if (!found) throw new Error('This chat has no saved text under that entry ID.');
   let end = offset + readLength;
   if ((found.text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
