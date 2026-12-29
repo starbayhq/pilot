@@ -30,14 +30,22 @@ function forgetSavedDraft(id: string) {
   try { sessionStorage.removeItem(draftPrefix + id); } catch { /* Storage may be disabled. */ }
 }
 
+export function pendingDelivery(draft: Draft) {
+  return !!draft.checkQueue || (!!draft.attempt && !draft.attempt.rejected);
+}
+
 export class Drafts extends SvelteMap<string, Draft> {
   readonly unsaved = new SvelteSet<string>();
 
   override set(id: string, draft: Draft) {
     const hasSettings = id === '' && (draft.settings?.project || draft.settings?.location || draft.settings?.yolo !== undefined || draft.settings?.offline !== undefined);
-    if (!draft.text && !draft.attachments.length && !hasSettings && !draft.run && !draft.routines?.length) {
-      this.delete(id);
-      return this;
+    // Undo can restore the whole message. Keep its retry details without storing cleared text in the title.
+    if (draft.creation?.title && draft.attempt && draft.text !== this.get(id)?.text) {
+      draft = { ...draft, creation: { ...draft.creation, title: '' } };
+    }
+    if (!draft.text && !draft.attachments.length && !draft.run && !draft.routines?.length && !pendingDelivery(draft)) {
+      if (!hasSettings) { this.delete(id); return this; }
+      draft = { text: '', attachments: [], settings: draft.settings };
     }
     super.set(id, draft);
     const key = draftPrefix + id;

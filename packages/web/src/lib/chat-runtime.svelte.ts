@@ -5,6 +5,7 @@ import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError } from './api';
+import { messageDigest, pendingDelivery } from './drafts';
 import { locationOptions, preferredProject, projectAccess, rememberProject } from './workspace-choice';
 
 // Existing chats follow the server's summary. A new chat keeps its own settings
@@ -59,6 +60,22 @@ export class ChatRuntime {
 
   unsaved = $derived.by(() => this.#workspace.drafts.unsaved.has(this.#id));
   draft: Draft = $derived.by(() => this.#workspace.drafts.get(this.#id) ?? { text: '', attachments: [] });
+  unconfirmed = $derived(!!this.draft.attempt && !this.draft.attempt.rejected && !!(this.draft.text || this.draft.attachments.length));
+
+  // Undo or removing a file can bring back the exact queued text. Only hash candidates of the same length.
+  queueCheck = $derived.by(() => {
+    const { checkQueue, text, attachments } = this.draft;
+    if (!checkQueue || attachments.length) return;
+    if (checkQueue === true) return { matches: true }; // Older drafts have only a flag.
+    const prompt = text.trim();
+    if (prompt.length !== checkQueue.length) return;
+    let matches = $state(false);
+    const ready = messageDigest({ text: prompt }).then(
+      digest => { matches = digest === checkQueue.digest; },
+      () => { matches = true; } // Keep the warning if the browser cannot verify the edit.
+    );
+    return { ready, get matches() { return matches; } };
+  });
 
   /** What another device may have changed since this draft was written. Sending waits until the user has seen it. */
   draftOutdated = $derived.by(() => {
@@ -70,7 +87,7 @@ export class ChatRuntime {
 
   updateDraft(next: Draft) {
     const id = this.#id;
-    if (next.checkQueue && (next.text.trim() !== this.draft.text.trim() || next.attachments.length)) {
+    if (next.checkQueue === true && next.text.trim() !== this.draft.text.trim()) {
       next = { ...next, checkQueue: undefined };
     }
     const settings = id ? { model: this.model, thinkingLevel: this.thinkingLevel, ...next.settings } : { ...this.#settings };
@@ -80,9 +97,10 @@ export class ChatRuntime {
   }
 
   clearCommand(command?: string) {
-    if (!this.#id && command !== '/new' && (this.#settings.yolo !== undefined || this.#settings.offline !== undefined)) {
-      this.updateDraft({ text: '', attachments: [] });
-    } else this.#workspace.drafts.delete(this.#id);
+    // An ordinary /settings command must leave a new chat free to follow the new workspace default.
+    const overrides = !this.#id && (this.#settings.yolo !== undefined || this.#settings.offline !== undefined);
+    if (command !== '/new' && (overrides || pendingDelivery(this.draft))) this.updateDraft({ ...this.draft, text: '', attachments: [] });
+    else this.#workspace.drafts.delete(this.#id);
   }
 
   #compatibleLevel(model: string, level?: ThinkingLevel | null) {

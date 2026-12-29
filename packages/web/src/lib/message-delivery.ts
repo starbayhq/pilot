@@ -9,7 +9,6 @@ const sendTimeout = 30_000;
 // Pilot accepts text at once. A longer wait often means a dead connection, and a browser can hold several of them.
 const textTimeout = 8_000;
 const giveUpAfter = 45_000;
-const setupTimeoutMessage = 'Chat setup timed out. Try sending again.';
 
 type Receipt = { id: string; requestId: string; messageId?: string };
 
@@ -70,30 +69,45 @@ function needsNewRequest(error: ApiError, retry: boolean) {
   return error.status === 409 && (!retry || error.code === 'workspace_revision_conflict' || error.code === 'submission_conflict');
 }
 
+// Keep the draft in New chat until setup returns a usable snapshot of the intended chat.
+async function setupChat(data: object, id?: string) {
+  const path = id ? 'conversations/' + id : 'conversations';
+  const snapshot = await sendRequest(sendTimeout, 'Chat setup timed out. Try sending again.', signal =>
+    api(path, id ? 'PATCH' : 'POST', data, signal));
+  if (!validSnapshot(snapshot) || (id && snapshot.id !== id)) throw new Error('Chat setup was not confirmed. Try sending again.');
+  return snapshot;
+}
+
 // A lost create reply must be retried with the original payload. A different
 // workspace needs a new request because its binding must be set at creation.
 export async function createConversation(drafts: Drafts, draft: Draft, settings: DraftSettings & { yolo: boolean },
-  workspaceRevision?: number) {
+  workspaceRevision?: number, confirmNewChat?: () => boolean
+): Promise<{ snapshot: ConversationSnapshot; receipt?: Receipt; draft?: Draft; error?: string } | undefined> {
   if (drafts.get('') !== draft) return;
   const text = draft.text.trim();
   const title = draftTitle(text || draft.attachments[0].name) || 'New conversation';
   const attempt = draft.creation;
   const sameBinding = attempt && attempt.project === settings.project && attempt.location === settings.location;
-  const creation = sameBinding ? attempt : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };
+  const creation = sameBinding ? { ...attempt, title: attempt.title || title } : { ...settings, title, autoTitle: true, requestId: crypto.randomUUID() };
   // Web access that was chosen since. Without a choice, the chat keeps what the server gave it.
   const access = settings.offline === creation.offline ? undefined : settings.offline;
   const changed = creation.model !== settings.model || creation.thinkingLevel !== settings.thinkingLevel
     || !!creation.yolo !== settings.yolo || access !== undefined;
   // Text-only first sends can start generation on the create round trip. Save the
   // same key, digest and timezone before dispatch so a lost response is replayable.
-  const direct = !draft.attachments.length && !changed && creation.yolo !== undefined;
+  // Recover a differently titled setup separately. Undo can only reconstruct a title from the message itself.
+  const direct = !draft.attachments.length && !changed && creation.yolo !== undefined && (draft.attempt || creation.title === title);
   const digest = direct ? await messageDigest({ text }) : undefined;
   if (drafts.get('') !== draft) return;
-  const reset = () => drafts.set('', { ...draft, creation: undefined, attempt: undefined });
+  const reset = () => {
+    const fresh = { ...draft, creation: undefined, attempt: undefined };
+    drafts.set('', fresh);
+    return fresh;
+  };
   if (draft.attempt && (!sameBinding || draft.attempt.digest !== digest)) {
     // Even an empty recovered snapshot can race the original admission.
-    reset();
-    throw new Error('The original message may have been sent. Check recent chats or send again to start a new chat.');
+    if (!confirmNewChat?.()) return;
+    return createConversation(drafts, reset(), settings, workspaceRevision);
   }
   const first = digest ? draft.attempt ?? { digest, requestId: creation.requestId, timezone: browserTimezone() } : undefined;
   const pending = { ...draft, creation, attempt: first };
@@ -116,8 +130,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
       drafts.delete('');
       return { snapshot: receipt.snapshot, receipt };
     }
-    snapshot = await sendRequest(sendTimeout, setupTimeoutMessage, signal =>
-      api<ConversationSnapshot>('conversations', 'POST', creation, signal));
+    snapshot = await setupChat(creation);
     if (drafts.get('') !== pending) return;
     // Apply any model, approval or web access changes made before retrying to the recovered chat.
     const looser = snapshot.yolo && !settings.yolo || !snapshot.offline && settings.offline;
@@ -126,9 +139,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
       const offline = settings.offline || access;
       const patch = changed ? { model, expectedModel: snapshot.model, thinkingLevel, yolo, offline }
         : { ...(!yolo && { yolo }), ...(offline && { offline }) };
-      const path = 'conversations/' + snapshot.id;
-      snapshot = await sendRequest(sendTimeout, setupTimeoutMessage, signal =>
-        api<ConversationSnapshot>(path, 'PATCH', { ...patch, workspaceRevision }, signal));
+      snapshot = await setupChat({ ...patch, workspaceRevision }, snapshot.id);
       if (drafts.get('') !== pending) return;
     }
   } catch (error) {
@@ -244,7 +255,9 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
       if (draft.settings?.model === expectedModel) attempt.expectedModel = expectedModel;
     }
     if (draft.attempt && draft.attempt !== attempt && !attempt.steerId) options.onEditedRetry();
-    pending = { ...draft, attempt, checkQueue: undefined };
+    pending = { ...draft, attempt };
+    // Only the matching text went through the new-copy confirmation. An edit can still be rejected.
+    if (!files && (draft.checkQueue === true || draft.checkQueue?.digest === digest)) pending.checkQueue = undefined;
     drafts.set(id, pending);
     // Without a known revision, admit a fresh managed send only before the first switch.
     const revision = attempt.workspaceRevision ?? (workspaceRevision === undefined ? undefined : 0);
@@ -266,8 +279,9 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
       if (!replay && draft.attempt && !draft.attempt.rejected) drafts.set(id, draft);
       else if (needsNewRequest(error, replay)) {
         // A resumed reply can include this text even though the original request ID is spent.
-        const checkQueue = replay && pending.attempt.steerId && error.code === 'submission_conflict';
-        drafts.set(id, { ...pending, attempt: undefined, checkQueue: checkQueue || undefined });
+        const checkQueue = replay && pending.attempt.steerId && error.code === 'submission_conflict'
+          ? { digest: pending.attempt.digest, length: pending.text.trim().length } : pending.checkQueue;
+        drafts.set(id, { ...pending, attempt: undefined, checkQueue });
       } else if (!replay) {
         // Keep the target so an unchanged retry cannot silently move to another workspace or run.
         drafts.set(id, { ...pending, attempt: { ...pending.attempt, rejected: true } });

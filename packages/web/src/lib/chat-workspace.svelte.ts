@@ -186,9 +186,8 @@ export class ChatWorkspace {
   // Delivery belongs to the draft. A failed reply or a separate action can need attention at the same time.
   deliveryNotice = $derived.by(() => {
     if (this.busy) return;
-    const { attempt, checkQueue } = this.runtime.draft;
-    if (checkQueue) return this.active.queueNotice ?? 'Check the chat and any undelivered messages before sending again.';
-    if (attempt && !attempt.rejected) return `Delivery is unconfirmed. Check ${this.active.id ? 'this chat' : 'recent chats'} before retrying.`;
+    if (this.runtime.queueCheck?.matches) return this.active.queueNotice ?? 'Check the chat and any undelivered messages before sending again.';
+    if (this.runtime.unconfirmed) return `Delivery is unconfirmed. Check ${this.active.id ? 'this chat' : 'recent chats'} before retrying.`;
   });
   composingDisabled = $derived(this.busy || !!this.active.accepted || (!!this.active.id && !this.active.current));
   controlsDisabled = $derived(this.composingDisabled || this.active.running);
@@ -653,7 +652,9 @@ export class ChatWorkspace {
       let receipt: Awaited<ReturnType<typeof postMessage>>;
       if (!id) {
         const { creationSettings } = this.runtime;
-        const created = await untilAnswered(() => createConversation(this.drafts, latest(), creationSettings, workspaceRevision), waiting, retrying);
+        const confirmNewChat = () => owner === this.active &&
+          window.confirm('The original message may have been sent. Check recent chats first. Send this draft in a new chat?');
+        const created = await untilAnswered(() => createConversation(this.drafts, latest(), creationSettings, workspaceRevision, confirmNewChat), waiting, retrying);
         if (!created || this.#outbox.get(id) !== pending) return;
         if (created.error) {
           this.remember(created.snapshot);
@@ -701,7 +702,8 @@ export class ChatWorkspace {
         // The draft's unconfirmed-delivery notice still applies after the connection returns.
         if ((cause instanceof Unreachable || cause instanceof MissingReceipt) && !pending.uploading && this.drafts.get(id)?.attempt) return owner;
         if (!id && cause instanceof ApiError && cause.status !== 401 && this.runtime.location) void this.runtime.refreshAgent();
-        if (cause instanceof ApiError && cause.code === 'submission_conflict' && this.drafts.get(id)?.checkQueue) {
+        const check = this.drafts.get(id)?.checkQueue;
+        if (cause instanceof ApiError && cause.code === 'submission_conflict' && check && check !== draft.checkQueue) {
           this.active.queueNotice = cause.message;
         } else this.report(cause);
       }

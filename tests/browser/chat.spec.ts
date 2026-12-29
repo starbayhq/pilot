@@ -740,6 +740,64 @@ test('asks the reader to check the chat when retries end without a receipt', asy
   await expect(page.locator('article.user')).toHaveCount(1);
 });
 
+test('keeps the first send through clearing and Undo without saving the discarded text', async ({ page, harness, message }) => {
+  await page.route('**/api/v1/agent', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), web: true } });
+  });
+  await openWorkspace(page, harness);
+  await page.getByRole('button', { name: /^Runtime settings/ }).click();
+  await page.getByRole('combobox', { name: 'Web access' }).selectOption('off');
+  await page.getByRole('button', { name: 'Close runtime settings' }).click();
+  const api = harness.url + '/api/v1/conversations';
+  const { bodies, sent, found } = await loseReplies(page, api, 201);
+  const text = 'Do this once';
+  await sendMessage(page, text);
+  await sent();
+  await page.reload();
+  const notice = page.getByText(/Delivery is unconfirmed/);
+  await expect(notice).toBeVisible();
+  await message.press('Control+a');
+  await message.press('Backspace');
+  await expect(notice).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain(text);
+  await message.press('Control+z');
+  await expect(message).toHaveValue(text);
+  await expect(notice).toBeVisible();
+  let prompt = '';
+  page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+  await sendMessage(page, 'A different task');
+  await expect.poll(() => prompt).toContain('Send this draft in a new chat?');
+  await expect(message).toHaveValue('A different task');
+  await sendMessage(page, '/model');
+  await page.getByRole('button', { name: 'Close runtime settings' }).click();
+  await expect(message).toHaveValue('');
+  await expect(notice).toHaveCount(0);
+  await message.fill(text);
+  await expect(notice).toBeVisible();
+  found();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.locator('.markdown')).toHaveText('Local echo: ' + text);
+  expect(bodies).toEqual(bodies.map(() => bodies[0]));
+  expect(await (await page.request.get(api)).json()).toHaveLength(1);
+});
+
+test('uses a fresh request after explicitly starting over with /new', async ({ page, harness, message }) => {
+  await openWorkspace(page, harness);
+  const api = harness.url + '/api/v1/conversations';
+  const { bodies, sent, found } = await loseReplies(page, api, 201);
+  await sendMessage(page, 'Original');
+  await sent();
+  await page.reload();
+  await expect(page.getByText(/Delivery is unconfirmed/)).toBeVisible();
+  found();
+  await sendMessage(page, '/new');
+  await expect(message).toHaveValue('');
+  await sendMessage(page, 'Fresh prompt');
+  await expect(page.locator('.markdown')).toHaveText('Local echo: Fresh prompt');
+  expect(bodies.at(-1)?.requestId).not.toBe(bodies[0].requestId);
+});
+
 test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', { tag: '@desktop' }, async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;

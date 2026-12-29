@@ -57,7 +57,7 @@
   let steering = $derived(current?.steering);
   let undelivered = $derived(current?.undelivered);
   let lastReply = $derived(current?.messages.findLast(m => m.role === 'assistant'));
-  let answerDisabled = $derived(controlsDisabled || !activeModel || loadingFiles || !!(draft.attempt && !draft.attempt.rejected));
+  let answerDisabled = $derived(controlsDisabled || !activeModel || loadingFiles || runtime.unconfirmed);
   let commands = $derived(slashCommands(actions, executeCommand));
   let schedule = $derived(actions.find(item => item.command === '/schedule' && item.available));
   let attachments = $derived(draft.attachments);
@@ -145,7 +145,12 @@
     const action = !attachments.length && actions.find(item => item.command === prompt);
     if (action && !followUp) return executeCommand(action);
     if (!canSend) return;
-    if (draft.checkQueue && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
+    const check = runtime.queueCheck;
+    if (check) {
+      await check.ready;
+      if (check !== runtime.queueCheck || !canSend) return;
+      if (check.matches && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
+    }
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
     const owner = await workspace.send(followUp);

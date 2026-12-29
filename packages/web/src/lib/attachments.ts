@@ -19,7 +19,7 @@ export type Draft = {
   routines?: RoutineAttempt[];
   /** Only for Run now. The prompt stays in the routine on the server. */
   run?: { requestId: string; revision: number; offline: boolean };
-  checkQueue?: true;
+  checkQueue?: true | { digest: string; length: number };
   creation?: DraftSettings & { title: string; autoTitle?: boolean; requestId: string };
   attempt?: { requestId: string; digest: string; expectedModel?: string; offline?: boolean; workspaceRevision?: number; timezone?: string; steerId?: string; followUp?: true; rejected?: true };
 };

@@ -117,7 +117,7 @@ const snapshotHeader = shape({
 
 // A first message receipt and a stream both supply the transcript's initial snapshot.
 export function validSnapshot(next: unknown): next is ConversationSnapshot {
-  if (!record(next) || typeof next.id !== 'string' || !next.id || !snapshotHeader(next)) return false;
+  if (!record(next) || typeof next.id !== 'string' || !/^[1-9]\d*$/.test(next.id) || !Number.isSafeInteger(Number(next.id)) || !snapshotHeader(next)) return false;
   freeze(next);
   if (!messages(next.messages) || !liveTools(next.liveTools) || !liveSearches(next.liveSearches)) return false;
   if (!retry(next.retry) || (next.retry !== undefined && next.status !== 'running') ||

@@ -254,7 +254,27 @@ test('shows steering that a failed reply did not read and sends it with Resume',
       await expect(page.locator('article.user').last()).toContainText('Only touch staging.');
       const submit = page.getByRole('button', { name: 'Send', exact: true });
       await submit.click();
-      await expect(page.getByText(/This message is no longer queued/)).toBeVisible();
+      const notice = page.getByText(/This message is no longer queued/);
+      await expect(notice).toBeVisible();
+      await message.press('End');
+      await message.press('x');
+      await expect(notice).toHaveCount(0);
+      await message.press('Control+z');
+      await expect(notice).toBeVisible();
+      await message.press('Control+a');
+      await message.press('Backspace');
+      await expect(notice).toHaveCount(0);
+      await message.press('Control+z');
+      await expect(notice).toBeVisible();
+      await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+        name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('Details')
+      });
+      await expect(notice).toHaveCount(0);
+      await page.route('**/conversations/*/messages', route => route.fulfill({ status: 429, json: { error: 'Busy' } }), { times: 1 });
+      await submit.click();
+      await expect(page.getByRole('alert')).toHaveText('Busy');
+      await page.getByRole('button', { name: 'Remove note.txt' }).click();
+      await expect(notice).toBeVisible();
       let prompt = '';
       page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
       await submit.click();
