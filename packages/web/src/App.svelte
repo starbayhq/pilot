@@ -268,7 +268,7 @@
     };
   });
   $effect(() => {
-    if (panel === 'switcher' || shownPanel === '/info' || workspace.mcpIssues?.length) extensions.ensureHost();
+    if (panel === 'switcher' || shownPanel === '/info' || shownPanel === '/files' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
   $effect(() => { shownPanel = sideOpen && stage === 'ready' ? sideView?.id ?? null : null; });
   // Wait for the host before falling back from a remembered extension. The built-in tabs are always available otherwise.

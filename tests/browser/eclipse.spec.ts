@@ -105,7 +105,14 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await toggle(false);
   await expect(page.getByRole('heading', { name: 'New conversation' })).toBeVisible();
   await expect(home).toHaveCount(0);
+  expect(requests).toEqual([]);
+  // Files needs the host list even when the browser has no Eclipse commands or panels.
+  await page.route(harness.url + '/api/v1/extensions', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
+  });
   await showSidebar.click();
+  await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(root).not.toHaveAttribute('data-palette');
@@ -115,7 +122,6 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await expect(palettes).toHaveCount(0);
   await message.fill('/notes');
   await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);
-  expect(requests).toEqual([]);
   await message.clear();
   await toggle(true);
   await expect(home).toBeVisible();
