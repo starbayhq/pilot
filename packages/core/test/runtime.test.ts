@@ -873,6 +873,7 @@ it.each(['blocking', 'background', 'overflow'])('shows %s compaction, its backof
     await runtime.submit(id, 'Try again.', 'recover');
     const recovered = await until(runtime, id, 'saved summary', s =>
       s.status === 'idle' && s.messages.some(msg => msg.role === 'system' && msg.text.includes('Saved summary.')) ? s : undefined);
+    expect(recovered.messages.find(msg => msg.text.includes('Saved summary.'))?.compaction).toBe(true);
     expect(recovered.compactions).toBeUndefined();
     expect(recovered.lastCompactionFailure).toBeUndefined();
     expect(recovered.failureReason).toBeUndefined();

@@ -95,7 +95,8 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
       ...((message.toolName === publishArtifactTool || message.toolName === questionTool) && message.isError && { text: withoutReceivedArguments(base.text) }),
       ...delegateDetails(message.toolName, message.details) };
   }
-  if (message.role !== 'assistant') return { ...base, role: CompactionEntry.is(entry) ? 'system' : 'user' };
+  if (CompactionEntry.is(entry)) return { ...base, role: 'system', compaction: true };
+  if (message.role !== 'assistant') return { ...base, role: 'user' };
 
   const calls = message.content.flatMap(block => block.type === 'toolCall' && block.name !== questionTool
     ? [{ id: block.id, name: block.name, arguments: JSON.stringify(block.name === publishArtifactTool

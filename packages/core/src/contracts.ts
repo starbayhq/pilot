@@ -346,6 +346,7 @@ export interface ChatMessage extends HostedSearchMetadata {
   workspaceChange?: true;
   /** Pilot asked the model to finish a reply that ended early. */
   notice?: true;
+  compaction?: true;
   routineName?: string;
   workspaceName?: string;
   attachments?: MessageAttachment[];

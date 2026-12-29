@@ -9,6 +9,7 @@
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
   import SidePanel, { type PanelView } from './lib/SidePanel.svelte';
   import type SideFiles from './lib/SideFiles.svelte';
+  import { setOpenSummary } from './lib/ChatEntry.svelte';
   import { setOpenArtifact } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
@@ -117,15 +118,18 @@
     else (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
     return true;
   }
-  async function openDetails(view: '/ask' | '/info') {
+  let summary = $state('');
+  setOpenSummary(text => openDetails('/info', text));
+  async function openDetails(view: '/ask' | '/info', text = '') {
     const owner = active;
     if (!await showPanel(view)) return;
+    summary = text;
     const tab = document.activeElement;
     try { await (view === '/ask' ? loadSideQuestion() : loadSessionDetails()); }
     catch { return; } // The view shows the load error.
     await tick();
     if (owner !== active || tab !== document.activeElement) return;
-    const target = document.getElementById(view === '/ask' ? 'side-question' : 'session-title');
+    const target = document.getElementById(view === '/ask' ? 'side-question' : text ? 'summary-title' : 'session-title');
     target?.focus();
     target?.scrollIntoView({ block: 'start' });
   }
@@ -258,7 +262,7 @@
   }
 
   function closePanels(changed: boolean) {
-    if (changed) title = undefined;
+    if (changed) { title = undefined; summary = ''; }
     drawer = false;
     showLogin = false;
     showTelegram = false;
@@ -440,7 +444,7 @@
 {#snippet info()}
   {#key active}
     {#await loadSessionDetails() then SessionDetails}
-      <SessionDetails chat={current} {runtime} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
+      <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
         managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
         manage={id => { managedRoutine = id; panel = 'routines'; }}
         open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>

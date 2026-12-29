@@ -1,4 +1,6 @@
 <script module lang="ts">
+  import { createContext } from 'svelte';
+  export const [getOpenSummary, setOpenSummary] = createContext<(text: string) => void>();
   let Markdown = $state.raw<typeof import('./Markdown.svelte').default | null>();
   let loading: Promise<void> | undefined;
 
@@ -29,6 +31,7 @@
   let { msg, anchor, branch, assistantName, userName }: {
     msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; branch?: () => void; assistantName: string; userName: string;
   } = $props();
+  const openSummary = getOpenSummary();
   let messageId = $derived(anchor ? msg.id : undefined);
 </script>
 
@@ -48,6 +51,8 @@
       <div class="workspace-change failed">
         <span dir="auto">{msg.text}{#if msg.timestamp !== undefined}{' '}<time datetime={new Date(msg.timestamp).toISOString()}>{chatTime.format(msg.timestamp)}</time>{/if}</span>
       </div>
+    {:else if anchor && msg.compaction}
+      <div class="workspace-change"><button class="activity-heading" onclick={() => openSummary(msg.text)}>Earlier messages summarized</button></div>
     {:else if msg.role === 'system'}
       <div class="speaker">System</div>
       <div class="plain">{msg.text}</div>

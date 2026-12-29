@@ -6,8 +6,8 @@
   import Icon from './Icon.svelte';
   import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { chat, runtime, visible, mcp, managing, waiting, manage, open }: {
-    chat?: ConversationSnapshot; runtime: ChatRuntime; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
+  let { chat, runtime, summary, visible, mcp, managing, waiting, manage, open }: {
+    chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
     manage: (id: string) => void; open: (message?: string) => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -76,6 +76,10 @@
         <RoutineStatus {item} {labelId} {open}/>
       </div>
     {/each}
+  {/if}
+  {#if summary}
+    <h2 id="summary-title" tabindex="-1">Earlier messages summarized</h2>
+    <p class="plain">{summary}</p>
   {/if}
   <div class="title-row">
     <h2 id="session-title" tabindex="-1">Context and usage</h2>
