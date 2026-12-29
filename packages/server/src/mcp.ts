@@ -60,7 +60,11 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   let saving = Promise.resolve();
   const oauth = await mcpOAuth(data, managed);
   const programs = mcpPrograms(data, own);
-  const pool = mcpConnections(data, listed, failed, oauth, programs);
+  const pool = mcpConnections(data, listed, failed, oauth, programs, (server, ms) => {
+    // A tool call can set a wait without scheduling discovery. Coalesce changes into one check.
+    const m = managed.get(server.name);
+    if (!closed && m?.server === server && !m.retry) retry(m, ms);
+  });
   const discourse = discourseSignIn(data, name => managed.has(name), async (name, entry, signal) => {
     const retry = entry.discourse ? [...managed.values()].find(m =>
       m.entry?.discourse && m.entry.url === entry.url && !oauth.connected(m.server.name)) : undefined;
@@ -137,14 +141,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     m.retry = undefined;
   }
   function retry(m: Managed, ms: number) {
-    m.retry = setTimeout(() => {
-      // Another chat may have received Retry-After while this timer was waiting.
-      const wait = pool.retryAt(m.server) - Date.now();
-      if (wait > 0) retry(m, wait);
-      else void refresh(m);
-    }, ms).unref();
+    m.retry = setTimeout(() => void refresh(m), ms).unref();
   }
-  function refresh(m: Managed) {
+  function refresh(m: Managed, manual = false) {
     if (closed || m.state === 'off') return;
     cancelRetry(m);
     if (m.server.discourse && !oauth.connected(m.server.name)) {
@@ -152,6 +151,9 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       m.message = 'Sign in to the forum to connect. If the link expired, choose Sign in again.';
       return;
     }
+    // Only Read again or a new sign-in can probe a server before its wait ends.
+    const wait = pool.retryAt(m.server) - Date.now();
+    if (!manual && wait > 0) return retry(m, wait);
     return pool.refresh(m.server).catch(() => {}); // failed() keeps the last good catalog.
   }
   function prepare(server: McpServer, entry?: Entry): Managed {
@@ -187,7 +189,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
   if (!saved && servers.length && existsSync(join(data, 'durable.sqlite'))) {
     const previous = [...managed.values()].filter(m => !m.entry && 'url' in m.server);
     // A crash during discovery must not leave a partial cache that skips this step on the next start.
-    saving = Promise.race([Promise.all(previous.map(refresh)).then(() => {}), delay(5000, undefined, { ref: false })]);
+    saving = Promise.race([Promise.all(previous.map(m => refresh(m))).then(() => {}), delay(5000, undefined, { ref: false })]);
     await saving;
     for (const m of previous) initial.set(m, m.extension);
   }
@@ -325,7 +327,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       m.state = 'starting';
       m.message = undefined;
       oauth.retry(name);
-      void refresh(m);
+      void refresh(m, true);
       return describe(m);
     },
     signIn: oauth.start,
@@ -336,7 +338,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       if (message || m.state === 'off') return;
       void pool.reset(m.server);
       m.state = 'starting';
-      void refresh(m);
+      void refresh(m, true);
     },
     change, archive: pool.archive,
     get logbook() { return managed.get('logbook')?.logbook; },
