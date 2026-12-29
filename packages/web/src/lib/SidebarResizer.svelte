@@ -81,5 +81,6 @@
   .divider::after { content:""; position:absolute; inset:0 auto 0 4px; width:2px; background:var(--pilot-accent); opacity:0; }
   .divider:hover::after,.divider:focus-visible::after,.divider.dragging::after { opacity:1; }
   .divider:focus-visible { outline:0; }
+  @media (forced-colors:active) { .divider:focus-visible { outline:2px solid Highlight; outline-offset:-2px; } }
   @media (max-width:760px) { .divider { display:none; } }
 </style>
