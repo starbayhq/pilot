@@ -176,6 +176,7 @@ export function readMcpInput(input: string): McpDraft[] | string {
     const url = address(text);
     return url ? [draft({ url })] : 'This web address is not complete.';
   }
+  if (/^logbook$/i.test(named)) return 'Turn on Logbook in Settings → Extensions, then choose Logbook under MCP servers. If it’s already listed, open its row.';
   const hint = discourseHint(named);
   if (hint) return hint;
   if (!/^[{"]/.test(text)) {
@@ -201,6 +202,15 @@ export function readMcpInput(input: string): McpDraft[] | string {
 
 /** A forum that waits for its sign-in is listed with its address in place of a command. */
 export const forumSignIn = (server: McpServerView) => server.kind === 'program' && /^https?:\/\//.test(server.target);
+
+export function logbookAddress(input: string) {
+  const text = input.trim();
+  const explicit = text.includes('://');
+  const url = URL.parse(explicit ? text : 'https://' + text);
+  if (!explicit && (text.startsWith('/') || !url?.hostname.includes('.') && url?.hostname !== 'localhost')) return;
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s|\\|\$\{/.test(text)) return;
+  return url.origin + url.pathname.replace(/(?:\/mcp)?\/*$/, '/mcp');
+}
 
 /** A forum's own address from what the owner typed or copied: with https, and without the path of a topic or a list. */
 export function forumAddress(input: string) {

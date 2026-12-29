@@ -2,10 +2,11 @@
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
-  import { commandLine, discourseHint, finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
+  import { commandLine, discourseHint, finishMcpEntry, logbookAddress, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
 
-  let { servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+  let { logbook, servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
+    logbook: boolean;
     servers: McpServerView[];
     unconfined?: boolean;
     passkeyMode: boolean;
@@ -17,15 +18,24 @@
 
   const handleUnauthorized = getUnauthorizedHandler();
   let text = $state('');
+  let key = $state('');
+  const url = $derived(logbook && logbookAddress(text));
   let problem = $state('');
   let drafts = $state<(McpDraft & { skip?: boolean; error?: string })[]>([]);
   let chosen = $derived(drafts.filter(draft => !draft.skip));
   let unfilled = $derived(chosen.some(draft => draft.fields.some(field => field.hint && !field.value.trim())));
   let field: HTMLTextAreaElement | undefined = $state();
   let busy = $state(false);
-  $effect(() => { dirty = !!text.trim(); });
+  $effect(() => { dirty = !!(text.trim() || key); });
 
   function understand() {
+    if (logbook) {
+      problem = key.includes('${') ? 'Paste the key itself, without an environment variable.'
+        : key && text.trim() && !url ? 'Enter a web address like https://notes.example.com.' : '';
+      drafts = url && key.trim() && !problem
+        ? [{ name: 'logbook', entry: { url, headers: { Authorization: 'Bearer ' + key.trim() } }, fields: [] }] : [];
+      return;
+    }
     const result = readMcpInput(text);
     // A pasted JSON leaves the field at its last lines. Show its start beside what Pilot understood.
     if (!drafts.length && typeof result !== 'string') field!.scrollTop = 0;
@@ -55,41 +65,55 @@
 
 <form onsubmit={event => { event.preventDefault(); void add(); }}>
   <fieldset disabled={busy}>
-    <label for="mcp-paste">Web address, command or JSON</label>
-    <p id="mcp-paste-hint">Paste what the server’s page tells you to use, or type a name such as Linear or Notion. Pilot shows what it understood before it adds anything.</p>
-    <textarea id="mcp-paste" bind:this={field} bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
-      autocapitalize="off" autocomplete="off" spellcheck="false"
-      placeholder={'https://mcp.example.com/mcp\nnpx -y @example/mcp --site https://forum.example\n{ "mcpServers": { … } }'}></textarea>
-    <div id="mcp-understood" aria-live="polite">
-      {#if text.trim() && problem}<p>{problem}</p>{/if}
-      {#each drafts as draft, index (index)}
-        {const program = $derived('command' in draft.entry)}
-        <fieldset class="understood">
-          <legend>{program ? 'Program' : 'Web server'}</legend>
-          {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
-          {#if draft.entry.enabled === false}<p>This server will stay turned off.</p>{/if}
-          {#if 'command' in draft.entry && draft.entry.cwd}<p>This program can read and change files in <code>{visibleArguments(JSON.stringify(draft.entry.cwd)).arguments}</code>.</p>{/if}
-          <code class="exact">{commandLine(draft)}</code>
-          {const own = $derived(JSON.stringify([draft.entry, draft.fields]).match(/\$\{[A-Za-z_]\w*\}/g))}
-          {#if own}<p>Pilot fills in {[...new Set(own)].join(', ')} from its own environment. Add it only if this server may have that value.</p>{/if}
-          {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
-          <label>Name
-            <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
-              autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">
-          </label>
-          {#each draft.fields as field, at (at)}
-            <label><span>{field.label}{#if field.prefix.trim()}{' '}<small>after “{field.prefix.trim()}”</small>{/if}{#if field.suffix.trim()}{' '}<small>before “{field.suffix.trim()}”</small>{/if}</span>
-              <input type={field.hint ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={!!field.hint} placeholder={field.hint}
-                autocapitalize="off" autocomplete="off" spellcheck="false">
+    {#if logbook}
+      <label>Logbook address
+        <input bind:value={text} oninput={understand} inputmode="url" required placeholder="https://notes.example.com"
+          aria-describedby="logbook-address" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </label>
+      <p id="logbook-address">{#if url}Pilot connects to <strong>{url}</strong>{:else}Use the address where you open Logbook.{/if}</p>
+      <label>Agent key
+        <input type="password" bind:value={key} oninput={understand} required aria-describedby="logbook-key" autocomplete="off">
+      </label>
+      <p id="logbook-key">Make a key in Logbook under <strong>Settings → Agents</strong>. Saving passages needs search, read and write access.</p>
+      <p>Your model provider sees the notes the agent reads.</p>
+      {#if problem || drafts[0]?.error}<p class="error" role="alert">{problem || drafts[0].error}</p>{/if}
+    {:else}
+      <label for="mcp-paste">Web address, command or JSON</label>
+      <p id="mcp-paste-hint">Paste what the server’s page tells you to use, or type a name such as Linear or Notion. Pilot shows what it understood before it adds anything.</p>
+      <textarea id="mcp-paste" bind:this={field} bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
+        autocapitalize="off" autocomplete="off" spellcheck="false"
+        placeholder={'https://mcp.example.com/mcp\nnpx -y @example/mcp --site https://forum.example\n{ "mcpServers": { … } }'}></textarea>
+      <div id="mcp-understood" aria-live="polite">
+        {#if text.trim() && problem}<p>{problem}</p>{/if}
+        {#each drafts as draft, index (index)}
+          {const program = $derived('command' in draft.entry)}
+          <fieldset class="understood">
+            <legend>{program ? 'Program' : 'Web server'}</legend>
+            {#if drafts[1]}<label class="option"><input type="checkbox" bind:checked={() => !draft.skip, add => draft.skip = !add}>Add this server</label>{/if}
+            {#if draft.entry.enabled === false}<p>This server will stay turned off.</p>{/if}
+            {#if 'command' in draft.entry && draft.entry.cwd}<p>This program can read and change files in <code>{visibleArguments(JSON.stringify(draft.entry.cwd)).arguments}</code>.</p>{/if}
+            <code class="exact">{commandLine(draft)}</code>
+            {const own = $derived(JSON.stringify([draft.entry, draft.fields]).match(/\$\{[A-Za-z_]\w*\}/g))}
+            {#if own}<p>Pilot fills in {[...new Set(own)].join(', ')} from its own environment. Add it only if this server may have that value.</p>{/if}
+            {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
+            <label>Name
+              <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
+                autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">
             </label>
-          {/each}
-          {#if draft.error}<p class="error" role="alert">{draft.error}</p>{/if}
-        </fieldset>
-      {/each}
-    </div>
+            {#each draft.fields as field, at (at)}
+              <label><span>{field.label}{#if field.prefix.trim()}{' '}<small>after “{field.prefix.trim()}”</small>{/if}{#if field.suffix.trim()}{' '}<small>before “{field.suffix.trim()}”</small>{/if}</span>
+                <input type={field.hint ? 'password' : 'text'} bind:value={field.value} disabled={draft.skip} required={!!field.hint} placeholder={field.hint}
+                  autocapitalize="off" autocomplete="off" spellcheck="false">
+              </label>
+            {/each}
+            {#if draft.error}<p class="error" role="alert">{draft.error}</p>{/if}
+          </fieldset>
+        {/each}
+      </div>
+    {/if}
     <div class="actions">
       <button type="button" onclick={cancel}>Cancel</button>
-      <button class="primary" disabled={!chosen.length || unfilled}>{busy ? 'Adding…' : chosen.length > 1 ? 'Add ' + chosen.length + ' servers' : 'Add server'}</button>
+      <button class="primary" disabled={!chosen.length || unfilled}>{busy ? 'Adding…' : logbook ? 'Connect' : chosen.length > 1 ? 'Add ' + chosen.length + ' servers' : 'Add server'}</button>
     </div>
   </fieldset>
 </form>

@@ -201,7 +201,7 @@
   .extensions p { margin:.65rem 0 0; }
   .extensions .trust { margin:.4rem 0 .9rem; }
   .extensions strong { color:var(--pilot-foreground); font-weight:600; }
-  .extensions label { display:flex; align-items:center; gap:.8rem; padding:.7rem .85rem; margin-top:.55rem;
+  .extensions label { display:flex; align-items:center; gap:.8rem; padding:.45rem .85rem; margin-top:.5rem;
     border:1px solid color-mix(in srgb,var(--pilot-foreground) 24%,transparent); border-radius:var(--radius); cursor:pointer; overflow-wrap:anywhere; }
   .extensions label:hover { background:var(--tint); border-color:var(--control-border); }
   .extensions label strong { display:block; margin-bottom:.15rem; font-size:.88rem; }
@@ -217,5 +217,5 @@
     [role="tab"] { flex:1; min-height:44px; text-align:center; padding:.5rem .2rem; border:0; border-bottom:2px solid transparent; }
     [role="tabpanel"] { padding:1rem 1.1rem calc(1rem + var(--dialog-bottom,0px)); }
   }
-  @media (max-width:375px) { .extensions label { gap:.6rem; padding:.6rem; } }
+  @media (max-width:375px) { .extensions label { gap:.6rem; padding-inline:.6rem; } }
 </style>

@@ -50,6 +50,7 @@ export function installedModules(): Record<string, Loader> {
 
 const bundled = new Map([
   ['discourse', { name: 'Discourse', description: 'Connect forums under MCP servers. Existing connections work even when this is off.' }],
+  ['logbook', { name: 'Logbook', description: 'Connect your notes under MCP servers. Turning this off keeps Logbook connected.' }],
   ['prompt-starters', { name: 'Prompt starters', description: 'Insert a prompt in a new chat with the Starters menu or /starter.' }],
   ['eclipse', { name: 'Eclipse', description: 'Customize themes and fonts, see workspace details in new chats and keep Markdown notes.' }]
 ]);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { commandLine, discourseHint, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { commandLine, discourseHint, finishMcpEntry, forumAddress, logbookAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -13,6 +13,11 @@ it('reads a web address and suggests a name from its host', () => {
   for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org']) {
     expect(readMcpInput(forum)).toMatch(/Settings → Extensions/);
   }
+  expect(readMcpInput(' Logbook ')).toMatch(/Logbook.*Settings → Extensions/);
+  expect(logbookAddress(' notes.example.com/ ')).toBe('https://notes.example.com/mcp');
+  expect(logbookAddress('http://localhost:4200/notes/mcp/')).toBe('http://localhost:4200/notes/mcp');
+  expect(logbookAddress('https://notes.example.com/mcp')).toBe('https://notes.example.com/mcp');
+  for (const address of ['https://', '/notes', 'ftp://notes.example', 'https://name@notes.example', 'https://${HOST}']) expect(logbookAddress(address)).toBeUndefined();
   expect(discourseHint('https://forum.example.com/')).toMatch(/Settings → Extensions/);
   expect(read('https://forum.example.com/')[0].entry).toEqual({ url: 'https://forum.example.com/' });
   expect(brief('https://forum.example.com/mcp')).toEqual([{ name: 'example', url: 'https://forum.example.com/mcp' }]);

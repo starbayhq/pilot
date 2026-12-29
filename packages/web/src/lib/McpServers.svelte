@@ -23,12 +23,13 @@
     off: { icon: 'minus', label: 'Turned off' }
   };
   const access = { read: 'Read only', write: 'Write posts', admin: 'Manage the forum' };
+  const titles = { list: 'MCP servers', add: 'Add an MCP server', discourse: 'Discourse', logbook: 'Logbook' };
   const few = 8;
 
   let servers = $state.raw<McpServerView[]>();
   let unconfined = $state<boolean>();
   // svelte-ignore state_referenced_locally
-  let view = $state<'list' | 'add' | 'discourse'>(adding ? 'add' : 'list');
+  let view = $state<keyof typeof titles>(adding ? 'add' : 'list');
   let McpDiscourse = $state.raw<typeof import('../extensions/discourse/McpDiscourse.svelte').default>();
   let busy = $state(false);
   let folder = $state('');
@@ -111,10 +112,10 @@
 </script>
 
 <section class="mcp" aria-labelledby="mcp-title" aria-busy={busy} bind:this={section}>
-  <h3 id="mcp-title" tabindex="-1">{view === 'add' ? 'Add an MCP server' : view === 'discourse' ? 'Discourse' : 'MCP servers'}</h3>
+  <h3 id="mcp-title" tabindex="-1">{titles[view]}</h3>
   {#if view !== 'list'}
-    {const Form = $derived(view === 'add' ? McpAdd : McpDiscourse!)}
-    <Form address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
+    {const Form = $derived(view === 'discourse' ? McpDiscourse! : McpAdd)}
+    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
@@ -122,6 +123,9 @@
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
         {#if forms.includes('discourse')}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
+        {#if forms.includes('logbook') && !servers.some(server => server.name === 'logbook')}
+          <button type="button" disabled={busy} onclick={() => show('logbook')}>Logbook</button>
+        {/if}
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
@@ -142,7 +146,12 @@
             <span class="caret"><Icon name="chevron"/></span>
           </summary>
           <div class="body">
-            {#if message}<p class={['message', { problem: state !== 'signin' }]}>{message}</p>
+            {#if message}
+              <p class={['message', { problem: state !== 'signin' }]} role={own && server.newNotes && state !== 'signin' && state !== 'ready' ? 'alert' : undefined}>
+                {message}
+                {#if own && server.newNotes && state === 'denied'} Remove this server and reconnect with a new key from Logbook → Settings → Agents.
+                {:else if own && server.newNotes && state === 'down'} Check the address below and choose Read again. To change the address, remove this server and reconnect.{/if}
+              </p>
             {:else if state === 'starting' && server.kind === 'program'}<p role="status">A first start can take a minute while the program is installed.</p>{/if}
             {#if state === 'signin' && server.kind === 'web' && server.discourse && server.target.endsWith('/mcp')}
               <p>If Discourse says “That page is private”, ask an admin to allow your group at <code>{server.target.slice(0, -4)}/admin/config/mcp/access</code>.</p>

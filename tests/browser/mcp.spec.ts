@@ -32,11 +32,14 @@ async function standIn(page: Page, servers: McpServerView[] = [],
     const server = servers.find(item => path.split('/')[1] === item.name);
     if (method !== 'GET') sent.push({ method, path, body });
     if (method === 'GET') {
-      if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') Object.assign(item, { state: 'ready', tools: discourseTools });
+      if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') {
+        Object.assign(item, { state: 'ready', tools: item.newNotes ? [tool('read'), tool('write', true)] : discourseTools });
+      }
     } else if (path === 'servers') {
       if (servers.some(item => item.name === body.name)) return route.fulfill({ status: 409, json: { error: 'This MCP server name is already taken.' } });
       const web = 'url' in body.entry;
       servers.push({ name: body.name, source: 'settings', kind: web ? 'web' : 'program', state: 'starting', tools: [],
+        ...web && body.name === 'logbook' && { newNotes: { id: 'logbook', folders: [] } },
         target: web ? body.entry.url : [body.entry.command, ...body.entry.args].join(' '), unconfined: web ? undefined : true, secrets: Object.keys(body.entry.env ?? body.entry.headers ?? {}) });
       return route.fulfill({ status: 201, json: servers.at(-1) });
     } else if (path === 'discourse') {
@@ -80,9 +83,9 @@ async function standIn(page: Page, servers: McpServerView[] = [],
 
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
 
-async function setDiscourse(settings: Locator, enabled: boolean) {
+async function setExtension(settings: Locator, name: string, enabled: boolean) {
   await settings.getByRole('tab', { name: 'Extensions' }).click();
-  await settings.getByRole('checkbox', { name: 'Discourse' }).setChecked(enabled);
+  await settings.getByRole('checkbox', { name }).setChecked(enabled);
   await expect(settings.getByRole('button', { name: 'Reload to apply' })).toHaveCount(0);
   await settings.getByRole('tab', { name: 'MCP servers' }).click();
 }
@@ -149,6 +152,8 @@ test('confirms a Logbook folder before approval and manages it for a server from
 
   await page.goto(harness.url + '/?settings=mcp');
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await setExtension(settings, 'Logbook', true);
+  await expect(settings.getByRole('button', { name: 'Logbook', exact: true })).toHaveCount(0);
   await settings.locator('summary').filter({ hasText: 'logbook' }).click();
   const input = settings.getByLabel('Logbook folder');
   await expect(settings.getByText(folder, { exact: true })).toBeVisible();
@@ -208,17 +213,41 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
   }
 });
 
-test('returns to Notes as soon as Logbook is turned off', async ({ page, harness }) => {
-  await standIn(page, [{ name: 'logbook', source: 'settings', kind: 'web', target: 'https://notes.example/mcp', state: 'ready', tools: [] }]);
+test('connects Logbook without reloading and returns to Notes when its server is turned off', async ({ page, harness }) => {
+  const { sent } = await standIn(page);
   await openWorkspace(page, harness);
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const button = settings.getByRole('button', { name: 'Logbook', exact: true });
+  await open(page);
+  await expect(settings.getByRole('button', { name: 'Add a server' })).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await setExtension(settings, 'Logbook', true);
+  await button.click();
+  const address = settings.getByLabel('Logbook address'), key = settings.getByLabel('Agent key');
+  await expect(address).toBeFocused();
+  await address.fill('https://notes.example/');
+  await expect(address).toHaveAccessibleDescription('Pilot connects to https://notes.example/mcp');
+  await expect(key).toHaveAttribute('type', 'password');
+  const connect = settings.getByRole('button', { name: 'Connect' });
+  await expect(connect).toBeDisabled();
+  await key.fill('example-key');
+  await connect.click();
+  const summary = settings.locator('summary').filter({ hasText: 'logbook' });
+  await expect(summary).toBeFocused();
+  await expect(summary).toContainText('Ready');
+  await expect(settings.getByLabel('Logbook folder')).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await setExtension(settings, 'Logbook', false);
+  expect(sent).toEqual([{ method: 'POST', path: 'servers', body: { name: 'logbook', entry: {
+    url: 'https://notes.example/mcp', headers: { Authorization: 'Bearer example-key' } } } }]);
+  await settings.getByRole('button', { name: 'Close settings' }).click();
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(page.getByRole('link', { name: 'Logbook' })).toBeVisible();
   await page.getByRole('button', { name: 'Close sidebar' }).click();
   await open(page);
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.locator('summary').filter({ hasText: 'logbook' }).click();
+  await summary.click();
   await settings.getByRole('button', { name: 'Turn off' }).click();
-  await expect(settings.locator('summary').filter({ hasText: 'logbook' })).toContainText('Turned off');
+  await expect(summary).toContainText('Turned off');
   await settings.getByRole('button', { name: 'Close settings' }).click();
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
@@ -329,7 +358,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await open(page);
 
   // The ready entry asks for the forum alone, finds its address in a topic link, and waits while the owner signs in there.
-  await setDiscourse(settings, true);
+  await setExtension(settings, 'Discourse', true);
   await discourse.click();
   await expect(settings.getByRole('heading', { name: 'Discourse', exact: true })).toBeVisible();
   await expect(settings.getByLabel('Forum address')).toBeFocused();
@@ -343,7 +372,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   await expect(settings.getByText(/An admin can turn on/)).toContainText('https://forum.example.com/admin/config/mcp/settings');
   expect(sent.at(-1)!.body).toEqual({ site: 'https://forum.example.com', write: true, privateMessages: false });
-  await setDiscourse(settings, false);
+  await setExtension(settings, 'Discourse', false);
   approve('discourse');
   await expect(row('discourse').locator('summary')).toContainText('Ready · Write posts, with private messages · 11 tools');
   await expect(settings.getByRole('status')).toContainText('Added discourse. Once it is ready, chats with web access');
@@ -373,7 +402,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   const again = settings.getByRole('button', { name: 'Start again' });
   const calls = (count: number) => sent.slice(-count).map(({ method, path }) => method + ' ' + path);
   await open(page);
-  await setDiscourse(settings, true);
+  await setExtension(settings, 'Discourse', true);
   await page.reload();
   await open(page);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
@@ -394,7 +423,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
 
   expect(sent.at(-1)!.body).toMatchObject({ privateMessages: true });
 
-  await setDiscourse(settings, false);
+  await setExtension(settings, 'Discourse', false);
   // The link and the code are gone after a reload. The list offers a new start with the same address.
   await page.reload();
   await open(page);
@@ -440,7 +469,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum).toHaveCount(0);
 
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.
-  await setDiscourse(settings, true);
+  await setExtension(settings, 'Discourse', true);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com');
   await expect(settings.getByText(/Pilot asks to read/)).not.toContainText('private messages');
@@ -461,7 +490,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   expect(sent.at(-1)!.body).toEqual({ site: 'https://new.example.com', write: true, privateMessages: true, admin: true });
   await page.route('https://new.example.com/**', route => route.fulfill({ status: 303, headers: { Location: harness.url + '/?settings=mcp' } }));
   Object.assign(servers[0], { message: 'Sign-in was declined. Start again to grant access.' });
-  await setDiscourse(settings, false);
+  await setExtension(settings, 'Discourse', false);
   await leave.click();
   await expect(forum.locator('summary')).toContainText('Sign-in needed · Manage the forum');
   await expect(forum.getByText(/Sign-in was declined/)).toBeVisible();
@@ -472,7 +501,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum.locator('summary')).toContainText('Ready · Manage the forum, with private messages · 11 tools');
   await expect(forum).not.toContainText('/admin/config/mcp/access');
   await expect(settings.getByRole('button', { name: 'Discourse', exact: true })).toHaveCount(0);
-  await setDiscourse(settings, true);
+  await setExtension(settings, 'Discourse', true);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('new.example.com/community');
   await expect(settings.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
@@ -494,7 +523,7 @@ test('asks only for the Discourse client ID and lets the owner replace an expire
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await open(page);
-  await setDiscourse(settings, true);
+  await setExtension(settings, 'Discourse', true);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await settings.getByLabel('Forum address').fill('manual.example.com');
   await settings.getByRole('button', { name: 'Connect' }).click();
