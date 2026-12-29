@@ -1,10 +1,10 @@
 // Run by Node on the selected machine. The open input stream is the foreground command's lease.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { constants } from 'node:fs';
+import { constants, mkdtempSync, rmSync } from 'node:fs';
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { constants as os, userInfo } from 'node:os';
-import { resolve, relative, isAbsolute } from 'node:path';
+import { constants as os, tmpdir, userInfo } from 'node:os';
+import { resolve, relative, isAbsolute, join } from 'node:path';
 
 async function run(request) {
   const { user, directory, identity, operation } = request;
@@ -101,6 +101,9 @@ async function run(request) {
     return;
   }
   const file = operation === 'file';
+  // A cancelled worker gets SIGKILL, so its parent owns cleanup.
+  const scratch = request.scratch ? mkdtempSync(join(tmpdir(), 'pilot-worker-')) : undefined;
+  if (scratch) process.env.TMPDIR = scratch;
   const child = file
     ? spawn(process.execPath, ['--input-type=module', '-e', request.worker], { detached: true, stdio: ['pipe', 'inherit', 'inherit'] })
     : spawn('/bin/bash', ['--noprofile', '--norc', '-c', request.command], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
@@ -128,6 +131,7 @@ async function run(request) {
     process.stdin.off('end', cancel);
     process.off('SIGHUP', cancel);
     process.off('SIGTERM', cancel);
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
 }
 

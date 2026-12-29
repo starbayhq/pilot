@@ -288,6 +288,10 @@ export interface Delegation {
   /** On the parent's live delegate call: the workspace actions the specialist waits on, which belong to its conversation. */
   approvals?: { name: string; approval: WorkspaceApprovalRequest }[];
 }
+export interface ProjectChanges {
+  files: { path: string; plus: number; minus: number; binary: boolean; edits: { oldText: string; newText: string }[] }[];
+  omitted: boolean;
+}
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */
 export interface WorkspaceApprovalRequest {
   /** The action's execution location, which may differ from the chat's current selection. */

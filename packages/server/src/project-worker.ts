@@ -1,6 +1,8 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { addAbortListener, once } from 'node:events';
 
+export const changesWorker = new URL('../src/project-changes.mjs', import.meta.url);
+
 // Wait for close so the backend drains both output pipes, even after the worker exits.
 // A detached process of the command can hold them open, so stop reading soon after the exit.
 export async function waitForWorker(child: ChildProcessWithoutNullStreams, timeoutMs: number, signal?: AbortSignal,

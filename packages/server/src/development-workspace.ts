@@ -12,7 +12,7 @@ import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { Context } from '@earendil-works/chord/context';
 import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
-import { waitForWorker } from './project-worker.ts';
+import { changesWorker, waitForWorker } from './project-worker.ts';
 import { localBackgroundJobTools } from './local-background-jobs.ts';
 
 export type DevelopmentConfig = { host: string; user: string; ssh_config?: string; projects_root?: string; projects?: Record<string, string> };
@@ -235,5 +235,9 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       return result;
     }
   });
-  return { shell, coding, scope: 'development', projects: bindings, openProject };
+  async function changes(ctx: Context) {
+    const { directory, identity } = binding(ctx);
+    return invokeInTurn({ directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal);
+  }
+  return { shell, coding, scope: 'development', projects: bindings, openProject, changes };
 }

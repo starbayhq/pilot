@@ -137,6 +137,10 @@ localTest('enables local execution through Settings, revokes outstanding approva
   const created = await request('POST', '/conversations', { location: 'local', project: 'Example App' });
   expect(created.status).toBe(201);
   const { id } = await created.json() as ConversationSnapshot;
+  const changes = '/conversations/' + id + '/changes';
+  expect((await app.request(origin + '/api/v1' + changes)).status).toBe(401);
+  expect((await request('GET', changes + '?workspaceRevision=1')).status).toBe(409);
+  expect(await (await request('GET', changes)).json()).toEqual({ files: [], omitted: false });
   await start(id, 'bash', { command: 'printf hello > marker.txt' });
   const first = await approval(id);
   expect(first).toMatchObject({ location: 'local', workspaceName: 'This machine · Example App' });
@@ -146,10 +150,32 @@ localTest('enables local execution through Settings, revokes outstanding approva
   expect((await settled(id)).messages.findLast(msg => msg.role === 'tool')).toMatchObject({ failed: false });
   expect(await readFile(file, 'utf8')).toBe('hello');
 
+  const git = (...args: string[]) => execute('git', args, { cwd: project, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
+  await git('init', '-q');
+  await git('add', 'marker.txt');
+  await git('-c', 'user.name=Pilot', '-c', 'user.email=test@example.org', 'commit', '-qm', 'initial');
+  await writeFile(file, 'staged\n');
+  await git('add', 'marker.txt');
+  await writeFile(file, 'latest\nline two\n');
+  await writeFile(join(project, 'new\nname'), 'new');
+  await writeFile(join(project, '.env'), 'secret');
+  await symlink(file, join(project, 'link'));
+  await writeFile(join(project, '.gitattributes'), '* filter=bad diff=bad\n');
+  for (const key of ['core.fsmonitor', 'filter.bad.clean', 'diff.bad.textconv', 'diff.external']) await git('config', key, 'touch ran; exit 1');
+  const index = join(project, '.git/index'), before = await readFile(index);
+  expect(await (await request('GET', changes)).json()).toEqual({ omitted: true, files: [
+    { path: 'marker.txt', plus: 2, minus: 1, binary: false, edits: [{ oldText: 'hello', newText: 'latest\nline two\n' }] },
+    { path: 'new\nname', plus: 1, minus: 0, binary: false, edits: [{ oldText: '', newText: 'new' }] }
+  ] });
+  expect(existsSync(join(project, 'ran'))).toBe(false);
+  expect(await readFile(index)).toEqual(before);
+  await writeFile(file, 'hello');
+
   await start(id, 'write', { path: 'marker.txt', content: 'stale' });
   const pending = await approval(id);
   expect((await save([], null)).status).toBe(200);
   const blocked = await settled(id);
+  expect((await request('GET', changes)).status).toBe(409);
   expect(blocked).toMatchObject({ location: 'local', project: 'Example App', workspaceUnavailable: true });
   expect(blocked.messages.some(msg => msg.role === 'tool' && msg.name === 'bash')).toBe(true);
   await expect(runtime.approveWorkspace(id, pending.taskId, true, pending.park)).rejects.toMatchObject({ status: 409 });

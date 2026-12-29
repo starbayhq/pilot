@@ -312,6 +312,8 @@ export function createApp(options: {
   chat.get('/', compress(), async c => jsonBody(c, await runtime.get(c.req.param('id'))));
   mountRoutines(api, runtime);
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
+  chat.get('/changes', async c => c.json(await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
+    AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]))));
   chat.post('/side-questions', async c => {
     const { question, expectedModel } = await body(c, sideQuestion);
     return c.json(await runtime.askAside(c.req.param('id'), question, c.req.raw.signal, expectedModel));

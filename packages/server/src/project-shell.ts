@@ -13,7 +13,7 @@ import { cloneDefinition, projectShell } from './project-tool-definitions.ts';
 import { withWorkspaceToolTime } from '@starbayhq/pilot-core';
 import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
-import { waitForWorker } from './project-worker.ts';
+import { changesWorker, waitForWorker } from './project-worker.ts';
 
 const exec = promisify(execFile);
 const workspace = '/workspace';
@@ -251,5 +251,6 @@ export async function createProjectTools({ image, volume, allow_git_clone: allow
     file: (path, ctx, change) => runWorker(source, path, change, 15, ctx),
     search: ({ path = '.', ...request }, ctx) => runWorker(searchSource, path, request, searchTimeout, ctx)
   });
-  return { shell, coding, scope };
+  const changes = async (ctx: Context) => runWorker(await readFile(changesWorker, 'utf8'), '.', undefined, 6, ctx);
+  return { shell, coding, scope, changes };
 }
