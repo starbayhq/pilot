@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getAbortSignal } from 'svelte';
+  import { getAbortSignal, tick } from 'svelte';
   import { modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
@@ -54,10 +54,16 @@
     if (!visible || !id || managing) return;
     void run; void waiting; void ended; void failure; void archived; void refresh;
     const signal = getAbortSignal();
-    request<Routine[]>('conversations/' + id + '/routines', { signal }).then(items => {
+    request<Routine[]>('conversations/' + id + '/routines', { signal }).then(async items => {
       if (signal.aborted) return;
+      const target = !routines && document.activeElement;
       routines = items.filter(listedRoutine);
       stale = '';
+      // A direct jump can arrive before the list above it.
+      if (target && target.matches('#session-title, #summary-title') && routines.length) {
+        await tick();
+        if (target === document.activeElement) target.scrollIntoView({ block: 'start' });
+      }
     }).catch(e => { if (!signal.aborted && !handleUnauthorized(e)) stale = e.message; });
   });
 </script>
@@ -192,6 +198,8 @@
 <style>
   .session { padding:.5rem 1rem 1rem; overflow-wrap:anywhere; }
   .routine { padding-bottom:.8rem; margin-bottom:.5rem; border-bottom:1px solid var(--line); line-height:1.5; }
+  .routine .title-row { flex-wrap:wrap; gap:.25rem; }
+  .routine h3 { flex:1 1 8rem; }
   .routine span { color:var(--muted); font-weight:400; }
   .routine button { padding:.35rem; font-size:.8rem; color:var(--accent-text); background:none; border:0; }
   .title-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; }
