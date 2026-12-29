@@ -4,7 +4,7 @@ import { test, type Harness } from './harness.ts';
 
 async function openNote(page: Page, harness: Harness) {
   await openWorkspace(page, harness);
-  const opener = page.getByRole('button', { name: 'Notes', exact: true });
+  const opener = page.getByRole('button', { name: 'Show sidebar', exact: true });
   await expect(opener).toBeVisible();
   const endpoint = harness.url + '/api/v1/extensions/eclipse/notes';
   const headers = { Origin: harness.origin };
@@ -49,6 +49,7 @@ test('Notes asks before replacing different text and preserves a remote pin', as
   await editElsewhere({ version: 1, body: 'Theirs', pinned: true });
   await editor.fill('Mine');
   await expect(notes.getByRole('alert')).toContainText('newer edits');
+  await notes.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(editor).toHaveValue('Mine');
   expect(await read()).toMatchObject({ version: 2, body: 'Theirs', pinned: true });
   await notes.getByRole('button', { name: 'Keep mine' }).click();
@@ -106,6 +107,14 @@ test('deleting during a stale pin save protects unseen text and still allows und
   await notes.getByRole('button', { name: 'Undo delete' }).click();
   await expect(notes.getByRole('option', { name: /Unseen edit/ })).toBeVisible();
   expect(await read()).toMatchObject({ version: 3, body: 'Unseen edit', pinned: false });
+  await notes.getByRole('option', { name: /Unseen edit/ }).click();
+  await editor.clear();
+  await editor.press('Control+.');
+  await expect(notes).toBeHidden();
+  expect((await page.request.get(url)).status()).toBe(404);
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await notes.getByRole('button', { name: 'Undo delete' }).click();
+  await expect(notes.getByRole('option', { name: /Unseen edit/ })).toBeVisible();
 });
 
 test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness, isMobile }) => {
@@ -117,7 +126,7 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Your session ended.')).toBeVisible();
   // Another tab closed its notes meanwhile.
-  await page.evaluate(() => localStorage.setItem('pilot.eclipse./.notes.open', '0'));
+  await page.evaluate(() => localStorage.setItem('pilot.panel:/', JSON.stringify({ open: false })));
   await signIn(page, harness.token);
   await expect(editor).toHaveValue('Changed offline');
   await expect(saved).toBeVisible();
@@ -135,6 +144,9 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   await page.route(url, route => route.abort());
   await editor.fill('Changed in private');
   await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
+  await notes.getByRole('button', { name: 'Close sidebar' }).click();
+  await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
+  await expect(editor).toHaveValue('Changed in private');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Access token')).toBeVisible();

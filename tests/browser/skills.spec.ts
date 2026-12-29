@@ -51,7 +51,7 @@ test.describe('when skills are disabled', () => {
 
   test('leaves Skills out of Settings and tab navigation', async ({ page, harness, isMobile }) => {
     await openWorkspace(page, harness);
-    await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });

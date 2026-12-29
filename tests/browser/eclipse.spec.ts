@@ -39,7 +39,7 @@ test('keeps focus inside Enabled features and restores it without sending a draf
 
 test('Eclipse starts in Starship Dawn and restores saved choices after a browser opt-out', async ({ page, harness, isMobile, message }) => {
   const root = page.locator('html');
-  const notes = page.getByRole('button', { name: 'Notes', exact: true });
+  const notes = page.getByRole('button', { name: 'Show sidebar', exact: true });
   const home = page.getByRole('heading', { name: 'What are we working on?' });
   const palettes = page.locator('meta[name="pilot-theme"][data-extension="eclipse"]');
   const requests: string[] = [];
@@ -257,11 +257,12 @@ test('unavailable palette selections fall back per scheme without resetting pref
 
 test('Eclipse saves, searches and inserts notes, including interactive Markdown tasks', async ({ page, harness, message, isMobile }) => {
   await openWorkspace(page, harness);
-  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
   await message.fill('/new-note');
   await page.getByRole('option', { name: /\/new-note/ }).click();
   const notes = page.getByRole('dialog', { name: 'Notes', exact: true });
   const editor = notes.getByRole('textbox', { name: 'Note', exact: true });
+  await expect(editor).toBeFocused();
   await expect(editor).toHaveCSS('font-family', /JetBrains Mono/);
   await editor.fill('# Packing list\n- [ ] Check **tickets**\n- [x] Bring passport');
   await notes.getByRole('button', { name: 'Preview' }).click();
@@ -272,9 +273,9 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await notes.getByRole('checkbox', { name: 'Bring passport' }).press('Space');
   await expect(notes.getByRole('checkbox', { name: 'Bring passport' })).not.toBeChecked();
   await expect(notes.getByText('Saved', { exact: true })).toBeVisible();
-  await notes.getByRole('button', { name: 'Close notes' }).click();
+  await notes.getByRole('button', { name: 'Close sidebar' }).click();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
   await message.fill('Review this');
   await message.press('Control+k');
   await page.getByRole('combobox', { name: /Search chats/ }).fill('Packing');
@@ -290,7 +291,7 @@ test('Eclipse saves, searches and inserts notes, including interactive Markdown 
   await send(page, 'Other chat');
   await page.locator('.transcript .markdown').waitFor();
   await send(page, '/new');
-  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
   await notes.getByRole('button', { name: 'Edit', exact: true }).click();
   const save = Promise.withResolvers<Route>();
   await page.route('**/extensions/eclipse/notes/*', route => save.resolve(route), { times: 1 });
@@ -312,8 +313,8 @@ test('opening Notes leaves room for chat and preserves the preferred sidebar wid
   const preferred = (await sidebar.getAttribute('aria-valuemax'))!;
   await sidebar.press('End');
   await expect(sidebar).toHaveAttribute('aria-valuenow', preferred);
-  await page.getByRole('button', { name: 'Notes', exact: true }).click();
-  await page.getByRole('separator', { name: 'Resize notes' }).press('End');
+  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+  await page.getByRole('separator', { name: 'Resize side panel' }).press('End');
   await expect(sidebar).not.toHaveAttribute('aria-valuenow', preferred);
   await expect.poll(() => page.locator('.work').evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(360);
   const title = (await page.locator('.work > header h1').boundingBox())!;
@@ -323,7 +324,7 @@ test('opening Notes leaves room for chat and preserves the preferred sidebar wid
   for (const element of ['.work > header', '.controls', '.runtime-chip']) {
     expect(await page.locator(element).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
-  await page.getByRole('button', { name: 'Close notes' }).click();
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(sidebar).toHaveAttribute('aria-valuenow', preferred);
 });
 
@@ -346,7 +347,7 @@ test('Notes preview wraps long code by default and remembers the choice without 
   await expect(notes.getByText('Saved', { exact: true })).toBeVisible();
   await page.reload();
   // On a phone, notes would cover the chat, so they stay closed.
-  if (isMobile) await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  if (isMobile) await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
   await expect(wrap).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(overflows).toBe(true);
   await wrap.press('Space');
@@ -449,6 +450,7 @@ test('saving a selection preserves tables, code and the link to the source messa
   await page.getByRole('button', { name: 'Save note', exact: true }).click();
   const notes = page.getByRole('dialog', { name: 'Notes', exact: true });
   await expect(notes.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Local echo: ' + text);
+  await expect(notes.getByRole('textbox', { name: 'Note', exact: true })).toBeFocused();
   await expect(notes.getByRole('link')).toHaveAttribute('href', source);
 });
 
@@ -464,8 +466,12 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
       : route.fulfill({ status: 201, json: { url: 'https://logbook.example/note/Logs/one.md' } });
   });
   await openWorkspace(page, harness);
-  await expect(page.getByRole('link', { name: 'Open Logbook', exact: true })).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
-  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  const logbook = page.getByRole('link', { name: 'Logbook, opens in a new tab', exact: true });
+  await expect(logbook).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
+  await expect(logbook).toHaveAttribute('target', '_blank');
+  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await send(page, 'Keep this');
   const reply = page.locator('.transcript [data-message-id] .markdown');
   await expect(reply).toHaveText('Local echo: Keep this');
@@ -495,7 +501,7 @@ test.describe('when the host opts out of Notes', () => {
     await page.route(harness.url + '/api/v1/extensions', route => route.fulfill({ json: ['mcp.logbook'] }));
     await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/*', route => route.fulfill({ body: 'Logbook' }));
     await openWorkspace(page, harness);
-    await expect(page.getByRole('link', { name: 'Open Logbook', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeVisible();
     for (const [command, path] of [['/notes', 'open'], ['/new-note', 'new']] as const) {
       const opened = page.context().waitForEvent('page');
       await message.fill(command);
@@ -515,7 +521,7 @@ test.describe('when the host opts out of Notes', () => {
     await openWorkspace(page, harness);
     const features = page.getByRole('button', { name: 'Enabled features' });
     await expect(features).toHaveText(/\d+ server/);
-    await expect(page.getByRole('button', { name: 'Notes', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toHaveCount(0);
     for (const command of ['/notes', '/handoff']) {
       await message.fill(command);
       await expect(page.getByRole('listbox', { name: 'Slash commands' })).toHaveCount(0);

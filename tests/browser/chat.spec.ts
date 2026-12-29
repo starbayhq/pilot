@@ -519,10 +519,14 @@ test('runs an extension command from the composer and quick switcher', async ({p
   expect(await (await page.request.get(harness.url + '/api/v1/conversations')).json()).toEqual([]);
 });
 
-test('reports a failed extension search action in the workspace', async ({ page, harness, message }) => {
+test('isolates failed extension search actions and sidebar views', async ({ page, harness, message }) => {
+  await page.route('**/api/v1/extensions', route => route.fulfill({ json: ['eclipse'] }));
+  await page.route('**/extensions/eclipse/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
   await page.route('**/assets/prompt-starters-*.js', route => route.fulfill({
     contentType: 'text/javascript',
-    body: `export default { id: 'prompt-starters', async search() {
+    body: `export default { id: 'prompt-starters', panel() {
+      return { title: 'Tasks', component() { throw new Error('Task unavailable.'); } };
+    }, async search() {
       return [{ id: 'task', label: 'Open task', async run() { throw new Error('Task no longer exists.'); } }];
     } };`
   }));
@@ -531,6 +535,11 @@ test('reports a failed extension search action in the workspace', async ({ page,
   await page.getByRole('combobox').fill('task');
   await page.getByRole('option', {name:'Open task'}).click();
   await expect(page.getByRole('alert')).toContainText('Task no longer exists.');
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await page.getByRole('tab', { name: 'Tasks' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Tasks' })).toContainText('Could not display the prompt-starters extension.');
+  await page.getByRole('tab', { name: 'Notes' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
 });
 
 test('disables and re-enables an installed browser extension in Settings', async ({ page, harness, isMobile, message }) => {

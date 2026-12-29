@@ -1453,7 +1453,7 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     expect(await changes.evaluate(el => el.matches(':modal'))).toBe(isMobile);
     if (isMobile) {
       expect((await changes.boundingBox())!.width).toBe(390);
-      expect((await changes.getByRole('button', { name: 'Close Changes' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await changes.getByRole('button', { name: 'Close sidebar' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.keyboard.press('Escape');
       await expect(show).toBeFocused();
       await show.click();
@@ -1500,14 +1500,26 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     expect(work.x + work.width).toBeLessThanOrEqual((await changes.boundingBox())!.x + 1);
     await decide(approve);
     await expect(changes).toContainText('version 2');
-    await page.getByRole('button', { name: 'Notes', exact: true }).click();
-    await expect(changes).toHaveCount(0);
-    await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await expect(changes).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0);
+    const notes = page.getByRole('tab', { name: 'Notes' });
+    await changes.getByRole('tab', { name: 'Changes' }).press('ArrowRight');
+    await expect(notes).toBeFocused();
+    await expect(changes).toContainText('version 2');
+    await notes.press('Enter');
+    await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');
+    await notes.press('Control+.');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.keyboard.press('Control+.');
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    await page.reload();
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    expect(reads).toBe(2);
+    await notes.press('Home');
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Space');
+    await expect(changes).toContainText('version 3');
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
-    await expect(changes).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Show sidebar' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Changes' })).toHaveCount(0);
+    await expect(notes).toHaveAttribute('aria-selected', 'true');
   });
 });
 

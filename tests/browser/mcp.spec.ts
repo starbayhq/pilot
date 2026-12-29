@@ -204,14 +204,17 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
 test('returns to Notes as soon as Logbook is turned off', async ({ page, harness }) => {
   await standIn(page, [{ name: 'logbook', source: 'settings', kind: 'web', target: 'https://notes.example/mcp', state: 'ready', tools: [] }]);
   await openWorkspace(page, harness);
-  await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await expect(page.getByRole('link', { name: 'Logbook' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
   await open(page);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.locator('summary').filter({ hasText: 'logbook' }).click();
   await settings.getByRole('button', { name: 'Turn off' }).click();
   await expect(settings.locator('summary').filter({ hasText: 'logbook' })).toContainText('Turned off');
   await settings.getByRole('button', { name: 'Close settings' }).click();
-  await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
 });
 
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
