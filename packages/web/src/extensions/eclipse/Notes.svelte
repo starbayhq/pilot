@@ -88,6 +88,7 @@
 
   function show() {
     if (open) return;
+    context.openSidePanel?.(close);
     returnFocus = document.activeElement;
     // Mount the controls before the native dialog picks a focus target.
     flushSync(() => { open = true; });
@@ -165,6 +166,7 @@
       rows = [];
       total = 0;
       open = false;
+      context.openSidePanel?.();
       remember('open', '0');
       panel.close();
       const target = returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : opener;
@@ -314,6 +316,7 @@
     // On a phone, the notes would cover the chat, such as a message that a link opens.
     if (readUnsaved() || (read('open') === '1' && !narrow)) void enter('resume', { focus:false });
     return () => {
+      if (open) context.openSidePanel?.();
       disposed = true;
       if (draft?.dirty) {
         // A session that ended refuses this save. Keep the text in this tab until the owner signs in again.

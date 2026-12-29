@@ -1,24 +1,24 @@
 <script lang="ts">
   import { replacement, type requestedEdit } from './approval-text';
 
-  let { edit, pending = false, changes = false }: { edit: NonNullable<ReturnType<typeof requestedEdit>>; pending?: boolean; changes?: boolean } = $props();
+  let { edit, pending = false }: { edit: NonNullable<ReturnType<typeof requestedEdit>>; pending?: boolean } = $props();
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (One keyboard scroll target for the entire request.) -->
-<section aria-label={changes ? 'Changed lines' : 'Requested replacements'} class={{ pending: pending || changes }} tabindex={pending || changes ? undefined : 0}>
-  {#if !changes}<h3>{#if !pending}<span>Requested replacements</span>{/if}<code class="exact">{edit.path}</code></h3>{/if}
+<section aria-label="Requested replacements" class={{ pending }} tabindex={pending ? undefined : 0}>
+  <h3>{#if !pending}<span>Requested replacements</span>{/if}<code class="exact">{edit.path}</code></h3>
   {#each edit.edits as {oldText, newText}, i}
     {const pair = $derived(replacement(oldText, newText))}
     {#if edit.edits.length > 1 || pair.escaped}
-      <strong>{changes ? 'Change' : 'Replacement'} {i + 1} of {edit.edits.length}{pair.escaped ? ' · JSON strings' : ''}</strong>
+      <strong>Replacement {i + 1} of {edit.edits.length}{pair.escaped ? ' · JSON strings' : ''}</strong>
     {/if}
     {#snippet field(label: string, change: string, empty: boolean)}
       <dt>{label}</dt>
       <dd>{#if empty}<i>Empty string</i>{:else}<code class="exact">{pair.prefix}<mark>{change}</mark>{pair.suffix}</code>{/if}</dd>
     {/snippet}
     <dl>
-      {@render field(changes ? 'Before' : 'Find', pair.find, !oldText && !pair.escaped)}
-      {@render field(changes ? 'After' : 'Replace with', pair.insert, !newText && !pair.escaped)}
+      {@render field('Find', pair.find, !oldText && !pair.escaped)}
+      {@render field('Replace with', pair.insert, !newText && !pair.escaped)}
     </dl>
   {/each}
 </section>

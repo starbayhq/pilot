@@ -1373,14 +1373,15 @@ test('keeps composer and picker controls touch-sized on narrow screens and wide 
   });
 });
 
-test('switches workspaces in one conversation, keeps the draft and history and resets approvals', async ({ page }) => {
+test('switches workspaces in one conversation, keeps the draft and history and resets approvals', async ({ page, isMobile }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
   prefs.enabled = ['docker', 'local'];
   prefs.defaultLocation = 'docker';
   prefs.defaultYolo = true;
   options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
-    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, edits: [{ oldText: 'before', newText: 'after\u200b' }] }
+    { path: 'src/\u202e<img>.ts', plus: 1, minus: 1, binary: false, edits: [{ oldText: 'before', newText: 'after\u200b' }],
+      lines: [[1, 0, '-before'], [0, 1, '+after\u200b']] }
   ] });
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
@@ -1442,21 +1443,71 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await page.reload();
     await expect(change).toBeVisible();
     await expect(page.getByRole('article').getByText('Remember this conversation', { exact: true })).toBeVisible();
-    await chip.click();
-    await dialog.getByText('Changes since last commit').click();
-    const file = dialog.locator('summary').filter({ hasText: '\\u202e<img>.ts' });
-    await file.press('Enter');
-    await expect(dialog.getByRole('region', { name: 'Changed lines' })).toContainText('after\\u200b');
-    await dialog.getByRole('button', { name: 'Ask for a review' }).click();
+    const show = page.getByRole('button', { name: 'Show changes' });
+    const changes = page.getByRole('dialog', { name: 'Changes', exact: true });
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+    await show.click();
+    await expect(changes.locator('summary')).toContainText('\\u202e<img>.ts');
+    const lines = changes.getByRole('table', { name: 'Changed lines' });
+    await expect(lines).toContainText('after\\u200b');
+    expect(await changes.evaluate(el => el.matches(':modal'))).toBe(isMobile);
+    if (isMobile) {
+      expect((await changes.boundingBox())!.width).toBe(390);
+      expect((await changes.getByRole('button', { name: 'Close Changes' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press('Escape');
+      await expect(show).toBeFocused();
+      await show.click();
+    }
+    await changes.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(message).toBeFocused();
     await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes since the last commit[^<]*files\.$/);
     await chip.click();
     await dialog.getByRole('radio', { name: 'No workspace' }).check();
     await switchButton.click();
     await expect(chip).toContainText('No workspace');
+    await expect(changes).toHaveCount(0);
+    await expect(show).toHaveCount(0);
     await send(page, '/new');
     await expect(chip).toContainText('Docker');
     expect(prefs.defaultLocation).toBe('docker');
+  });
+});
+
+test('keeps project changes beside the chat and refreshes after a command @desktop', async ({ page }) => {
+  const options = locationFixture();
+  const prefs = options.workspaceApproval.locations.settings();
+  prefs.enabled = ['local'];
+  prefs.defaultLocation = 'local';
+  let reads = 0;
+  options.workspaceApproval.locations.binding('local')!.changes = async () => ({ omitted: false, files: [
+    { path: 'index.ts', plus: 1, minus: 0, binary: false, edits: [], lines: [[0, 1, '+version ' + ++reads]] }
+  ] });
+  await withBrowserHost({ ...options, mockResponse: () => fauxAssistantMessage([
+    fauxToolCall('bash', { command: 'pwd' }), fauxToolCall('bash', { command: 'ls' })
+  ], { stopReason: 'toolUse' }) }, async host => {
+    await page.route('**/api/v1/extensions', route => route.fulfill({ json: ['eclipse'] }));
+    await page.route('**/extensions/eclipse/notes?*', route => route.fulfill({ json: { notes: [], total: 0 } }));
+    await openWorkspace(page, host);
+    await send(page, 'Check the project');
+    const approve = page.getByRole('button', { name: 'Approve', exact: true });
+    await expect(approve).toBeVisible();
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search chats, actions and commands' }).fill('/changes');
+    await page.getByRole('option', { name: 'Show changes /changes' }).click();
+    const changes = page.getByRole('dialog', { name: 'Changes', exact: true });
+    await expect(changes).toContainText('version 1');
+    const work = (await page.locator('.work').boundingBox())!;
+    expect(work.x + work.width).toBeLessThanOrEqual((await changes.boundingBox())!.x + 1);
+    await decide(approve);
+    await expect(changes).toContainText('version 2');
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(changes).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show changes' }).click();
+    await expect(changes).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'New chat', exact: true }).click();
+    await expect(changes).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show changes' })).toHaveCount(0);
   });
 });
 

@@ -10,6 +10,7 @@ export interface UiContext {
   refreshHostExtensions?(): Promise<void>;
   readonly assistantName?: string;
   renameAssistant?(): void;
+  openSidePanel?(close?: () => Promise<boolean>): void;
   readonly conversationId: string | null;
   readonly model: string;
   /** Catalog entry for the active model, if it is available. */

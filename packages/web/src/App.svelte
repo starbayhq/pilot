@@ -6,6 +6,7 @@
   import { switcherItems, type Action } from './lib/commands';
   import { createExtensions } from './lib/workspace-extensions.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
+  import Changes from './lib/Changes.svelte';
   import Composer from './lib/Composer.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
   import { workspaceLabel, workspaceSettingsKey } from './lib/workspace-choice';
@@ -63,6 +64,18 @@
   let { active, busy, controlsDisabled, preview } = $derived(workspace);
   let { id: selected, current, running, archived: chatArchived, approvalNotice, delegations } = $derived(active);
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
+  let sidePanel = $state<'changes'>();
+  let closeOtherPanel: (() => Promise<boolean>) | undefined;
+  const changesUrl = $derived(current && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
+    ? `conversations/${selected}/changes?workspaceRevision=${selectedRow?.workspaceRevision ?? 0}` : undefined);
+  async function setSidePanel(view?: 'changes') {
+    const owner = active;
+    if (view && closeOtherPanel && (!await closeOtherPanel() || owner !== active)) return;
+    // The transcript reflows when the panel takes space. Keep the same message in view.
+    if (!active.jump) active.jump = active.place?.();
+    sidePanel = view;
+    if (active.follow) { await tick(); if (owner === active) thread?.scrollToLatest(); }
+  }
   let currentTitle = $derived(current?.title);
   let origin = $derived(current?.branchedFrom);
   let parent = $derived(origin && workspace.byId.get(origin.id));
@@ -102,6 +115,7 @@
     { label: 'Focus message box', available: !chatArchived && !busy, run: () => composer?.focus() },
     { label: 'Choose model', command: '/model', available: !controlsDisabled, run: () => composer?.openRuntime('model') },
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
+    { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => setSidePanel('changes') },
     { label: 'Show session info', command: '/session', run: () => { panel = 'session'; } },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
@@ -125,6 +139,7 @@
     const owner = active;
     return {
       uiExtensions: uiRegistry.ids,
+      openSidePanel(close) { closeOtherPanel = close; if (close && sidePanel) setSidePanel(); },
       assistantName: agent?.assistantName, renameAssistant,
       hostExtensions: extensions.host, refreshHostExtensions: extensions.refresh,
       conversationId: selected || null, model, modelInfo: activeModel, thinkingLevel, draft: draft.text,
@@ -164,7 +179,7 @@
   }
 
   function closePanels(changed: boolean) {
-    if (changed) title = undefined;
+    if (changed) { title = undefined; sidePanel = undefined; }
     drawer = false;
     showLogin = false;
     showTelegram = false;
@@ -338,9 +353,6 @@
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
       <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
-        changesUrl={selected && workspaceChoice !== 'none' && !selectedRow?.workspaceUnavailable
-          ? `conversations/${selected}/changes?workspaceRevision=${selectedRow?.workspaceRevision ?? 0}` : undefined}
-        review={() => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}
         disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(task => task.status === 'running' || task.status === 'waiting' || task.status === 'stopping')}
         apply={(location, project) => {
           // Switching workspaces replaces the button that opened the dialog.
@@ -414,6 +426,10 @@
             {/if}
           </div>
           {@render workspacePicker()}
+          {#if changesUrl}
+            <button title="Show changes" aria-label="Show changes" aria-expanded={sidePanel === 'changes'} aria-haspopup="dialog"
+              onclick={() => setSidePanel(sidePanel ? undefined : 'changes')}><Icon name="changes"/></button>
+          {/if}
         {/if}
         <ExtensionSlot extensions={uiRegistry.headerActions} context={uiContext} />
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
@@ -435,6 +451,12 @@
     </main>
     <p class="visually-hidden" role="status">{approvalNotice}</p>
   </div>
+  {#if sidePanel === 'changes' && changesUrl && current}
+    {#key changesUrl}
+      <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} close={() => setSidePanel()}
+        review={uiContext.canEditDraft ? () => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + 'Review the changes since the last commit for bugs and missing tests. Don’t edit any files.') : undefined}/>
+    {/key}
+  {/if}
   {#if panel === 'settings' || panel === 'workspace-settings' || panel === 'mcp' || panel === 'mcp-add'}
     {#await loadSettings() then Settings}
       <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
