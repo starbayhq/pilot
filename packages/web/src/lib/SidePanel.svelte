@@ -10,8 +10,8 @@
   import Icon from './Icon.svelte';
   import SidebarResizer from './SidebarResizer.svelte';
 
-  let { views, active, context, back, modal, notice, returnToChat, panel, resize }: {
-    views: PanelView[]; active: PanelView; context: UiContext; back: () => void;
+  let { views, active, chatKey, context, back, modal, notice, returnToChat, panel, resize }: {
+    views: PanelView[]; active: PanelView; chatKey: object; context: UiContext; back: () => void;
     modal: boolean; notice: string; returnToChat: () => void;
     panel: { width: number; save: (width: number) => void }; resize: (width: number) => void;
   } = $props();
@@ -82,7 +82,7 @@
     <div role="tabpanel" id={'side-view-' + tab.id} aria-labelledby={'side-tab-' + tab.id} hidden={tab !== active}>
       {#if tab === active}
         {#if 'content' in tab}
-          {#key context.conversationId}{@render tab.content()}{/key}
+          {#key chatKey}{@render tab.content()}{/key}
         {:else}
           {#snippet failed()}<p role="status">Could not display the {tab.id} extension.</p>{/snippet}
           <svelte:boundary {failed}>

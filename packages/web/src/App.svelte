@@ -512,19 +512,23 @@
   </dialog>
 {/snippet}
 
+{#snippet sidebarLoadError(view: string)}
+  <p role="status">Could not load {view}. Reload the page to try again.</p>
+{/snippet}
+
 {#snippet info()}
   {#await loadSessionDetails() then SessionDetails}
     <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
       managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
       manage={id => { managedRoutine = id; panel = 'routines'; }}
       open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>
-  {:catch}<p role="status">Could not load session info. Reload the page to try again.</p>{/await}
+  {:catch}{@render sidebarLoadError('session info')}{/await}
 {/snippet}
 
 {#snippet ask()}
   {#await loadSideQuestion() then SideQuestion}
     {#if current}<SideQuestion chat={active} {model}/>{/if}
-  {:catch}<p role="status">Could not load side questions. Reload the page to try again.</p>{/await}
+  {:catch}{@render sidebarLoadError('side questions')}{/await}
 {/snippet}
 
 {#snippet files()}
@@ -536,14 +540,14 @@
         await showPanel('/tasks', false, { child, direct: true });
       } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file: 'url' in file ? undefined : file });
     }}/>
-  {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
+  {:catch}{@render sidebarLoadError('files')}{/await}
 {/snippet}
 
 {#snippet tasks()}
   {#await loadTasks() then Tasks}
     <Tasks bind:this={taskView} {workspace} bind:target={taskTarget} modal={!desktop.current}
       earlier={gap => thread?.loadOlder(gap)} back={() => showPanel(null, true)}/>
-  {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
+  {:catch}{@render sidebarLoadError('tasks')}{/await}
 {/snippet}
 
 {#snippet changes()}
@@ -552,7 +556,7 @@
       {#await loadChanges() then Changes}
         <Changes url={changesUrl} chat={current} visible={visibility === 'visible'}
           review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
-      {:catch}<p role="status">Could not load changes. Reload the page to try again.</p>{/await}
+      {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}
   {/if}
 {/snippet}
@@ -660,7 +664,7 @@
     </main>
     <p class="visually-hidden" role="status">{approvalNotice}</p>
     {#if sideOpen && sideView}
-      <SidePanel bind:this={sidePanel} {views} active={sideView} context={uiContext} back={() => showPanel(null, true)}
+      <SidePanel bind:this={sidePanel} {views} active={sideView} chatKey={active} context={uiContext} back={() => showPanel(null, true)}
         modal={!desktop.current} notice={panelNotice} {returnToChat}
         panel={{ width: saved.width, save: rememberPanel }} resize={width => panelWidth = width}/>
     {/if}
