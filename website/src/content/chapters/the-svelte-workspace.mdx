@@ -81,9 +81,10 @@ export const files = [
         { name: 'Composer.svelte', note: 'Send, steer and stop' },
         { name: 'Sidebar.svelte', note: 'Chat list, search and marks' },
         { name: 'SidePanel.svelte', note: 'Right sidebar and extension tabs' },
-        { name: 'workspace-extensions.svelte.ts', note: 'UI modules and host capabilities' }
+        { name: 'workspace-extensions.svelte.ts', note: 'UI modules and host capabilities' },
+        { name: 'McpAdd.svelte', note: 'Shared setup form for Logbook and other MCP servers' }
       ] },
-      { name: 'extensions/', kind: 'dir', note: 'Prompt Starters and Eclipse' }
+      { name: 'extensions/', kind: 'dir', note: 'Prompt Starters, Eclipse and the Discourse form' }
     ] },
     { name: 'public/', open: true, children: [
       { name: 'manifest.webmanifest', note: 'App name, scope and icons' },
@@ -122,7 +123,7 @@ You leave half a sentence in one chat and open another. When you return, `App.sv
 
 The page starts with “Opening workspace…”. Once the workspace stylesheet is in place, `src/main.ts` replaces that message with `App.svelte`. If the script or stylesheet fails to load, the page offers **Try again** after ten seconds. <Source file="packages/web/index.html" /> <Source file="packages/web/src/main.ts" />
 
-App starts importing UI extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App requests `extensions` to check for Notes or Logbook. Without Eclipse, opening **Files** can trigger that check. <Source file="packages/web/src/App.svelte" />
+App imports startup extensions during initialization. On mount it starts five GET requests under `/api/v1/` at the build’s base path. They fetch `models`, `agent`, `conversations`, `providers/openai/status`, and `access`. Once the requests and extension registry are ready, App restores drafts, switches to `ready`, and resolves the chat from the address bar. With Eclipse enabled, App requests `extensions` to check for Notes or Logbook. Without Eclipse, opening **Files** can trigger that check. <Source file="packages/web/src/App.svelte" />
 
 On a 401, App locks the workspace. `Access` reuses the `access` request to choose the [sign-in form](/handbook/the-hono-server/). If the form fails to load, choose **Try again**. Other startup failures offer **Retry connection**. If a sidebar tab fails to load, reload the page to try again. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
@@ -207,7 +208,7 @@ In local storage, `workspace-choice.ts` remembers a project separately for each 
 
 `appearance-init.js` applies `pilot.appearance` before Svelte starts. With Eclipse enabled the first visit opens in Starship Dawn. Choose **System** to follow your device. **UI font** and **Chat font** both start with Instrument Sans. <Source file="packages/web/src/appearance-init.js" /> <Source file="packages/web/src/extensions/eclipse/appearance/preferences.ts" />
 
-Disabling an extension in **Settings → Extensions** writes `1` to `pilot.disabledExtension:<base>:<id>`. Enabling removes the key. Reload to apply either change. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/Settings.svelte" />
+In **Settings → Extensions**, disabling a startup module sets `pilot.disabledExtension:<base>:<id>` to `1` and takes effect on reload. Enabling the Discourse or Logbook setup button sets `pilot.enabledExtension:<base>:<id>` to `1` immediately. Reversing either choice removes its key. <Source file="packages/web/src/lib/extension-preferences.ts" /> <Source file="packages/web/src/lib/Settings.svelte" />
 
 </DeepDive>
 

@@ -38,7 +38,7 @@ export const install = {
     { from: 'cli', to: 'cli', kind: 'self', label: 'Activate', title: 'One file selects the active revision',
       body: '`.pilot-ui-active/<id>.js` records where the revision came from and re-exports its entry module.' },
     { from: 'vite', to: 'vite', kind: 'self', label: 'Find', title: 'The build follows active pointers',
-      body: 'The loader starts with Prompt Starters and Eclipse. Active pointers select external modules, and the theme plugin reads those same records to find their palettes.' },
+      body: 'Prompt Starters and Eclipse are startup modules. Active pointers select external modules and their palettes. Settings handles the Discourse and Logbook forms separately.' },
     { from: 'tab', to: 'hono', label: 'Reload', title: 'The browser requests the rebuilt page',
       body: 'A user reloads after Vite has written the new build to disk.' },
     { from: 'hono', to: 'tab', kind: 'reply', label: 'Built files', title: 'Hono serves the new build',
@@ -46,7 +46,7 @@ export const install = {
     { from: 'tab', to: 'tab', kind: 'self', label: 'Filter', title: 'The page restores its browser preferences',
       body: 'The head script removes disabled extensions’ palette entries and stylesheet links. The extension loader uses the same list to skip module imports.' },
     { from: 'tab', to: 'tab', kind: 'self', label: 'Register', title: 'The registry accepts the module’s contributions',
-      body: 'The browser starts enabled imports together. Once they settle, the loader validates their contributions in ID order.' }
+      body: 'The browser imports enabled startup modules together. Once they settle, the loader validates their contributions in ID order.' }
   ]
 };
 
@@ -151,7 +151,7 @@ App’s `setDraft()` checks that the chat is still the same and the draft is edi
 
 In a new chat, look beside the rocket and sun for the model, theme and fonts. Open **Enabled features** to see which extensions run in the browser and which the server offers. <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
-Pilot bundles Eclipse alongside Prompt Starters. In Eclipse’s entry file, look for `newConversation` and `appearance`. One fills the welcome area and the other adds controls to the picker. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" />
+Eclipse’s `newConversation` fills the welcome area. Its `appearance` adds controls to the picker. <Source file="packages/web/src/extensions/eclipse/index.ts" />
 
 ```ts title="packages/web/src/extensions/eclipse/index.ts" source
 export default {
@@ -177,7 +177,7 @@ When you [connect Logbook](/handbook/mcp-tools/#connect-logbook), Eclipse hides 
 
 <DeepDive title="How Eclipse knows whether to show Notes">
 
-When a registered module sets `usesHostExtensions: true`, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions` after sign-in. It shares the list through `context.hostExtensions`. Opening **Enabled features** asks for a fresh list. A failed refresh leaves the last successful list in place. <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
+When a registered module sets `usesHostExtensions: true`, `createExtensions()` in `workspace-extensions.svelte.ts` requests the list of available extensions with `GET /api/v1/extensions` after sign-in. It shares the list through `context.hostExtensions`. Pilot refreshes the list when you open **Enabled features** or close Settings after visiting **MCP servers**. A failed refresh keeps the last successful list. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" /> <Source file="packages/web/src/extensions/eclipse/Home.svelte" />
 
 **Settings** and the quick switcher use the same list. Opening the switcher or Info calls `ensureHost()`, which requests a missing list unless a request is in progress. Without a list, Settings keeps both **Skills** and **MCP servers**. Each tab loads on first visit. If the list omits `pilot.skills`, Settings hides **Skills**. If it omits `pilot.mcp`, the browser hides **MCP servers** and its shortcuts in the switcher and chat. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
 
@@ -189,7 +189,7 @@ When you save a selection, the browser posts it to `/api/v1/extensions/eclipse/n
 
 ## The build follows the commit you select
 
-<Figure caption="Trace an extension from its Git objects to the browser. The pointer selects the revision at build time, and the browser applies its own switches at page load." wide>
+<Figure caption="Trace an extension from its Git objects to the browser. The pointer selects the revision at build time. The browser decides whether to load that module at startup." wide>
   <Walkthrough id="extension-install" title="From reviewed commit to browser" {...install} />
 </Figure>
 
@@ -231,17 +231,23 @@ The installer copies the files into a staging directory, publishes it at `<id>-<
 
 ## Your browser can skip an installed extension
 
-In **Settings → Extensions**, uncheck an extension under **Browser extensions** and choose **Reload to apply**. Turning off an extension writes `1` to the local storage key `pilot.disabledExtension:<base>:<id>`. Turning it back on removes the key. The base path lets two deployments on the same origin have separate switches. The next page load applies the preference to imports and palette choices. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/lib/extension-preferences.ts" />
+In **Settings → Extensions**, turn off Eclipse, Prompt Starters or a module installed from Git. Choose **Reload to apply**. Pilot skips that module and its palettes the next time the page loads. The choice belongs to this workspace in this browser. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/web/src/appearance-init.js" />
+
+[Discourse and Logbook](/handbook/mcp-tools/) are off by default. Their switches show or hide setup buttons in **MCP servers** immediately. Existing connections keep working. Pilot loads the Discourse form when you open it. Logbook uses the shared form with a fixed server name. Neither adds a public UI slot. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/web/src/lib/McpAdd.svelte" />
 
 <Callout type="gotcha" title="The switch affects only this browser">
 
-To remove the example from the build, run `pnpm ui-extension disable checklist`, rebuild and reload. Pilot removes the active pointer and keeps the snapshots for rollback. If you reinstall the same ID, this browser remembers whether you turned it off. Use the browser switch for the bundled `prompt-starters` and `eclipse` modules. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/extension-preferences.ts" />
+To remove the example from the build, run `pnpm ui-extension disable checklist`, rebuild and reload. Pilot removes the active pointer and keeps the snapshots for rollback. If you reinstall the same ID, this browser remembers whether you turned it off. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/extension-preferences.ts" />
 
 </Callout>
 
 <DeepDive title="Which copy loads if an ID appears twice?">
 
-The installer rejects new installs under bundled IDs. An existing Git pin for `eclipse` takes precedence over the bundled browser module and its palettes. Run `pnpm ui-extension disable eclipse` from Pilot’s root to remove the pin, then rebuild and reload to use the bundled copy. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/vite.config.ts" />
+The installer reserves `prompt-starters`, `eclipse`, `discourse` and `logbook`. An existing Git pin takes precedence, even for an ID that would otherwise open an MCP form. The pin follows the startup and reload rules. <Source file="packages/web/src/lib/bundled-ui-extensions.ts" /> <Source file="packages/web/src/lib/workspace-extensions.svelte.ts" />
+
+Turning off a startup module writes `1` to `pilot.disabledExtension:<base>:<id>` in local storage. Turning on a bundled MCP form writes `1` to `pilot.enabledExtension:<base>:<id>`. Reversing either choice removes its key. The base path keeps workspaces on one origin separate. <Source file="packages/web/src/lib/extension-preferences.ts" />
+
+For example, a Git pin for `eclipse` replaces the bundled browser module and its palettes. Run `pnpm ui-extension disable eclipse` from Pilot’s root to remove the pin, then rebuild and reload to use the bundled copy. <Source file="scripts/ui-extension.mjs" /> <Source file="packages/web/src/lib/load-ui-extensions.ts" /> <Source file="packages/web/vite.config.ts" />
 
 The server makes its own choice. A path for `eclipse` in `[extensions.modules]` takes precedence and still needs explicit enablement. Remove that path to use the bundled notebook. With default extensions, remove the redundant `"eclipse"` from `extensions.add`. With a strict allowlist, keep `"eclipse"` in `extensions.enabled`. Restart Pilot and reload the workspace. <Source file="packages/server/src/config.ts" /> <Source file="packages/web/src/extensions/eclipse/README.md" />
 
@@ -290,7 +296,7 @@ A button can fill the draft before you ever send it. Once you do send it, where 
 <Recap>
 
 - Prompt Starters and Eclipse run by default. Eclipse checks the server’s extension list before it offers Notes or, if you connected it, Logbook.
-- The installer pins a commit, the build follows active pointers, and browser switches apply at reload.
+- Reload after changing a startup module. Discourse and Logbook setup switches take effect immediately.
 - Themes change styles before Svelte starts. A replacement client can own the screen and still use Pilot’s HTTP API and event stream.
 
 </Recap>
