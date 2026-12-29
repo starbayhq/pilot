@@ -21,16 +21,16 @@
   const chatId = $derived(chat?.id);
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
 
-  // Keyed by chat. Remember a publication even if later tool rounds push it out of the live window.
-  let newest: number | undefined, pending = false, paged = false;
+  // Tasks can hand back a page after the parent has already published a newer one.
+  const seen = new Set<string>();
+  let pending = false, paged = false;
   $effect(() => {
     if (!chat) return;
-    const latest = Math.max(0, ...chat.messages.map(m => m.artifact || m.attachments?.length ? parseInt(m.id) : 0),
-      ...chat.delegations?.map(task => Number(task.artifacts?.at(-1)?.id ?? 0)) ?? []);
-    if (newest === undefined) read = { id: chat.id };
-    else if (latest > newest) pending = true;
-    newest = Math.max(newest ?? 0, latest);
-    if (pending && chat.status !== 'running') { read = { id: chat.id }; pending = false; }
+    const count = seen.size;
+    for (const m of chat.messages) if (m.artifact || m.attachments?.length) seen.add(m.id);
+    for (const task of chat.delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
+    if (seen.size > count) pending = true;
+    if (!read || (pending && chat.status !== 'running')) { read = { id: chat.id }; pending = false; }
   });
 
   $effect(() => {
@@ -119,8 +119,9 @@
     {const info = $derived(describe(file))}
     {#snippet label()}
       <Icon name={'artifact' in file ? 'page' : 'paperclip'}/>
-      <span><bdi title={info.name}>{info.name}</bdi><small>{info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}</small></span>
-      {#if file.timestamp}<small title={chatTime.format(file.timestamp)}>{relativeTime(file.timestamp, $now)}</small>{/if}
+      <span><strong dir="auto" title={info.name}>{info.name}</strong>
+        <small title={file.timestamp ? chatTime.format(file.timestamp) : undefined}>{info.kind} · {'artifact' in file ? file.artifact.revises ? 'Updated by Pilot' : 'From Pilot' : 'Attached by you'}{#if file.timestamp} · {relativeTime(file.timestamp, $now)}{/if}</small>
+      </span>
     {/snippet}
     <div class="row">
       {#if info.kind === 'File' || (info.kind === 'PDF' && !navigator.pdfViewerEnabled)}
@@ -149,7 +150,7 @@
   .row:hover { background:var(--tint); }
   .row .jump-link { margin-left:auto; }
   .row span { flex:1; min-width:0; }
-  bdi, strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button.jump-link, small, p { color:var(--muted); font-size:.75rem; }
   small { display:block; margin-top:.15rem; }
   p { padding:.6rem 1rem; line-height:1.5; }
