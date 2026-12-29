@@ -136,7 +136,9 @@ function declaration(input: Record<string, unknown>) {
   const choices = Object.fromEntries(Array.from(fields, ([name, all]) => [name, all.length > 1 ? { anyOf: all } : all[0]]));
   const root = Object.entries({ ...input, properties: { ...choices, ...input.properties as object } })
     .filter(([key]) => !/^(anyOf|oneOf|allOf|not|if|then|else|enum)$/.test(key));
-  return fitSchema(Object.fromEntries(root)) as Record<string, unknown>;
+  const fitted = fitSchema(Object.fromEntries(root)) as Record<string, unknown>;
+  // Every turn of a chat reads and saves this again. No model could use a longer one, and it would block Pilot for seconds.
+  return JSON.stringify(fitted).length > 256 * 1024 ? { type: 'object', properties: {} } : fitted;
 }
 
 const resources: Tool = {
@@ -178,7 +180,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
     const toolName = plain ? raw : createMcpToolName(server.name, remoteName, () => true);
     if (!readOnly) writes.add(toolName);
     return {
-      name: toolName, description: typeof description === 'string' && description.trim() ? description.toWellFormed() : 'Call this MCP tool.',
+      name: toolName, description: typeof description === 'string' && description.trim() ? description.slice(0, 32_768).toWellFormed() : 'Call this MCP tool.',
       parameters, callers: ['model'], replay: 'unsafe', prepareArguments: args => checkInTime(toolName, parameters, checkInTime(toolName, input, args)),
       // A request that waited while the operator moved the server, or while the server changed the tool, asks again.
       approval: { scope: 'mcp:' + digest([id, resource, definition(tool)]), serverUrl, ...(site && { discourse: true }), onlyOnChange: readOnly || server.approval === 'never' },
