@@ -4,6 +4,7 @@ import { draftPrefix } from '../../../lib/drafts';
 const endpoint = apiPath('extensions/eclipse/notes');
 export const logbook = apiPath('extensions/mcp.logbook/');
 
+export const saveNote = payload => request('', { method: 'POST', payload });
 export const saveToLogbook = payload => request('notes', { method: 'POST', payload, base: logbook });
 
 export async function request(path = '', { method = 'GET', payload, signal, keepalive = false, base = endpoint } = {}) {
@@ -46,7 +47,10 @@ export function keepUnsaved(draft) {
   try {
     if (!draft) return sessionStorage.removeItem(unsavedKey);
     const { id, source, version, storedBody, storedPin, body, pinned } = draft;
-    sessionStorage.setItem(unsavedKey, JSON.stringify({ stored: { id, source, version, body: storedBody, pinned: storedPin }, edits: { body, pinned } }));
+    const value = JSON.stringify({ stored: { id, source, version, body: storedBody, pinned: storedPin }, edits: { body, pinned } });
+    sessionStorage.setItem(unsavedKey, value);
+    // A preceding save can finish after another editor has closed.
+    return () => { if (sessionStorage.getItem(unsavedKey) === value) keepUnsaved(); };
   } catch { /* Storage is optional. */ }
 }
 export function readUnsaved() {

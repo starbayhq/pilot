@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
 
   /** Quote and Save for the text selected in a chat. Without `onsaved`, a link to what was saved takes the place of Save. */
-  let { context, label, save, onsaved = undefined, blocked = false } = $props();
+  let { context, label, save, onsaved = undefined } = $props();
   let clip = $state.raw(null), clipBusy = $state(false);
   let clipTimer, tracking = false, disposed = false;
 
@@ -44,7 +44,7 @@
   }
 
   async function clipSelection() {
-    if (!clip || clipBusy || blocked || clip.conversationId !== context.conversationId) return;
+    if (!clip || clipBusy || clip.conversationId !== context.conversationId) return;
     clipBusy = true;
     const captured = clip;
     captured.id ??= crypto.randomUUID();

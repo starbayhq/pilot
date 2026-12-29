@@ -1,26 +1,23 @@
+<script module>
+  // The owner can undo a deletion even after leaving the view.
+  let undo = $state('');
+</script>
+
 <script>
-  import { flushSync, onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { chatDate } from '../../lib/dates';
   import Icon from '../../lib/Icon.svelte';
-  import Selection from './Selection.svelte';
+  import { noteRequest } from './notes/commands';
   import { keepUnsaved, readUnsaved, request, read, remember } from './notes/api.js';
 
-  const minWidth = 280, maxWidth = 720, defaultWidth = 380;
   let { context } = $props();
-  let panel, opener, search = $state(), editor = $state(), Editor = $state.raw();
-  let open = $state(false), narrow = $state(false), busy = $state(false);
-  let width = $state(defaultWidth), preview = $state(false);
+  let search = $state(), editor = $state(), Editor = $state.raw();
+  let busy = $state(false), preview = $state(false);
   let wrapCode = $state(read('wrapCode') !== '0');
   let draft = $state.raw(null);
   let rows = $state.raw([]), total = $state(0), query = $state(''), selected = $state(0);
-  let loading = $state(false), error = $state.raw(null), message = $state(''), undo = $state('');
+  let loading = $state(false), error = $state.raw(null), message = $state('');
   let listRequest, saveTimer, searchTimer, retryDelay = 1000, disposed = false;
-  let returnFocus = null;
-
-  const portal = element => {
-    document.body.append(element);
-    return () => element.remove();
-  };
 
   function stopSearch() {
     clearTimeout(searchTimer);
@@ -86,33 +83,15 @@
     return true;
   }
 
-  function show() {
-    if (open) return;
-    context.openSidePanel?.(close);
-    returnFocus = document.activeElement;
-    // Mount the controls before the native dialog picks a focus target.
-    flushSync(() => { open = true; });
-    remember('open', '1');
-    displayPanel();
-  }
-
-  function displayPanel() {
-    if (!open || !panel) return;
-    if (panel.open) panel.close();
-    if (narrow) panel.showModal(); else panel.show();
-  }
-
   async function enter(view = 'resume', { id, record, focus = true } = {}) {
     if (busy) return;
-    const wasOpen = open;
     busy = true;
     try {
-      if (!await settle()) { show(); return; }
-      show();
+      if (!await settle() || disposed) return;
       error = null;
       if (view === 'resume' && draft) return;
-      const unsaved = view === 'resume' ? readUnsaved() : undefined;
-      if (unsaved) record = unsaved.stored;
+      const unsaved = readUnsaved();
+      if (unsaved) { record = unsaved.stored; id = undefined; }
       const wanted = view === 'resume' && !unsaved ? read('last') : id;
       if (view === 'new' || wanted || record) {
         stopSearch();
@@ -122,6 +101,7 @@
             import('./notes/Editor.svelte'),
             wanted ? request('/' + encodeURIComponent(wanted)) : record
           ]);
+          if (disposed) return;
           Editor = module.default;
           draft = new module.Draft(note);
           if (unsaved) {
@@ -146,33 +126,11 @@
     } finally {
       busy = false;
       await tick();
-      if (focus && open && (!narrow || wasOpen || view === 'new')) {
+      if (focus && !disposed) {
         if (draft) editor?.focus();
         else search?.focus({ preventScroll: true });
-      } else if (open && narrow && draft && document.activeElement === document.body) {
-        // Loading the note removed the focused search box. Keep focus in the modal.
-        editor?.focus(view === 'note');
       }
     }
-  }
-
-  async function close() {
-    if (busy) return false;
-    busy = true;
-    try {
-      if (!await settle()) return false;
-      stopSearch();
-      draft = null; // Re-read the last saved version when the panel reopens.
-      rows = [];
-      total = 0;
-      open = false;
-      context.openSidePanel?.();
-      remember('open', '0');
-      panel.close();
-      const target = returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : opener;
-      target?.focus({ preventScroll:true });
-      return true;
-    } finally { busy = false; }
   }
 
   async function remove() {
@@ -210,41 +168,14 @@
 
   async function insert() {
     if (!context.canEditDraft || !draft) return;
-    const { setDraft } = context;
-    const body = draft.body;
-    if (narrow) {
-      if (!await close()) return;
-      await tick();
-    }
-    setDraft(context.draft ? context.draft + '\n\n' + body : body);
-    if (open) message = 'Inserted into message.';
+    const text = context.draft ? context.draft + '\n\n' + draft.body : draft.body;
+    await context.setDraft(text);
+    if (!disposed && context.draft === text) message = 'Inserted into message.';
   }
 
   async function copy() {
     try { await navigator.clipboard.writeText(draft.body); message = 'Copied.'; }
     catch { message = 'Clipboard unavailable.'; }
-  }
-
-  function resize(value) {
-    width = Math.round(Math.max(minWidth, Math.min(maxWidth, Number(value) || defaultWidth)));
-    document.documentElement.style.setProperty('--eclipse-notes-width', width + 'px');
-  }
-
-  function gripStart(event) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-  function gripMove(event) {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(innerWidth - event.clientX);
-  }
-  function gripKeys(event) {
-    if (event.key === 'ArrowLeft') resize(width + 16);
-    else if (event.key === 'ArrowRight') resize(width - 16);
-    else if (event.key === 'Home') resize(minWidth);
-    else if (event.key === 'End') resize(maxWidth);
-    else return;
-    event.preventDefault();
-    remember('width', String(width));
   }
 
   function filter(event) {
@@ -258,23 +189,28 @@
     if (event.isComposing || !rows.length || loading) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       selected = (selected + rows.length + (event.key === 'ArrowDown' ? 1 : -1)) % rows.length;
-      panel.querySelector('#eclipse-row-' + rows[selected].id)?.scrollIntoView({ block:'nearest' });
+      document.getElementById('eclipse-row-' + rows[selected].id)?.scrollIntoView({ block:'nearest' });
     } else if (event.key === 'Enter') void enter('note', { id:rows[selected].id });
     else return;
     event.preventDefault();
   }
 
-  function panelKeys(event) {
-    if (narrow && event.key === 'Tab') event.stopPropagation(); // Native modal owns the tab sequence.
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (draft) void enter('list');
-    else void close();
+  export async function beforeLeave(back) {
+    if (!draft) return true;
+    if (busy) return false;
+    if (back) {
+      const id = draft.id;
+      await enter('list', { focus:false });
+      if (!disposed) (document.getElementById('eclipse-row-' + id) ?? search)?.focus();
+      return false;
+    }
+    busy = true;
+    try { return await settle(); }
+    finally { busy = false; }
   }
 
   async function revisit() {
-    if (!open || busy) return;
+    if (busy) return;
     const current = draft;
     if (!current) return refresh();
     if (!current.version || current.dirty || current.conflict || current.deleted || current.saving) return;
@@ -297,50 +233,34 @@
     return () => window.removeEventListener('beforeunload', pending);
   });
 
+  // Commands can arrive during the lazy import or while another note is opening.
+  let initial = true;
+  $effect(() => {
+    const target = $noteRequest;
+    if (busy || (!initial && !target)) return;
+    initial = false;
+    if (target) noteRequest.set(undefined);
+    untrack(() => enter(target?.view, target ?? { focus:false }));
+  });
+
   onMount(() => {
-    const media = matchMedia('(max-width: 960px)');
-    narrow = media.matches;
-    resize(read('width'));
-    const responsive = () => { narrow = media.matches; displayPanel(); };
-    const flush = () => { if (draft?.dirty) void save(true); };
-    const hidden = () => { if (document.hidden) flush(); };
-    const events = new AbortController();
-    const options = { signal:events.signal };
-    window.addEventListener('eclipse:notes', () => enter(), options);
-    window.addEventListener('eclipse:new-note', () => enter('new'), options);
-    window.addEventListener('eclipse:note', e => enter('note', { id:e.detail }), options);
-    window.addEventListener('focus', revisit, options);
-    window.addEventListener('pagehide', flush, options);
-    document.addEventListener('visibilitychange', hidden, options);
-    media.addEventListener('change', responsive, options);
-    // On a phone, the notes would cover the chat, such as a message that a link opens.
-    if (readUnsaved() || (read('open') === '1' && !narrow)) void enter('resume', { focus:false });
+    if (undo) message = 'Note deleted.';
     return () => {
-      if (open) context.openSidePanel?.();
       disposed = true;
-      if (draft?.dirty) {
-        // A session that ended refuses this save. Keep the text in this tab until the owner signs in again.
-        if (draft.body.trim()) keepUnsaved(draft);
-        void draft.flush(true).then(saved => { if (saved) keepUnsaved(); });
+      // Forced removal (e.g. session expiry) cannot wait for beforeLeave.
+      if ((draft?.dirty || draft?.saving) && draft.body.trim()) {
+        remember('last', draft.id);
+        const clear = keepUnsaved(draft);
+        void draft.flush(true).then(saved => { if (saved) clear?.(); });
       }
       clearTimeout(saveTimer); stopSearch();
-      events.abort();
-      document.documentElement.style.removeProperty('--eclipse-notes-width');
     };
   });
 </script>
 
-<button class="notes-opener" type="button" aria-label="Notes" title="Notes" aria-haspopup="dialog" bind:this={opener} aria-expanded={open} aria-controls="eclipse-notes" onclick={() => open ? close() : enter()}>
-  <Icon name="notebook"/>
-</button>
-
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape navigates back from a note.) -->
-<dialog {@attach portal} bind:this={panel} id="eclipse-notes" aria-label="Notes" onkeydown={panelKeys}
-  oncancel={e => { e.preventDefault(); void close(); }}>
-  {#if open}{@render contents()}{/if}
-</dialog>
-
-{#snippet contents()}
+<svelte:window onfocus={revisit} onpagehide={() => { if (draft?.dirty) void save(true); }}/>
+<svelte:document onvisibilitychange={() => { if (document.hidden && draft?.dirty) void save(true); }}/>
+<section id="eclipse-notes">
   <header>
     {#if draft}
       <button type="button" class="back" aria-label="Back to notes" disabled={busy} onclick={() => enter('list')}><Icon name="chevron"/>Notes</button>
@@ -355,7 +275,6 @@
       <h2>Notes</h2><span class="count">{total || ''}</span>
     {/if}
     <button type="button" class="new" aria-label="New note" disabled={busy} onclick={() => enter('new')}><Icon name="plus"/>New</button>
-    <button type="button" class="icon-button" aria-label="Close notes" title="Close notes" disabled={busy} onclick={close}><Icon name="close"/></button>
   </header>
 
   {#if error}
@@ -389,7 +308,7 @@
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         const href = e.currentTarget.href;
-        if (narrow ? await close() : await settle()) location.assign(href);
+        if (await settle() && !disposed) location.assign(href);
       }}>↩ From {draft.source.title || 'conversation'}</a>
     {/if}
     <div class="modes">
@@ -417,7 +336,7 @@
       {#each rows as note, i (note.id)}
         <button type="button" id={'eclipse-row-' + note.id} role="option" aria-selected={i === selected}
           class="row" disabled={busy || loading} onfocus={() => selected = i} onclick={() => enter('note', { id:note.id })}>
-          <strong>{#if note.pinned}<span class="dot" aria-label="Pinned">◆ </span>{/if}{note.title || 'Untitled'}</strong>
+          <strong>{#if note.pinned}<span class="dot" aria-label="Pinned"></span>{/if}{note.title || 'Untitled'}</strong>
           <time datetime={new Date(note.updated_at).toISOString()}>{chatDate.format(note.updated_at)}</time>
           {#if note.snippet}<small>{note.snippet}</small>{/if}
         </button>
@@ -441,37 +360,20 @@
       <button type="button" class="dismiss icon-button" aria-label="Dismiss message" onclick={() => { message = ''; undo = ''; }}><Icon name="close"/></button>
     </div>
   {/if}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div class="grip" role="separator" tabindex="0" aria-label="Resize notes" aria-orientation="vertical"
-    aria-valuemin={minWidth} aria-valuemax={maxWidth} aria-valuenow={width} onkeydown={gripKeys}
-    onpointerdown={gripStart} onpointermove={gripMove} onpointerup={() => remember('width', String(width))}></div>
-{/snippet}
-
-<Selection {context} blocked={busy} label="Save note" save={payload => request('', { method:'POST', payload })}
-  onsaved={record => enter('note', { record })}/>
+</section>
 
 <style>
-  .notes-opener { display:grid; place-items:center; flex:none; width:var(--eclipse-control,30px); height:var(--eclipse-control,30px); padding:0; border:1px solid transparent; color:var(--muted); background:transparent; }
-  .notes-opener[aria-expanded=true] { background:var(--eclipse-selected,var(--tint)); color:var(--eclipse-accent-ink,var(--pilot-accent)); }
-  /* These pixel values mirror minWidth, maxWidth and defaultWidth. */
-  dialog { --panel-width:clamp(280px,var(--eclipse-notes-width,380px),min(720px,42vw));
+  section { display:flex; flex-direction:column; flex:1; min-height:0;
     --note-surface:color-mix(in srgb,var(--sidebar) 60%,var(--pilot-background));
     --note-toolbar:color-mix(in srgb,var(--pilot-foreground) 4%,var(--note-surface));
     --note-accent-ink:color-mix(in srgb,var(--pilot-accent) 65%,var(--pilot-foreground));
     --note-selected:var(--eclipse-selected,color-mix(in srgb,var(--pilot-foreground) 18%,var(--pilot-background)));
-    position:fixed; inset:0 0 0 auto; width:var(--panel-width); height:100dvh; max-width:100%; max-height:none; margin:0;
-    padding:0; border:0; border-left:1px solid var(--line); background:var(--note-surface); color:var(--pilot-foreground);
-    overflow:visible; z-index:5; text-align:left; }
-  :global(:root[data-scheme="light"]) dialog { --note-accent-ink:color-mix(in srgb,var(--pilot-accent) 25%,var(--pilot-foreground)); }
-  dialog[open] { display:flex; flex-direction:column; }
-  @media (min-width:961px) {
-    :global(body:has(> #eclipse-notes[open]) .shell) { margin-right:clamp(280px,var(--eclipse-notes-width,380px),min(720px,42vw)); }
   }
+  :global(:root[data-scheme="light"]) section { --note-accent-ink:color-mix(in srgb,var(--pilot-accent) 25%,var(--pilot-foreground)); }
   header,.modes,footer,.toast { display:flex; align-items:center; flex:none; gap:.375rem; padding:.5rem .75rem; }
-  /* Match Core's .work header; the body portal does not inherit --header-height. */
-  header { flex-wrap:wrap; min-height:48px; padding:0 .75rem 0 1rem; }
+  header { flex-wrap:wrap; min-height:42px; padding:0 .75rem 0 1rem; border-bottom:1px solid var(--line); }
   header h2 { font-size:var(--eclipse-text,.875rem); line-height:1.4; font-weight:600; }
-  dialog button { min-height:var(--eclipse-control,30px); padding:.25rem .55rem; font-size:var(--eclipse-ui,.8125rem); line-height:1.4; }
+  section button { min-height:var(--eclipse-control,30px); padding:.25rem .55rem; font-size:var(--eclipse-ui,.8125rem); line-height:1.4; }
   header button,.modes button,footer button { background:transparent; border-color:transparent; color:var(--muted); white-space:nowrap; }
   header button,.icon-button { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; }
   .icon-button { flex:none; width:var(--eclipse-control,30px); padding:0; background:transparent; border-color:transparent; }
@@ -482,14 +384,14 @@
   .save-state :global(svg) { width:13px; height:13px; vertical-align:-.15em; margin-right:.3em; color:var(--syntax-green); }
   .save-state { flex:1 1 4rem; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .new,.delete,.dismiss { margin-left:auto; }
-  .modes { padding:0 .75rem; border-bottom:1px solid var(--line); }
+  .modes { flex-wrap:wrap; padding:0 .75rem; border-bottom:1px solid var(--line); }
   .modes .mode { margin-bottom:-1px; padding:.45rem .4rem; border-bottom:2px solid transparent; border-radius:0; }
   .mode + .mode { margin-inline-end:auto; }
   .modes [aria-pressed=true] { color:var(--note-accent-ink); font-weight:600; }
   .modes .mode[aria-pressed=true] { border-bottom-color:currentColor; }
-  dialog:not(:has(:global(.preview pre))) .wrap { display:none; }
+  section:not(:has(:global(.preview pre))) .wrap { display:none; }
   .modes .wrap[aria-pressed=true] { background:var(--note-selected); color:var(--eclipse-accent-ink,var(--note-accent-ink)); }
-  .pin[aria-pressed=true]::before { content:"◆ "; font-size:.72em; }
+  .pin[aria-pressed=true]::before { content:""; }
   .source { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:.5rem 1rem; color:var(--note-accent-ink); font-size:var(--eclipse-meta,.75rem); text-underline-offset:.2em; }
   .search-box { display:flex; align-items:center; margin:.75rem 1rem; padding-inline:.65rem; gap:.5rem; border:1px solid var(--line);
     background:var(--note-toolbar); border-radius:var(--radius-sm); color:var(--muted); }
@@ -508,7 +410,7 @@
   .row[aria-selected=true] strong { font-weight:600; }
   .row[aria-selected=true] :is(small,time) { color:var(--pilot-foreground); }
   .row small { grid-column:1/-1; font-size:var(--eclipse-meta,.75rem); }
-  .dot { margin-right:.4em; font-size:.65rem; color:var(--pilot-accent); }
+  .dot,.pin[aria-pressed=true]::before { display:inline-block; width:.4em; height:.4em; margin:0 .4em .1em .1em; background:var(--pilot-accent); rotate:45deg; }
   .empty,.notice { padding:.65rem .9rem; font-size:var(--eclipse-ui,.8125rem); line-height:1.6; }
   .empty { margin:clamp(1rem,12vh,6rem) auto 0; max-width:36ch; text-align:center; text-wrap:balance; }
   .empty :global(svg) { display:block; width:2rem; height:2rem; margin:0 auto .85rem; color:var(--note-accent-ink); }
@@ -521,20 +423,9 @@
   footer .insert { color:var(--note-accent-ink); font-weight:550; }
   footer .delete { color:var(--danger); }
   .toast { margin-top:auto; font-size:var(--eclipse-meta,.75rem); line-height:1.5; overflow-wrap:anywhere; }
-  .grip { position:absolute; inset:0 auto 0 -4px; width:8px; touch-action:none; cursor:col-resize; }
-  .grip:hover::after,.grip:focus-visible::after { content:""; position:absolute; inset:0 3px; background:var(--note-accent-ink); }
   @media (pointer:coarse), (max-width:760px) {
     .search { font-size:1rem; }
-    .notes-opener { width:44px; height:44px; }
-    dialog button,.search { min-height:44px; }
+    section button,.search { min-height:44px; }
     .icon-button { width:44px; }
-  }
-  @media (max-width:960px) {
-    dialog { width:min(100%,max(380px,var(--eclipse-notes-width,380px))); }
-    dialog::backdrop { background:var(--overlay); }
-    .grip { display:none; }
-  }
-  @media (max-width:760px) {
-    dialog { width:100%; border-left:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   }
 </style>

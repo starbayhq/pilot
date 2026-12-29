@@ -23,7 +23,7 @@ To open **Appearance** from the keyboard, press **Ctrl+K** or **⌘K**, type “
 
 ## Keep Markdown notes
 
-Open **Notes** next to **Appearance**, or type `/new-note`. The first nonempty line becomes the title. Notes autosave. If your session ends before a note is saved, its text returns when you sign in again in the same tab. You can pin a note, preview Markdown, or insert it into the current draft. Click a task in Preview to check it off, or press **Ctrl+Enter** or **⌘Enter** on its line in the editor.
+Choose **Show sidebar** next to **Appearance**, then **Notes**, or type `/new-note` to start a note. The first nonempty line becomes the title. Notes autosave. If your session ends before a note is saved, its text returns when you sign in again in the same tab. You can pin a note, preview Markdown, or insert it into the current draft. Click a task in Preview to check it off, or press **Ctrl+Enter** or **⌘Enter** on its line in the editor.
 
 Code blocks wrap by default in **Preview**. Use **Wrap code lines** to switch to horizontal scrolling. The browser remembers this choice. Your note keeps its original line breaks.
 
@@ -31,7 +31,7 @@ Select text in a chat and choose **Quote** to put it above your draft as a Markd
 
 Choose **Save note** to keep the selection in your notebook. A selection containing messages links back to the first selected message. Tool output alone links to the chat. The quick switcher searches note titles, and the search field inside Notes also matches body text.
 
-If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. The button beside **Appearance** and `/notes` open it, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
+If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. The **Logbook** link in the sidebar and `/notes` open it in a new tab, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
 
 All signed-in browsers and workspaces on the same Pilot instance share one notebook. Eclipse exposes no model tools. Pilot sends note text to the model only if you include it in a message or otherwise supply it as context.
 
@@ -53,7 +53,7 @@ Start with [Prompt Starters](../prompt-starters/index.ts) for a short example of
 | Register components, commands and search | [index.ts](index.ts) and [UiExtension](../../lib/ui-extensions.ts) |
 | Display workspace state and refresh the available host extensions | [Home.svelte](Home.svelte) |
 | Contribute palettes and settings | [themes](themes), [Appearance.svelte](Appearance.svelte) and [preferences.ts](appearance/preferences.ts) |
-| Offer a panel, commands and search only when Notes is available | [HeaderActions.svelte](HeaderActions.svelte) and [commands.ts](notes/commands.ts) |
+| Offer a panel, commands and search only when Notes is available | [index.ts](index.ts), [Notes.svelte](Notes.svelte) and [commands.ts](notes/commands.ts) |
 | Quote or save a selection | [Selection.svelte](Selection.svelte) |
 | Open Logbook and save to it | [Server route](../../../../server/src/logbook.ts) |
 | Store notes through authenticated HTTP requests | [Browser client](notes/api.js) and [server module](../../../../server/src/extensions/eclipse/notes.mjs) |

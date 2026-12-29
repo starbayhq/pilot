@@ -32,7 +32,9 @@ Pilot keeps this list on the server, so it is the same on every device. A reply 
 
 When two chats share a title, a short date or time appears beside each one. Hover over the title, focus the link with the keyboard or open **Chat options** to see the full creation time.
 
-Drag the sidebar’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
+Drag the chat list’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
+
+**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. The panel stays open as you change chats and remembers its last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed.
 
 Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
 
@@ -88,7 +90,7 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Open **Notes** beside **Appearance** or type `/new-note`. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), it replaces Notes and note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+Select a passage in a chat and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), its link replaces Notes in the sidebar and opens Logbook in a new browser tab. Note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
 To go on with a long task in a new chat, type `/handoff`. It puts a request for a short note into the message box: what you agreed, where the work is, what was checked, and the next step. Edit it, then send it. If Pilot is connected to Logbook, it asks the model to save the note there, and in a new chat you can ask Pilot to go on from it by its title. Otherwise, or if the chat cannot write to Logbook, copy the reply into the new chat or keep it in Notes. The new chat starts with its own approvals.
 
@@ -152,7 +154,7 @@ To build under another account or on another machine, open **Advanced** in the W
 
 In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
 
-In a project chat, choose **Show sidebar** at the right end of the chat header or type `/changes`. The panel opens beside the chat on a wide screen and fills the screen on a phone. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
+In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. [Some files are skipped](server.md#project-tools-and-shells).
 
 **Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 

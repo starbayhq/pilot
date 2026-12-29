@@ -1,3 +1,4 @@
+import { writable } from 'svelte/store';
 import type { UiCommand, UiContext, UiSearchResult } from '../../../lib/ui-extensions';
 import { logbook, request } from './api.js';
 
@@ -10,9 +11,16 @@ export function logbookAvailable(context: UiContext) {
 }
 
 const available = (context: UiContext) => logbookAvailable(context) || notesAvailable(context);
-const run = (inLogbook: string, event: string) => (context: UiContext) => {
-  if (logbookAvailable(context)) window.open(logbook + inLogbook, '_blank', 'noreferrer');
-  else window.dispatchEvent(new Event(event));
+// Keep the request until the view mounts, including the first lazy import.
+type Target = { view: 'resume' | 'new' | 'note'; id?: string; record?: object };
+export const noteRequest = writable<Target | undefined>();
+export function openNote(context: UiContext, target: Target) {
+  noteRequest.set(target);
+  context.showPanel('eclipse');
+}
+const run = (path: 'open' | 'new') => (context: UiContext) => {
+  if (logbookAvailable(context)) window.open(logbook + path, '_blank', 'noreferrer');
+  else openNote(context, { view: path === 'new' ? 'new' : 'resume' });
 };
 
 // Goes into the message box, so that the owner can change it before sending.
@@ -30,8 +38,8 @@ export const noteCommands: UiCommand[] = [
   { command: '/handoff', label: 'Write a handoff note', available: context => context.canEditDraft && !!context.conversationId,
     run: context => context.setDraft([handoff + (logbookAvailable(context) ? ' Save it as a new note in Logbook and tell me its title. If you cannot save it, write it in your reply.' : ''),
       context.draft].filter(Boolean).join('\n\n')) },
-  { command: '/notes', label: 'Open notes', available, run: run('open', 'eclipse:notes') },
-  { command: '/new-note', label: 'New note', available, run: run('new', 'eclipse:new-note') }
+  { command: '/notes', label: 'Open notes', available, run: run('open') },
+  { command: '/new-note', label: 'New note', available, run: run('new') }
 ];
 
 export async function searchNotes(query: string, context: UiContext): Promise<UiSearchResult[]> {
@@ -42,6 +50,6 @@ export async function searchNotes(query: string, context: UiContext): Promise<Ui
   return notes.filter(note => note.title.toLocaleLowerCase().includes(term)).slice(0, 12).map(note => ({
     id: 'note-' + note.id,
     label: note.title || 'Untitled',
-    run() { window.dispatchEvent(new CustomEvent('eclipse:note', { detail: note.id })); }
+    run() { openNote(context, { view: 'note', id: note.id }); }
   }));
 }
