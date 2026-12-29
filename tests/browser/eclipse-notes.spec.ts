@@ -25,7 +25,7 @@ async function openNote(page: Page, harness: Harness) {
   };
 }
 
-test('Notes saves independent pin and text edits in either order, including typing during a save', async ({ page, harness }) => {
+test('Notes saves independent pin and text edits in either order, including typing during a save', async ({ page, harness, isMobile }) => {
   const { notes, editor, url, saved, read, editElsewhere } = await openNote(page, harness);
   await editElsewhere({ version: 1, pinned: true });
   await page.route(url, async route => {
@@ -43,6 +43,18 @@ test('Notes saves independent pin and text edits in either order, including typi
   await expect(saved).toBeVisible();
   await expect(editor).toHaveValue('Other window');
   expect(await read()).toMatchObject({ version: 5, body: 'Other window', pinned: false });
+
+  if (isMobile) return; // The sheet covers Message on a phone.
+  // The sidebar closes once a slow save ends. The owner can type in Message by then.
+  const save = Promise.withResolvers<void>();
+  await page.route(url, async route => { await save.promise; await route.fallback(); }, { times: 1 });
+  await editor.fill('Slow save');
+  await notes.getByRole('button', { name: 'Close sidebar' }).click();
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  await message.click();
+  save.resolve();
+  await expect(notes).toHaveCount(0);
+  await expect(message).toBeFocused();
 });
 
 test('Notes asks before replacing different text and preserves a remote pin', async ({ page, harness }) => {

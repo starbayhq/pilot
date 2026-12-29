@@ -122,7 +122,8 @@
     if (owner !== active) return false;
     if (active.follow && !active.jump) thread?.scrollToLatest();
     if (sideOpen) sidePanel?.focus();
-    else (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
+    // A slow save can close the panel while the owner already types elsewhere.
+    else if (document.activeElement === document.body) (opener instanceof HTMLElement && opener.isConnected && opener !== document.body ? opener : panelButton)?.focus({ preventScroll:true });
     return true;
   }
   let summary = $state('');
