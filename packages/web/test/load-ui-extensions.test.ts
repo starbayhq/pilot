@@ -11,19 +11,19 @@ function command(name: UiCommand['command']): UiCommand {
 }
 
 describe('workspace extensions', () => {
-  it('keeps earlier opt-outs and requires a saved opt-in for Discourse', () => {
-    const ids = ['eclipse', 'prompt-starters', 'discourse'];
+  it('keeps earlier opt-outs and requires a separate opt-in for each MCP form', () => {
+    const optIn = ['discourse', 'logbook'], ids = ['eclipse', 'prompt-starters', ...optIn];
     const saved = new Map([['pilot.disabledExtension:' + import.meta.env.BASE_URL + ':eclipse', '1']]);
     vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null,
       setItem: saved.set.bind(saved), removeItem: saved.delete.bind(saved) });
     try {
-      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['eclipse', 'discourse']));
-      setExtensionEnabled('discourse', true, 'discourse');
-      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['eclipse']));
-      setExtensionEnabled('discourse', false, 'discourse');
+      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', ...optIn]));
+      setExtensionEnabled('discourse', true, optIn);
+      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(['eclipse', 'logbook']));
+      setExtensionEnabled('discourse', false, optIn);
       expect(saved.size).toBe(1);
       vi.stubGlobal('localStorage', undefined);
-      expect(readDisabledExtensions(ids, 'discourse')).toEqual(new Set(['discourse']));
+      expect(readDisabledExtensions(ids, optIn)).toEqual(new Set(optIn));
     } finally { vi.unstubAllGlobals(); }
   });
 

@@ -170,7 +170,7 @@
           {:catch}<p role="alert" class="error">Could not load Skills. Reload the page to try again.</p>{/await}
         {:else if section === 'MCP' && visited.MCP}
           {#await import('./McpServers.svelte') then { default: McpServers }}
-            <McpServers adding={addMcp} discourse={extensions.discourse} {passkeyMode} bind:dirty={mcpDirty}/>
+            <McpServers adding={addMcp} forms={extensions.mcpForms} {passkeyMode} bind:dirty={mcpDirty}/>
           {:catch}<p role="alert" class="error">Could not load MCP servers. Reload the page to try again.</p>{/await}
         {/if}
       </div>

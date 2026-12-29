@@ -1,4 +1,5 @@
 import { api } from './api';
+import { bundledMcpForms } from './bundled-ui-extensions';
 import type { SwitcherItem } from './CommandSwitcher.svelte';
 import { readDisabledExtensions, setExtensionEnabled } from './extension-preferences';
 import { installedModules, loadUiExtensions, UiRegistry } from './load-ui-extensions';
@@ -7,10 +8,10 @@ import type { UiContext } from './ui-extensions';
 // Browser modules load once, but server capabilities belong to a signed-in session.
 export function createExtensions(reserved: string[], ready: () => boolean, handleUnauthorized: (e: unknown) => boolean) {
   const modules = installedModules();
-  // The bundled Discourse form loads from MCP settings, unless an older Git pin owns the ID.
-  const optIn = 'discourse' in modules ? undefined : 'discourse';
+  // A Git pin with the same ID keeps its usual startup and reload behavior.
+  const optIn = bundledMcpForms.filter(id => !(id in modules));
   const startup = Object.keys(modules);
-  const installed = (optIn ? [...startup, optIn] : startup).sort();
+  const installed = [...startup, ...optIn].sort();
   const saved = readDisabledExtensions(installed, optIn);
   let savedDisabled = $state.raw(saved);
   function readPreferences() { savedDisabled = readDisabledExtensions(installed, optIn); }
@@ -18,8 +19,8 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   const disabled = initial ? new Set<string>(JSON.parse(initial)) : saved;
   const loading = loadUiExtensions(reserved, modules, disabled);
   let registry = $state.raw(new UiRegistry());
-  const discourse = $derived(!!optIn && !savedDisabled.has(optIn));
-  const ids = $derived(discourse ? [...registry.ids, 'discourse'].sort() : registry.ids);
+  const mcpForms = $derived(optIn.filter(id => !savedDisabled.has(id)));
+  const ids = $derived([...registry.ids, ...mcpForms].sort());
   let host = $state.raw<readonly string[]>();
   let checked = $state(false);
   let request: AbortController | undefined;
@@ -60,7 +61,7 @@ export function createExtensions(reserved: string[], ready: () => boolean, handl
   return {
     installed, refresh, search, readPreferences,
     get ids() { return ids; },
-    get discourse() { return discourse; },
+    get mcpForms() { return mcpForms; },
     get savedDisabled() { return savedDisabled; },
     get needsReload() { return startup.some(id => savedDisabled.has(id) !== disabled.has(id)); },
     toggle(id: string, enabled: boolean) { setExtensionEnabled(id, enabled, optIn); readPreferences(); },

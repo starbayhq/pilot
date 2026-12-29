@@ -2,24 +2,24 @@ export function extensionPreferencePrefix(base: string) {
   return `pilot.disabledExtension:${base}:`;
 }
 
-function preferenceKey(id: string, optIn?: string) {
+function preferenceKey(id: string, optIn: readonly string[]) {
   const base = import.meta.env.BASE_URL;
-  return id === optIn ? `pilot.enabledExtension:${base}:${id}` : extensionPreferencePrefix(base) + id;
+  return optIn.includes(id) ? `pilot.enabledExtension:${base}:${id}` : extensionPreferencePrefix(base) + id;
 }
 
-export function readDisabledExtensions(ids: readonly string[], optIn?: string): Set<string> {
+export function readDisabledExtensions(ids: readonly string[], optIn: readonly string[]): Set<string> {
   try {
     return new Set(ids.filter(id => {
       const saved = localStorage.getItem(preferenceKey(id, optIn));
-      return id === optIn ? saved !== '1' : saved !== null;
+      return optIn.includes(id) ? saved !== '1' : saved !== null;
     }));
   } catch {
-    return new Set(optIn ? [optIn] : []);
+    return new Set(optIn);
   }
 }
 
-export function setExtensionEnabled(id: string, enabled: boolean, optIn?: string) {
+export function setExtensionEnabled(id: string, enabled: boolean, optIn: readonly string[]) {
   const key = preferenceKey(id, optIn);
-  if (id === optIn ? enabled : !enabled) localStorage.setItem(key, '1');
+  if (optIn.includes(id) ? enabled : !enabled) localStorage.setItem(key, '1');
   else localStorage.removeItem(key);
 }

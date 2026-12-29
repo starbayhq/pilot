@@ -10,7 +10,7 @@
   import McpSignIn from './McpSignIn.svelte';
   import './mcp.css';
 
-  let { adding, discourse, passkeyMode, dirty = $bindable() }: { adding: boolean; discourse: boolean; passkeyMode: boolean; dirty: boolean } = $props();
+  let { adding, forms, passkeyMode, dirty = $bindable() }: { adding: boolean; forms: readonly string[]; passkeyMode: boolean; dirty: boolean } = $props();
 
   const handleUnauthorized = getUnauthorizedHandler();
   const states: Record<McpState, { icon: 'check' | 'dots' | 'alert' | 'minus'; label: string }> = {
@@ -121,7 +121,7 @@
     {#if servers}
       <div class="actions">
         <button type="button" class="primary" disabled={busy} onclick={() => show('add')}><Icon name="plus"/> Add a server</button>
-        {#if discourse}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
+        {#if forms.includes('discourse')}<button type="button" disabled={busy} onclick={() => show('discourse')}>Discourse</button>{/if}
       </div>
       {#if !servers.length}<p class="empty">No server yet.</p>{/if}
       {#each servers as server (server.name)}
