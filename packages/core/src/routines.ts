@@ -189,7 +189,7 @@ function recordRun(item: StoredRoutine, run: StoredRun) {
   item.lastRun = run;
 }
 type CompletedRuns = Map<SubmissionId, RoutineRun>;
-async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed?: CompletedRuns): Promise<RoutineRun> {
+async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed?: CompletedRuns, fromTool?: boolean): Promise<RoutineRun> {
   const cached = last.submissionId !== undefined && completed?.get(last.submissionId);
   if (cached) return { ...cached };
   const receipt = last.submissionId === undefined ? undefined : await tx.submission(last.submissionId);
@@ -212,6 +212,7 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
   const failure = receipt?.status === 'unanswered' && receipt.reason === 'model_error' && modelFailure(receipt.detail).reason;
   const lastRun = {
     scheduledAt: last.scheduledAt, status, ...(reason && { reason }), ...(entry && { messageId: entry + '.0' }),
+    ...(!fromTool && receipt?.answer && receipt.entry && { promptId: receipt.entry + '.0' }),
     ...(failure && { failureReason: failure }), ...(toolError && { toolError })
   };
   // Terminal receipts and answers are immutable. Keep only the status summary for repeated polls.
@@ -225,7 +226,7 @@ async function present(tx: Tx, id: ConversationId, item: StoredRoutine,
   { completed, fromTool }: { completed?: CompletedRuns; fromTool?: boolean } = {}): Promise<Routine> {
   const { serviceState: _baseline, lastFailure: _failure, pausedRun: _paused, lastSlot: _slot, activeSince: _since,
     workspace, lastRun, previous, ...definition } = item;
-  return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed),
+  return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed, fromTool),
     ...(!fromTool && previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
     ...(item.condition && { condition: { ...item.condition } }), ...(item.lastCheck && { lastCheck: { ...item.lastCheck } }) };

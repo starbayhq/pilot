@@ -99,6 +99,8 @@ export type RoutineRun = {
   reason?: string;
   failureReason?: ModelFailureReason;
   messageId?: string;
+  /** The original prompt when messageId points to the answer. */
+  promptId?: string;
 };
 export function routineStatus(run: Pick<RoutineRun, 'status' | 'toolError'>) {
   return run.status === 'completed' && run.toolError ? 'completed with a tool error' : run.status;

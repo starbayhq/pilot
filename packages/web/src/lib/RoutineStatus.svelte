@@ -26,15 +26,15 @@
 {/if}
 <!-- A waiting run's workspace request shows in its chat, on the request's tool or a delegated task. -->
 {#snippet runStatus(run: NonNullable<Routine['lastRun']>, latest = false)}
+  {const report = $derived(history && run.messageId ? run.scheduledAt + ':' + (run.promptId ?? run.messageId) : undefined)}
   <p class="status">{latest ? 'Last run · ' : ''}{formatRoutineTime(run.scheduledAt, item.schedule.timezone)} ·
     {#if run.status === 'waiting'}
       <strong class="waiting">{describeRoutineRun(run)}</strong>
-      <button class="message-link" aria-describedby={labelId} onclick={() => open()}>Open chat</button>
+      <button class="message-link" aria-describedby={labelId} data-report={report} onclick={() => open()}>Open chat</button>
     {:else}
       {describeRoutineRun(run)}
       {#if run.messageId}
-        <button class="message-link" aria-describedby={labelId}
-          data-report={history && run.status !== 'running' ? run.scheduledAt + ':' + run.messageId : undefined}
+        <button class="message-link" aria-describedby={labelId} data-report={report}
           onclick={() => open(run.messageId)}>View in chat</button>
       {/if}
     {/if}

@@ -4837,6 +4837,37 @@ test('retries a lost Run now receipt after reload and starts a new run only on r
   expect(posts).toHaveLength(2);
 });
 
+test('follows a focused running routine to its answer in Previous runs', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const headers = { Origin: harness.origin };
+  const { id } = await (await page.request.post(url, { headers, data: {
+    name: 'Weekly news', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' }
+  }})).json();
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await message.fill('/routines');
+  await message.press('Enter');
+  const dialog = page.getByRole('dialog');
+  const run = dialog.getByRole('button', { name: 'Run now' });
+  await expect(run).toBeEnabled();
+  const refresh = Promise.withResolvers<Route>();
+  await page.route(url, route => refresh.resolve(route), { times: 1 });
+  await run.press('Enter');
+  await expect(dialog.getByText(/Last run.*running/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'View in chat' }).focus();
+  await expect.poll(async () => (await (await page.request.get(url)).json())[0].lastRun.status).toBe('completed');
+  const next = await (await page.request.post(url + '/' + id + '/run', { headers, data: {} })).json();
+  const [selected] = next.previousRuns;
+  // A manual run can coincide with a scheduled one, down to the millisecond.
+  next.lastRun.scheduledAt = selected.scheduledAt;
+  const held = await refresh.promise;
+  await page.route(url, route => route.fulfill({ json: [next] }));
+  await held.fulfill({ json: [next] });
+  await expect(dialog.locator('details').getByRole('button', { name: 'View in chat' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`article[data-message-id="${selected.messageId}"]`)).toBeFocused();
+});
+
 test('schedules draft text directly without losing attached files or sending the draft', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Operations']);
   await page.goto(harness.url + '/chats/' + chat.id);
