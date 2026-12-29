@@ -369,6 +369,7 @@ export function createApp(options: {
     const type = bytes && imageType(bytes);
     if (!type) return c.json({ error: 'Picture not found.' }, 404);
     c.header('Content-Type', type);
+    c.header('Cross-Origin-Resource-Policy', 'same-origin'); // Picture IDs can be guessed, unlike those of uploads.
     c.header('Content-Security-Policy', "sandbox; default-src 'none'");
     return c.body(bytes);
   });

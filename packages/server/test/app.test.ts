@@ -815,6 +815,7 @@ it('pages through just this chat’s files, including prior messages and its own
     expect(response.headers.get('Content-Type')).toBe('image/png');
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(response.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'");
+    expect(response.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     expect(response.headers.get('Cache-Control')).toContain('no-store');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(png);
   }
