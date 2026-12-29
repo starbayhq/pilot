@@ -95,7 +95,7 @@ Once the host accepts your input, the outcome comes through the conversation sna
 
 A failed step stays in the chat. Open its activity line to read the error in **Tasks**. The model can still answer after a failure. <Source file="packages/web/src/lib/tool-summary.ts" />
 
-If you see **result not loaded** in an older reply, choose **Load messages in between** in **Tasks**. Pilot fetches more history without running the step again. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
+If an older step has no result, load the missing messages in **Tasks**. Pilot fetches the history without repeating the step. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/transcript.svelte.ts" />
 
 For a [sign-in alert](/handbook/mcp-tools/#when-the-service-is-unavailable), choose **Open MCP servers**, expand the server and choose **Sign in**. Pilot retries unreachable servers. For **Access refused**, check the key. Verify interrupted changes before retrying. <Source file="packages/web/src/lib/Composer.svelte" /> <Source file="packages/web/src/lib/McpServers.svelte" /> <Source file="packages/server/src/mcp-connections.ts" />
 
@@ -163,7 +163,7 @@ A restart clears your <Term id="browser-session">browser session</Term> from the
 
 Each <Term id="tool-round">tool round</Term> counts toward the run’s cap. “This response reached its turn limit.” appears as an alert when Pi hits that cap, or as a status line after a successful reserved final answer. Read that answer to see what remains. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 
-“The model reached its output limit.” means the provider cut the reply short. Check **Tasks** for steps marked **not run**. If a reply ends inside a tool call or without an answer, Pilot asks the model once to finish and says so in the chat. A second empty reply shows “The model finished without a reply.” A routine or delegated task counts a cut-off or empty last reply as a failure. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/message-delivery.ts" />
+“The model reached its output limit.” means the provider cut the reply short. Check **Tasks** to see which steps didn’t run. If a reply ends inside a tool call or without an answer, Pilot asks the model once to finish and says so in the chat. A second empty reply shows “The model finished without a reply.” A routine or delegated task counts a cut-off or empty last reply as a failure. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/web/src/lib/ChatEntry.svelte" /> <Source file="packages/core/src/message-delivery.ts" />
 
 You can resume any of these, and every reply that failed or that you stopped. The button says **Try again** if the run left no text or tool result. It starts a fresh run with your saved message and files, and keeps your draft. Switching locations removes the option. <Source file="packages/core/src/view.ts" /> <Source file="packages/web/src/lib/Composer.svelte" />
 

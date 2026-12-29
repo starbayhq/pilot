@@ -186,13 +186,13 @@ Pilot saves folders for the server address in `logbook-folders.json`. Changing k
 
 ## The name in the transcript and the name on the wire
 
-In **Tasks**, look for the search terms, note or topic title first. A forum read can also show the starting post. Hover over the tool name to see its full name. Expand the step for pictures and output. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
+In **Tasks**, look for the search terms, note or topic title first. A forum read can also show the starting post. Open the step to see what the tool returned, including pictures. <Source file="packages/web/src/lib/tool-summary.ts" /> <Source file="packages/web/src/lib/ToolActivity.svelte" />
 
 With a Discourse forum’s own MCP server, Pilot can read long topics and posts without losing the middle. Find the topics it read in **Files → Sources**, even if the answer didn’t cite them. <Source file="packages/server/src/mcp-tools.ts" /> <Source file="packages/web/src/lib/SideFiles.svelte" />
 
 | Where you look | One call to post a reply |
 | --- | --- |
-| Tasks | `create_post on discourse` |
+| Tool and server | `create_post` on `discourse` |
 | Model request and HTTP API | `mcp__discourse__discourse_create_post` |
 | Forum’s `tools/call` request | `discourse_create_post` |
 

@@ -56,7 +56,7 @@ Put `pilot.delegate` in `extensions.disabled`, or omit it from a strict `enabled
 
 <Callout type="key" title="The child has its own lifetime">
 
-**Stop response** ends the parent reply and reports any tasks still active. To stop an assignment, choose **Cancel** on its row in **Tasks**. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
+**Stop response** ends the parent reply and reports any tasks still active. You can cancel an assignment in **Tasks**. Completed work stays in place and background jobs keep running. If a task ends after the reply, the chat says so and appears under **Needs attention**. <Source file="packages/web/src/lib/status-text.ts" /> <Source file="README.md" />
 
 </Callout>
 
@@ -123,17 +123,17 @@ The assignment accepts up to 32,768 UTF-16 code units and must contain nonblank 
 
 ## The parent keeps children within reach
 
-Open **Tasks** in the right sidebar or enter `/tasks`. A task can finish while you’re reading the parent’s answer. Look under **Finished tasks** even when the chat no longer shows a separate row. After a minute, a running task shows elapsed time, including any waits for approval. Select the task to follow its transcript. <Source file="packages/web/src/lib/DelegateRow.svelte" /> If a task fails, look below the transcript for the reason. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/DelegateTranscript.svelte" />
+Open **Tasks** in the right sidebar or enter `/tasks`. A task can finish while you’re reading the parent’s answer. Finished tasks stay here even when the chat no longer lists them. After a minute, a running task shows elapsed time, including any waits for approval. Select the task to follow its transcript. <Source file="packages/web/src/lib/DelegateRow.svelte" /> Open a failed task to see why it stopped. <Source file="packages/web/src/lib/SideTasks.svelte" /> <Source file="packages/web/src/lib/DelegateTranscript.svelte" />
 
-Approvals stay in the parent chat. A child that asks to edit a file waits there for your decision. Its published files appear in **Files**, where **Show in chat** can take you back to the task. If you cancel a task and it stays at **stopping**, choose **Cancel** again. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/DelegateRow.svelte" />
+Approvals stay in the parent chat. A child that asks to edit a file waits there for your decision. Its published files appear in **Files**, where **Show in chat** can take you back to the task. If a task keeps saying it’s stopping, you can cancel it again. <Source file="packages/web/src/lib/ConversationThread.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/DelegateRow.svelte" />
 
 <Callout type="try" title="Watch two independent tasks">
 
-With a tool-capable model and delegation enabled, ask Pilot for two independent investigations and a combined answer. Open each task’s transcript to compare its assignment with the parent request. If one is no longer useful, use its **Cancel** button. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+With a tool-capable model and delegation enabled, ask Pilot for two independent investigations and a combined answer. Open each task’s transcript to compare its assignment with the parent request. Cancel any task you no longer need. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 </Callout>
 
-The **Cancel** button posts to `POST /api/v1/conversations/:id/delegations/:child/cancel`. It sends the row’s `assignmentId` with the request. If the same child has since started a new assignment, the server returns 409 and leaves that work running. Sending a normal message, changing settings, or directly stopping an owned child through the main chat routes returns 409. Approval decisions still go to the child ID and tool task that requested them. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/workers.ts" />
+To cancel a task, the browser sends its `assignmentId` to `POST /api/v1/conversations/:id/delegations/:child/cancel`. If the same child has since started a new assignment, the server returns 409 and leaves that work running. Sending a normal message, changing settings, or directly stopping an owned child through the main chat routes returns 409. Approval decisions still go to the child ID and tool task that requested them. <Source file="packages/server/src/app.ts" /> <Source file="packages/core/src/workers.ts" />
 
 <DeepDive title="Results and downloads remain in the child’s records">
 

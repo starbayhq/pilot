@@ -36,7 +36,7 @@ On a wide screen, drag the sidebar’s left edge to resize it. Your browser reme
 
 [Extensions](/handbook/extending-the-ui/) can add tabs.
 
-In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Expand one for **Arguments** and output. Select a picture below the output to open it full size in a new tab. After a minute, running steps show elapsed time unless they waited for approval. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
+In **Tasks**, press <Kbd>Tab</Kbd> to reach each step. Open it to see the tool’s inputs and output. Select a picture to open it in a new tab. After a minute, running steps show elapsed time unless they waited for approval. Approve actions and answer questions in chat. <Source file="packages/web/src/lib/ToolActivity.svelte" /> <Source file="packages/web/src/lib/MessageActions.svelte" /> <Source file="packages/core/src/index.ts" /> <Source file="packages/web/src/lib/SideTasks.svelte" />
 
 ## Find the line you remember
 
@@ -84,7 +84,7 @@ Pilot reads corrections after the current tool round, or in a new reply if the a
 
 <Callout type="gotcha" title="Stop discards queued messages">
 
-Copy waiting messages before choosing **Stop response**. To stop [delegated work](/handbook/delegation/), open **Tasks** and choose **Cancel**. If it stays at **stopping**, choose **Cancel** again. <Source file="packages/web/src/lib/ConversationThread.svelte" />
+Copy waiting messages before choosing **Stop response**. Cancel [delegated work](/handbook/delegation/) in **Tasks**. If it keeps saying it’s stopping, cancel it again. <Source file="packages/web/src/lib/ConversationThread.svelte" />
 
 </Callout>
 
