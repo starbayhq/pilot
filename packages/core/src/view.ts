@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
-import { AssistantEntry, CompactionEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
+import { AssistantEntry, CompactionEntry, ToolResultEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
 import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
@@ -41,6 +41,10 @@ export function noticeText(message: Message) {
 // A queued input already has its entry kind and data, but no transcript ID yet.
 export function isAttachmentInput(entry?: InputEntry): entry is InputEntry & { data: AttachmentData } {
   return entry?.kind === AttachmentMessage.kind;
+}
+
+export function approvalDenied(entry?: EntryRecord) {
+  return ToolResultEntry.is(entry) && entry.data?.diagnostics.some(d => d.code === 'approval_denied');
 }
 
 function artifactRef(value: unknown): WebArtifactRef[] {

@@ -844,7 +844,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
     extensions: [webArtifactsExtension],
     agent: { instructions: '', model: 'faux/faux-1' },
     mockResponse: ctx => {
-      const title = titles[ctx.messages.filter(message => message.role === 'toolResult').length];
+      const title = [' ', ...titles][ctx.messages.filter(message => message.role === 'toolResult').length];
       return title ? fauxAssistantMessage(fauxToolCall('publish_web_artifact', { title, html }), { stopReason: 'toolUse' })
         : fauxAssistantMessage('Published.');
     }
@@ -916,12 +916,13 @@ it('frames artifact previews under the sandbox policy and downloads them under t
   await runtime.submit(id, 'Too late', crypto.randomUUID());
   const markdown = await download.text();
   expect(markdown).toMatch(/^# .*\n\n\d{4}-\d\d-\d\d\n\nTool steps .*private data.*\n\n## You\n\nPublish the demos\./);
+  expect(markdown).toContain('- Tool · `publish_web_artifact` · failed\n\n- Tool · `publish_web_artifact`\n');
   expect(markdown.match(/^- Tool · `publish_web_artifact`$/gm)).toHaveLength(5);
   expect(markdown.match(/^## You$/gm)).toHaveLength(7);
   expect(markdown).toContain(code + '\n\\## You\nYou\n***\n[a](https://example.org) &#33;[b](https://example.org) [c&#93;(javascript:d)\n1. Run\n```ts title="a.ts"\na[0] < b\n```\n&lt;img');
   expect(markdown).toContain('unfinished\n```\n\n## Pilot\n\nPublished.');
   expect(markdown).toContain('Continue 5');
-  expect(markdown).not.toMatch(/Too late|<img|<script|Preview|Published web artifact|Interactive counter/);
+  expect(markdown).not.toMatch(/Too late|<img|<script|Preview|Published web artifact|Interactive counter|Supply a title/);
 });
 
 it('serves bundled Eclipse notes only to signed-in clients while enabled', async () => {

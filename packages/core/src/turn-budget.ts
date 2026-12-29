@@ -5,12 +5,12 @@ import { estimateMessageTokens } from '@earendil-works/pi-ai/utils/estimate';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import {
-  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolResultEntry, ToolTask, UserEntry, defineExtension, hook, section,
+  AgentDoc, CompactionEntry, CompactionTask, GenerationTask, LiveDoc, ResetEntry, ToolTask, UserEntry, defineExtension, hook, section,
   type ConversationId, type EntryId, type Cursor, type Harness, type HookApi, type LiveRun, type SubmissionId, type Tx
 } from '@earendil-works/pi-durable';
 import { Chat, keepSteers, type InteractiveRun, type Metadata, type WorkspacePin } from './chat.ts';
 import { modelFilename } from './attachments.ts';
-import { AttachmentMessage, ResumeMessage, RoutineMessage, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
+import { AttachmentMessage, ResumeMessage, RoutineMessage, approvalDenied, isEmptyReply, noticeText, transcriptPageSize, type AttachmentData, type Notice } from './view.ts';
 import { messageLimit, questionTool, workspaceName } from './contracts.ts';
 import { canAsk, QuestionAnswer } from './questions.ts';
 import { logModelFailure } from './fault-log.ts';
@@ -382,9 +382,9 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         // A specialist inherits the timezone. Resume keeps the request but starts a new run.
         if (!routineZone || !request) return;
         for (const result of results) {
-          const entry = await api.entry(ToolResultEntry, result, ctx);
+          const entry = await api.entry(result, ctx);
           const message = entry?.model?.[0];
-          if (message?.role !== 'toolResult' || !message.isError || entry?.data?.diagnostics.some(d => d.code === 'approval_denied')) continue;
+          if (message?.role !== 'toolResult' || !message.isError || approvalDenied(entry)) continue;
           await harness().commit(async tx => {
             const { run } = await tx.doc(LiveDoc, id);
             if (run?.taskId === api.taskId && run.inputs.includes(request)) (await routineFlags(tx, id, request)).toolError = true;

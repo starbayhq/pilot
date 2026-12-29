@@ -3,7 +3,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { CompactionEntry, ResetEntry, type Conversation } from '@earendil-works/pi-durable';
 import { Chat } from './chat.ts';
 import { readSearchMetadata } from './search-metadata.ts';
-import { chatMessage, readPages } from './view.ts';
+import { approvalDenied, chatMessage, readPages } from './view.ts';
 
 // Keep names on a single line and prevent them from adding markup or changing a link's destination.
 const label = (text: string) => text.replace(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, ' ').replace(/[\\[\]>`*_~#|&]/g, '\\$&').replaceAll('<', '&lt;');
@@ -34,17 +34,28 @@ export async function chatExport(chat: Conversation, base: string, signal: Abort
   }, context);
   async function* markdown() {
     yield '# ' + label(title) + '\n\n' + new Date(createdAt).toISOString().slice(0, 10) +
-      '\n\nTool steps show names only. Arguments and output can contain private data and are omitted.\n';
+      '\n\nTool steps show names and flag failed or denied calls. Arguments and output can contain private data and are omitted.\n';
     if (!maxEntryId) return;
+    // Results may arrive out of order or on the next page. Call IDs can repeat in later rounds.
+    const calls: { id: string; name: string }[] = [];
+    const errors = new Map<string, string>();
+    function* toolSteps() {
+      for (const { id, name } of calls) yield '\n- Tool · `' + name.slice(0, 80).replace(/[^\w.:-]/g, '-') + '`' + (errors.get(id) ?? '') + '\n';
+      calls.length = 0;
+      errors.clear();
+    }
     const pages = readPages(cursor => chat.entries({ order: 'ascending', maxEntryId }, 4, cursor, context), signal);
     for await (const entries of pages) for (const entry of entries) {
       if (CompactionEntry.is(entry) || ResetEntry.is(entry)) continue;
       for (const [index, message] of (entry.model ?? []).entries()) {
+        if (message.role === 'assistant' || message.role === 'user') yield* toolSteps();
         if (message.role === 'assistant') {
           const text = contentText(message.content);
           if (text) yield '\n## Pilot\n\n' + prose(text) + (/^(?:error|aborted|length)$/.test(message.stopReason) ? '\n\n(This reply was cut off.)\n' : '\n');
           for (const _ of readSearchMetadata(message).searches ?? []) yield '\n- Tool · Web search\n';
-          for (const part of message.content) if (part.type === 'toolCall') yield '\n- Tool · `' + part.name.slice(0, 80).replace(/[^\w.:-]/g, '-') + '`\n';
+          for (const part of message.content) if (part.type === 'toolCall') calls.push({ id: part.id, name: part.name });
+        } else if (message.role === 'toolResult' && message.isError) {
+          errors.set(message.toolCallId, approvalDenied(entry) ? ' · denied' : ' · failed');
         } else if (message.role === 'user') {
           const row = chatMessage(entry, message, index);
           if (row.role !== 'user') continue;
@@ -56,6 +67,7 @@ export async function chatExport(chat: Conversation, base: string, signal: Abort
         }
       }
     }
+    yield* toolSteps();
   }
   return { title, markdown: markdown() };
 }
