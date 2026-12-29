@@ -60,7 +60,8 @@ export class Transcript {
   // A text delta doesn't change a tool or a search. Keep it out of both projections.
   #tools = $derived(this.snapshot?.liveTools);
   #searches = $derived(this.snapshot?.liveSearches);
-  #run = $derived(this.snapshot?.runId ?? this.snapshot?.messages.at(-1)?.id);
+  #last = $derived(this.snapshot?.messages.at(-1)?.id);
+  #run = $derived(this.snapshot?.runId ?? this.#last);
   #running = $derived(this.snapshot?.status === 'running');
   // Render a call and its result in the assistant's original order. A page can start
   // with an orphan result, and providers can reuse call IDs in a later round. A system
@@ -110,7 +111,8 @@ export class Transcript {
       const calls = message.role === 'assistant' && !message.artifact ? message.calls : undefined;
       if (message.searches?.length) rows.push({ role: 'search', id: this.#saved.get(message) ?? 'search:' + message.id, searches: message.searches });
       if (message.role === 'tool' && !message.artifact && !message.delegation) {
-        const key = this.#saved.get(message) ?? 'result:' + message.id;
+        // Svelte stops updating the whole chat, approvals included, when two rows have one key.
+        const live = this.#saved.get(message), key = live && !rows.some(row => row.id === live) ? live : 'result:' + message.id;
         rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', status: message.failed ? 'failed' : 'result', output: message.text }] });
       } else if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
@@ -143,10 +145,11 @@ export class Transcript {
   #saved = new WeakMap<ChatMessage, string>();
   live = $derived.by(() => {
     const rows: Activity[] = [];
-    if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#run, searches: this.#searches });
+    if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#last, searches: this.#searches });
     this.#tools?.forEach((tool, index) => {
       if (tool.approval || this.liveCall(tool)) return;
       const key = 'live:' + this.#run + ':' + index;
+      if (this.rows.some(row => row.id === key)) return; // Pi keeps the slot of a saved result until the round ends.
       rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });
     });
     return rows;
@@ -184,16 +187,15 @@ export class Transcript {
       const run = previous.runId ?? lastId;
       const end = next.messages.findLastIndex(message => message.id === lastId);
       if (end >= 0 || !lastId) {
-        let index = 0;
         for (const message of next.messages.slice(end + 1)) {
           if (message.role === 'user') break;
           if (message.role === 'assistant') {
-            if (message.searches?.length && previous.liveSearches?.length) this.#saved.set(message, 'search-live:' + run);
+            if (message.searches?.length && previous.liveSearches?.length) this.#saved.set(message, 'search-live:' + lastId);
             break;
           }
           if (message.role !== 'tool' || message.artifact) continue;
-          if (previous.liveTools[index]?.name === message.name) this.#saved.set(message, 'live:' + run + ':' + index);
-          index++;
+          const index = previous.liveTools.findIndex(tool => tool.callId === message.callId && tool.name === message.name);
+          if (index >= 0) this.#saved.set(message, 'live:' + run + ':' + index);
         }
       }
     }
