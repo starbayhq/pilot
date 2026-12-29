@@ -2,7 +2,7 @@
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
-  import { commandLine, finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
+  import { commandLine, discourseHint, finishMcpEntry, readMcpInput, type McpDraft } from './mcp-entry';
   import { confirmPasskey, passkeyError } from './passkey';
 
   let { servers, unconfined, passkeyMode, reload, done, cancel, dirty = $bindable() }: {
@@ -29,7 +29,7 @@
     const result = readMcpInput(text);
     // A pasted JSON leaves the field at its last lines. Show its start beside what Pilot understood.
     if (!drafts.length && typeof result !== 'string') field!.scrollTop = 0;
-    [drafts, problem] = typeof result === 'string' ? [[], result] : [result, ''];
+    [drafts, problem] = typeof result === 'string' ? [[], result] : [result, discourseHint(text.trim()) ?? ''];
   }
 
   async function add() {

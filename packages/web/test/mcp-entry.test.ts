@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { commandLine, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
+import { commandLine, discourseHint, finishMcpEntry, forumAddress, readMcpInput, type McpDraft } from '../src/lib/mcp-entry';
 
 const read = (text: string) => readMcpInput(text) as McpDraft[];
 const brief = (text: string) => read(text).map(({ name, entry }) => ({ name, ...entry }));
@@ -10,6 +10,12 @@ it('reads a web address and suggests a name from its host', () => {
   expect(brief('http://192.168.1.5:8080/mcp')[0].name).toBe('192-168-1-5');
   expect(brief('http://localhost:3000/mcp')[0].name).toBe('localhost');
   expect(readMcpInput('https://')).toBe('This web address is not complete.');
+  for (const forum of [' Discourse ', 'forum.example.com', 'meta.discourse.org']) {
+    expect(readMcpInput(forum)).toMatch(/Settings → Extensions/);
+  }
+  expect(discourseHint('https://forum.example.com/')).toMatch(/Settings → Extensions/);
+  expect(read('https://forum.example.com/')[0].entry).toEqual({ url: 'https://forum.example.com/' });
+  expect(brief('https://forum.example.com/mcp')).toEqual([{ name: 'example', url: 'https://forum.example.com/mcp' }]);
   expect(read(' Notion ')).toEqual(read('https://mcp.notion.com/mcp'));
   expect(read('notion --port 3')[0].entry).toEqual({ command: 'notion', args: ['--port', '3'] });
 });

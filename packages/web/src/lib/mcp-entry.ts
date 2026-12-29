@@ -159,6 +159,13 @@ function addLine(parts: string[]) {
   return entry && draft(entry, name);
 }
 
+/** A forum host alone is only a hint. An explicit URL can also be a working MCP endpoint. */
+export function discourseHint(text: string) {
+  if (/^discourse$/i.test(text) || /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?\/?$/i.test(text)) {
+    return 'To connect a forum, choose Discourse under MCP servers. If it’s missing, turn it on in Settings → Extensions.';
+  }
+}
+
 /**
  * Read a known service's name or what a server's README gives: a web address, a command, or JSON in any of the usual forms
  * (`mcpServers`, VS Code's `servers`, one named entry, one bare entry). Answers with the reason if it cannot.
@@ -169,6 +176,8 @@ export function readMcpInput(input: string): McpDraft[] | string {
     const url = address(text);
     return url ? [draft({ url })] : 'This web address is not complete.';
   }
+  const hint = discourseHint(named);
+  if (hint) return hint;
   if (!/^[{"]/.test(text)) {
     const parts = words(text);
     if (!parts) return 'A quote in this command is not closed.';
