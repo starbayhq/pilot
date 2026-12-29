@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, ApiError, controlTimeout } from './api';
+  import { onDestroy } from 'svelte';
+  import { api, ApiError, controlTimeout, request as send, Unreachable } from './api';
+  import type { ChatRuntime } from './chat-runtime.svelte';
   import { connectionDialog } from './connection-dialog.svelte';
 
   interface Status {
@@ -7,14 +9,15 @@
     problem?: string;
     attempt?: { id: string; status: 'pending' | 'ready' | 'failed'; url?: string; userCode?: string; error?: string };
   }
-  let { connected, updated, close }: { connected: boolean; updated: () => Promise<void>; close: () => void } = $props();
+  let { connect, runtime, close }: { connect: boolean; runtime: ChatRuntime; close: () => void } = $props();
   const base = 'providers/xai/';
   const notice = 'Anyone using this Pilot can use your Grok subscription.';
   let dialog: HTMLDialogElement;
   const { request, begin, poll, handleUnauthorized } = connectionDialog(() => dialog, update);
   let status = $state.raw<Status>();
   let attempt = $derived(status?.attempt);
-  let pending = $derived(!status?.connected && attempt && attempt.status !== 'failed');
+  let pending = $derived(pendingId(status));
+  let cancelSent: string | undefined;
   let failedCancel = $state<string>();
   let feedback = $state('');
   let device = $derived.by(() => {
@@ -32,31 +35,64 @@
     if (code === attempt?.userCode) feedback = message;
   }
 
+  function pendingId(state?: Status) {
+    return !state?.connected && state?.attempt?.status !== 'failed' ? state?.attempt?.id : undefined;
+  }
+
+  function cancel(id: string) {
+    cancelSent = id;
+    return send(base+'login/'+id, { method: 'DELETE', keepalive: true, signal: controlTimeout() });
+  }
+  // Back can unmount the dialog, and leaving the page need not unmount it at all.
+  function leave(id = pending) {
+    if (id && id !== cancelSent) void cancel(id).catch(() => {});
+  }
+  onDestroy(leave);
+
+  const readStatus = () => api<Status>(base+'status', 'GET', undefined, controlTimeout());
   async function update(action: 'refresh' | 'start' | 'disconnect' | 'cancel' = 'refresh'): Promise<void> {
     const current = begin(action);
-    const signal = controlTimeout();
+    let recovering = false;
+    function recover(error: unknown) {
+      // A lost reply can hide a successful change. Check once without repeating it, even after Back.
+      if (!(error instanceof Unreachable)) throw error;
+      recovering = true;
+      return readStatus();
+    }
     try {
-      let next: Status;
-      if (action === 'cancel') {
-        await api(base+'login/'+attempt!.id, 'DELETE', undefined, signal);
+      if (action === 'cancel' || action === 'disconnect') {
+        if (action === 'cancel') await cancel(pending!);
+        else {
+          const catalog = runtime.models;
+          const result = await api<Status>(base+'connection', 'DELETE', undefined, controlTimeout()).catch(recover);
+          if (result.connected) throw new Error('Grok is still connected. Try disconnecting again.');
+          // Back can close Settings. A newer catalog may already reflect another sign-in.
+          if (!current() && runtime.models !== catalog) await runtime.refreshCatalog();
+          else await runtime.updateGrok(false);
+        }
         if (current()) dialog.close();
         return;
       }
-      if (action === 'start') next = await api(base+'login', 'POST', {}, signal);
-      else if (action === 'disconnect') next = await api(base+'connection', 'DELETE', undefined, signal);
-      else next = await api(base+'status', 'GET', undefined, signal);
-      if (!current() || !dialog.open) return;
+      const next = action === 'start'
+        ? await api<Status>(base+'login', 'POST', {}, controlTimeout()).catch(recover)
+        : await readStatus();
+      if (!current() || !dialog.open) {
+        if (action === 'start') leave(pendingId(next));
+        return;
+      }
       // Only Connect can begin a sign-in. A stale Manage button or a later poll must not start one.
-      const start = !status && !connected && !next.connected && !next.attempt && !next.problem;
+      const start = !status && connect && !next.connected && !next.attempt && !next.problem;
+      const disconnected = status?.connected && !next.connected;
       if (next.attempt?.userCode !== attempt?.userCode) feedback = '';
       status = next;
       if (start) return update('start');
       // Disconnect can finish before the first catalog refresh does.
-      if (action === 'disconnect' || next.connected !== connected) await updated();
-      if (action === 'disconnect' && current()) dialog.close();
+      if (disconnected || next.connected !== runtime.grokConnected) await runtime.updateGrok(next.connected);
     } catch (e) {
       if (!current() || handleUnauthorized(e)) return;
-      if (action === 'cancel') {
+      if (recovering && !status?.connected) {
+        request.error = 'Sign-in may still be active. Refresh status or reopen Grok in Settings to finish or cancel it.';
+      } else if (action === 'cancel') {
         if (e instanceof ApiError && e.status === 404) return update();
         failedCancel = attempt?.id;
       } else request.error = e instanceof Error ? e.message : 'Could not reach Pilot.';
@@ -70,11 +106,17 @@
 
   function dismiss() {
     if (request.busy) return;
-    if (pending && attempt?.id !== failedCancel) void update('cancel');
+    if (pending && pending !== failedCancel) void update('cancel');
     else dialog.close();
+  }
+
+  function revisit() {
+    if (!document.hidden && dialog.open && status && !request.busy) poll(0);
   }
 </script>
 
+<svelte:window onpagehide={() => leave()} onfocus={revisit} />
+<svelte:document onvisibilitychange={revisit} />
 <dialog class="workspace-dialog connection-dialog" closedby="any" bind:this={dialog} aria-labelledby="grok-title"
   oncancel={event => { event.preventDefault(); dismiss(); }} onclose={close}>
   <div class="dialog-head">
@@ -83,7 +125,7 @@
   </div>
   {#if status?.problem}<p class="error" role="alert">{status.problem}</p>{/if}
   {#if status?.connected}
-    <p role="status"><strong>Connected</strong>{#if !status.problem}Choose Grok in Runtime for a chat you start. {/if}{notice}</p>
+    <p role="status"><strong>Connected</strong>{#if !status.problem}Choose Grok in Runtime for a chat you start.{/if} {notice}</p>
     <div class="actions">
       <button disabled={request.busy} onclick={() => update('disconnect')}>Disconnect from Pilot</button>
       <button class="primary" disabled={request.busy} onclick={dismiss} {@attach el => el.focus()}>Done</button>
@@ -119,6 +161,8 @@
       <button onclick={dismiss}>Cancel</button>
       <button class="primary" onclick={() => update('start')} {@attach el => el.focus()}>{attempt ? 'Try again' : 'Connect Grok'}</button>
     </div>
+  {:else if status && request.busy}
+    <p role="status">Starting sign-in… If you leave, reopen Grok in Settings to check or cancel it.</p>
   {:else if !request.error}
     <p role="status">Checking Grok connection…</p>
   {/if}

@@ -525,6 +525,17 @@
     if (stage === 'ready') void runtime.refreshAgent();
   }
 
+  // A tab switch can fire both events. Returning to a second window can fire focus alone.
+  let resumeFrame = 0;
+  function revisit() {
+    if (resumeFrame || document.hidden || stage !== 'ready') return;
+    resumeFrame = requestAnimationFrame(() => {
+      resumeFrame = 0;
+      if (showLogin) checkWorkspace();
+      else if (stage === 'ready') void runtime.refreshCatalog().catch(handleUnauthorized);
+    });
+  }
+
   let managedRoutine = $state<string>();
   $effect(() => { if (panel !== 'routines') managedRoutine = undefined; });
   async function openChatRoutines(row: Pick<ConversationSummary, 'id' | 'archived'>) {
@@ -611,12 +622,15 @@
   {/if}
 {/snippet}
 
-<svelte:window onfocus={() => { if (!active.watch?.refreshPending()) checkWorkspace(); }}
+<svelte:window onfocus={() => { if (!active.watch?.refreshPending()) revisit(); }}
   onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
   onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
   if (drawer && !menuButton?.getClientRects().length) drawer = false;
 }} />
-<svelte:document bind:activeElement={focusedElement} bind:visibilityState={visibility} onvisibilitychange={() => { if (document.hidden) void workspace.flush(); }} onbeforetogglecapture={event => {
+<svelte:document bind:activeElement={focusedElement} bind:visibilityState={visibility} onvisibilitychange={() => {
+  if (document.hidden) void workspace.flush();
+  else revisit();
+}} onbeforetogglecapture={event => {
   // Chromium can return focus to the composer but leave the caret in a closing dialog.
   if (event.newState !== 'closed' || !(event.target instanceof HTMLDialogElement)) return;
   const selection = document.getSelection();

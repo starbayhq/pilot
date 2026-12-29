@@ -3,6 +3,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../../package.json';
   import type { ChatRuntime } from './chat-runtime.svelte';
+  import { getUnauthorizedHandler } from './api';
   import { confirmDiscard, escapeDialog } from './lazy-dialog';
   import { extensionDetails } from './load-ui-extensions';
   import Icon from './Icon.svelte';
@@ -29,9 +30,9 @@
     close: () => void;
   } = $props();
 
-  let { provider, telegram } = $derived(runtime);
-  let grokConnected = $derived(runtime.models.some(model => model.provider === 'xai'));
-  let showGrok = $state(false);
+  let { provider, grokConnected, telegram } = $derived(runtime);
+  const handleUnauthorized = getUnauthorizedHandler();
+  let grokAction = $state<'connect' | 'manage'>();
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   // Without the server's list, keep the tab. It can hold unsaved text.
@@ -55,6 +56,7 @@
     active = section;
     visited[section] = true;
     dialog.querySelector<HTMLButtonElement>('#settings-tab-' + section)?.focus();
+    if (section === 'Account') void runtime.refreshCatalog().catch(handleUnauthorized);
   }
 
   function navigate(event: KeyboardEvent, index: number) {
@@ -146,7 +148,7 @@
           {/if}
           <div class="setting-row">
             <div><h3>Grok connection</h3><span>{grokConnected ? 'Connected' : 'Not connected'}</span></div>
-            <button aria-haspopup="dialog" onclick={() => showGrok = true}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
+            <button aria-haspopup="dialog" onclick={() => grokAction = grokConnected ? 'manage' : 'connect'}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
           </div>
           <div class="setting-row">
             <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
@@ -207,11 +209,11 @@
   </fieldset>
 </dialog>
 
-{#if showGrok}
+{#if grokAction}
   {#await import('./GrokLogin.svelte') then { default: GrokLogin }}
-    <GrokLogin connected={grokConnected} updated={() => runtime.refreshCatalog()} close={() => showGrok = false}/>
+    <GrokLogin connect={grokAction === 'connect'} {runtime} close={() => grokAction = undefined}/>
   {:catch}
-    <dialog class="workspace-dialog" aria-label="Loading failed" {@attach el => el.showModal()} onclose={() => showGrok = false}>
+    <dialog class="workspace-dialog" aria-label="Loading failed" {@attach el => el.showModal()} onclose={() => grokAction = undefined}>
       <p role="alert">Could not load Grok sign-in. Reload the page to try again.</p>
       <form method="dialog"><button>Close</button></form>
     </dialog>

@@ -4,7 +4,7 @@ import type { ProviderStatus } from './ChatGPTLogin.svelte';
 import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
-import { api, ApiError } from './api';
+import { api, ApiError, controlTimeout } from './api';
 import { messageDigest, pendingDelivery } from './drafts';
 import { locationOptions, preferredProject, projectAccess, rememberProject } from './workspace-choice';
 
@@ -12,6 +12,7 @@ import { locationOptions, preferredProject, projectAccess, rememberProject } fro
 // so a refresh or a retry cannot silently change where the draft will run.
 export class ChatRuntime {
   models = $state.raw<ModelInfo[]>([]);
+  grokConnected = $derived(this.models.some(model => model.provider === 'xai'));
   agent = $state.raw<AgentInfo>();
   provider = $state.raw<ProviderStatus>({ enabled: false, connected: false });
   /** Unknown until something asks for it. */
@@ -162,15 +163,24 @@ export class ChatRuntime {
     if (all) { ++this.#catalogRequest; this.telegram = undefined; }
     ++this.#agentRequest;
   }
+  async updateGrok(connected: boolean) {
+    if (connected) return this.refreshCatalog();
+    // Grok is never the default. Drop its models immediately, even if an earlier catalog is still on the way.
+    ++this.#catalogRequest;
+    this.models = this.models.filter(model => model.provider !== 'xai');
+  }
+
   async refreshCatalog(next?: ProviderStatus) {
     const request = ++this.#catalogRequest;
     const metadata = ++this.#agentRequest;
+    const signal = controlTimeout();
     const result = await Promise.all([
-      api<ModelInfo[]>('models'), api<AgentInfo>('agent'), next ?? api<ProviderStatus>('providers/openai/status')
+      api<ModelInfo[]>('models', 'GET', undefined, signal), api<AgentInfo>('agent', 'GET', undefined, signal),
+      next ?? api<ProviderStatus>('providers/openai/status', 'GET', undefined, signal)
     ]).catch(error => { if (request === this.#catalogRequest) throw error; });
     if (!result || request !== this.#catalogRequest) return;
     [this.models, , this.provider] = result;
-    if (metadata === this.#agentRequest) this.agent = result[1];
+    if (metadata === this.#agentRequest) this.#applyAgent(result[1]);
     if (this.#id) return;
     // A connection change may alter both the default and the set of billable providers.
     const keep = this.#pickedModel || !!this.draft.text || !!this.draft.attachments.length;
@@ -188,7 +198,10 @@ export class ChatRuntime {
     const agent = await api<AgentInfo>('agent').catch(error => {
       if (request === this.#agentRequest && (applyDefault || (error instanceof ApiError && error.status === 401))) this.#workspace.report(error);
     });
-    if (!agent || request !== this.#agentRequest) return;
+    if (agent && request === this.#agentRequest) this.#applyAgent(agent, applyDefault);
+  }
+
+  #applyAgent(agent: AgentInfo, applyDefault = false) {
     const previous = this.#settings.location;
     const followDefault = !this.#workspace.drafts.has('') && (applyDefault || (previous === this.#defaultLocation && !this.unavailableReason));
     this.agent = agent;

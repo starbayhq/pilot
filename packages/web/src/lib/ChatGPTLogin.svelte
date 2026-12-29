@@ -19,7 +19,8 @@
     updated: (state: ProviderStatus) => Promise<void>;
   } = $props();
   const base = 'providers/openai/';
-  let status = $derived(initial);
+  // An earlier Account refresh can arrive after the dialog has started a sign-in.
+  let status = $state.raw(untrack(() => initial));
   let active = $derived(status.profiles?.[0]);
   let profile = $state<number | null>(untrack(() => initial.profiles?.[0]?.id ?? null));
   let pending = $derived(!status.connected && status.attempt && status.attempt.status !== 'failed');

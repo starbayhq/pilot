@@ -13,6 +13,6 @@ export function connectionDialog(dialog: () => HTMLDialogElement, refresh: () =>
     request.error = '';
     return () => version === generation;
   }
-  function poll(delay = 1000) { timer = setTimeout(refresh, delay); }
+  function poll(delay = 1000) { clearTimeout(timer); timer = setTimeout(refresh, delay); }
   return { request, begin, poll, handleUnauthorized: getUnauthorizedHandler() };
 }

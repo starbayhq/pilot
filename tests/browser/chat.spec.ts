@@ -3597,20 +3597,32 @@ test('offers ChatGPT credit settings only for a connected plan that reached its 
   await expect(usage).toHaveCount(0);
 });
 
-test('connects and manages Grok from Account without changing a draft', async ({page,harness,isMobile,message}) => {
+async function mockGrokCatalog(page: Page, harness: Harness, connected: () => boolean) {
   const base = harness.url + '/api/v1/providers/xai/';
+  const echo = { id: 'faux/faux-1', provider: 'faux', name: 'Local echo', reasoning: false, thinkingLevels: [] };
+  const model = { ...echo, id: 'xai/test', provider: 'xai', name: 'Test Grok' };
+  await page.route('**/api/v1/models', route => route.fulfill({ json: connected() ? [echo, model] : [echo] }));
+  return { base, echo, model };
+}
+
+async function openGrok(page: Page, message: Locator, action: 'Connect Grok' | 'Manage Grok') {
+  await message.fill('/settings');
+  await message.press('Enter');
+  const button = page.getByRole('button', { name: action });
+  await button.click();
+  return { button, dialog: page.getByRole('dialog', { name: /Grok/ }) };
+}
+
+test('connects and manages Grok from Account without changing a draft', async ({page,harness,isMobile,message}) => {
+  let connected = false, attempts = 0, expired = false;
+  const { base, model } = await mockGrokCatalog(page, harness, () => connected);
   const userCode = 'W7KD-P4QM';
   const url = 'https://auth.x.ai/device?user_code=' + userCode;
-  const model = {id:'xai/test',name:'Test Grok',provider:'xai',reasoning:false,thinkingLevels:[]};
   const started: string[] = [];
   page.on('request', request => {
     if (request.url().startsWith(base) || request.url().includes('/GrokLogin-')) started.push(request.url());
   });
   await page.context().route('https://**', route => route.abort());
-  let connected = false, attempts = 0, expired = false;
-  await page.route('**/api/v1/models', route => route.fulfill({json:[
-    {id:'faux/faux-1',name:'Local echo',provider:'faux',reasoning:false,thinkingLevels:[]}, ...(connected ? [model] : [])
-  ]}));
   await page.route(base+'status', route => route.fulfill({json:{
     connected, model:connected ? model.id : '', ...(!connected && attempts && {attempt:expired
       ? {id:'test',status:'failed',error:'Sign-in expired.'} : {id:'test',status:'ready',userCode,url}})
@@ -3658,17 +3670,18 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await dialog.getByRole('button',{name:'Try again'}).click();
   await expect(copy).toBeVisible();
   connected = true;
+  await expect(dialog.getByRole('status')).toContainText('start. Anyone');
   await dialog.getByRole('button',{name:'Done'}).click();
   await expect(manage).toBeFocused();
   await manage.click();
+  const blocked = Promise.withResolvers<Route>();
+  await page.route('**/api/v1/models',route => blocked.resolve(route),{times:1});
   await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
   await expect(connect).toBeFocused();
   // Another tab connected Grok. Disconnect it before its models arrive.
-  const models = Promise.withResolvers<Route>();
-  await page.route('**/api/v1/models',route => models.resolve(route),{times:1});
   connected = true;
   await connect.click();
-  const late = await models.promise;
+  const late = await blocked.promise;
   await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
   await expect(connect).toBeFocused();
   await late.fulfill({json:[model]});
@@ -3678,6 +3691,87 @@ test('connects and manages Grok from Account without changing a draft', async ({
   if (isMobile) await page.getByRole('button',{name:'Close navigation'}).click();
   await expect(message).toHaveValue('Keep this draft.');
   await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
+});
+
+test('checks Grok separately from ChatGPT and keeps Manage from starting a sign-in', async ({page,harness,message}) => {
+  let connected = false, starts = 0;
+  const { base, echo, model } = await mockGrokCatalog(page, harness, () => connected);
+  await page.route('**/api/v1/providers/openai/status',route => route.fulfill({json:{enabled:false,connected:false}}));
+  await page.route(base+'login',route => { starts++; return route.abort(); });
+  await openWorkspace(page,harness);
+  await expect(message).toBeVisible();
+  connected = true;
+  await page.getByRole('button',{name:/Runtime settings/}).click();
+  await page.getByRole('combobox',{name:'Model'}).selectOption(model.id);
+  await page.keyboard.press('Escape');
+  const catalog = Promise.withResolvers<Route>(), status = Promise.withResolvers<Route>();
+  await page.route('**/api/v1/models',route => catalog.resolve(route),{times:1});
+  await page.route(base+'status',route => status.resolve(route),{times:1});
+  const { dialog } = await openGrok(page, message, 'Manage Grok');
+  const reply = await status.promise;
+  connected = false;
+  await (await catalog.promise).fulfill({json:[echo]});
+  await expect(page.locator('.settings button').filter({hasText:'Connect Grok'})).toHaveCount(1);
+  await reply.fulfill({json:{connected}});
+  await expect(dialog).toContainText('Grok is not connected.');
+  expect(starts).toBe(0);
+  let reads = 0;
+  await page.route(base+'status',route => { reads++; return route.fulfill({json:{connected}}); });
+  connected = true;
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(dialog.getByRole('button',{name:'Done'})).toBeVisible();
+  expect(reads).toBe(1);
+  connected = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  expect(starts).toBe(0);
+  await page.getByRole('button',{name:'Close settings'}).click();
+  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
+  await message.fill('Keep my draft.');
+  connected = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
+  await expect(message).toHaveValue('Keep my draft.');
+
+  // Back removes the dialog before Pilot confirms the disconnect.
+  await page.evaluate(() => history.pushState(null,'',location.href));
+  await openGrok(page, message, 'Manage Grok');
+  const unlink = Promise.withResolvers<Route>();
+  await page.route(base+'connection',route => unlink.resolve(route),{times:1});
+  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  const late = await unlink.promise;
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  connected = false;
+  await late.fulfill({json:{connected}});
+  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
+});
+
+test('checks a lost Grok disconnect reply without repeating the change', async ({page,harness,message}) => {
+  let connected = true, reads = 0, changes = 0;
+  const { base } = await mockGrokCatalog(page, harness, () => connected);
+  await page.route(base+'status',route => { reads++; return route.fulfill({json:{connected}}); });
+  await page.route(base+'connection',route => {
+    changes++;
+    if (changes === 1) return route.fulfill({status:409,json:{error:'Account busy.'}});
+    return route.abort();
+  });
+  await openWorkspace(page,harness);
+  const { dialog } = await openGrok(page, message, 'Manage Grok');
+  const disconnect = dialog.getByRole('button',{name:'Disconnect from Pilot'});
+  await disconnect.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Account busy.');
+  expect(reads).toBe(1);
+  await disconnect.click();
+  await expect(dialog.getByRole('alert')).toContainText('still connected');
+  expect(reads).toBe(2);
+  connected = false;
+  await disconnect.click();
+  await expect(page.getByRole('button',{name:'Connect Grok'})).toBeFocused();
+  expect([reads,changes]).toEqual([3,3]);
 });
 
 test('keeps scheduling off in a disconnected Grok chat', async ({page,harness,message}) => {
@@ -3704,17 +3798,16 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
     return route.fulfill({json:{ok:true}});
   });
   await openWorkspace(page,harness);
-  await message.fill('/settings');
-  await message.press('Enter');
-  const connect = page.getByRole('button',{name:'Connect Grok'});
-  const dialog = page.getByRole('dialog',{name:/Grok/});
-  await connect.click();
+  const { button: connect, dialog } = await openGrok(page, message, 'Connect Grok');
   await expect(dialog.getByRole('alert')).toContainText('verify');
   await expect(dialog.getByRole('link')).toHaveCount(0);
   await expect(dialog.getByText('TEST-CODE')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(connect).toBeFocused();
   url = 'https://login.grok.com/device';
+  // The host accepted the sign-in, but its reply was lost. Find that attempt without another POST.
+  await page.route(base+'status', route => route.fulfill({json:{connected:false,model:''}}),{times:1});
+  await page.route(base+'login', route => route.abort('failed'));
   await connect.click();
   await expect(dialog.getByRole('link')).toHaveAttribute('href',url);
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Denied'); }; });
@@ -3731,6 +3824,39 @@ test('resumes only the current Grok attempt and cancels it on dismissal', async 
   await expect(dialog.getByRole('link')).toHaveCount(0);
   await dialog.getByRole('button',{name:'Close',exact:true}).click();
   await expect(connect).toBeFocused();
+  // Back can remove Settings without a dialog cancel event.
+  await page.evaluate(() => history.pushState(null,'',location.href));
+  await connect.click();
+  await expect(dialog.getByRole('link')).toBeVisible();
+  await page.goBack();
+  await expect.poll(() => cancelled).toBe(3);
+});
+
+test('keeps ChatGPT sign-in active when an older Account refresh finishes', async ({page,harness,message}) => {
+  await openWorkspace(page,harness);
+  await expect(message).toBeVisible();
+  const base = harness.url + '/api/v1/providers/openai/';
+  const agent = Promise.withResolvers<Route>();
+  const attempt = {id:'active',status:'ready',url:'https://auth.openai.com/authorize?state=test'};
+  let started = false;
+  const status = () => ({enabled:true,connected:false,attempt:started ? attempt : undefined});
+  await page.route('**/api/v1/agent',route => agent.resolve(route),{times:1});
+  await page.route(base+'status',route => route.fulfill({json:status()}));
+  await page.route(base+'login',route => { started = true; return route.fulfill({json:status()}); });
+  await page.route(base+'login/active',route => { started = false; return route.fulfill({json:{ok:true}}); });
+  await message.fill('/settings');
+  await message.press('Enter');
+  const late = await agent.promise;
+  await page.getByRole('tabpanel',{name:'Account'}).getByRole('button',{name:'Connect ChatGPT'}).click();
+  await page.getByRole('button',{name:'Continue with ChatGPT'}).click();
+  const field = page.getByLabel('Return link');
+  await field.fill('partial');
+  await late.fulfill({json:{model:'faux/faux-1',assistantName:'Updated assistant'}});
+  await expect(page.locator('.settings')).toContainText('Updated assistant');
+  await expect(field).toBeFocused();
+  await page.getByRole('button',{name:'Close connection dialog'}).click();
+  await expect(field).toBeHidden();
+  expect(started).toBe(false);
 });
 
 test('/login opens provider setup without submitting a chat message', { tag: '@launcher' }, async ({page,harness,isMobile,message}) => {
