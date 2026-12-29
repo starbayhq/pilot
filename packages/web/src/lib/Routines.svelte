@@ -256,9 +256,8 @@
                   <p class="status">{item.condition ? (due ? 'Check due' : 'Next check') : (due ? 'Due' : 'Next run')} · {formatRoutineTime(item.nextRunAt, item.schedule.timezone)}{due ? ' · waiting to start' : ''}</p>
                 {/if}
                 <!-- A waiting run's workspace request shows in its chat, on the request's tool or a delegated task. -->
-                {#if item.lastRun}
-                  {const run = $derived(item.lastRun)}
-                  <p class="status">Last run · {formatRoutineTime(run.scheduledAt, item.schedule.timezone)} ·
+                {#snippet runStatus(run: NonNullable<Routine['lastRun']>, latest = false)}
+                  <p class="status">{latest ? 'Last run · ' : ''}{formatRoutineTime(run.scheduledAt, item.schedule.timezone)} ·
                     {#if run.status === 'waiting'}
                       <strong class="waiting">{describeRoutineRun(run)}</strong>
                       <button class="message-link" aria-describedby={labelId} onclick={() => openChat(group)}>Open chat</button>
@@ -269,6 +268,15 @@
                       {/if}
                     {/if}
                   </p>
+                {/snippet}
+                {#if item.lastRun}{@render runStatus(item.lastRun, true)}{/if}
+                {#if item.previousRuns?.length}
+                  <details class="status">
+                    <summary>Previous runs</summary>
+                    {#each item.previousRuns as run (run.scheduledAt + ':' + run.messageId)}
+                      {@render runStatus(run)}
+                    {/each}
+                  </details>
                 {/if}
                 {#if id}
                   {#if error && failedRow === item}<p class="error" role="alert">{error.message}</p>{/if}
@@ -323,6 +331,7 @@
   .chat-title,.schedule,.status,.empty,.foot p { color:var(--muted); font-size:.8rem; }
   .chat-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:.12rem; }
   .schedule,.status { margin-top:.3rem; overflow-wrap:anywhere; }
+  summary { cursor:pointer; color:var(--accent-text); }
   .dialog-close { color:var(--muted); }
   .dialog-close:hover,.group-title:hover { color:var(--accent-text); background:var(--tint); }
   .group-title { display:flex; align-items:center; gap:.45rem; width:100%; padding:.5rem .6rem; border:0;

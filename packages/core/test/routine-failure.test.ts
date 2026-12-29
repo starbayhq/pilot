@@ -70,6 +70,7 @@ it('lists the chat as failed, and repeats a failure only after the owner has see
   const again = await due(runtime, id, 'Morning');
   expect(again.scheduledAt).toBeGreaterThan(first.scheduledAt);
   expect(again.messageId).toBe(first.messageId);
+  expect((await runtime.routines.list(id))[0].previousRuns).toEqual([first]);
   const evening = await due(runtime, id, 'Evening');
   // Another device had a place between the two on screen, and one below them.
   await runtime.read([{ id, messageId: parseInt(first.messageId!, 10) + 1 + '.0' }, { id, messageId: '999999.0' }]);

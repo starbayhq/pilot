@@ -292,7 +292,25 @@ it('runs a routine now in the very millisecond it is due, and once more on sched
   await running.finally(() => clock.mockImplementation(now));
   await vi.waitUntil(async () => (await runtime.routines.list(id))[0].state === 'finished', { timeout: 4000 });
   expect((await settled(runtime, id)).messages.filter(message => message.role === 'user')).toHaveLength(2);
+  const [finished] = await runtime.routines.list(id);
+  expect(finished.previousRuns).toMatchObject([{ scheduledAt: at, status: 'completed' }]);
+  expect(finished.previousRuns![0].messageId).not.toBe(finished.lastRun!.messageId);
   clock.mockRestore();
+});
+
+it('keeps links to the four preceding runs after a restart', async () => {
+  const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
+  const { id } = await runtime.create();
+  const routine = await runtime.routines.create(id, { name: 'Trains', prompt: 'Check.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } });
+  const replies = [];
+  for (let i = 0; i < 6; i++) {
+    await runtime.routines.run(id, routine.id);
+    replies.unshift(last(await settled(runtime, id)).messageId);
+  }
+  await runtime.close();
+  const reopened = await open({ dataDir: roots[0] });
+  const [saved] = await reopened.routines.list(id);
+  expect(saved.previousRuns?.map(run => run.messageId)).toEqual(replies.slice(1, 5));
 });
 
 it('runs a routine now, in any state, without touching its schedule', async () => {

@@ -22,11 +22,13 @@ import { addFailure, postResult } from './unread.ts';
 import { topLevelPages } from './view.ts';
 import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 
-type StoredRoutine = Omit<Routine, 'lastRun'> & {
+type StoredRun = { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId };
+type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
   workspace?: WorkspacePin;
   serviceState?: Exclude<RoutineCheck['status'], 'unavailable'>;
   /** `entry` shows the error in the chat. */
-  lastRun: { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId } | null;
+  lastRun: StoredRun | null;
+  previous?: StoredRun[];
   /** The last failure, also after a run that started. The owner may not have seen it yet. */
   lastFailure?: { error: string; entry: EntryId };
 };
@@ -70,7 +72,7 @@ type Change = (state: RoutineState, archived: boolean, workspace: WorkspacePin, 
 const output = (text: string) => ({ output: [{ type: 'text' as const, text }] });
 
 // Tool results must stay valid JSON under Pi's 50 KiB limit, even with escaped Unicode.
-function toolRoutine({ prompt, ...routine }: Routine) {
+function toolRoutine({ prompt, previousRuns: _previous, ...routine }: Routine) {
   const nextRunLocal = routine.nextRunAt === null ? null
     : Temporal.Instant.fromEpochMilliseconds(routine.nextRunAt).toZonedDateTimeISO(routine.schedule.timezone).toString();
   const text = prompt.length <= 256 ? { prompt } : { promptPreview: prompt.slice(0, 256).replace(/[\uD800-\uDBFF]$/, '') };
@@ -124,11 +126,15 @@ function validate(input: RoutineInput): RoutineInput {
   return { name, prompt: input.prompt, schedule: input.schedule,
     ...(condition && { condition: { kind: condition.kind, name: condition.name, scope: condition.scope ?? 'system' } }) };
 }
+function recordRun(item: StoredRoutine, run: StoredRun) {
+  // Keep only references. A manual and a scheduled run can share a timestamp.
+  if (item.lastRun) item.previous = [item.lastRun, ...(item.previous ?? []).slice(0, 3)].map(entry => ({ ...entry }));
+  item.lastRun = run;
+}
 type CompletedRuns = Map<SubmissionId, RoutineRun>;
-async function present(tx: Tx, id: ConversationId, item: StoredRoutine, completed?: CompletedRuns): Promise<Routine> {
-  const last = item.lastRun;
-  let lastRun = last?.submissionId !== undefined ? completed?.get(last.submissionId) : undefined;
-  if (last && !lastRun) {
+async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed?: CompletedRuns): Promise<RoutineRun> {
+  let lastRun = last.submissionId !== undefined ? completed?.get(last.submissionId) : undefined;
+  if (!lastRun) {
     const receipt = last.submissionId === undefined ? undefined : await tx.submission(last.submissionId);
     let reason = receipt?.status === 'unanswered' ? receipt.reason : last.error;
     let status: RoutineRun['status'];
@@ -156,8 +162,12 @@ async function present(tx: Tx, id: ConversationId, item: StoredRoutine, complete
       completed.set(receipt.id, lastRun);
     }
   }
-  const { serviceState: _baseline, lastFailure: _failure, workspace, ...definition } = item;
-  return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun ? { ...lastRun } : null,
+  return { ...lastRun };
+}
+async function present(tx: Tx, id: ConversationId, item: StoredRoutine, completed?: CompletedRuns): Promise<Routine> {
+  const { serviceState: _baseline, lastFailure: _failure, workspace, lastRun, previous, ...definition } = item;
+  return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed),
+    ...(previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
     ...(item.condition && { condition: { ...item.condition } }), ...(item.lastCheck && { lastCheck: { ...item.lastCheck } }) };
 }
@@ -284,7 +294,7 @@ export function createRoutines(options: {
                   lastRun.entry = await showFailure(tx, conv.id, item, lastRun.scheduledAt, error);
                   item.lastFailure = { error, entry: lastRun.entry };
                 }
-                item.lastRun = lastRun;
+                recordRun(item, lastRun);
                 await notify(tx, conv.id, item, lastRun, now);
               }
             }
@@ -420,7 +430,7 @@ export function createRoutines(options: {
       }
       Object.assign(item, definition);
       // The last run of a finished one-off used the text from before this edit, which the chat does not show.
-      if (item.state === 'finished') item.lastRun = null;
+      if (item.state === 'finished') { item.lastRun = null; delete item.previous; }
       revise(item);
       return item;
     };
@@ -605,8 +615,10 @@ export function createRoutines(options: {
         const { condition, name, workspace, schedule: { timezone } } = item;
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();
-        item.lastRun = { scheduledAt: now, submissionId: await admit(tx, { id: item.id, name, prompt, workspace, timezone }, now, true) };
-        await notify(tx, conv.id, item, item.lastRun, now);
+        const submissionId = await admit(tx, { id: item.id, name, prompt, workspace, timezone }, now, true);
+        const run = { scheduledAt: now, submissionId };
+        recordRun(item, run);
+        await notify(tx, conv.id, item, run, now);
         return copyJson(item) as StoredRoutine;
       }, context));
       // Pi can read the new submission only in a later commit. Another device may have changed or deleted the routine by then.

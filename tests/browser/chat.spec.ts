@@ -3769,6 +3769,14 @@ test('creates and manages routines in a chat and delivers a one-off while the wo
   await expect(reply).toBeFocused();
   await expect(page).toHaveURL(chatUrl + '#message-' + (await lastRun()).messageId);
   await expect(composer).toHaveValue('');
+  const firstReply = page.url();
+  await composer.fill('/routines');
+  await composer.press('Enter');
+  await dialog.getByRole('button', { name: 'Run now' }).click();
+  await dialog.getByText('Previous runs').click();
+  await dialog.locator('details').getByRole('button', { name: 'View in chat' }).click();
+  await expect(page).toHaveURL(firstReply);
+  await expect(reply.first()).toBeFocused();
   await page.goBack();
   await expect(composer).toHaveValue('Unsent in the other chat');
 });

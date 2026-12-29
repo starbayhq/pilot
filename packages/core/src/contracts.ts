@@ -103,6 +103,8 @@ export type Routine = RoutineInput & {
   nextRunAt: number | null;
   lastCheck?: RoutineCheck;
   lastRun: RoutineRun | null;
+  /** Up to four runs before lastRun, newest first. */
+  previousRuns?: RoutineRun[];
 };
 /** A routine as it would be saved, for the user to approve before a tool saves it. */
 export type RoutineReview = RoutineInput & Partial<Pick<Routine, 'workspaceName' | 'state'>>;
