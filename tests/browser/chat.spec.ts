@@ -1563,7 +1563,7 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   snapshot.messages = [
     {id:'1', role:'user', text:'How is my system looking?'},
     {id:'2', role:'assistant', text:'', calls:[calls[0]]},
-    {id:'3', role:'tool', name:calls[0].name, callId:calls[0].id, text:'System ready'},
+    {id:'3.0', role:'tool', name:calls[0].name, callId:calls[0].id, text:'System ready', pictureCount:2},
     {id:'4', role:'assistant', text:'', calls:[calls[1]]},
     {id:'5', role:'tool', name:calls[1].name, callId:calls[1].id, text:'Process lookup timed out', failed:true},
     {id:'6', role:'assistant', text:'I’ll retry the process lookup.', calls:[calls[2]]},
@@ -1573,10 +1573,17 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   snapshot.status = 'running';
   snapshot.messages.push({id:'5.1', role:'assistant', text:'', calls:[calls[2]]});
   snapshot.liveTools = [{callId:calls[2].id, name:calls[2].name, status:'running', output:''}];
+  const loaded = Promise.withResolvers<void>(), requests: string[] = [];
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+  await page.context().route('**/pictures/**', async route => {
+    requests.push(route.request().url());
+    await loaded.promise;
+    await route.fulfill({contentType:'image/png', body:Buffer.from(png, 'base64')});
+  });
   await openSnapshot(page, harness, snapshot);
 
   const toggle = page.locator('.activity-line').first();
-  await expect(toggle).toContainText('3 steps · Running top_processes… · 1 failed · Process lookup timed out');
+  await expect(toggle).toContainText('3 steps · Running top_processes… · 2 pictures · 1 failed · Process lookup timed out');
   snapshot.messages.splice(5, 1, ...saved);
   snapshot.status = 'idle';
   snapshot.liveTools = [];
@@ -1602,6 +1609,23 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await expect(rows.nth(2).locator('.preview')).toHaveText('No busy processes');
   await expect(rows.nth(1).locator(':scope > pre')).toHaveText('Process lookup timed out');
   await expect(rows.nth(1).locator(':scope > pre')).toBeVisible();
+  expect(requests).toEqual([]);
+  const first = rows.first(), summary = first.locator(':scope > summary');
+  await expect(summary).toContainText('2 pictures');
+  await summary.click();
+  const picture = first.getByRole('img', {name:'Picture 2 of 2 from system_overview'});
+  await expect(picture).toBeVisible();
+  const height = () => first.evaluate(step => step.clientHeight);
+  const reserved = await height();
+  loaded.resolve();
+  await picture.evaluate((img: HTMLImageElement) => img.decode());
+  expect(await height()).toBe(reserved);
+  const url = harness.url + '/api/v1/conversations/' + snapshot.id + '/pictures/3.0/1';
+  const [large] = await Promise.all([page.waitForEvent('popup'), picture.click()]);
+  await expect(large).toHaveURL(url);
+  await large.close();
+  await summary.click();
+  await expect(group.locator('img')).toHaveCount(0);
 });
 
 function toolLines(first: number, last: number) {

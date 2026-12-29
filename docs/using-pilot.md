@@ -70,6 +70,8 @@ Use delegation for small independent tasks: Pilot can start several child agents
 
 Select an activity line in the chat to open that group of steps in **Tasks**. Expand a step to read its output, inspect **Arguments** or compare an edit. Opening **Tasks** directly shows the running reply or the latest loaded reply with activity. Choose **Load earlier messages** if the beginning is missing.
 
+If a tool returned pictures, expand its step in **Tasks** to see them below the text. Select a picture to open the saved copy at full size in a new tab.
+
 In a code block, **Wrap long lines** changes how the code fits on screen. **Copy** keeps the original line breaks.
 
 Choose **Resume response** above the composer if you stop a reply, it hits a time, turn or output limit, or the provider fails. Pilot continues in the same chat using saved results and the end of the reply. If the run failed without text or a tool result, the button reads **Try again**. Pilot still has your message and files. Tool requests cut short by the model’s output limit are marked **not run**. Your unsent draft stays in the composer.

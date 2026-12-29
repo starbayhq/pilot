@@ -1,15 +1,17 @@
 <script lang="ts">
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import type { Step } from './transcript.svelte';
+  import { apiPath } from './api';
+  import FileLink from './FileLink.svelte';
   import { requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import Icon from './Icon.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
+  import { pictureLabel, splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
   let { call, followLive }: { call: Step; followLive: boolean } = $props();
-  const { name, status, output, arguments: args } = $derived(call);
+  const { name, status, output, pictures, arguments: args } = $derived(call);
   let purpose = $derived(toolPurpose(name, args));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
@@ -55,14 +57,22 @@
         {#if preview}<span class="preview">{preview}</span>{/if}
       </span>
     {/if}
+    {#if !open && pictures}<span class="count">{pictureLabel(pictures.count)}</span>{/if}
     {#if compact}<span class="success" title="Completed"><Icon name="check"/></span>{/if}
   </summary>
   {#if open}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
-    <pre hidden={!text && notes.length > 0} bind:this={box} tabindex="0" onscroll={(event) => {
+    <pre hidden={!text && (notes.length > 0 || !!pictures)} bind:this={box} tabindex="0" onscroll={(event) => {
       if (open && fromEnd) follow = trackScroll(event.currentTarget);
     }}></pre>
     {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
+    {#if pictures}
+      <div class="pictures">
+        {#each { length: pictures.count } as _, i}
+          <FileLink url={apiPath(pictures.path + i)} alt={`Picture ${i + 1} of ${pictures.count} from ${toolLabel(name)}`}/>
+        {/each}
+      </div>
+    {/if}
   {/if}
   {#if open && args && !argsOnly}
     {#if name === 'edit' && (status === 'completed' || status === 'failed')}
@@ -93,8 +103,10 @@
   .compact .milestone > * { display:inline; font-weight:400; }
   .compact strong + .preview::before { content:' · '; }
   .success { display:flex; flex:none; order:2; margin-inline-start:auto; color:var(--syntax-green); }
-  .status { color:var(--muted); }
+  .status, .count { color:var(--muted); }
+  .count { flex:none; }
   .failed { color:var(--danger); }
+  .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding:.5rem .7rem; }
   p { padding:.45rem .7rem; white-space:pre-wrap; }
   pre { max-height:min(24rem,50dvh); white-space:pre-wrap; }
   .arguments { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; }

@@ -6,7 +6,8 @@ type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
 export type TaskTarget = { key?: string; child?: Delegation; direct?: boolean };
 export const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
-export type Step = { key: string; name: string; arguments?: string; status: string; output: string };
+type ToolOutput = { status: string; output: string; pictures?: { path: string; count: number } };
+export type Step = ToolOutput & { key: string; name: string; arguments?: string };
 export type Activity =
   | { role: 'tools'; id: string; calls: Step[] }
   | { role: 'search'; id: string; searches: NonNullable<ChatMessage['searches']> };
@@ -61,6 +62,7 @@ export class Transcript {
   #tools = $derived(this.snapshot?.liveTools);
   approvals = $derived(this.#tools?.flatMap(({ name, approval }) => approval ? [{ name, approval }] : []) ?? []);
   #searches = $derived(this.snapshot?.liveSearches);
+  #id = $derived(this.snapshot?.id);
   #last = $derived(this.snapshot?.messages.at(-1)?.id);
   #run = $derived(this.snapshot?.runId ?? this.#last);
   #running = $derived(this.snapshot?.status === 'running');
@@ -70,7 +72,11 @@ export class Transcript {
   #toolHistory = $derived.by(() => {
     const round = new Map<string, { call: ToolCall; key: string }>();
     const paired = new Map<string, string>();
-    const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
+    const results = new Map<ToolCall, ToolOutput>();
+    const result = (message: ChatMessage, status: string): ToolOutput => ({
+      status: message.failed ? 'failed' : status, output: message.text,
+      ...(message.pictureCount && { pictures: { path: `conversations/${this.#id}/pictures/${message.id}/`, count: message.pictureCount } })
+    });
     const rows: Row[] = [];
     // The rows that end a reply or are news of their own, such as a routine that could not start, with the last message that they show.
     const ends = new Map<Row, string>();
@@ -102,7 +108,7 @@ export class Transcript {
       } else if (message.callId && !message.artifact) {
         const match = round.get(message.callId), call = match?.call;
         if (call && call.name === message.name && !results.has(call)) {
-          results.set(call, { status: message.failed ? 'failed' : 'completed', output: message.text });
+          results.set(call, result(message, 'completed'));
           paired.set('result:' + message.id, match.key);
           const live = this.#saved.get(message);
           if (live) paired.set(live, match.key);
@@ -116,7 +122,7 @@ export class Transcript {
       if (message.role === 'tool' && !message.artifact && !message.delegation) {
         // Svelte stops updating the whole chat, approvals included, when two rows have one key.
         const live = this.#saved.get(message), key = live && !rows.some(row => row.id === live) ? live : 'result:' + message.id;
-        rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', status: message.failed ? 'failed' : 'result', output: message.text }] });
+        rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', ...result(message, 'result') }] });
       } else if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
         const steps = calls.map((call, index) => this.#step(call, message.id + ':' + index));
@@ -139,9 +145,9 @@ export class Transcript {
   #step(call: ToolCall, key: string): Step {
     const current = () => this.activity(call);
     const pending = () => this.#running && this.#toolHistory.round.get(call.id)?.call === call;
-    return { ...call, key, get output() { return current()?.output ?? ''; }, get status() {
+    return { ...call, key, get pictures() { return current()?.pictures; }, get output() { return current()?.output ?? ''; }, get status() {
       const tool = current();
-      return tool && 'approval' in tool && tool.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
+      return tool?.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
     } };
   }
 
@@ -164,7 +170,7 @@ export class Transcript {
     return call?.name === tool.name ? call : undefined;
   }
 
-  activity(call: ToolCall) {
+  activity(call: ToolCall): (ToolOutput & Pick<LiveTool, 'approval'>) | undefined {
     return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.#liveCall(tool) === call);
   }
 

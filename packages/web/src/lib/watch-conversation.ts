@@ -96,7 +96,7 @@ const message = shape({
   questions: optional(list(shape({ question: string, options: list(shape({ label: string, description: string })) }))),
   calls: optional(list(shape({ id: string, name: string, arguments: string }))),
   searches: optional(list(search)), sources: optional(list(shape({ url: string, title: optional(string) }))),
-  artifact: optional(artifact), delegation: optional(delegation)
+  artifact: optional(artifact), delegation: optional(delegation), pictureCount: optional(index)
 });
 const messages = list(message);
 const liveTools = list(shape({

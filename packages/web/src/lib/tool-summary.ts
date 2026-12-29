@@ -124,6 +124,8 @@ function purpose(call: Step) {
   return detail || label;
 }
 
+export const pictureLabel = (count: number) => count === 1 ? '1 picture' : `${count} pictures`;
+
 export function activitySummary(group: Activity) {
   if (group.role === 'search') {
     const searches = group.searches, active = searches.find(s => s.status === 'running');
@@ -164,6 +166,8 @@ export function activitySummary(group: Activity) {
       if (reads !== calls) text += ' · ' + purpose(last);
     } else text = calls.length + ' steps · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
   }
+  const pictures = calls.reduce((count, call) => count + (call.pictures?.count ?? 0), 0);
+  if (pictures) text += ' · ' + pictureLabel(pictures);
   return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? states.get('result not loaded')?.[0] ?? first).key,
     text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
 }
