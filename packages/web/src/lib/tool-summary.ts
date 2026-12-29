@@ -22,7 +22,7 @@ export function toolLabel(name: string) {
 }
 
 // Only the whole result can name a step. A search hit, post or progress update cannot.
-export function mcpTitle(call: Step) {
+export function mcpTitle(call: Pick<Step, 'name' | 'status' | 'output'>) {
   if (!call.name.startsWith('mcp__') || !['completed', 'result'].includes(call.status)) return '';
   try {
     const title = JSON.parse(call.output)?.title;

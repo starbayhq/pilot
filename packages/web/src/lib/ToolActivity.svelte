@@ -13,7 +13,8 @@
 
   let { call, followLive }: { call: Step; followLive: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
-  let purpose = $derived(toolPurpose(name, args, mcpTitle(call)));
+  // Saving a step rebuilds every call. Only parse a large result when its own fields change.
+  let purpose = $derived(toolPurpose(name, args, mcpTitle({ name, status, output })));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
   let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
