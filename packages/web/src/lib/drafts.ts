@@ -46,7 +46,7 @@ export class Drafts extends SvelteMap<string, Draft> {
     if (!draft.text && !draft.attachments.length && !draft.run && !draft.routines?.length && !pendingDelivery(draft)) {
       // Undo can bring back a scheduled draft. Its receipt lives under a separate key.
       if (!hasSettings) { this.#forget(id); return this; }
-      draft = { text: '', attachments: [], settings: draft.settings };
+      draft = { text: '', attachments: [], settings: draft.settings, workspaceChosen: draft.workspaceChosen };
     }
     super.set(id, draft);
     const key = draftPrefix + id;

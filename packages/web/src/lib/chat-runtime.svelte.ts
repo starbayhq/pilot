@@ -99,7 +99,8 @@ export class ChatRuntime {
 
   clearCommand(command?: string) {
     // An ordinary /settings command must leave a new chat free to follow the new workspace default.
-    const followDefault = !this.#id && this.#settings.yolo === undefined && this.#settings.offline === undefined && !pendingDelivery(this.draft);
+    const followDefault = !this.#id && !this.draft.workspaceChosen && !pendingDelivery(this.draft)
+      && this.#settings.yolo === undefined && this.#settings.offline === undefined;
     if (command === '/new' || followDefault) this.#workspace.drafts.delete(this.#id);
     else this.updateDraft({ ...this.draft, text: '', attachments: [] });
   }
@@ -140,7 +141,9 @@ export class ChatRuntime {
     else if (patch.offline !== undefined) {
       this.#settings.offline = patch.offline || (this.offlineByDefault || this.draft.creation?.offline ? false : undefined);
     }
-    if (patch.location !== undefined || patch.project !== undefined || patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
+    if (patch.location !== undefined || patch.project !== undefined) {
+      this.updateDraft({ ...this.draft, workspaceChosen: true });
+    } else if (patch.yolo !== undefined || patch.offline !== undefined || this.#workspace.drafts.has('')) {
       this.updateDraft(patch.offline === undefined ? this.draft : { ...this.draft, settings: undefined });
     }
   }

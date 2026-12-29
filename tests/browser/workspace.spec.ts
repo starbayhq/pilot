@@ -783,6 +783,30 @@ function locationFixture() {
   return { agent, extensions: [extension], workspaceApproval: { ...workspaceApproval, locations } };
 }
 
+test('keeps No workspace when /settings changes the default approval mode', async ({ page }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    const workspace = page.getByRole('button', { name: /^Workspace, / });
+    await workspace.click();
+    await page.getByRole('radio', { name: 'No workspace' }).check();
+    await page.getByRole('button', { name: 'Use workspace' }).click();
+    await expect(workspace).toHaveAccessibleName('Workspace, No workspace');
+    await send(page, '/settings');
+    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+    await page.getByLabel('Start new chats in YOLO mode').check();
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText('Workspace settings saved.')).toBeVisible();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await send(page, 'Chat without project tools');
+    await expect(page).toHaveURL(/chats\/\d+$/);
+    const chat = await (await page.request.get(page.url().replace('/chats/', '/api/v1/conversations/'))).json();
+    expect(chat.location).toBe('none');
+    expect(chat.yolo).toBeUndefined();
+  });
+});
+
 test('starts new chats in YOLO mode by default and remembers a draft approval override', async ({ page }) => {
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
@@ -1094,9 +1118,14 @@ test('pins the displayed location and project and keeps stale drafts on their or
     await expect(page.getByRole('combobox', { name: 'Location', exact: true })).toHaveValue('local');
     await page.getByRole('combobox', { name: 'Project', exact: true }).fill('Discourse');
     await page.getByRole('button', { name: 'Close runtime settings' }).click();
+    await send(page, '/model');
+    await page.getByRole('button', { name: 'Close runtime settings' }).click();
+    await page.reload();
     await send(page, 'Use my local checkout');
     await expect(page).toHaveURL(/chats\/\d+/);
     const pinnedUrl = page.url();
+    const chat = await page.request.get(pinnedUrl.replace('/chats/', '/api/v1/conversations/'));
+    expect(await chat.json()).toMatchObject({ location: 'local', project: 'Discourse' });
     await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
 
     const draft = await context.newPage();
