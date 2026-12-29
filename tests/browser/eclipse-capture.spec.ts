@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 const chat = 'https://eclipse.test/chats/fixture';
 const capture = await readFile(new URL('../../packages/web/src/extensions/eclipse/notes/capture.js', import.meta.url), 'utf8');
 
-async function fixture(page: Page, rows: string, hash: string) {
+async function fixture(page: Page, rows: string, hash: string, activity = '') {
   await page.route('https://eclipse.test/**', route => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/notes/capture.js') return route.fulfill({ contentType: 'text/javascript', body: capture });
@@ -12,7 +12,8 @@ async function fixture(page: Page, rows: string, hash: string) {
     return route.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><meta charset="utf-8"><header data-pilot-region="header"><h1>Fixture chat</h1></header>
-        <div data-pilot-region="transcript"><div class="thread transcript-flow">${rows}</div></div>`
+        <div data-pilot-region="transcript"><div class="thread transcript-flow">${rows}</div></div>
+        <div data-pilot-region="activity"><div class="transcript-flow">${activity}</div></div>`
     });
   });
   await page.goto(chat + hash);
@@ -49,13 +50,14 @@ test('captures real tool-only and mixed ranges with visible content in order', a
     </article>
     <details class="tool-group" open><summary>2 more tool calls</summary>
       <details class="tool-activity" open><summary>Output</summary><pre id="output">    first\n  second line</pre></details>
-    </details>`, '#message-before');
+    </details>`, '#message-before',
+    `<details class="tool-activity" open><summary>Read</summary><pre id="panel">    first\n  second line</pre></details>`);
 
   expect(await clip(page, 'single', 0, 'group', 12)).toEqual({
     body: '**Tool:**\nRead\n\n**Tool:**\n**2 tool calls**',
     source: { title: 'Fixture chat', url: chat }
   });
-  expect(await clip(page, 'output', 12, 'output', 18)).toEqual({
+  expect(await clip(page, 'panel', 12, 'panel', 18)).toEqual({
     body: '```\nsecond\n```',
     source: { title: 'Fixture chat', url: chat }
   });
