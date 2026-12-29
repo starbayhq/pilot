@@ -10,6 +10,7 @@
   import { onMount, tick } from 'svelte';
   import { isCitationUrl, visibleArguments, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core/contracts';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
+  import type { AccessMode } from './passkey';
   import { followRequests } from './approval-focus';
   import { getConversationResync, onMissingUpdate } from './watch-conversation';
   import { readArguments, requestedEdit } from './approval-text';
@@ -24,9 +25,10 @@
   const handleUnauthorized = getUnauthorizedHandler();
   // Each request of a task has its own park. Approving a stale request asks again under the current workspace,
   // with the same task ID and the next park.
-  let request = $derived(approval.taskId + '#' + approval.park + (approval.stale ? ':stale' : ''));
+  let request = $derived(approval.taskId + '#' + approval.park + (approval.stale ? ':stale' : approval.logbookFolder?.id ?? ''));
   const resync = getConversationResync();
   let confirmed = $state('');
+  let remember = $state('');
   let decided = $state('');
   let error = $state('');
   let pending = $derived(decided === request && !error);
@@ -85,11 +87,23 @@
     presses++;
     if (!accepted) return;
     // The decision names the request this card shows. Core refuses it when the task waits on another request.
-    const { taskId, park } = approval;
+    const { taskId, park, logbookFolder } = approval;
     const key = request;
     decided = key;
     error = '';
     try {
+      if (allow && remember === key && logbookFolder) {
+        const current = () => actions?.isConnected && key === request;
+        if ((await api<AccessMode>('access', 'GET', undefined, controlTimeout())).mode === 'passkey') {
+          const { confirmPasskey, passkeyError } = await import('./passkey');
+          if (!await confirmPasskey({ mcp: true }, current).catch(cause => {
+            if (!handleUnauthorized(cause) && current()) error = passkeyError(cause);
+          })) return;
+        }
+        if (!current()) return;
+        await api('mcp/servers/logbook', 'PATCH', { logbookFolder }, controlTimeout());
+        if (!current()) return;
+      }
       await api(`conversations/${id}/workspace-approvals/${taskId}`, 'POST', { allow, park }, controlTimeout());
       if (key === request) confirmed = key;
     } catch (cause) {
@@ -124,6 +138,7 @@
     <p class="note">
       {#if name === 'service_logs'}This reads logs on the computer that runs Pilot. They can contain secrets, and the model provider receives what it returns.
       {:else if name === 'search_chats'}This looks for any of these words in your other chats. The model provider of this chat receives messages from up to five of them.
+      {:else if approval.logbookFolder}A web page could get Pilot to add unwanted notes in an allowed folder. Pilot still asks to change other notes or to move or delete any note.
       {:else}This tool works outside the project and may change data there.{/if}
       YOLO does not cover it.
     </p>
@@ -165,6 +180,12 @@
       <pre class="exact">{text}</pre>
     </details>
   {/if}
+  {#if approval.logbookFolder && !approval.stale && !approval.hiddenCharacters}
+    <label><input type="checkbox" checked={remember === request} disabled={pending} onchange={e => remember = e.currentTarget.checked ? request : ''}/>
+      <span>Don’t ask again to add notes here or in subfolders, or to correct notes Pilot added in the same chat.
+        <code class="exact">{approval.logbookFolder.folder}</code></span>
+    </label>
+  {/if}
   <!-- The buttons keep focus, and see an early press, while they are unavailable. -->
   <div class="decisions" bind:this={actions}>
     <button type="button" aria-disabled={!ready || pending} onclick={() => decide(true)}>Approve</button>
@@ -188,6 +209,9 @@
   .note { color:var(--muted); font-size:.8rem; }
   .error { margin:0; }
   p { overflow-wrap:anywhere; }
+  label { display:flex; gap:.55rem; align-items:flex-start; font-size:.84rem; cursor:pointer; }
+  label input { flex:none; width:1rem; height:1rem; margin:.1rem 0; accent-color:var(--pilot-accent); }
+  label code { display:block; margin-top:.2rem; }
   .decisions { display:flex; flex-wrap:wrap; gap:.5rem; }
   .decisions button { min-height:var(--activity-height,auto); }
 </style>

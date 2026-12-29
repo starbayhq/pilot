@@ -65,6 +65,9 @@ async function standIn(page: Page, servers: McpServerView[] = [],
       servers.splice(servers.indexOf(server!), 1);
       if (server!.target.includes('new.example.com')) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the service did not confirm revocation. Revoke Pilot’s access in your account settings there.' } });
       if (/npx.*old/.test(server!.target)) return route.fulfill({ status: 502, json: { error: 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.' } });
+    } else if (body?.logbookFolder) {
+      const { folder, remove } = body.logbookFolder, notes = server.newNotes!;
+      notes.folders = remove ? notes.folders.filter(path => path !== folder) : [...notes.folders, folder];
     } else if (method === 'PATCH') {
       const { enabled, approval, ...rest } = body;
       Object.assign(server!, rest, enabled !== undefined && { state: enabled ? 'starting' : 'off' },
@@ -76,6 +79,67 @@ async function standIn(page: Page, servers: McpServerView[] = [],
 }
 
 const open = (page: Page) => page.locator('footer').getByRole('button', { name: 'Open MCP servers' }).click();
+
+test('confirms a Logbook folder before approval', async ({ page, harness, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 390, height: 844 });
+  const folder = 'Pilot/Daily News/Hacker News', id = 'e5d7ea4c-38df-4412-b013-1b406120ca9d';
+  const target = 'https://notes.example.com/mcp', logbookFolder = { id, folder };
+  const { sent } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target, state: 'ready', tools: [
+    tool('write', true), tool('edit', true), tool('search'), tool('read')], newNotes: { id, folders: [] } }]);
+  await page.route('**/conversations/activity', route => route.continue());
+  await openWorkspace(page, harness);
+  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Morning news' } });
+  const snapshot: ConversationSnapshot = await created.json();
+  snapshot.status = 'running';
+  snapshot.messages = [{ id: '1', role: 'user', text: 'Save today’s Hacker News digest in Logbook.' }];
+  snapshot.liveTools = [{ name: 'mcp__logbook__write', status: 'sleeping', output: '',
+    approval: { taskId: '7', park: 1, external: true, serverUrl: target, logbookFolder,
+      arguments: JSON.stringify({ path: folder + '/2026-12-29 — Hacker News Top 25.md', text: '# Morning digest\n\n1. A tiny compiler for the classroom\n2. Mapping the night sky\n\n#pilot' }) } }];
+  await streamSnapshot(page, snapshot);
+  await page.route('**/api/v1/access', route => route.fulfill({ json: { mode: 'passkey' } }));
+  const actions: string[] = [];
+  await page.route('**/passkeys/change/*', route => {
+    const step = route.request().url().split('/').at(-1)!;
+    actions.push(step);
+    if (step === 'options') expect(route.request().postDataJSON()).toEqual({ mcp: true });
+    return route.fulfill({ json: { challenge: 'dGVzdA' } });
+  });
+  await page.addInitScript(() => {
+    let cancel = location.pathname.includes('/chats/');
+    Object.defineProperty(navigator.credentials, 'get', { value: async () => {
+      if (cancel) { cancel = false; throw new DOMException('Cancelled', 'NotAllowedError'); }
+      const rawId = new ArrayBuffer(1);
+      return { id: 'AA', rawId, type: 'public-key', getClientExtensionResults: () => ({}),
+        response: { authenticatorData: rawId, clientDataJSON: rawId, signature: rawId } };
+    } });
+  });
+  await page.route('**/workspace-approvals/7', route => {
+    expect(sent.at(-1)?.body).toEqual({ logbookFolder });
+    expect(route.request().postDataJSON()).toEqual({ allow: true, park: 1 });
+    actions.push('approved');
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(harness.url + '/chats/' + snapshot.id);
+  const card = page.getByRole('region', { name: 'Workspace approval' });
+  const box = card.getByRole('checkbox', { name: /Don’t ask again/ }), approve = card.getByRole('button', { name: 'Approve' });
+  await expect(box).not.toBeChecked();
+  await expect(card.locator('label code.exact')).toHaveText(folder);
+  await box.check();
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(card.getByRole('alert')).toContainText('canceled');
+  expect(actions).toEqual(['options']);
+  expect(sent).toEqual([]);
+  await page.route('**/mcp/servers/logbook', route => route.fulfill({ status: 409, json: { error: 'Logbook changed.' } }), { times: 1 });
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(card.getByRole('alert')).toHaveText('Logbook changed.');
+  expect(actions).toEqual(['options', 'options', 'verify']);
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect.poll(() => actions).toEqual(['options', 'options', 'verify', 'options', 'verify', 'approved']);
+});
 
 test('shows the full address and explains the approval for a page read after MCP use', async ({ page, harness }) => {
   await openWorkspace(page, harness);
