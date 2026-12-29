@@ -183,10 +183,18 @@ test('lays out drafts, sent messages and replies by the direction of their own t
     };
     return left(5) > left(0);
   })).toBe(true);
+  // Rewriting dir on each edit slows typing after a multiline paste.
+  const dirWrites = await message.evaluateHandle(input => {
+    let writes = 0;
+    const observer = new MutationObserver(records => writes += records.length);
+    observer.observe(input, { attributeFilter: ['dir'] });
+    return () => { observer.disconnect(); return writes; };
+  });
   await message.fill('שלום world!');
   await expect(message).toHaveCSS('direction', 'rtl');
   await message.fill('Hello');
   await expect(message).toHaveCSS('direction', 'ltr');
+  expect(await dirWrites.evaluate(finish => finish())).toBe(0);
 });
 
 test('names the Stop button in full and describes waiting tools in words', async ({ page, harness, isMobile }) => {

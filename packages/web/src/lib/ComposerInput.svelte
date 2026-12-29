@@ -154,7 +154,8 @@
       {/key}
     </div>
   {:else if loadingFiles}<div class="file-status" role="status">Reading files…</div>{/if}
-  <textarea aria-label="Message" dir="auto" aria-autocomplete="list" aria-haspopup="listbox"
+  <!-- Svelte rewrites a static dir on each edit, slowing long multiline drafts in Chromium. -->
+  <textarea aria-label="Message" {@attach input => { input.dir = 'auto'; }} aria-autocomplete="list" aria-haspopup="listbox"
     aria-controls={first ? listId : undefined} aria-activedescendant={active ? optionId(active.command) : undefined}
     aria-invalid={invalid} aria-describedby={invalid ? 'message-limit' : undefined}
     rows="1" bind:this={element} {value} oninput={event => { resetSuggestions(); update({ ...draft, text: event.currentTarget.value }); }}
