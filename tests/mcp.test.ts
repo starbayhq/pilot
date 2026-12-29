@@ -570,6 +570,9 @@ function mockCatalog(list: () => ToolList | Promise<ToolList>, { call, capabilit
   });
 }
 
+const toolCalls = (fetch: ReturnType<typeof mockCatalog>) =>
+  fetch.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).method === 'tools/call');
+
 async function startCatalog({ servers = [docsServer], fakeDate = true, fakeNodeBuiltins = false } = {}) {
   const mcp = await open(servers);
   vi.useFakeTimers({ fakeNodeBuiltins, toFake: fakeDate ? ['setTimeout', 'clearTimeout', 'Date'] : ['setTimeout', 'clearTimeout'] });
@@ -678,16 +681,17 @@ it('restarts a paged tool list after a short rate limit instead of calling a wit
   expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
 });
 
-it.each(['read', 'stopped read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
+it.each(['read', 'stopped read', 'archived read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
   const tool = { ...readTool, annotations: { readOnlyHint: kind !== 'write' } };
   using fetch = mockCatalog(() => [tool], { call: Promise.resolve(limit(1)) });
   const stop = new AbortController();
   const mcp = await startCatalog({ fakeNodeBuiltins: true });
   const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
-  const refused = expect(call).rejects.toThrow(kind === 'stopped read' ? 'aborted' : '1 second');
+  const refused = expect(call).rejects.toThrow(kind === 'read' || kind === 'write' ? '1 second' : 'aborted');
   await vi.advanceTimersByTimeAsync(999);
   expect(fetch).toHaveBeenCalledTimes(3); // Handshake, list and one call.
   if (kind === 'stopped read') stop.abort();
+  if (kind === 'archived read') mcp.archive('1');
   await vi.advanceTimersByTimeAsync(2001);
   await refused;
   expect(fetch).toHaveBeenCalledTimes(kind === 'read' ? 4 : 3);
@@ -797,35 +801,132 @@ it.each(['an empty list', 'a short discovery retry', 'a paged retry'])('honors a
   expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
 });
 
-it.each([false, true])('skips a queued notification only after a read finished listing tools (cancelled %s)', async cancelled => {
-  const listeners: (() => void)[] = [], pending = Promise.withResolvers<object[]>();
+it.each(['finish', 'stop', 'retry'])('shares a queued notification with a read listing tools first (%s)', async action => {
+  const listeners: (() => void)[] = [], pending = Promise.withResolvers<object[]>(), retry = Promise.withResolvers<object[]>();
   const tool = { ...readTool, annotations: { readOnlyHint: true } };
-  const stop = new AbortController(), expected = cancelled ? 4 : 3;
+  const stop = new AbortController(), expected = action === 'finish' ? 3 : 4;
   let lists = 0;
   using fetch = mockCatalog(() => {
     if (++lists === 1) return { tools: [tool], ttlMs: 0 };
     if (lists === 2) return pending.promise;
-    if (lists === 3 && cancelled) stop.abort();
+    if (lists === 3 && action === 'stop') stop.abort();
+    if (lists === 3 && action === 'retry') return limit(1);
+    if (lists === 4 && action === 'retry') return retry.promise;
     return lists === expected ? [readTool] : [tool];
   }, { listeners });
-  const mcp = await startCatalog();
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
   const read = mcp.extensions()[0].tools![0];
   const call = (abortSignal?: AbortSignal) => read.execute({}, { conversationId: 1 } as never, { abortSignal } as never);
-  const first = call(), second = expect(call(stop.signal)).rejects.toThrow(cancelled ? 'aborted' : 'permissions changed');
+  const first = call(), second = expect(call(stop.signal)).rejects.toThrow(action === 'stop' ? 'aborted' : 'permissions changed');
   await vi.advanceTimersByTimeAsync(0);
   listeners[0](); // The second read is already waiting for the first to finish discovery.
   await vi.advanceTimersByTimeAsync(1);
   expect(lists).toBe(2);
   pending.resolve([tool]);
+  if (action === 'retry') {
+    await vi.advanceTimersByTimeAsync(1000);
+    retry.resolve([readTool]);
+  }
   await Promise.all([first, second]);
   await vi.advanceTimersByTimeAsync(0);
   expect(lists).toBe(expected);
-  expect(fetch.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).method === 'tools/call')).toHaveLength(1);
+  expect(toolCalls(fetch)).toHaveLength(1);
   expect(mcp.list()[0].tools[0].asks).toBe(true);
   listeners.at(-1)!();
   await vi.advanceTimersByTimeAsync(101);
   expect(lists).toBe(expected + 1);
   expect(mcp.list()[0].tools[0].asks).toBe(false);
+});
+
+it.each(['finish', 'stop early', 'stop late', 'archive', 'retry', 'stop waiting'])('keeps a delayed change when a read starts listing tools first (%s)', async action => {
+  const listeners: (() => void)[] = [], pending = Promise.withResolvers<ToolList>();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } }, report = { ...tool, name: 'report' };
+  let lists = 0;
+  using fetch = mockCatalog(() => ++lists === 3 ? pending.promise : lists < 3 ? [tool] : [tool, report], { listeners });
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const stop = new AbortController();
+  const read = () => mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
+  await read();
+  listeners[0]();
+  await vi.advanceTimersByTimeAsync(1);
+  listeners[0](); // Pilot waits 100 ms before acting on the second change.
+  await vi.advanceTimersByTimeAsync(20);
+  const call = read();
+  const waiting = action === 'retry' || action === 'stop waiting';
+  if (waiting) pending.resolve(limit(1));
+  await vi.advanceTimersByTimeAsync(action === 'stop early' ? 10 : 900);
+  expect(lists).toBe(3);
+  const finish = action === 'finish' || action === 'retry';
+  if (finish) {
+    if (waiting) await vi.advanceTimersByTimeAsync(100);
+    else pending.resolve([tool, report]);
+    await call;
+  } else {
+    if (action === 'archive') mcp.archive('1');
+    else stop.abort();
+    await expect(call).rejects.toThrow('aborted');
+    if (!waiting) pending.resolve([tool]);
+  }
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(lists).toBe(action === 'finish' || action === 'archive' ? 3 : 4);
+  expect(listeners).toHaveLength(action === 'stop waiting' ? 2 : 1);
+  expect(toolCalls(fetch)).toHaveLength(finish ? 2 : 1);
+  expect(mcp.list()[0].tools.map(t => t.name)).toEqual(action === 'archive' ? ['read'] : ['read', 'report']);
+});
+
+it('keeps a delayed change when Stop cancels a read already sent', async () => {
+  const listeners: (() => void)[] = [], call = Promise.withResolvers<Response>();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } };
+  let lists = 0;
+  using fetch = mockCatalog(() => ++lists < 3 ? [tool] : [tool, { ...tool, name: 'report' }], { call: call.promise, listeners });
+  const mcp = await startCatalog();
+  listeners[0]();
+  await vi.advanceTimersByTimeAsync(1);
+  const stop = new AbortController();
+  const read = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
+  await vi.advanceTimersByTimeAsync(1);
+  listeners[0]();
+  await vi.advanceTimersByTimeAsync(20);
+  stop.abort();
+  await expect(read).rejects.toThrow('aborted');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(toolCalls(fetch)).toHaveLength(1);
+  expect(lists).toBe(3);
+  expect(mcp.list()[0].tools.map(t => t.name)).toEqual(['read', 'report']);
+});
+
+it.each(['list', 'short retry'])('defers a change when another chat sets a longer wait during the %s', async when => {
+  const listeners: (() => void)[] = [], call = Promise.withResolvers<Response>(), list = Promise.withResolvers<object[]>();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } }, tools = [tool, { ...tool, name: 'report' }];
+  let lists = 0;
+  using fetch = mockCatalog(() => {
+    if (++lists === 4) return when === 'list' ? list.promise : limit(1);
+    return lists < 4 ? [tool] : tools;
+  }, { call: call.promise, listeners });
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const read = mcp.extensions()[0].tools![0];
+  const attempt = (conversationId: number) => expect(read.execute({}, { conversationId } as never, {} as never)).rejects.toThrow('too many requests');
+  const first = attempt(1);
+  await vi.advanceTimersByTimeAsync(0);
+  mcp.refresh('docs'); // The second chat takes this connection.
+  await vi.advanceTimersByTimeAsync(0);
+  listeners[1]();
+  await vi.advanceTimersByTimeAsync(1);
+  listeners[1]();
+  await vi.advanceTimersByTimeAsync(20);
+  const second = attempt(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(4);
+  call.resolve(limit(3));
+  await first;
+  list.resolve(tools);
+  await vi.advanceTimersByTimeAsync(2999);
+  await second;
+  expect(lists).toBe(4);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mcp.list()[0].tools.map(t => t.name)).toEqual(['read', 'report']);
+  expect(lists).toBe(5);
+  expect(toolCalls(fetch)).toHaveLength(1);
 });
 
 it.each(['pending', 'queued', 'later'])('honors a rate limit and a %s change notification on the original chat session', async when => {

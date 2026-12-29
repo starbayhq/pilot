@@ -138,7 +138,7 @@ function refused(error: unknown) {
 type Connection = {
   admit?: Promise<void>; stale?: boolean;
   server: McpServer; chat?: string; client?: CatalogClient; transport?: StdioTransport | McpHttpTransport;
-  tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: boolean; changedAt?: number; pause?: number; badOutput?: Error;
+  tail: Promise<void>; idle?: NodeJS.Timeout; stop: AbortController; changed?: 'pending' | 'queued' | Operation; changedAt?: number; pause?: number; badOutput?: Error;
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
 type Call = { name?: string; args: Record<string, unknown>; known?: Tool; readOnly: boolean; started?: boolean; progress?: (text: string) => void };
@@ -240,10 +240,18 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   function retire(c: Connection) {
     if (!c.stop.signal.aborted) {
       clearTimeout(c.idle);
+      c.changed = undefined;
       c.stop.abort();
       c.tail = c.tail.then(() => disconnect(c)).finally(() => connections.delete(c));
     }
     return c.tail;
+  }
+
+  function queueChange(c: Connection, owner?: Operation) {
+    if (c.changed !== 'pending' && (!owner || c.changed !== owner)) return;
+    if (c.stop.signal.aborted || c.client?.connectionState !== 'connected') return;
+    c.changed = 'queued';
+    void run(c.server, { chat: c.chat, notification: true }).catch(() => {});
   }
 
   async function open(c: Connection, signal: AbortSignal, timeout: number) {
@@ -286,15 +294,13 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       }
     });
     client.onNotification('notifications/tools/list_changed', () => {
-      if (c.changed || c.stop.signal.aborted || client !== c.client) return;
-      c.changed = true;
+      if (c.changed === 'pending' || c.changed === 'queued' || c.stop.signal.aborted || client !== c.client) return;
+      c.changed = 'pending';
       // The first changes are read at once. A server that reports one after every list has to wait longer each time.
       const now = Date.now();
       c.pause = now - (c.changedAt ?? 0) > 60_000 ? 0 : Math.min((c.pause || 50) * 2, 30_000);
       c.changedAt = now;
-      setTimeout(() => {
-        if (c.changed && client === c.client && !c.stop.signal.aborted) void run(server, { chat: c.chat, notification: true }).catch(() => {});
-      }, c.pause).unref();
+      setTimeout(() => { if (client === c.client) queueChange(c); }, c.pause).unref();
     });
     client.onNotification('notifications/resources/list_changed', () => { if (client === c.client) c.resources = undefined; });
     // Pi's connect has no signal. Closing also stops a hung notifications/initialized POST.
@@ -344,12 +350,12 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   // A 429 can arrive while a notification is queued, a session is opening or a call is listing tools.
-  function checkLimit(c: Connection, { call, override }: Operation) {
+  function checkLimit(c: Connection, operation: Operation) {
     const wait = limits.get(c.server);
-    if (!wait || wait === override || Date.now() >= wait.until) return;
-    if (!call) {
+    if (!wait || wait === operation.override || Date.now() >= wait.until) return;
+    if (!operation.call || c.changed === operation) {
       if (c.client) c.client.toolsExpireAt = 0;
-      c.changed = false;
+      c.changed = undefined;
       defer?.(c.server, wait.until - Date.now());
     }
     throw new LocalRefusal(`MCP mcp.${c.server.name}: too many requests. Try again later.`);
@@ -358,9 +364,9 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   async function request(c: Connection, operation: Operation, retry: boolean, shared = false): Promise<CallToolResult | undefined> {
     const { server } = c, { call, abort, override } = operation;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
+    // A read ahead of this notification may have published the list or still own its short retry.
+    if (operation.notification && !retry && c.changed !== 'queued' && c.tools) return;
     checkLimit(c, operation);
-    // An earlier call may have read the changed tools. An interrupted list leaves no catalog.
-    if (operation.notification && !retry && !c.changed && c.tools) return;
     const order = ++sequence;
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
@@ -402,7 +408,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         timers.defer(() => { client.beforePage = undefined; });
       }
       if (!call || !shared && (!c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call))) {
-        c.changed = false;
+        // A read can take over a delayed change. Keep it through a short retry and leave later changes pending.
+        if (c.changed) c.changed = operation;
         const tools = client.serverCapabilities?.tools ? await client.listTools({ signal }) : [];
         signal.throwIfAborted();
         const catalog: Catalog = { tools, instructions: client.instructions?.slice(0, 4000), ...client.serverCapabilities?.resources && { resources: true } };
@@ -415,6 +422,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           // Read again can clear the wait it started with, never a newer 429 from another chat.
           if (override && limits.get(server) === override) limits.delete(server);
         }
+        if (c.changed === operation) c.changed = undefined;
         if (!call) return;
         if (toolChanged(c, call)) {
           throw new LocalRefusal('The tool or its permissions changed. Check the current tools before trying again.');
@@ -454,6 +462,11 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       return result;
     } catch (error) {
       if (error instanceof LocalRefusal) throw error;
+      // Queue only the unfinished list. A sent call still needs the usual cancellation and session cleanup.
+      if (abort?.aborted && c.changed && c.client?.connectionState === 'connected') {
+        queueChange(c, operation);
+        if (!sent) throw new McpAbortError();
+      }
       // Discovery uses the manager's cancellable backoff even for a short rate limit.
       if (!retry && (!sent || call?.readOnly) && (error instanceof McpSessionExpiredError || call && error instanceof RateLimit && error.seconds <= 2)) {
         c.stale ||= error instanceof McpSessionExpiredError;
@@ -541,11 +554,14 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
           retry = true;
           if (call) call.started = false;
           // A timer can wake early. Wait only for this response, then check for any newer limit at admission.
-          while (error instanceof RateLimit && !abort?.aborted) {
+          const signal = abort ? AbortSignal.any([abort, c.stop.signal]) : c.stop.signal;
+          while (error instanceof RateLimit && !signal.aborted) {
             const ms = error.retryAt - Date.now();
             if (ms <= 0) break;
-            await delay(ms, undefined, { signal: abort, ref: false }).catch(() => {});
+            await delay(ms, undefined, { signal, ref: false }).catch(() => {});
           }
+          if (c.stop.signal.aborted) throw new McpAbortError();
+          if (abort?.aborted) queueChange(c, operation);
           continue;
         }
       }
