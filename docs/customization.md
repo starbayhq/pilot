@@ -4,7 +4,9 @@ Publish your extension as a Git repository. The operator clones it on the machin
 
 ## Learn from the bundled extensions
 
-Both examples run in a default Pilot checkout. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Extensions** and reloading.
+Two extensions run by default. Start with [Prompt Starters](../packages/web/src/extensions/prompt-starters/index.ts) to see a command and a composer button share one action. For a larger example, follow [Eclipse](../packages/web/src/extensions/eclipse/README.md#read-the-code) from its UI slots, themes and search results to its [HTTP-only notebook module](../packages/server/src/extensions/eclipse/notes.mjs). Try disabling each example in **Settings → Extensions** and reloading.
+
+[Discourse](../packages/web/src/extensions/discourse/McpDiscourse.svelte) is off by default. Its switch adds a button to **MCP servers** immediately. Pilot loads the form when you open it, including when you change access to a connected forum. This integration is specific to Settings and adds no public component slot.
 
 ## Package an extension as a Git repository
 
@@ -32,7 +34,7 @@ Enabling a host module authorizes its code to run **at server startup**, with th
 
 ## Install from Git
 
-From the Pilot root, clone the extension into a sibling directory. Replace `<extension-repo-url>` and `<release-tag>` with the publisher’s URL and a compatible release. You can do this with `pnpm dev` running. Choose your own extension ID. Pilot reserves `prompt-starters` and `eclipse` for its bundled extensions.
+From the Pilot root, clone the extension into a sibling directory. Replace `<extension-repo-url>` and `<release-tag>` with the publisher’s URL and a compatible release. You can do this with `pnpm dev` running. Choose your own extension ID. Pilot reserves `prompt-starters`, `eclipse` and `discourse` for its bundled extensions.
 
 ```sh
 git clone --branch '<release-tag>' '<extension-repo-url>' ../pilot-checklist
@@ -54,7 +56,7 @@ UI extension modules may evaluate before sign-in because their chunks are public
 
 ### Update, roll back or disable
 
-To turn an installed UI extension off in your browser, uncheck it under **Settings → Extensions** and choose **Reload to apply**. You can enable it again in the same list. This preference covers the extension’s commands, components, search and palettes. Host tools are configured separately in TOML.
+To turn an installed UI extension off in your browser, uncheck it under **Settings → Extensions** and choose **Reload to apply** if prompted. You can enable it again in the same list. This preference covers the extension’s commands, components, search and palettes. Host tools are configured separately in TOML.
 
 Fetch the next release, review its diff against the active commit and run `enable` with the new full commit ID. To roll back, enable the previous commit. To remove the UI extension, run `pnpm ui-extension disable checklist`. Rebuild and reload after each change. Disabling removes the active record but keeps approved snapshots for rollback. A browser that turned off this ID remembers that choice on reinstall.
 
