@@ -124,7 +124,7 @@
   .files { overflow:auto; overscroll-behavior:contain; }
   @media (pointer:coarse), (max-width:760px) {
     header button { min-width:44px; min-height:44px; }
-    td button { min-height:24px; }
+    td button { min-height:28px; }
   }
   p { margin:1rem; font-size:.85rem; color:var(--muted); }
   details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; }
