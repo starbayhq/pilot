@@ -72,7 +72,7 @@ type Change = (state: RoutineState, archived: boolean, workspace: WorkspacePin, 
 const output = (text: string) => ({ output: [{ type: 'text' as const, text }] });
 
 // Tool results must stay valid JSON under Pi's 50 KiB limit, even with escaped Unicode.
-function toolRoutine({ prompt, previousRuns: _previous, ...routine }: Routine) {
+function toolRoutine({ prompt, ...routine }: Routine) {
   const nextRunLocal = routine.nextRunAt === null ? null
     : Temporal.Instant.fromEpochMilliseconds(routine.nextRunAt).toZonedDateTimeISO(routine.schedule.timezone).toString();
   const text = prompt.length <= 256 ? { prompt } : { promptPreview: prompt.slice(0, 256).replace(/[\uD800-\uDBFF]$/, '') };
@@ -133,41 +133,41 @@ function recordRun(item: StoredRoutine, run: StoredRun) {
 }
 type CompletedRuns = Map<SubmissionId, RoutineRun>;
 async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed?: CompletedRuns): Promise<RoutineRun> {
-  let lastRun = last.submissionId !== undefined ? completed?.get(last.submissionId) : undefined;
-  if (!lastRun) {
-    const receipt = last.submissionId === undefined ? undefined : await tx.submission(last.submissionId);
-    let reason = receipt?.status === 'unanswered' ? receipt.reason : last.error;
-    let status: RoutineRun['status'];
-    if (!receipt) status = 'failed';
-    else if (receipt.status === 'done') {
-      reason = receipt.answer && (await readAssistant(tx, receipt.answer)).cutoff;
-      status = reason ? 'failed' : 'completed';
-    } else if (receipt.status === 'unanswered') {
-      if (reason === 'aborted' && (await routineDeadline(tx, id, receipt.id)).expired) reason = timeLimitError;
-      status = reason === 'aborted' ? 'stopped' : 'failed';
-    } else {
-      // A chat admits one input at a time. Only its unsettled receipt needs a live approval check.
-      const { run, tools } = await tx.doc(LiveDoc, id);
-      status = run?.inputs.includes(receipt.id) && await waitingForUser(tx, id, tools) ? 'waiting' : 'running';
-    }
-    const entry = receipt?.answer ?? receipt?.entry ?? last.entry;
-    const failure = receipt?.status === 'unanswered' && receipt.reason === 'model_error' && modelFailure(receipt.detail).reason;
-    lastRun = {
-      scheduledAt: last.scheduledAt, status, ...(reason && { reason }), ...(entry && { messageId: entry + '.0' }),
-      ...(failure && { failureReason: failure })
-    };
-    // Terminal receipts and answers are immutable. Keep only the status summary for repeated polls.
-    if (completed && receipt?.status === 'done') {
-      if (completed.size >= 512) completed.clear();
-      completed.set(receipt.id, lastRun);
-    }
+  const cached = last.submissionId !== undefined && completed?.get(last.submissionId);
+  if (cached) return { ...cached };
+  const receipt = last.submissionId === undefined ? undefined : await tx.submission(last.submissionId);
+  let reason = receipt?.status === 'unanswered' ? receipt.reason : last.error;
+  let status: RoutineRun['status'];
+  if (!receipt) status = 'failed';
+  else if (receipt.status === 'done') {
+    reason = receipt.answer && (await readAssistant(tx, receipt.answer)).cutoff;
+    status = reason ? 'failed' : 'completed';
+  } else if (receipt.status === 'unanswered') {
+    if (reason === 'aborted' && (await routineDeadline(tx, id, receipt.id)).expired) reason = timeLimitError;
+    status = reason === 'aborted' ? 'stopped' : 'failed';
+  } else {
+    // A chat admits one input at a time. Only its unsettled receipt needs a live approval check.
+    const { run, tools } = await tx.doc(LiveDoc, id);
+    status = run?.inputs.includes(receipt.id) && await waitingForUser(tx, id, tools) ? 'waiting' : 'running';
   }
-  return { ...lastRun };
+  const entry = receipt?.answer ?? receipt?.entry ?? last.entry;
+  const failure = receipt?.status === 'unanswered' && receipt.reason === 'model_error' && modelFailure(receipt.detail).reason;
+  const lastRun = {
+    scheduledAt: last.scheduledAt, status, ...(reason && { reason }), ...(entry && { messageId: entry + '.0' }),
+    ...(failure && { failureReason: failure })
+  };
+  // Terminal receipts and answers are immutable. Keep only the status summary for repeated polls.
+  if (completed && receipt?.status === 'done') {
+    if (completed.size >= 512) completed.clear();
+    completed.set(receipt.id, { ...lastRun });
+  }
+  return lastRun;
 }
-async function present(tx: Tx, id: ConversationId, item: StoredRoutine, completed?: CompletedRuns): Promise<Routine> {
+async function present(tx: Tx, id: ConversationId, item: StoredRoutine,
+  { completed, fromTool }: { completed?: CompletedRuns; fromTool?: boolean } = {}): Promise<Routine> {
   const { serviceState: _baseline, lastFailure: _failure, workspace, lastRun, previous, ...definition } = item;
   return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed),
-    ...(previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
+    ...(!fromTool && previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
     ...(item.condition && { condition: { ...item.condition } }), ...(item.lastCheck && { lastCheck: { ...item.lastCheck } }) };
 }
@@ -182,7 +182,7 @@ export function routineReader(harness: Harness) {
     // A snapshot leaves chats without a routines document untouched.
     const state = await harness.snapshot(Routines, id, context);
     if (!state?.items.length) return [];
-    return harness.commit(tx => Promise.all(state.items.map(item => present(tx, id, item, completed))), context);
+    return harness.commit(tx => Promise.all(state.items.map(item => present(tx, id, item, { completed }))), context);
   }
   async function listAll(signal?: AbortSignal) {
     const groups: RoutineGroup[] = [];
@@ -373,7 +373,7 @@ export function createRoutines(options: {
     const count = state.items.length;
     const item = await applyTo(state, tx, id, apply, fromTool, expected);
     if (!count && item?.state === 'active') revealControls(await tx.doc(AgentDoc, id), controls);
-    const result = item && await present(tx, id, item);
+    const result = item && await present(tx, id, item, { fromTool });
     await rearm(tx, id, state);
     return result;
   }
@@ -493,7 +493,10 @@ export function createRoutines(options: {
           && sameRoutineCondition(before.condition, item.condition) && (before.state === 'active' || item.state !== 'active'))) {
         // Save the result of reusing a routine with the decision not to ask. If the owner pauses or removes that routine
         // before the call runs, the call must not add another one. Every other change names a revision.
-        if (item && before?.revision === item.revision) receipt.text = JSON.stringify(toolRoutine(await present(tx, api.conversationId, item)));
+        if (item && before?.revision === item.revision) {
+          const routine = await present(tx, api.conversationId, item, { fromTool: true });
+          receipt.text = JSON.stringify(toolRoutine(routine));
+        }
         return;
       }
       const { name, prompt, schedule, condition, workspace } = item;
@@ -540,7 +543,7 @@ export function createRoutines(options: {
           const { items } = state;
           const start = after ? items.indexOf(find(state, after)) + 1 : 0;
           const end = start + 8;
-          const page = await Promise.all(items.slice(start, end).map(item => present(tx, api.conversationId, item)));
+          const page = await Promise.all(items.slice(start, end).map(item => present(tx, api.conversationId, item, { fromTool: true })));
           const next = end < items.length ? { after: items[end - 1].id } : undefined;
           return output(JSON.stringify({ routines: page.map(toolRoutine), next }));
         }, ctx);
