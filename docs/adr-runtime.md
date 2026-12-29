@@ -46,7 +46,7 @@ Pilot patches Pi AI 1.12.0 for two OpenAI behaviors and a limit on tool argument
 
 For OpenAI Responses, Pi finishes the turn once the provider confirms completion and all streamed items have closed. A completed snapshot can supply a missing assistant answer or extend an exact prefix. It cannot replace conflicting text, replay commentary or create a tool call. [Pi AI patch](../patches/pi-ai-1.12.0-openai.patch) · [Stream tests](../packages/core/test/responses-final.test.ts)
 
-Tool arguments nested more than 200 levels deep count as malformed, whichever provider sent them. SQLite can’t save JSON with 1,000 levels, so a model stuck in brackets would otherwise end the session. The model gets an error and can try again. [Argument test](../packages/core/test/api-models.test.ts)
+Tool arguments nested more than 200 levels deep count as malformed, whichever provider sent them. SQLite can’t save JSON with 1,000 levels, so a model stuck in brackets would otherwise end the session. The model gets an error and can try again. The same limit applies after Pi converts values to fit a tool’s schema, because a schema of nested lists wraps a single value in all of them. [Argument test](../packages/core/test/api-models.test.ts)
 
 `pnpm spike` creates fresh temporary stores, runs the production adapter in child processes and removes the fixtures after verification. It uses Pi AI's local faux provider. The same scenarios run under `pnpm test`.
 

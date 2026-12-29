@@ -306,3 +306,23 @@ diff --git a/dist/utils/streaming-json.js b/dist/utils/streaming-json.js
          const slot = this.#valueSlot();
          const path = this.#reportedPath(slot);
          this.#place(slot, container);
+diff --git a/dist/utils/validation.js b/dist/utils/validation.js
+--- a/dist/utils/validation.js
++++ b/dist/utils/validation.js
+@@ -1,5 +1,6 @@
+ import { compile } from "@earendil-works/pi-schema";
+ import { formats } from "@earendil-works/pi-schema/formats";
++import { isTooDeep } from "./json-parse.js";
+ // One compiled validator per schema object: tool schemas are long-lived, so the WeakMap drops entries with their tools.
+ const validatorCache = new WeakMap();
+ function getValidator(schema) {
+@@ -53,6 +54,9 @@
+     // A copy, so tools that modify their arguments never modify the tool call in the transcript.
+     const result = getValidator(tool.parameters).parse(structuredClone(toolCall.arguments));
+     if (result.ok) {
++        // A schema of nested lists wraps a single value in all of them.
++        if (isTooDeep(result.value))
++            throw new Error(`Invalid arguments for tool "${toolCall.name}": Tool arguments are nested too deeply`);
+         return result.value;
+     }
+     const errors = result.errors.map((error) => `  - ${formatValidationPath(error.path)}: ${error.message}`).join("\n");

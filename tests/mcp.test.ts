@@ -443,7 +443,8 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
     { properties: { kind: { const: 'tag' }, tags: { type: ['array', 'null'] }, size: { const: half }, range }, required: ['tags'] }
   ] };
   const plain = await serveMcp({ schema: topic, choices, description: half });
-  const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic, deep } } });
+  const lists = JSON.parse('{"type":"array","items":'.repeat(1000) + '{}' + '}'.repeat(1000));
+  const odd = await serveMcp({ schema: { type: 'object', properties: { $filter: topic, deep, lists } } });
   const extensions = await discover([{ name: 'docs', url: plain.url + '/mcp' }, { name: 'odd', url: odd.url + '/mcp' }]);
   // Pilot 0.5.1 gave chats the original, and requests to newer models repeat it for as long as the chat goes on.
   const [docs, ...others] = extensions, older = { type: 'object', properties: { topic }, required: ['topic'], ...choices };
@@ -480,6 +481,8 @@ it('sends each provider only tool definitions that it accepts, and checks calls 
     const prepare = extensions[0].tools![0].prepareArguments!;
     expect(prepare({ topic: 'all', id: '7' })).toEqual({ topic: 'all', id: 7 });
     for (const args of [{ topic: 'guide' }, { topic: '-', tags: [] }]) expect(() => prepare(args)).toThrow('Validation failed');
+    // A single value for a list becomes a list, here one with too many levels to save.
+    expect(() => extensions[1].tools![0].prepareArguments!({ topic: { lists: 'x' } })).toThrow('nested too deeply');
     runtime.installExtension({ name: 'mcp.odd', available: () => false });
     await ask(chats[0], 'And without the odd one?');
     expect(bodies[2]).toContain('And without the odd one?');
