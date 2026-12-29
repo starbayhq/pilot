@@ -3,6 +3,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
 import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
+import { withSearchMetadata } from '../src/search-metadata.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { runtimeFixture, settled } from './runtime-fixture.ts';
 
@@ -329,6 +330,34 @@ it('keeps links and tool errors with the four preceding runs after a restart', a
   const [remaining] = (await reopened.activity()).unread;
   expect(remaining.replies).toHaveLength(5);
   expect(remaining).not.toHaveProperty('toolErrors');
+});
+
+it('warns once per routine reply when a hosted search or page read failed, even before a successful tool round', async () => {
+  const done = fauxAssistantMessage('Report ready.');
+  const failed = { id: 'search', status: 'failed' } as const;
+  const lookup = fauxAssistantMessage(fauxToolCall('list_routines', {}), { stopReason: 'toolUse' });
+  const runtime = await open({ mockResponse: vi.fn()
+    .mockReturnValueOnce(withSearchMetadata(done, { searches: [failed, { ...failed, id: 'again' }, { id: 'retry', status: 'completed' }] }))
+    .mockReturnValueOnce(withSearchMetadata(lookup, { searches: [{ ...failed, action: 'open_page', url: 'https://example.org/news' }] }))
+    .mockReturnValueOnce(done)
+    .mockReturnValue(withSearchMetadata(fauxAssistantMessage('Yesterday’s search failed.'), { searches: [{ id: 'later', status: 'interrupted' }] })) });
+  const { id } = await runtime.create();
+  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report.', schedule: { kind: 'cron', expression: '0 7 1 1 *', timezone: 'UTC' } });
+  const replies = [];
+  for (const toolError of [true, true, undefined]) {
+    await runtime.routines.run(id, routine.id);
+    const { messageId } = last(await settled(runtime, id));
+    replies.push(messageId);
+    const [saved] = await runtime.routines.list(id);
+    expect(saved.lastRun).toMatchObject({ status: 'completed', messageId });
+    expect(saved.lastRun?.toolError).toBe(toolError);
+  }
+  expect((await runtime.activity()).unread[0]).toMatchObject({ replies, toolErrors: replies.slice(0, 2) });
+  const { markdown } = await runtime.exportChat(id, '', AbortSignal.timeout(5000));
+  const text = (await Array.fromAsync(markdown)).join('');
+  const step = '- Tool · Web search', error = step + ' · failed';
+  expect(text.match(/^- Tool · Web search.*$/gm)).toEqual([error, error, step, error, step]);
+  expect(text).not.toContain('example.org');
 });
 
 it('runs a routine now, in any state, without touching its schedule', async () => {

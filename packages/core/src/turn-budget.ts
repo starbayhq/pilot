@@ -17,7 +17,7 @@ import { logModelFailure } from './fault-log.ts';
 import { excerpt, historyExcerpt, shortenHistory } from './history-excerpt.ts';
 import { modelFailure } from './model-failure.ts';
 import { routineTime, withRequestTime } from './request-time.ts';
-import { addSummaryCitations, citationNote, withCitations } from './search-metadata.ts';
+import { addSummaryCitations, citationNote, hasFailedSearch, withCitations } from './search-metadata.ts';
 
 // Keep the excerpt and the follow-up in one entry. A summary can be queued
 // ahead of that entry, so the start of the run need not be the user's input.
@@ -235,6 +235,15 @@ function repeatedRounds(messages: readonly Message[]) {
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
   projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<string | undefined>) {
+  function recordToolError({ conversationId: id, taskId }: HookApi, ctx: Context) {
+    return harness().commit(async tx => {
+      const { routineZone, request } = await tx.doc(Chat, id);
+      // A specialist inherits the timezone. Resume keeps the request but starts a new run.
+      if (!routineZone || !request) return;
+      const { run } = await tx.doc(LiveDoc, id);
+      if (run?.taskId === taskId && run.inputs.includes(request)) (await routineFlags(tx, id, request)).toolError = true;
+    }, ctx);
+  }
   return defineExtension({
     name: 'pilot.turn-budget',
     // Pi replays changed sections independently. Keep a switch or trip from repeating the agent instructions.
@@ -375,22 +384,18 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         // can also be present independently of the tools in Pi's transcript.
         if (payload && typeof payload === 'object') return { payload: { ...payload, tool_choice: 'none' } };
       },
-      afterResponse(message, { conversationId, taskId }) {
-        if (message.stopReason === 'error') logModelFailure(conversationId, taskId, message.errorMessage);
+      afterResponse(message, api, ctx) {
+        if (message.stopReason === 'error') logModelFailure(api.conversationId, api.taskId, message.errorMessage);
+        // Hosted calls belong to the assistant message and have no separate tool result.
+        if (hasFailedSearch(message)) return recordToolError(api, ctx);
       },
       async afterTools(_, results, api, ctx) {
-        const id = api.conversationId;
-        const { routineZone, request } = await api.snapshot(Chat, id, ctx) ?? {};
-        // A specialist inherits the timezone. Resume keeps the request but starts a new run.
-        if (!routineZone || !request) return;
+        if (!(await api.snapshot(Chat, api.conversationId, ctx))?.routineZone) return;
         for (const result of results) {
           const entry = await api.entry(result, ctx);
           const message = entry?.model?.[0];
           if (message?.role !== 'toolResult' || !message.isError || approvalDenied(entry)) continue;
-          await harness().commit(async tx => {
-            const { run } = await tx.doc(LiveDoc, id);
-            if (run?.taskId === api.taskId && run.inputs.includes(request)) (await routineFlags(tx, id, request)).toolError = true;
-          }, ctx);
+          await recordToolError(api, ctx);
           break;
         }
       },

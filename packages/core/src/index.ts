@@ -19,7 +19,7 @@ import {
   type ToolExecutionApi, type ToolRegistration, type ToolTaskCheckpoint, type WatchCall
 } from '@earendil-works/pi-durable';
 import { checkSearchFallback, createHostedSearchExtension } from './hosted-search.ts';
-import { readSearchMetadata } from './search-metadata.ts';
+import { hasFailedSearch, readSearchMetadata } from './search-metadata.ts';
 import { attachmentInstruction, createTurnContext, followUpInput, questionInput, rememberInputs, resumeInput, summarySource } from './turn-budget.ts';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
@@ -1202,8 +1202,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!meta.deadline) return; // A direct Pi input can predate the first Pilot run.
       const live = await tx.doc(LiveDoc, conversationId);
       beginFollowUp(meta, live.run);
-      // Project commands are replay-unsafe. Return unused time before checking the recovered deadline.
-      if (recovering) finishToolTime(meta, clock.now());
+      if (recovering) {
+        // Project commands are replay-unsafe. Return unused time before checking the recovered deadline.
+        finishToolTime(meta, clock.now());
+        // Pi saves the partial as aborted without calling afterResponse, then retries the same submission.
+        if (meta.routineZone && meta.request && live.run?.inputs.includes(meta.request) && hasFailedSearch(live.generation?.message)) {
+          (await routineFlags(tx, conversationId, meta.request)).toolError = true;
+        }
+      }
       const deadline = meta.deadline + (meta.toolTime?.limitMs ?? 0) + (meta.delegationWait ? meta.delegationWait.until - meta.delegationWait.start : 0);
       const now = clock.now();
       // A provider may already have charged for the reply or the summary it was waiting for.

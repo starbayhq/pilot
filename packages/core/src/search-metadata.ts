@@ -20,6 +20,10 @@ export function readSearchMetadata(message?: RecordedAssistant): HostedSearchMet
   return message?.pilot?.version === 1 ? message.pilot : empty;
 }
 
+export function hasFailedSearch(message?: RecordedAssistant) {
+  return readSearchMetadata(message).searches?.some(search => search.status === 'failed');
+}
+
 // A source that's only a prefix of a longer URL or part of its query still needs its own link.
 function linkOffset(text: string, url: string) {
   for (let i = text.indexOf(url); i >= 0; i = text.indexOf(url, i + url.length)) {

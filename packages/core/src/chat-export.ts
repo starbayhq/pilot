@@ -52,7 +52,9 @@ export async function chatExport(chat: Conversation, base: string, signal: Abort
         if (message.role === 'assistant') {
           const text = contentText(message.content);
           if (text) yield '\n## Pilot\n\n' + prose(text) + (/^(?:error|aborted|length)$/.test(message.stopReason) ? '\n\n(This reply was cut off.)\n' : '\n');
-          for (const _ of readSearchMetadata(message).searches ?? []) yield '\n- Tool · Web search\n';
+          for (const { status } of readSearchMetadata(message).searches ?? []) {
+            yield '\n- Tool · Web search' + (status === 'failed' ? ' · failed' : '') + '\n';
+          }
           for (const part of message.content) if (part.type === 'toolCall') calls.push({ id: part.id, name: part.name });
         } else if (message.role === 'toolResult' && message.isError) {
           errors.set(message.toolCallId, approvalDenied(entry) ? ' · denied' : ' · failed');

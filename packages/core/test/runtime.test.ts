@@ -4012,6 +4012,28 @@ it.each([false, true])('reports a lost routine post without repeating it or fail
   expect((await runtime.activity()).unread[0]).not.toHaveProperty('failures');
 });
 
+it.each(['failed', 'running', 'completed'] as const)('keeps only explicit search failures when a routine restarts mid-reply (search: %s)', async status => {
+  const routineNotifier = recordingNotifier();
+  const partial = withSearchMetadata(fauxAssistantMessage('Reporting '.repeat(1000)), { searches: [{ id: 'page', action: 'open_page', status }] });
+  let runtime = await open({ routineNotifier, mockResponse: () => partial });
+  const { id } = await runtime.create();
+  await runtime.routines.create(id, { ...morningRoutine, schedule: onceIn(200) });
+  await until(runtime, id, 'hosted page read', state => state.liveSearches?.[0]);
+  await runtime.close();
+
+  const retry = withSearchMetadata(fauxAssistantMessage('Report ready.'), { searches: [{ id: 'retry', status: 'completed' }] });
+  runtime = await open({ dataDir: roots[0], routineNotifier, mockResponse: () => retry });
+  const { id: messageId, text } = (await settled(runtime, id)).messages.at(-1)!;
+  expect(text).toBe('Report ready.');
+  const warning = status === 'failed' ? true : undefined;
+  const [routine] = await runtime.routines.list(id);
+  expect(routine.lastRun).toMatchObject({ status: 'completed', messageId });
+  expect(routine.lastRun?.toolError).toBe(warning);
+  expect((await runtime.activity()).unread[0].toolErrors).toEqual(warning && [messageId]);
+  await vi.waitFor(() => expect(routineNotifier.send).toHaveBeenCalledOnce());
+  expect(routineNotifier.send.mock.calls[0][0].toolError).toBe(warning);
+});
+
 it('delivers the final routine answer with an earlier tool error after a successful call', async () => {
   const { extension, agent, workspaceApproval } = workspaceTool();
   const routineNotifier = recordingNotifier();
