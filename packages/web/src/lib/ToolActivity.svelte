@@ -1,5 +1,6 @@
 <script lang="ts">
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
+  import type { Step } from './transcript.svelte';
   import { requestedEdit } from './approval-text';
   import EditReview from './EditReview.svelte';
   import Icon from './Icon.svelte';
@@ -7,7 +8,8 @@
   import { describeToolStatus } from './status-text';
   import { splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
-  let { name, status, output, args, step, followLive }: { step: string; followLive: boolean; name: string; status: string; output: string; args?: string } = $props();
+  let { call, followLive }: { call: Step; followLive: boolean } = $props();
+  const { name, status, output, arguments: args } = $derived(call);
   let purpose = $derived(toolPurpose(name, args));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
@@ -43,7 +45,7 @@
   });
 </script>
 
-<details class="tool-activity" data-step={step} bind:open>
+<details class="tool-activity" data-step={call.key} bind:open>
   <summary class={['activity-heading', { compact }]}>
     <span class="caret"><Icon name="chevron"/></span>
     <span class="tool" title={name}>{toolLabel(name)} <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>· {describeToolStatus(status)}</span></span>
@@ -76,10 +78,10 @@
 </details>
 
 <style>
-  .tool-activity { flex:none; line-height:1.5; overflow-wrap:anywhere; }
+  .tool-activity { line-height:1.5; overflow-wrap:anywhere; }
   .activity-heading { gap:.5rem; }
   summary:hover { background:var(--tint); }
-  .arguments summary:focus-visible, pre:focus-visible { outline-offset:-2px; }
+  pre:focus-visible { outline-offset:-2px; }
   .caret { flex:none; color:var(--muted); }
   .milestone { flex:1; display:grid; gap:.12rem; min-width:0; }
   .milestone > * { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }

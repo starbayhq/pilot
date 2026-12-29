@@ -48,7 +48,7 @@
 :root[data-eclipse-ui-font] {
   .brand strong { font-size:1.1875em; font-weight:650; letter-spacing:-.04em; }
   [data-pilot-region="header"] h1 { font-size:clamp(1rem,3cqi,1.125rem); letter-spacing:-.018em; }
-  .activity-heading :is(.tool,.names) { font-family:var(--pilot-font-mono); font-size:var(--eclipse-meta); }
+  .activity-heading .tool { font-family:var(--pilot-font-mono); font-size:var(--eclipse-meta); }
   time { font-variant-numeric:tabular-nums; }
 
   .markdown, :where(#eclipse-notes) .preview {

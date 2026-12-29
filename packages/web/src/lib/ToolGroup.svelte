@@ -16,7 +16,7 @@
 {:else}
   {#if start}<button onclick={() => start -= 100}>Show earlier calls</button>{/if}
   {#each calls.slice(start, end) as call (call.key)}
-    <ToolActivity name={call.name} args={call.arguments} status={call.status} output={call.output} step={call.key} followLive={follow}/>
+    <ToolActivity {call} followLive={follow}/>
   {/each}
   {#if end < calls.length}<button onclick={() => end += 100}>Show more calls</button>{/if}
 {/if}

@@ -2,7 +2,7 @@ import type { ChatMessage, ConversationSnapshot, Delegation } from '@starbayhq/p
 import { request } from './api';
 
 type Page = Pick<ConversationSnapshot, 'messages' | 'before'>;
-export type ToolCall = NonNullable<ChatMessage['calls']>[number];
+type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
 export type TaskTarget = { key?: string; child?: Delegation; direct?: boolean };
 export const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
@@ -147,7 +147,7 @@ export class Transcript {
     const rows: Activity[] = [];
     if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#last, searches: this.#searches });
     this.#tools?.forEach((tool, index) => {
-      if (tool.approval || this.liveCall(tool)) return;
+      if (tool.approval || this.#liveCall(tool)) return;
       const key = 'live:' + this.#run + ':' + index;
       if (this.rows.some(row => row.id === key)) return; // Pi keeps the slot of a saved result until the round ends.
       rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });
@@ -155,14 +155,14 @@ export class Transcript {
     return rows;
   });
 
-  liveCall(tool: LiveTool) {
+  #liveCall(tool: LiveTool) {
     if (!tool.callId) return;
     const call = this.#toolHistory.round.get(tool.callId)?.call;
     return call?.name === tool.name ? call : undefined;
   }
 
   activity(call: ToolCall) {
-    return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.liveCall(tool) === call);
+    return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.#liveCall(tool) === call);
   }
 
   liveToolKey(index: number) {

@@ -11,7 +11,7 @@
   import type { WebSearchActivity } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
 
-  let { searches, step, live = false }: { step: string; searches: WebSearchActivity[]; live?: boolean } = $props();
+  let { searches, step, live }: { step: string; searches: WebSearchActivity[]; live: boolean } = $props();
 
   function previewText(input: string | undefined, search: WebSearchActivity) {
     const url = search.url && URL.parse(search.url);
@@ -28,7 +28,7 @@
 </script>
 
 <details bind:open data-step={step} class="search-activity">
-  <summary class="group-heading activity-heading">
+  <summary class="activity-heading">
     <span class="caret"><Icon name="chevron" /></span>
     <strong>Web search</strong>
     <span class="count">· {searches.length} {searches.length === 1 ? 'call' : 'calls'}</span>
@@ -73,7 +73,8 @@
 
 <style>
   .search-activity { margin:0 0 .75rem; }
-  .group-heading, .call-heading { flex-wrap:wrap; gap:.4rem; }
+  .activity-heading { flex-wrap:wrap; gap:.4rem; }
+  .group-status { display:flex; flex-wrap:wrap; justify-content:end; gap:.4rem; margin-inline-start:auto; font-size:.72rem; }
   .node, .success { display:inline-flex; align-items:center; }
   .caret { align-items:center; flex:none; color:var(--muted); }
   strong { font-weight:550; }

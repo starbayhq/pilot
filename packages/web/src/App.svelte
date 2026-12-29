@@ -13,7 +13,7 @@
   import type SideTasks from './lib/SideTasks.svelte';
   import { setOpenFile } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
-  import type { TaskTarget } from './lib/transcript.svelte';
+  import { ongoing, type TaskTarget } from './lib/transcript.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
   import { workspaceLabel, workspaceSettingsKey } from './lib/workspace-choice';
   import CommandSwitcher, { type SwitcherItem } from './lib/CommandSwitcher.svelte';
@@ -569,7 +569,7 @@
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
       <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
-        disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(task => task.status === 'running' || task.status === 'waiting' || task.status === 'stopping')}
+        disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(ongoing)}
         apply={(location, project) => {
           // Switching workspaces replaces the button that opened the dialog.
           heading?.focus({ preventScroll: true });

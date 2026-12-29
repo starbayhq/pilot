@@ -104,7 +104,7 @@ html:root[data-eclipse-accent="magenta"] { --palette-accent:var(--palette-magent
 :root[data-eclipse-size] .transcript-flow .activity-heading { font-size:var(--eclipse-ui); }
 :root[data-eclipse-size] .transcript-flow .activity-heading:not(.call-heading) { padding:.4rem .7rem; }
 :root[data-eclipse-size] .transcript-flow .activity-heading.compact { font-size:var(--eclipse-meta); }
-:root[data-eclipse-size] .activity-heading > :is(.statuses,.group-status) { font-size:var(--eclipse-meta); }
+:root[data-eclipse-size] .activity-heading > .group-status { font-size:var(--eclipse-meta); }
 
 /* Compact, aligned chrome. Keep duplicate-title dates and search snippets visible. */
 :root[data-eclipse-size] [data-pilot-region="sidebar"] { --sidebar-rule:var(--line); }
