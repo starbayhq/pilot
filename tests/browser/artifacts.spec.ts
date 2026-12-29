@@ -1,4 +1,4 @@
-import { openWorkspace, send } from './actions.ts';
+import { openWorkspace, send, streamSnapshot } from './actions.ts';
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
@@ -112,10 +112,38 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await expect(card.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(iframe).toHaveCount(0);
     expect(probes).toEqual([]);
+
+    // The latest window no longer contains the card. Keep the gap around the earlier excerpt.
+    const chat = await (await page.request.get(reads[0].slice(0, -'/files'.length))).json();
+    const id = Number(/\/artifacts\/(\d+)/.exec(previewUrl)![1]);
+    await streamSnapshot(page, { ...chat, before: id + 100, messages: [{ id: id + 101 + '.0', role: 'assistant', text: 'Later reply' }] });
+    await page.route('**/history?before=' + (id + 100) + '&around=' + id, route =>
+      route.fulfill({ json: { messages: chat.messages, next: id + 10 } }));
+    await page.reload();
+    await expect(page.getByText('Later reply')).toBeVisible();
+    await expect(card).toHaveCount(0);
+    const open = page.getByRole('button', { name: 'Show sidebar' });
+    await open.click();
+    await panel.getByRole('button', { name: 'Show in chat' }).click();
+    await expect(card).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Load messages in between' })).toBeVisible();
+
+    if (!isMobile) {
+      await panel.getByRole('button', { name: /^Close/ }).click();
+      const release = Promise.withResolvers<void>();
+      await page.route(reads[0], async route => { await release.promise; await route.fulfill({ json: { files: [] } }); });
+      try {
+        const [pending] = await Promise.all([page.waitForRequest(reads[0]), open.click()]);
+        const aborted = page.waitForEvent('requestfailed', request => request === pending);
+        await page.getByRole('button', { name: 'New chat', exact: true }).click();
+        await aborted;
+        await expect(panel.getByText(/Files and pages from this chat/)).toBeVisible();
+      } finally { release.resolve(); }
+    }
   });
 });
 
-test('shows a child task’s artifact and revises it from the parent chat', async ({ page }) => {
+test('shows a child task’s artifact and revises it from the parent chat', async ({ page, isMobile }) => {
   const counter = `<button onclick="this.textContent='Count 1'">Count 0</button>`;
   let revises = '';
   await withBrowserHost({
@@ -148,6 +176,11 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(preview.getByRole('button', { name: 'Count 1' })).toBeVisible();
     await page.reload();
     await expect(card.getByRole('button', { name: 'Open preview' })).toBeVisible();
+    if (!isMobile) {
+      if (!await panel.isVisible()) await page.getByRole('button', { name: 'Show sidebar' }).click();
+      await expect(panel.getByRole('button', { name: /Delegated counter/ })).toHaveCount(1);
+      await expect(panel.locator('iframe')).toHaveCount(0);
+    }
 
     revises = /\/artifacts\/(\d+)\/download$/.exec((await card.getByRole('link', { name: 'Download HTML' }).getAttribute('href'))!)![1];
     await send(page, 'Make it blue.');
@@ -156,6 +189,7 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await expect(revision).toBeVisible();
     await expect(revision.getByText(/can send data over WebRTC/)).toBeVisible();
     await expect(revision.locator('iframe')).toHaveCount(0);
+    if (!isMobile) await expect(panel.getByRole('button', { name: /Blue counter/ })).toBeVisible();
     await revision.getByRole('button', { name: 'Open preview' }).click();
     const blue = preview.getByRole('button', { name: 'Count 0' });
     await expect(blue).toBeVisible();
