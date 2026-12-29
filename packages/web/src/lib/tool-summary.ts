@@ -18,7 +18,7 @@ function excerpt(value: string) {
 export function toolLabel(name: string) {
   const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? [];
   // Many servers repeat their own name in each tool. `discourse-2` is the second one of its kind.
-  return server ? tool.replace(new RegExp('^' + server.replace(/-\d+$/, '') + '_(?=.)', 'i'), '') + ' on ' + server : name;
+  return excerpt(server ? tool.replace(new RegExp('^' + server.replace(/-\d+$/, '') + '_(?=.)', 'i'), '') + ' on ' + server : name);
 }
 
 export function toolPurpose(name: string, args?: string) {
@@ -119,9 +119,8 @@ function purpose(call: Step) {
     if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
     return 'Running ' + (detail || label) + '…';
   }
-  if (call.status === 'completed' && /^Run /.test(detail)) return detail.replace(/^Run /, 'Ran ');
   if (call.status === 'completed' && call.name === 'edit' && detail) return detail.replace(/^Edit /, 'Edited ');
-  if (call.name === 'bash' || call.name === 'powershell') return detail ? 'Command · ' + detail : label;
+  if (['bash', 'bash_background', 'powershell'].includes(call.name)) return detail ? 'Command: ' + detail : label;
   return detail || label;
 }
 
@@ -147,7 +146,7 @@ export function activitySummary(group: Activity) {
   if (failed) {
     const reason = toolOutcome(failed.name, toolText(failed.output), true);
     if (reason) problems.push(reason);
-    const uncertain = /outcome is unknown|may already have happened/i;
+    const uncertain = /outcome is unknown|may already have happened|may have partially run/i;
     if (!uncertain.test(reason) && states.get('failed')?.some(step => uncertain.test(step.output)))
       problems.push('Outcome unknown. Check before retrying.');
   }
@@ -162,8 +161,7 @@ export function activitySummary(group: Activity) {
       const files = new Set(reads.map(c => toolPurpose(c.name, c.arguments)));
       text = files.size === reads.length && !files.has('') ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
       if (reads !== calls) text += ' · ' + purpose(last);
-    } else if (done && calls.length === 2) text += ' · ' + purpose(last);
-    else text += ' · ' + calls.length + ' calls';
+    } else text = calls.length + ' calls · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
   }
-  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [text, ...waiting].join(' · '), problem: problems.join(' · ') };
+  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
 }

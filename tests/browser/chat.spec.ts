@@ -1500,7 +1500,7 @@ test('keeps successful commands on one line with their output and arguments avai
   ];
   await openSnapshot(page, harness, snapshot);
   const line = page.locator('.activity-line');
-  await expect(line).toContainText('Command · rg -n search');
+  await expect(line).toContainText('Command: rg -n search');
   await expect(page.locator('.tool-activity')).toHaveCount(0);
   const name = page.locator('.thread > article .assistant-name');
   const response = page.locator('.markdown');
@@ -1547,7 +1547,7 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await openSnapshot(page, harness, snapshot);
 
   const toggle = page.locator('.activity-line').first();
-  await expect(toggle).toContainText('Running top_processes… · 3 calls · 1 failed · Process lookup timed out');
+  await expect(toggle).toContainText('3 calls · Running top_processes… · 1 failed · Process lookup timed out');
   snapshot.messages.splice(5, 1, ...saved);
   snapshot.status = 'idle';
   snapshot.liveTools = [];

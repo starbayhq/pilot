@@ -25,7 +25,7 @@ it('keeps harness diagnostics out of successful previews and prioritizes actiona
   expect(toolOutcome('bash', output + 'Project command exited with code 1.\n</harness>', true)).toBe('fatal: unavailable');
   const line = activitySummary({ id: 'tools:2', role: 'tools', calls: [
     { key: '2:0', name: 'bash', status: 'failed', output: 'fatal: unavailable' },
-    { key: '2:1', name: 'mcp__forum__reply', status: 'failed', output: 'Connection lost. The action may already have happened.' }
+    { key: '2:1', name: 'mcp__forum__reply', status: 'failed', output: 'The tool was interrupted by a restart and may have partially run' }
   ] });
   expect(line.problem).toBe('2 failed · fatal: unavailable · Outcome unknown. Check before retrying.');
 });
@@ -46,7 +46,19 @@ it('counts file reads without treating ranges of one file as distinct files', ()
   expect(activitySummary(group).text).toBe('3 file reads');
   calls.shift();
   calls.push({ key: '2:3', name: 'bash', arguments: '{"description":"Run tests"}', status: 'completed', output: '' });
-  expect(activitySummary(group).text).toBe('Read 2 files · Ran tests');
+  expect(activitySummary(group).text).toBe('Read 2 files · Command: Run tests');
+});
+
+it('puts waiting calls and the count before text the model chose, and marks every command as one', () => {
+  const calls = [['bash_background', 'Read 3 files'], ['bash', 'Check']].map(([name, description], index) => ({
+    key: '2:' + index, name, arguments: JSON.stringify({ description }), status: 'completed', output: ''
+  }));
+  const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls }).text;
+  expect(line()).toBe('2 calls · Command: Read 3 files · Command: Check');
+  calls[1].status = 'waiting for approval';
+  expect(line()).toBe('1 waiting for approval · 2 calls · Command: Check');
+  calls.splice(0, 2, { ...calls[0], name: '\u202eread', arguments: '{}' });
+  expect(line()).toBe('\\u202eread');
 });
 
 it('summarizes fallback web calls by query or page and retains failures', () => {
