@@ -283,7 +283,7 @@
     return views;
   });
   const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view) && !('href' in view))
-    ?? views.find(view => !('href' in view)));
+    ?? views[0]);
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
@@ -513,45 +513,37 @@
 {/snippet}
 
 {#snippet info()}
-  {#key active}
-    {#await loadSessionDetails() then SessionDetails}
-      <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
-        managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
-        manage={id => { managedRoutine = id; panel = 'routines'; }}
-        open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>
-    {:catch}<p role="status">Could not load session info. Reload the page to try again.</p>{/await}
-  {/key}
+  {#await loadSessionDetails() then SessionDetails}
+    <SessionDetails chat={current} {runtime} {summary} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
+      managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
+      manage={id => { managedRoutine = id; panel = 'routines'; }}
+      open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>
+  {:catch}<p role="status">Could not load session info. Reload the page to try again.</p>{/await}
 {/snippet}
 
 {#snippet ask()}
-  {#key active}
-    {#await loadSideQuestion() then SideQuestion}
-      {#if current}<SideQuestion chat={active} {model}/>{/if}
-    {:catch}<p role="status">Could not load side questions. Reload the page to try again.</p>{/await}
-  {/key}
+  {#await loadSideQuestion() then SideQuestion}
+    {#if current}<SideQuestion chat={active} {model}/>{/if}
+  {:catch}<p role="status">Could not load side questions. Reload the page to try again.</p>{/await}
 {/snippet}
 
 {#snippet files()}
-  {#key active}
-    {#await loadFiles() then Files}
-      <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} show={async file => {
-        const owner = active;
-        const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
-        if (child && !document.getElementById('task:' + child.conversationId)) {
-          await showPanel('/tasks', false, { child, direct: true });
-        } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file: 'url' in file ? undefined : file });
-      }}/>
-    {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
-  {/key}
+  {#await loadFiles() then Files}
+    <Files bind:this={fileView} transcript={active.transcript} modal={!desktop.current} show={async file => {
+      const owner = active;
+      const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
+      if (child && !document.getElementById('task:' + child.conversationId)) {
+        await showPanel('/tasks', false, { child, direct: true });
+      } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file: 'url' in file ? undefined : file });
+    }}/>
+  {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
 {/snippet}
 
 {#snippet tasks()}
-  {#key active}
-    {#await loadTasks() then Tasks}
-      <Tasks bind:this={taskView} {workspace} bind:target={taskTarget} modal={!desktop.current}
-        earlier={gap => thread?.loadOlder(gap)} back={() => showPanel(null, true)}/>
-    {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
-  {/key}
+  {#await loadTasks() then Tasks}
+    <Tasks bind:this={taskView} {workspace} bind:target={taskTarget} modal={!desktop.current}
+      earlier={gap => thread?.loadOlder(gap)} back={() => showPanel(null, true)}/>
+  {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
 {/snippet}
 
 {#snippet changes()}
@@ -667,7 +659,7 @@
       </Composer>
     </main>
     <p class="visually-hidden" role="status">{approvalNotice}</p>
-    {#if sideOpen && views.length}
+    {#if sideOpen && sideView}
       <SidePanel bind:this={sidePanel} {views} active={sideView} context={uiContext} back={() => showPanel(null, true)}
         modal={!desktop.current} notice={panelNotice} {returnToChat}
         panel={{ width: saved.width, save: rememberPanel }} resize={width => panelWidth = width}/>

@@ -11,20 +11,20 @@
   import SidebarResizer from './SidebarResizer.svelte';
 
   let { views, active, context, back, modal, notice, returnToChat, panel, resize }: {
-    views: PanelView[]; active?: PanelView; context: UiContext; back: () => void;
+    views: PanelView[]; active: PanelView; context: UiContext; back: () => void;
     modal: boolean; notice: string; returnToChat: () => void;
     panel: { width: number; save: (width: number) => void }; resize: (width: number) => void;
   } = $props();
   let dialog: HTMLDialogElement;
   let view = $state<ReturnType<PanelComponent>>();
-  export function focus() { dialog.querySelector<HTMLElement>('header [aria-selected=true], header a')?.focus(); }
+  export function focus() { dialog.querySelector<HTMLElement>('header [aria-selected=true]')?.focus(); }
   // A view that never answers must not keep the phone's sheet over an approval. Notes keeps its unsaved text.
   export async function mayLeave(back: boolean) {
     const leaving = view?.beforeLeave?.(back) ?? true;
     if (typeof leaving === 'boolean') return leaving;
     return Promise.race([leaving, new Promise<boolean>(done => setTimeout(done, 5000, true))]);
   }
-  const activeId = $derived(active?.id);
+  const activeId = $derived(active.id);
   let cursor = $derived(activeId);
   const tabs = $derived(views.filter((view): view is Exclude<PanelView, { href: string }> => !('href' in view)));
   $effect(() => {
@@ -49,7 +49,7 @@
   }
 </script>
 
-<dialog id="side-panel" bind:this={dialog} aria-label={active?.title ?? 'Sidebar'} oncancel={cancel}
+<dialog id="side-panel" bind:this={dialog} aria-label={active.title} oncancel={cancel}
   onclose={() => {
     // A repeated platform close request can be non-cancelable, even during a save.
     if (dialog?.isConnected && !dialog.open && modal) dialog.showModal();
@@ -60,15 +60,13 @@
   }}>
   <header>
     <nav aria-label="Sidebar">
-      {#if tabs.length}
-        <div role="tablist" aria-label="Sidebar views">
-          {#each tabs as tab, index (tab.id)}
-            <button role="tab" title={tab.title} id={'side-tab-' + tab.id} aria-controls={'side-view-' + tab.id}
-              aria-selected={tab === active} tabindex={tab.id === cursor ? 0 : -1}
-              onfocus={() => cursor = tab.id} onclick={() => context.showPanel(tab.id)} onkeydown={event => navigate(event, index)}>{tab.title}</button>
-          {/each}
-        </div>
-      {/if}
+      <div role="tablist" aria-label="Sidebar views">
+        {#each tabs as tab, index (tab.id)}
+          <button role="tab" title={tab.title} id={'side-tab-' + tab.id} aria-controls={'side-view-' + tab.id}
+            aria-selected={tab === active} tabindex={tab.id === cursor ? 0 : -1}
+            onfocus={() => cursor = tab.id} onclick={() => context.showPanel(tab.id)} onkeydown={event => navigate(event, index)}>{tab.title}</button>
+        {/each}
+      </div>
       {#each views as view (view.id)}
         {#if 'href' in view}
           <a href={view.href} target="_blank" rel="noreferrer" aria-label={view.title + ', opens in a new tab'}>{view.title}<Icon name="external"/></a>
@@ -84,7 +82,7 @@
     <div role="tabpanel" id={'side-view-' + tab.id} aria-labelledby={'side-tab-' + tab.id} hidden={tab !== active}>
       {#if tab === active}
         {#if 'content' in tab}
-          {@render tab.content()}
+          {#key context.conversationId}{@render tab.content()}{/key}
         {:else}
           {#snippet failed()}<p role="status">Could not display the {tab.id} extension.</p>{/snippet}
           <svelte:boundary {failed}>
