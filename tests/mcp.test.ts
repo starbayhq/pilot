@@ -562,6 +562,7 @@ function mockCatalog(list: () => ToolList | Promise<ToolList>, { call, capabilit
       listeners!.push(() => controller.enqueue(new TextEncoder().encode('data: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n')));
       init?.signal?.addEventListener('abort', () => controller.close());
     } }), { headers: { 'Content-Type': 'text/event-stream' } });
+    if (method === 'notifications/cancelled') return new Response(null, { status: 202 });
     if (method === 'tools/call') return call ?? reply({ content: [] });
     expect(method).toBe('tools/list');
     const tools = await list();
@@ -821,6 +822,41 @@ it.each(['an empty list', 'a short discovery retry', 'a paged retry'])('honors a
     expect(fetch).toHaveBeenCalledTimes(requests + 1); // Just tools/list on the existing connection.
     expect(lists).toBe(before + 1);
     expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([false, true])('skips a queued notification only after a read finished listing tools (cancelled %s)', async cancelled => {
+  const listeners: (() => void)[] = [], pending = Promise.withResolvers<object[]>();
+  const tool = { ...readTool, annotations: { readOnlyHint: true } };
+  const stop = new AbortController(), expected = cancelled ? 4 : 3;
+  let lists = 0;
+  using fetch = mockCatalog(() => {
+    if (++lists === 1) return { tools: [tool], ttlMs: 0 };
+    if (lists === 2) return pending.promise;
+    if (lists === 3 && cancelled) stop.abort();
+    return lists === expected ? [readTool] : [tool];
+  }, { listeners });
+  const mcp = await open([docsServer]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    const read = mcp.extensions()[0].tools![0];
+    const call = (abortSignal?: AbortSignal) => read.execute({}, { conversationId: 1 } as never, { abortSignal } as never);
+    const first = call(), second = expect(call(stop.signal)).rejects.toThrow(cancelled ? 'aborted' : 'permissions changed');
+    await vi.advanceTimersByTimeAsync(0);
+    listeners[0](); // The second read is already waiting for the first to finish discovery.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lists).toBe(2);
+    pending.resolve([tool]);
+    await Promise.all([first, second]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lists).toBe(expected);
+    expect(fetch.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).method === 'tools/call')).toHaveLength(1);
+    expect(mcp.list()[0].tools[0].asks).toBe(true);
+    listeners.at(-1)!();
+    await vi.advanceTimersByTimeAsync(101);
+    expect(lists).toBe(expected + 1);
+    expect(mcp.list()[0].tools[0].asks).toBe(false);
   } finally { vi.useRealTimers(); }
 });
 

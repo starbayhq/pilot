@@ -142,7 +142,7 @@ type Connection = {
   tools?: Tool[]; resources?: Promise<ResourceList>; closing?: Promise<void>;
 };
 type Call = { name?: string; args: Record<string, unknown>; known?: Tool; readOnly: boolean; started?: boolean; progress?: (text: string) => void };
-type Operation = { chat?: string; call?: Call; abort?: AbortSignal; override?: { until: number } };
+type Operation = { chat?: string; call?: Call; abort?: AbortSignal; override?: { until: number }; notification?: true };
 
 /** What an approval covers. The card shows only the arguments, not what a new version of the tool makes of them. */
 export const definition = ({ description, inputSchema, annotations }: Tool) => JSON.stringify([description, inputSchema, annotations]);
@@ -293,7 +293,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       c.pause = now - (c.changedAt ?? 0) > 60_000 ? 0 : Math.min((c.pause || 50) * 2, 30_000);
       c.changedAt = now;
       setTimeout(() => {
-        if (c.changed && client === c.client && !c.stop.signal.aborted) void run(server, { chat: c.chat }).catch(() => {});
+        if (c.changed && client === c.client && !c.stop.signal.aborted) void run(server, { chat: c.chat, notification: true }).catch(() => {});
       }, c.pause).unref();
     });
     client.onNotification('notifications/resources/list_changed', () => { if (client === c.client) c.resources = undefined; });
@@ -359,6 +359,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const { server } = c, { call, abort, override } = operation;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
     checkLimit(c, operation);
+    // An earlier call may have read the changed tools. An interrupted list leaves no catalog.
+    if (operation.notification && !retry && !c.changed && c.tools) return;
     const order = ++sequence;
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
