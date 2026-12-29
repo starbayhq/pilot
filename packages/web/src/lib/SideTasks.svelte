@@ -7,9 +7,9 @@
   import DelegateTranscript from './DelegateTranscript.svelte';
   import ToolGroup from './ToolGroup.svelte';
 
-  let { workspace, target, earlier, open, back }: {
+  let { workspace, target = $bindable(), earlier, modal, back }: {
     workspace: ChatWorkspace; target?: TaskTarget; earlier: (gap: boolean) => void;
-    open: (child: Delegation) => void; back: () => void;
+    modal: boolean; back: () => void;
   } = $props();
   const transcript = $derived(workspace.active.transcript);
   const tasks = $derived.by(() => {
@@ -51,6 +51,14 @@
     return { work: rows.slice(start, end).filter(isWork), gap: start && rows[start - 1].role === 'gap', partial: !start && transcript.before };
   });
 
+  export function beforeLeave(escape: boolean) {
+    if (!escape || !target?.child || (target.direct && modal)) return true;
+    const { child } = target;
+    target = { key: pinned };
+    void tick().then(() => body?.querySelector<HTMLButtonElement>('[data-child="' + CSS.escape(child.conversationId) + '"]')?.focus());
+    return false;
+  }
+
   const requested = $derived(target?.key && transcript.stepKey(target.key));
   // Follow a deliberate jump once. A tool update must never move focus or reopen a closed row.
   $effect(() => {
@@ -70,13 +78,13 @@
 
 {#snippet list(live: boolean)}
   {#each tasks.groups.get(live) ?? [] as child (child.conversationId)}
-    <DelegateRow {child} {workspace} open={() => open(child)}/>
+    <DelegateRow {child} {workspace} open={() => target = { child, key: pinned }}/>
     {const result = $derived(tasks.results.get(child.conversationId))}
     {#if result}<div class="plain">{result}</div>{/if}
   {/each}
 {/snippet}
 
-<div class="tasks transcript-flow" class:transcript={!!target?.child} data-pilot-region="activity" bind:this={body}>
+<div class={['tasks transcript-flow', { transcript: !!target?.child }]} data-pilot-region="activity" bind:this={body}>
   {#if target?.child}
     {const child = $derived(tasks.records.get(target.child.conversationId))}
     <button class="back" aria-label="Back" onclick={back}>‹ Back</button>

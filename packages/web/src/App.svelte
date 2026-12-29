@@ -10,6 +10,7 @@
   import SidePanel, { type PanelView } from './lib/SidePanel.svelte';
   import type SideFiles from './lib/SideFiles.svelte';
   import { setOpenSummary } from './lib/ChatEntry.svelte';
+  import type SideTasks from './lib/SideTasks.svelte';
   import { setOpenArtifact } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
   import type { TaskTarget } from './lib/transcript.svelte';
@@ -88,6 +89,7 @@
   let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
   let fileView = $state<ReturnType<typeof SideFiles>>();
+  let taskView = $state<ReturnType<typeof SideTasks>>();
   setOpenArtifact(async artifact => {
     const owner = active;
     try {
@@ -103,17 +105,9 @@
   }
   let taskTarget = $state.raw<TaskTarget>();
   async function showPanel(id: string | null, back = false, target?: TaskTarget) {
-    if (back && taskTarget?.child && (!taskTarget.direct || desktop.current)) {
-      const { child, key } = taskTarget;
-      taskTarget = { key };
-      await tick();
-      sidePanel?.focus();
-      document.querySelector<HTMLButtonElement>('#side-panel [data-child="' + CSS.escape(child.conversationId) + '"]')?.focus();
-      return false;
-    }
     const owner = active;
     if (sidePanel && id !== sideView?.id) {
-      try { if (fileView?.beforeLeave(back) === false || !await sidePanel.mayLeave(back)) return false; }
+      try { if ([fileView, taskView].some(view => view?.beforeLeave(back) === false) || !await sidePanel.mayLeave(back)) return false; }
       catch (error) { report(error); }
       if (back && desktop.current) { focusChat(chatArchived, false); return false; }
     }
@@ -483,7 +477,10 @@
     {#await loadFiles() then Files}
       <Files bind:this={fileView} chat={current} show={async file => {
         const owner = active;
-        if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file });
+        const child = 'artifact' in file && delegations?.find(task => task.conversationId === file.artifact.conversationId);
+        if (child && !document.getElementById('task:' + child.conversationId)) {
+          await showPanel('/tasks', false, { child, direct: true });
+        } else if (await uiContext.revealChat() && owner === active) workspace.jumpTo({ messageId: file.messageId, file });
       }}/>
     {:catch}<p role="status">Could not load files. Reload the page to try again.</p>{/await}
   {/key}
@@ -492,8 +489,8 @@
 {#snippet tasks()}
   {#key active}
     {#await loadTasks() then Tasks}
-      <Tasks {workspace} target={taskTarget} earlier={gap => thread?.loadOlder(gap)}
-        open={child => taskTarget = { child, key: taskTarget?.key }} back={() => showPanel(null, true)}/>
+      <Tasks bind:this={taskView} {workspace} bind:target={taskTarget} modal={!desktop.current}
+        earlier={gap => thread?.loadOlder(gap)} back={() => showPanel(null, true)}/>
     {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
   {/key}
 {/snippet}
@@ -596,7 +593,7 @@
         {/if}
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} viewing={taskTarget?.child?.conversationId} showActivity={target => showPanel('/tasks', false, target)} branch={async message => {
+        <ConversationThread bind:this={thread} {workspace} viewing={taskTarget?.child} showActivity={target => showPanel('/tasks', false, target)} branch={async message => {
           if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
         }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>

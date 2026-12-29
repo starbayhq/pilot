@@ -187,7 +187,6 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await openWorkspace(page, host);
     await send(page, 'Ask Developer for a counter.');
     await expect(page.getByText('Developer built it.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Build the counter. transcript/ })).toHaveAttribute('aria-expanded', 'false');
     const card = page.getByRole('region', { name: 'Delegated counter' });
     await expect(card).toHaveCount(1);
     await card.getByRole('button', { name: 'Open preview' }).click();
@@ -218,6 +217,8 @@ test('shows a child task’s artifact and revises it from the parent chat', asyn
     await panel.getByRole('button', { name: '‹ Files' }).click();
     await panel.getByRole('button', { name: /Delegated counter/ }).click();
     await panel.getByRole('button', { name: 'Show in chat' }).click();
-    await expect(card).toBeFocused();
+    const transcript = panel.getByRole('region', { name: 'Build the counter. transcript' });
+    await expect(transcript).toContainText('Published the counter.');
+    await expect(page.locator('.thread .delegation')).toHaveCount(0);
   });
 });

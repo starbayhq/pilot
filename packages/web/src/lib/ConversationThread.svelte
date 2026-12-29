@@ -17,7 +17,7 @@
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
   let { workspace, onScreen, onmissing, branch, children, showActivity, viewing }: {
-    workspace: ChatWorkspace; showActivity: (target: TaskTarget) => void; viewing?: string;
+    workspace: ChatWorkspace; showActivity: (target: TaskTarget) => void; viewing?: TaskTarget['child'];
     branch: (message: ChatMessage) => void;
     /** Whether the page is visible with nothing over the chat. */
     onScreen: boolean;
@@ -178,7 +178,9 @@
     await tick();
     if (history) await history.done;
     // A result can end in a tool call, which has no ID of its own. Its end has one.
-    const anchor = () => document.getElementById((end ? 'end-' : 'message-') + id);
+    const anchor = () => file && 'artifact' in file
+      ? document.getElementById('task:' + file.artifact.conversationId) ?? document.getElementById('message-' + file.artifact.id + '.0')
+      : document.getElementById((end ? 'end-' : 'message-') + id);
     if (!signal.aborted && !anchor()) {
       await loadHistory('link', request => chat.readExcerpt(selected, request, id, end), signal);
       await tick();
@@ -190,9 +192,7 @@
     }
     if (signal.aborted) return;
     owner.jump = undefined;
-    // A specialist's result is shown with its task in the parent, even when its own transcript is closed.
-    const place = file && 'artifact' in file ? document.getElementById('message-' + file.artifact.id + '.0')
-      ?? document.getElementById('task:' + file.artifact.conversationId) : anchor();
+    const place = anchor();
     let target = end ? place?.previousElementSibling as HTMLElement | null | undefined : place;
     if (target && file && 'index' in file) {
       const disclosure = target.querySelectorAll('.sent-files li')[file.index]?.querySelector('details');
@@ -226,7 +226,7 @@
 {#snippet delegateActivity(child: Delegation, show: boolean)}
   {#if show}
     <div class="delegation" id={'task:' + child.conversationId}>
-      <DelegateRow {child} {workspace} expanded={viewing === child.conversationId} open={() => showActivity({ child, direct: true })}/>
+      <DelegateRow {child} {workspace} expanded={viewing?.conversationId === child.conversationId && viewing.assignmentId === child.assignmentId} open={() => showActivity({ child, direct: true })}/>
       {#if child.approvals?.length}
         <div class="delegate-approvals">
           {#each child.approvals as { name, approval } (approval.taskId)}
