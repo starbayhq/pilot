@@ -15,7 +15,7 @@
   let fromEnd = $derived(status === 'running' || status === 'failed');
   let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
   let compact = $derived(!open && (status === 'completed' || status === 'done' || status === 'result'));
-  let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'not run');
+  let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
   let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');

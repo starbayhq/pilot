@@ -48,7 +48,8 @@
     const boundary = (row: Row) => row.role === 'user' || row.role === 'gap';
     while (start && !boundary(rows[start - 1])) start--;
     while (end < rows.length && !boundary(rows[end])) end++;
-    return { work: rows.slice(start, end).filter(isWork), gap: start && rows[start - 1].role === 'gap', partial: !start && transcript.before };
+    return { work: rows.slice(start, end).filter(isWork), gap: start && rows[start - 1].role === 'gap',
+      partial: !start && transcript.before, more: rows[end]?.role === 'gap' };
   });
 
   export function beforeLeave(escape: boolean) {
@@ -115,6 +116,7 @@
         <p>{target?.key ? 'This activity is no longer loaded.' : 'Searches, commands and other steps of a reply appear here.'}</p>
       {/each}
     </div>
+    {#if reply?.more}<button onclick={() => earlier(true)}>Load messages in between</button>{/if}
     {#if tasks.groups.has(false)}<h2>Finished tasks</h2>{/if}
     {@render list(false)}
   {/if}

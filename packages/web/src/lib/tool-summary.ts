@@ -141,7 +141,8 @@ export function activitySummary(group: Activity) {
   const problems: string[] = [], waiting: string[] = [];
   for (const [state, steps] of states) {
     if (['completed', 'done', 'result', 'running'].includes(state)) continue;
-    (state.startsWith('waiting') || state === 'awaiting result' ? waiting : problems).push(steps.length + ' ' + state);
+    if (state === 'result not loaded') waiting.push(steps.length + (steps.length === 1 ? ' result' : ' results') + ' not loaded');
+    else (state.startsWith('waiting') || state === 'awaiting result' ? waiting : problems).push(steps.length + ' ' + state);
   }
   if (failed) {
     const reason = toolOutcome(failed.name, toolText(failed.output), true);
@@ -163,5 +164,6 @@ export function activitySummary(group: Activity) {
       if (reads !== calls) text += ' · ' + purpose(last);
     } else text = calls.length + ' steps · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
   }
-  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
+  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? states.get('result not loaded')?.[0] ?? first).key,
+    text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
 }

@@ -2238,8 +2238,10 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
       retry = true;
       return route.fulfill({ status: 503, json: { error: 'History unavailable' } });
     }
-    if (query === '?before=100&from=76') return route.fulfill({ json: { messages: rows(76, 86), next: 87 } });
-    if (query === '?before=90&from=87') return route.fulfill({ json: { messages: rows(87, 90), next: null } });
+    if (query === '?before=100&from=76') return route.fulfill({ json: { messages: [...rows(76, 85),
+      { id: '86.0', role: 'assistant', text: '', calls: [{ id: 'a', name: 'read', arguments: '{}' }] }], next: 87 } });
+    if (query === '?before=90&from=87') return route.fulfill({ json: { messages: [
+      { id: '87.0', role: 'tool', name: 'read', callId: 'a', text: 'Saved output' }, ...rows(88, 90)], next: null } });
     return route.abort();
   });
 
@@ -2279,10 +2281,18 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   chat.messages = rows(91, 124);
   await refreshSnapshot(page);
   await expect(row(91)).toBeAttached();
-  await gap.click();
+  // The page ended between a call and its result. Read on from Tasks.
+  const activity = page.locator('.activity-line');
+  await expect(activity).toContainText('1 result not loaded');
+  await activity.click();
+  const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
+  await expect(tasks.locator('.tool-activity')).toContainText('read · result not loaded');
+  await tasks.getByRole('button', { name: 'Load messages in between' }).click();
+  await expect(tasks.locator('.tool-activity')).toContainText('read · completed');
+  await expect(tasks).toContainText('Saved output');
   await expect(page.locator('.history-gap')).toHaveCount(0); // its button has another name while it loads
   const ids = await page.locator('.transcript article').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));
-  expect(ids).toEqual(rows(15, 124).map(message => message.id));
+  expect(ids).toEqual([...rows(15, 85), ...rows(88, 124)].map(message => message.id));
 });
 
 test('keeps pending links and earlier pages when a reconnect joins the ranges', async ({ page, harness }) => {

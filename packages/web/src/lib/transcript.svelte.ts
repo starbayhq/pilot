@@ -82,6 +82,8 @@ export class Transcript {
       if (previous && shownIn && (ended || previous.role === 'system')) ends.set(shownIn, previous.id);
       if (message === undefined) break;
       if (!message) {
+        // An excerpt can end between a call and its saved result.
+        for (const { call } of round.values()) if (!results.has(call)) results.set(call, { status: 'result not loaded', output: '' });
         round.clear(); // Never associate calls and results across a gap.
         rows.push({ role: 'gap', id: 'gap' });
         shownIn = undefined;
