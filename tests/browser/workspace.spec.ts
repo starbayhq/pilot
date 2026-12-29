@@ -1505,7 +1505,7 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     const files = page.getByRole('tab', { name: 'Files' });
     await changes.getByRole('tab', { name: 'Changes' }).press('ArrowRight');
     await expect(files).toBeFocused();
-    await files.press('ArrowRight');
+    await files.press('End');
     await expect(notes).toBeFocused();
     await expect(changes).toContainText('version 2');
     await notes.press('Enter');

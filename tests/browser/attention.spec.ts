@@ -276,11 +276,21 @@ test('runs a routine now from its list', async ({ page, isMobile }) => {
       await expect(dialog).toContainText(/Last run .* running/);
       await expect(run).toBeDisabled();
       await expect(dialog.getByRole('button', { name: 'Edit' })).toBeFocused();
+      await dialog.getByRole('button', { name: 'Close routines' }).click();
+      await page.getByRole('button', { name: 'Show sidebar' }).click();
+      await page.getByRole('tab', { name: 'Info' }).click();
+      const info = page.getByRole('tabpanel', { name: 'Info' });
+      await expect(info).toContainText(/Next run .*7:00 AM UTC/);
+      await expect(info).toContainText(/Last run .* running/);
       release.resolve();
+      await expect(info).toContainText(/Last run .* completed/);
+      await info.getByRole('button', { name: 'Manage' }).click();
+      await expect(dialog.getByRole('button', { name: 'Edit' })).toBeFocused();
       await expect(dialog).toContainText(/Last run .* completed/);
       await expect(run).toBeEnabled();
-      await dialog.getByRole('button', { name: 'View in chat' }).click();
-      await expect(page.getByText('Two trains are late.', { exact: true })).toBeVisible();
+      await dialog.getByRole('button', { name: 'Close routines' }).click();
+      await info.getByRole('button', { name: 'View in chat' }).click();
+      await expect(page.locator('article').filter({ hasText: 'Two trains are late.' })).toBeFocused();
     } finally { release.resolve(); }
   });
 });

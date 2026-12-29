@@ -1,12 +1,14 @@
 <script lang="ts">
   import { getAbortSignal } from 'svelte';
-  import { modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type SessionInfo } from '@starbayhq/pilot-core/contracts';
+  import { modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
+  import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { chat, runtime, visible, mcp }: {
-    chat?: ConversationSnapshot; runtime: ChatRuntime; visible: boolean; mcp: boolean;
+  let { chat, runtime, visible, mcp, managing, waiting, manage, open }: {
+    chat?: ConversationSnapshot; runtime: ChatRuntime; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
+    manage: (id: string) => void; open: (message?: string) => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   const id = $derived(chat?.id), usage = $derived(chat?.contextWindow);
@@ -43,9 +45,38 @@
       .then(result => { if (!signal.aborted) servers = result.servers; })
       .catch(e => { if (!signal.aborted && !handleUnauthorized(e)) servers = undefined; });
   });
+
+  let routines = $state.raw<Routine[]>(), stale = $state('');
+  const run = $derived(chat?.responseId), archived = $derived(chat?.archived);
+  // A routine can fail to start in the middle of a different reply.
+  const failure = $derived(chat?.messages.findLast(m => m.role === 'system' && m.failed)?.id);
+  $effect(() => {
+    if (!visible || !id || managing) return;
+    void run; void waiting; void ended; void failure; void archived; void refresh;
+    const signal = getAbortSignal();
+    request<Routine[]>('conversations/' + id + '/routines', { signal }).then(items => {
+      if (signal.aborted) return;
+      routines = items.filter(listedRoutine);
+      stale = '';
+    }).catch(e => { if (!signal.aborted && !handleUnauthorized(e)) stale = e.message; });
+  });
 </script>
 
 <div class="session">
+  {#if stale}<p class="error" role="alert">{routines ? 'Routines may be out of date.' : 'Could not load routines.'} {stale}</p>{/if}
+  {#if routines?.length}
+    <h2 class="title-row">Routines in this chat</h2>
+    {#each routines as item (item.id)}
+      {const labelId = $derived('info-routine-' + item.id)}
+      <div class="routine">
+        <div class="title-row">
+          <h3 id={labelId}><bdi>{item.name}</bdi> <span>· {item.state}</span></h3>
+          <button aria-describedby={labelId} onclick={() => manage(item.id)}>Manage</button>
+        </div>
+        <RoutineStatus {item} {labelId} {open}/>
+      </div>
+    {/each}
+  {/if}
   <div class="title-row">
     <h2 id="session-title" tabindex="-1">Context and usage</h2>
     {#if id}<button class="dialog-close" aria-label="Refresh statistics" title="Refresh statistics" aria-disabled={loading}
@@ -156,6 +187,9 @@
 
 <style>
   .session { padding:.5rem 1rem 1rem; overflow-wrap:anywhere; }
+  .routine { padding-bottom:.8rem; margin-bottom:.5rem; border-bottom:1px solid var(--line); line-height:1.5; }
+  .routine span { color:var(--muted); font-weight:400; }
+  .routine button { padding:.35rem; font-size:.8rem; color:var(--accent-text); background:none; border:0; }
   .title-row { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; }
   h2 { font-size:1rem; scroll-margin-top:1rem; }
   button { min-width:44px; min-height:44px; }

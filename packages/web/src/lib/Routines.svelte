@@ -7,10 +7,10 @@
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
-  import { describeRoutineRun } from './status-text';
+  import RoutineStatus, { listedRoutine } from './RoutineStatus.svelte';
 
-  let { id, title, activeModel, offline, archived, documentVisible, workspace, draft, serviceChecks, close, manageChat, openChat, scheduled }: {
-    id: string; title: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
+  let { id, title, initialRoutine, activeModel, offline, archived, documentVisible, workspace, draft, serviceChecks, close, manageChat, openChat, scheduled }: {
+    id: string; title: string; initialRoutine?: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
     workspace?: { revision: number; name: string }; draft?: Draft; serviceChecks: boolean; close: () => void;
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
@@ -20,6 +20,7 @@
   const handleUnauthorized = getUnauthorizedHandler();
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
+  let target = untrack(() => initialRoutine);
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
   type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; offline: boolean; workspaceRevision?: number };
   function newRoutine(draft?: Draft): Editor {
@@ -71,12 +72,16 @@
         const focused = dialog.querySelector<HTMLElement>('section :focus, .foot :focus');
         const row = focused?.closest<HTMLElement>('[data-routine]');
         const top = focused?.offsetTop;
-        // A one-off that completed is only a message in its chat. One that failed or waits still needs the owner.
-        groups = result.map(group => ({ ...group, routines: group.routines.filter(item => item.state !== 'finished' || item.lastRun?.status !== 'completed') }))
+        groups = result.map(group => ({ ...group, routines: group.routines.filter(listedRoutine) }))
           .filter(group => group.routines.length);
         if (deleting && !groups[0]?.routines.some(confirmingDelete)) deleting = undefined;
         stale = ''; failures = 0;
-        if (focused) {
+        if (target) {
+          await tick();
+          if (signal.aborted) return;
+          focusRoutine(target);
+          target = undefined;
+        } else if (focused) {
           await tick();
           if (signal.aborted) return;
           if (document.activeElement === document.body) {
@@ -251,33 +256,7 @@
                       {item.lastCheck.status === 'active' ? 'Active' : item.lastCheck.status === 'inactive' ? 'Inactive' : 'Status unavailable'}</p>
                   {/if}
                 {/if}
-                {#if item.nextRunAt !== null}
-                  {const due = $derived(item.nextRunAt <= Date.now())}
-                  <p class="status">{item.condition ? (due ? 'Check due' : 'Next check') : (due ? 'Due' : 'Next run')} · {formatRoutineTime(item.nextRunAt, item.schedule.timezone)}{due ? ' · waiting to start' : ''}</p>
-                {/if}
-                <!-- A waiting run's workspace request shows in its chat, on the request's tool or a delegated task. -->
-                {#snippet runStatus(run: NonNullable<Routine['lastRun']>, latest = false)}
-                  <p class="status">{latest ? 'Last run · ' : ''}{formatRoutineTime(run.scheduledAt, item.schedule.timezone)} ·
-                    {#if run.status === 'waiting'}
-                      <strong class="waiting">{describeRoutineRun(run)}</strong>
-                      <button class="message-link" aria-describedby={labelId} onclick={() => openChat(group)}>Open chat</button>
-                    {:else}
-                      {describeRoutineRun(run)}
-                      {#if run.messageId}
-                        <button class="message-link" aria-describedby={labelId} onclick={() => openChat(group, run.messageId)}>View in chat</button>
-                      {/if}
-                    {/if}
-                  </p>
-                {/snippet}
-                {#if item.lastRun}{@render runStatus(item.lastRun, true)}{/if}
-                {#if item.previousRuns?.length}
-                  <details class="status">
-                    <summary>Previous runs</summary>
-                    {#each item.previousRuns as run}
-                      {@render runStatus(run)}
-                    {/each}
-                  </details>
-                {/if}
+                <RoutineStatus {item} {labelId} history open={message => openChat(group, message)}/>
                 {#if id}
                   {#if error && failedRow === item}<p class="error" role="alert">{error.message}</p>{/if}
                   <div class="actions">
@@ -331,7 +310,6 @@
   .chat-title,.schedule,.status,.empty,.foot p { color:var(--muted); font-size:.8rem; }
   .chat-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:.12rem; }
   .schedule,.status { margin-top:.3rem; overflow-wrap:anywhere; }
-  summary { cursor:pointer; color:var(--accent-text); }
   .dialog-close { color:var(--muted); }
   .dialog-close:hover,.group-title:hover { color:var(--accent-text); background:var(--tint); }
   .group-title { display:flex; align-items:center; gap:.45rem; width:100%; padding:.5rem .6rem; border:0;
@@ -343,14 +321,9 @@
   li { padding:.8rem .3rem; } li + li { border-top:1px solid var(--line); }
   .routine-title { display:flex; align-items:baseline; justify-content:space-between; gap:.75rem; }
   .state,.group-title small { color:var(--muted); font-size:.72rem; }
-  .waiting { color:var(--pilot-foreground); font-weight:650; }
   .actions,.foot { display:flex; align-items:center; flex-wrap:wrap; gap:.4rem; }
   .actions { margin-top:.6rem; font-size:.78rem; }
-  .actions button,.message-link { font-size:inherit; }
-  .message-link { padding:0 .25rem; border:0; background:transparent; color:var(--accent-text); text-decoration:underline; text-underline-offset:.2em; }
-  @media (pointer:coarse), (max-width:760px) {
-    .message-link { display:block; margin-inline-start:-.25rem; }
-  }
+  .actions button { font-size:inherit; }
   .foot { margin-top:1rem; justify-content:flex-end; }
   .foot button { display:flex; align-items:center; gap:.4rem; }
   .error { margin:.6rem 0; }

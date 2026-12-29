@@ -410,13 +410,16 @@
     if (stage === 'ready') void runtime.refreshAgent();
   }
 
+  let managedRoutine = $state<string>();
+  $effect(() => { if (panel !== 'routines') managedRoutine = undefined; });
   async function openChatRoutines(row: Pick<ConversationSummary, 'id' | 'archived'>) {
     await choose(row);
     panel = 'routines';
   }
   // Waiting runs link to the live approval. Other runs use the same message links as chat search.
-  function openRoutineRun({ conversationId, archived }: RoutineGroup, messageId?: string) {
+  async function openRoutineRun({ conversationId, archived }: Pick<RoutineGroup, 'conversationId' | 'archived'>, messageId?: string) {
     panel = null;
+    if (sideOpen && !desktop.current && !await showPanel(null)) return;
     drawer = false;
     workspace.choose({ id: conversationId, archived }, messageId ? '#message-' + messageId : '');
     if (!messageId) workspace.jumpTo('approval');
@@ -437,7 +440,10 @@
 {#snippet info()}
   {#key active}
     {#await loadSessionDetails() then SessionDetails}
-      <SessionDetails chat={current} {runtime} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}/>
+      <SessionDetails chat={current} {runtime} visible={visibility === 'visible'} mcp={!!extensions.host?.includes('pilot.mcp')}
+        managing={panel === 'routines' || panel === 'schedule' || panel === 'all-routines'} waiting={!!approvalNotice}
+        manage={id => { managedRoutine = id; panel = 'routines'; }}
+        open={message => openRoutineRun({ conversationId: selected, archived: chatArchived }, message)}/>
     {:catch}<p role="status">Could not load session info. Reload the page to try again.</p>{/await}
   {/key}
 {/snippet}
@@ -595,7 +601,7 @@
     {#key panel}
       {#await loadRoutines() then Routines}
         <Routines id={panel === 'all-routines' ? '' : selected} title={selectedRow?.title ?? ''} archived={!!selectedRow?.archived}
-          {activeModel} offline={runtime.offline} documentVisible={visibility === 'visible'}
+          initialRoutine={managedRoutine} {activeModel} offline={runtime.offline} documentVisible={visibility === 'visible'}
           workspace={runtime.managed ? { revision: selectedRow?.workspaceRevision ?? 0, name: workspaceLabel(workspaceChoice ?? 'none', project) } : undefined}
           manageChat={group => openChatRoutines({ id: group.conversationId, archived: group.archived })}
           openChat={openRoutineRun}
