@@ -34,11 +34,13 @@ it('keeps a tool round together when a routine fails to start in the middle of i
 
 it('gives every saved result its own row when the page starts inside its round', () => {
   const transcript = new Transcript();
-  const liveTools = ['a', 'b', 'c'].map(callId => ({ callId, name: 'bash', status: 'done', output: callId }));
+  const liveTools = ['a', 'b', 'c'].map(callId => ({ callId, name: 'bash', status: 'running', output: callId }));
   const saved: ChatMessage[] = [];
   for (const { callId, name, output } of liveTools) {
     saved.push({ id: `${saved.length + 3}.0`, role: 'tool', callId, name, text: output });
-    transcript.apply({ id: '1', runId: '9', status: 'running', messages: [...saved], liveTools } as unknown as ConversationSnapshot);
+    const tools = liveTools.map((tool, i) => i < saved.length ? { ...tool, status: 'done', output: '' } : tool);
+    transcript.apply({ id: '1', runId: '9', status: 'running', messages: [...saved], liveTools: tools } as unknown as ConversationSnapshot);
+    expect(transcript.live).toHaveLength(liveTools.length - saved.length);
   }
   expect(transcript.rows.map(row => row.id)).toEqual(['result:3.0', 'live:9:1', 'live:9:2']);
   // Two rows with one key stop the whole chat from updating.

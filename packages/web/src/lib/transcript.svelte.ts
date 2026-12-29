@@ -161,9 +161,10 @@ export class Transcript {
     const rows: Activity[] = [];
     if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#last, searches: this.#searches });
     this.#tools?.forEach((tool, index) => {
-      if (tool.approval || this.#liveCall(tool)) return;
+      // Pi keeps finished slots until the round ends, even if a reload starts at their saved results.
+      if (tool.status === 'done' || tool.approval || this.#liveCall(tool)) return;
       const key = 'live:' + this.#run + ':' + index;
-      if (this.rows.some(row => row.id === key)) return; // Pi keeps the slot of a saved result until the round ends.
+      if (this.rows.some(row => row.id === key)) return;
       rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });
     });
     return rows;
