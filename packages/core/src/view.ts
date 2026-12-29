@@ -1,17 +1,17 @@
 import { setImmediate } from 'node:timers/promises';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot } from '@earendil-works/pi-durable';
+import type { AgentState, Conversation, ConversationId, ConversationView, Cursor, EntryId, EntryRecord, Harness, InboxState, InputEntry, LiveState, Page, TaskId, ToolSlot, ToolTaskInput } from '@earendil-works/pi-durable';
 import { AssistantEntry, CompactionEntry, ToolResultEntry, UserEntry, defineEntry } from '@earendil-works/pi-durable';
 import type { AssistantMessage, Message, TextContent } from '@earendil-works/pi-ai';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type {
-  ChatFile, ChatFiles, ChatMessage, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
+  ChatFile, ChatFiles, ChatMessage, ChatNote, ConversationSnapshot, ConversationSummary, Delegation, RetrySchedule,
   MessageAttachment, WebArtifactRef, WorkspaceApprovalRequest
 } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import { Report, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { chatSources, questionTool, resumeLabel, timeLimitError } from './contracts.ts';
+import { chatNotes, chatSources, questionTool, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
 import { readSearchMetadata } from './search-metadata.ts';
 import { publishArtifactTool, readArtifactTool, artifactMetadata } from './web-artifacts.ts';
@@ -171,20 +171,37 @@ export async function* readPages<T>(read: (cursor?: Cursor) => Promise<Page<T, C
   signal?.throwIfAborted();
 }
 
+export type LogbookPaths = { logbookPath(path: unknown): path is string; savedPath(answer: string): string | undefined };
+
+// The call can be on another page, and a later round can reuse its ID. Pi keeps the exact assistant entry on the task.
+async function readPaths(chat: Conversation, task: TaskId, id: string) {
+  return chat.commit(async tx => {
+    const input = (await tx.task(task))?.input as ToolTaskInput | undefined;
+    if (!input || !('assistant' in input)) return;
+    const message = (await tx.entry(AssistantEntry, input.assistant))?.model?.[0];
+    if (message?.role !== 'assistant') return;
+    for (const call of message.content) {
+      if (call.type === 'toolCall' && call.id === id && call.name === 'mcp__logbook__read') return call.arguments?.paths;
+    }
+  }, BACKGROUND_CONTEXT);
+}
+
 // Read Pi's branch-aware history in small batches. Its entries can include large model images.
-// A cursor names the first entry still to examine and the first attachment or citation still to show in it.
-export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal, sourcesOnly = false): Promise<ChatFiles> {
+// A cursor names the first entry still to examine and the first attachment, note or citation still to show in it.
+export async function chatFiles(chat: Conversation, tasks: Metadata['delegations'], before: string | undefined, signal: AbortSignal,
+  sourcesOnly = false, logbook?: LogbookPaths): Promise<ChatFiles> {
   const [upper, offset] = before === undefined ? [Number.MAX_SAFE_INTEGER, 0] : before.split('.').map(Number);
   if (before !== undefined && (!/^[1-9]\d*\.\d+$/.test(before) || !Number.isSafeInteger(upper) || !Number.isSafeInteger(offset))) {
     throw new RuntimeError(400, 'Invalid files cursor.');
   }
   const files: ChatFile[] = [], sources: ChatFiles['sources'] = sourcesOnly ? [] : undefined;
+  const notes: ChatNote[] = [];
   const delegated = new Map<string, ChatFile>();
   for (const task of tasks ?? []) for (const artifact of task.artifacts ?? []) {
     delegated.set(artifact.id, { artifact, messageId: 'task:' + task.child, timestamp: artifact.timestamp });
   }
   const pages = readPages(cursor => chat.entries({ maxEntryId: upper as EntryId }, 4, cursor, BACKGROUND_CONTEXT), signal);
-  let scanned = 0, uploads = 0, older = 0;
+  let scanned = 0, uploads = 0, older = 0, noteOffset = 0;
   scan: for await (const batch of pages) for (const entry of batch) {
     if (++scanned > 256 || uploads >= 8 || files.length > 200) { older = entry.id; break scan; }
     if (AttachmentMessage.is(entry) && entry.data.attachments.some(item => 'id' in item)) uploads++;
@@ -199,6 +216,18 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
         }
       }
       continue;
+    }
+    const result = entry.model?.[0];
+    if (logbook && ToolResultEntry.is(entry) && result?.role === 'toolResult' && !result.isError) {
+      const { toolName, toolCallId, timestamp } = result;
+      const saved = toolName === 'mcp__logbook__write' || toolName === 'mcp__logbook__edit';
+      const paths = saved ? [logbook.savedPath(contentText(result.content))]
+        : toolName === 'mcp__logbook__read' && entry.byTaskId && await readPaths(chat, entry.byTaskId, toolCallId);
+      if (Array.isArray(paths)) for (const [index, path] of paths.entries()) {
+        if ((entry.id === upper && index < offset) || !logbook.logbookPath(path)) continue;
+        if (notes.length === 200) { older = entry.id; noteOffset = index; break scan; }
+        notes.push({ path, saved, timestamp });
+      }
     }
     const artifact = artifactMetadata(entry, true);
     if (artifact) files.push({ artifact, messageId: messageId(entry, 0), timestamp: artifact.timestamp });
@@ -222,7 +251,8 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
   const entry = (file: ChatFile) => 'artifact' in file ? Number(file.artifact.id) : parseInt(file.messageId, 10);
   files.sort((a, b) => entry(b) - entry(a));
   const next = files[200];
-  return { files: files.slice(0, 200), sources, before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.0' : undefined };
+  return { files: files.slice(0, 200), sources, notes: notes.length ? chatNotes(notes) : undefined,
+    before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.' + noteOffset : undefined };
 }
 
 export const chatPageSize = 100;

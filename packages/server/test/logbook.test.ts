@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { logbookNotes } from '../src/logbook.ts';
+import { logbookNotes, logbookPath, savedPath } from '../src/logbook.ts';
 import { loadMcpExtensions } from '../src/mcp.ts';
 import { mcpConnections } from '../src/mcp-connections.ts';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
@@ -57,8 +57,10 @@ beforeEach(async () => {
     const text = looks ? look(params) : '';
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'logbook', version: '1' } }
-      : method === 'tools/list' && req.url?.startsWith('/notes') ? { tools: ['write', 'edit', 'trash', 'move', 'restore', 'add', 'folder'].map(name =>
-        ({ name, description: 'A tool', inputSchema: { type: 'object', properties: { path: { type: 'string' }, version: { type: 'string' } } } })) }
+      : method === 'tools/list' && req.url?.startsWith('/notes') ? { tools: ['write', 'edit', 'trash', 'move', 'restore', 'add', 'folder', 'read'].map(name =>
+        ({ name, description: 'A tool', annotations: { readOnlyHint: name === 'read' }, inputSchema: { type: 'object', properties: {
+          path: { type: 'string' }, version: { type: 'string' }, paths: { type: 'array', items: { type: 'string' } }
+        } } })) }
       : method === 'tools/list' ? { tools: [{ name: req.url === '/read' ? 'read' : 'write', inputSchema: { type: 'object', properties: {} },
         description: req.url === '/large' ? 'x'.repeat(25_000) : 'A tool' }] }
       : looks && params.name === failedLookup ? { isError: true, content: [{ type: 'text', text: 'Access denied.' }] }
@@ -202,9 +204,14 @@ it('lets a routine create notes and correct only its own in the folders the owne
     answer = { text: 'Saved ' + path + ', version 35af894786.\nhttps://example.org/note/' };
     await runtime.approveWorkspace(id, pending!.taskId, true, pending!.park);
     await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    await run('read', { paths: [path, 'Daily/Plan.md', 'bad\npath', 'half\ud83d', '../up.md'], line: 1 });
+    const files = () => runtime.files(id, undefined, AbortSignal.timeout(5000), false, { logbookPath, savedPath });
+    expect((await files()).notes).toEqual([
+      { path: 'Daily/Plan.md', saved: false, timestamp: expect.any(Number) }, { path, saved: true, timestamp: expect.any(Number) }
+    ]);
     expect(await run('edit', correction)).toBeUndefined();
     expect(await run('write', { ...note, version: '35af894786' })).toBeUndefined();
-    expect(calls.map(call => call.name)).toEqual(['read', 'write', 'edit', 'write']);
+    expect(calls.map(call => call.name)).toEqual(['read', 'write', 'read', 'edit', 'write']);
     const second = { path: folder + '/second.md', text: 'Next', version: '' };
     answer = { text: 'Saved ' + second.path + ', version 35af894786.' };
     expect(await run('write', second)).toBeUndefined();
@@ -224,12 +231,13 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await asks('write', { ...note, path: 'top.md' });
     await asks('write', { ...note, path: 'Other/n.md', text: 'hidden\u200b' });
     for (const name of ['trash', 'move', 'restore', 'add', 'folder']) await asks(name, { path });
-    for (const [index, reply] of [{ text: 'Saved Other/n.md, version 35af894786.' }, { isError: true, text: 'Already exists.' }].entries()) {
+    for (const [index, reply] of [{ text: 'Saved Other/n.md, version 35af894786.' }, { isError: true, text: 'Saved Failed.md, version 35af894786.' }].entries()) {
       answer = reply;
       const path = folder + '/' + index + '.md';
       expect(await run('write', { ...note, path })).toBeUndefined();
       await asks('edit', { ...correction, path });
     }
+    expect((await files()).notes?.map(note => note.path)).toEqual(['Other/n.md', second.path, path, 'Daily/Plan.md']);
     // Repeating the text of the owner's note, or a failed look, must not make it a note of this chat.
     for (const lookup of [undefined, 'read']) {
       const owned = { path: `${folder}/owned by ${lookup}.md`, text: 'Mine' };

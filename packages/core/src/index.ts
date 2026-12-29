@@ -33,7 +33,7 @@ import { apiProviders } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
-  topLevelPages, transcriptPageSize, undelivered, type SpecialistRequests
+  topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
 import { chatExport } from './chat-export.ts';
@@ -1857,9 +1857,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!data) throw new RuntimeError(404, 'Artifact not found.');
       return data;
     },
-    async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false) {
+    async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false, logbook?: LogbookPaths) {
       const chat = await find(id);
-      return chatFiles(chat, sourcesOnly ? undefined : (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal, sourcesOnly);
+      return chatFiles(chat, sourcesOnly ? undefined : (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal, sourcesOnly, logbook);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {

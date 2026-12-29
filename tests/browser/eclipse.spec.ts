@@ -1,5 +1,5 @@
 import { expect, type Route } from '@playwright/test';
-import { openWorkspace, send, streamSnapshot } from './actions.ts';
+import { openWorkspace, refreshSnapshot, send, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
@@ -506,20 +506,26 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   const own = await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes');
   expect((await own.json()).total).toBe(0);
 
-  // Files lists the notes that the chat saved or read, by the path that Logbook confirmed, newest first.
+  // The file pages include notes outside the loaded chat. A saved note stays saved even after a later read.
   const chat = await (await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Brief' } })).json();
-  const call = (id: string, tool: string, args: object) => ({ id, name: 'mcp__logbook__' + tool, arguments: JSON.stringify(args) });
-  const result = (id: string, tool: string, text: string, failed?: boolean) => ({ id: 'r' + id, role: 'tool' as const, name: 'mcp__logbook__' + tool, callId: id, text, failed });
-  await streamSnapshot(page, { ...chat, messages: [
-    { id: '1', role: 'assistant', text: '', calls: [call('a', 'read', { paths: ['Daily/Old brief.md'] }), call('b', 'write', { path: 'Asked.md', text: 'x' }),
-      call('c', 'write', { path: 'Refused.md', text: 'x' }), call('d', 'edit', { path: 'Daily/Old brief.md', edits: [] })] },
-    result('a', 'read', '=== Daily/Old brief.md  (version 1a2b3c4d5e, 2 lines)'), result('b', 'write', 'Saved Daily/New? #1.md, version 9f8e7d6c5b.'),
-    result('c', 'write', 'Saved Refused.md, version 9f8e7d6c5b.', true), result('d', 'edit', 'Saved Daily/Old brief.md, version 2b3c4d5e6f.')] });
+  const read = { path: 'Daily/Old brief.md', saved: false, timestamp: Date.now() - 120_000 };
+  const notes = [read];
+  await page.route('**/conversations/' + chat.id + '/files*', route => route.fulfill({ json: {
+    files: [], ...route.request().url().endsWith('?before=20.0')
+      ? { notes: [{ ...read, saved: true, timestamp: read.timestamp - 480_000 }] } : { notes, before: '20.0' }
+  } }));
+  await streamSnapshot(page, chat);
   await page.goto(harness.url + '/chats/' + chat.id);
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await page.getByRole('tab', { name: 'Files' }).click();
-  await expect(files.getByRole('link')).toHaveText([/Old brief\s*Saved by Pilot · in Daily$/, /New\? #1\s*Saved by Pilot · in Daily$/, 'Open Logbook']);
-  await expect(files.getByRole('link').nth(1)).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open?path=Daily%2FNew%3F%20%231.md');
+  await expect(logbook.first()).toHaveText(/Old brief\s*Read by Pilot · in Daily · 2m/);
+  await files.getByRole('button', { name: 'Look further back' }).click();
+  await expect(logbook.first()).toHaveText(/Old brief\s*Saved by Pilot · in Daily · 10m/);
+  notes.unshift({ path: 'Daily/New? #1.md', saved: true, timestamp: Date.now() });
+  chat.messages.push({ id: '42.0', role: 'tool', name: 'mcp__logbook__write', text: 'Saved Daily/New? #1.md, version 9f8e7d6c5b.' });
+  await refreshSnapshot(page);
+  await expect(logbook).toHaveText([/New\? #1\s*Saved by Pilot · in Daily · now/, /Old brief\s*Saved by Pilot · in Daily · 10m/, 'Open Logbook']);
+  await expect(logbook.first()).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open?path=Daily%2FNew%3F%20%231.md');
 });
 
 test.describe('when the host opts out of Notes', () => {

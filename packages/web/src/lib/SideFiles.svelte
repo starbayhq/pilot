@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
   import type { Transcript } from './transcript.svelte';
-  import { chatSources, visibleArguments, type ChatFile, type ChatFiles, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
+  import { chatNotes, chatSources, type ChatFile, type ChatFiles, type ChatNote, type ChatSource, type ConversationSnapshot, type WebArtifactRef } from '@starbayhq/pilot-core/contracts';
   import { api, apiPath, getUnauthorizedHandler } from './api';
   import { chatTime } from './dates';
   import { now, relativeTime } from './MessageActions.svelte';
@@ -38,22 +38,7 @@
     loaded.sort((a, b) => parseInt(b.messageId) - parseInt(a.messageId));
     return [...Map.groupBy(loaded, source => source.url).values()];
   });
-  // The notes that the loaded part of this chat saved or read in Logbook, newest first. A save counts by the path that Logbook confirmed.
-  const notes = $derived.by(() => {
-    const found = new Map<string, string>();
-    for (const row of logbook ? transcript.rows.toReversed() : []) {
-      for (const { name, status, output, arguments: args } of row.role === 'tools' ? row.calls.toReversed() : []) {
-        const [, tool] = /^mcp__logbook__(write|edit|read)$/.exec(name) ?? [];
-        if (!tool || status !== 'completed') continue;
-        let paths: unknown = [/^Saved (.+), version \w+\./.exec(output)?.[1]];
-        if (tool === 'read') try { paths = JSON.parse(args!).paths; } catch { continue; }
-        for (const path of Array.isArray(paths) ? paths : []) {
-          if (typeof path === 'string' && !found.has(path)) found.set(path, tool === 'read' ? 'Read' : 'Saved');
-        }
-      }
-    }
-    return [...found];
-  });
+  let notes = $state.raw<ChatNote[]>([]);
   const openLogbook = apiPath('extensions/mcp.logbook/open');
   let read = $state.raw<{ id: string; before?: string; sources?: boolean }>(), busy = $state(false);
   const key = (file: ChatFile) => 'artifact' in file ? file.artifact.id : file.messageId + ':' + file.index;
@@ -64,10 +49,14 @@
   $effect(() => {
     if (!chatId || !messages) return;
     const count = seen.size;
+    if (logbook) for (const m of messages) {
+      if (m.role === 'tool' && !m.failed && /^mcp__logbook__(write|edit|read)$/.test(m.name ?? '')) seen.add(m.id);
+    }
+    const newNote = seen.size > count;
     for (const m of messages) if (m.artifact || m.attachments?.length) seen.add(m.id);
     for (const task of delegations ?? []) if (task.artifacts?.length) seen.add(task.artifacts.at(-1)!.id);
     if (seen.size > count) pending = true;
-    if (!read || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
+    if (!read || newNote || (pending && status !== 'running')) { read = { id: chatId }; pending = false; }
   });
 
   $effect(() => {
@@ -82,6 +71,7 @@
         pages = { ...page, from: older?.from ?? parseInt(cursor!), sources: [...(older?.sources ?? []), ...page.sources] };
         return;
       }
+      if (page.notes) notes = chatNotes([...page.notes, ...notes]);
       const merged = new Map(files.map(file => [key(file), file]));
       for (const file of page.files) merged.set(key(file), file);
       files = [...merged.values()].sort((a, b) => parseInt(key(b)) - parseInt(key(a)));
@@ -199,14 +189,16 @@
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
   {:else if busy}<p role="status">{read?.sources ? 'Loading sources…' : 'Loading files…'}</p>
   {:else if before}<p><button onclick={() => read = { id: chatId!, before }}>Look further back</button></p>
-  {:else if !files.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
+  {:else if !files.length && !notes.length && !groups.length && !sourceBefore}<p>Files and pages from this chat appear here.</p>{/if}
   {#if logbook}
     {#if notes.length}<h2>Notes in Logbook</h2>{/if}
-    {#each notes as [path, how] (path)}
-      {const [, folder, name] = $derived(/^(?:(.*)\/)?(.*?)(?:\.md)?$/.exec(visibleArguments(path).arguments)!)}
+    {#each notes as { path, saved, timestamp } (path)}
+      {const [, folder, name] = $derived(/^(?:(.*)\/)?(.*?)(?:\.md)?$/.exec(path)!)}
       <div class="row">
         <a href={openLogbook + '?path=' + encodeURIComponent(path)} target="_blank" rel="noreferrer"><Icon name="external"/>
-          <span><strong dir="auto" title={name}>{name}</strong><small>{how} by Pilot{folder ? ' · in ' + folder : ''}</small></span></a>
+          <span><strong dir="auto" title={name}>{name}</strong>
+            <small title={chatTime.format(timestamp)}>{saved ? 'Saved' : 'Read'} by Pilot{folder ? ' · in ' + folder : ''} · {relativeTime(timestamp, $now)}</small>
+          </span></a>
       </div>
     {/each}
     <div class="row"><a href={openLogbook} target="_blank" rel="noreferrer"><Icon name="external"/>Open Logbook</a></div>
@@ -247,7 +239,7 @@
   .row span { flex:1; min-width:0; }
   strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   button.jump-link, small, p { color:var(--muted); font-size:.75rem; }
-  small { display:block; margin-top:.15rem; }
+  small { display:block; margin-top:.15rem; overflow-wrap:anywhere; }
   p { padding:.6rem 1rem; line-height:1.5; }
   a { color:var(--accent-text); }
   iframe, img, pre { width:100%; flex:1; min-height:8rem; border:0; }

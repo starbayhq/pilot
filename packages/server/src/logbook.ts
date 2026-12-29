@@ -18,7 +18,7 @@ export function logbookPath(path: unknown): path is string {
 }
 
 const notePage = (path: string) => '/note/' + path.split('/').map(encodeURIComponent).join('/');
-const savedPath = (answer: string) => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
+export const savedPath = (answer: string) => /^Saved (.+), version \w+\.(?:\n|$)/.exec(answer)?.[1];
 const creating = (version: unknown) => version === undefined || version === '';
 // Arguments that a later Logbook adds could do more than these.
 const known = new Set(['path', 'text', 'version', 'edits', 'append', 'heading']);

@@ -341,7 +341,18 @@ export type ChatFile = { messageId: string; timestamp?: number } & (
   | { index: number; attachment: AttachmentInfo | { name: string } }
 );
 export type ChatSource = WebSource & { messageId: string; number: number };
-export type ChatFiles = { files: ChatFile[]; sources?: ChatSource[]; before?: string };
+export type ChatNote = { path: string; saved: boolean; timestamp: number };
+export type ChatFiles = { files: ChatFile[]; notes?: ChatNote[]; sources?: ChatSource[]; before?: string };
+
+/** Show the last save, even if Pilot read the note again to check it. */
+export function chatNotes(rows: ChatNote[]) {
+  const notes = new Map<string, ChatNote>();
+  for (const note of rows) {
+    const last = notes.get(note.path);
+    if (!last || (note.saved !== last.saved ? note.saved : note.timestamp > last.timestamp)) notes.set(note.path, note);
+  }
+  return [...notes.values()].sort((a, b) => b.timestamp - a.timestamp);
+}
 
 export function chatSources(messageId: string, sources: WebSource[]): ChatSource[] {
   return sources.flatMap(({ url, title }, i) => isCitationUrl(url)

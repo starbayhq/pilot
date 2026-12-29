@@ -80,7 +80,9 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 ## Files and images
 
-Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. **Look further back** checks older messages. Select a name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
+Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. Select a file name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
+
+With Logbook connected, **Files** also shows when Pilot last saved each note or, if it only read the note, when it last read it. Select a note to open it in Logbook. **Look further back** checks older messages for files and notes.
 
 If an answer cites more than three sources, select the source count below it to see the numbered list in **Files**. **Copy source links** copies all the addresses for that answer. Open **Files** directly for the sources in the messages you’ve loaded. Each address appears once, with a **Show in chat** link for each answer that cited it. Choose **Look for older sources** to check earlier messages.
 
@@ -100,7 +102,7 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select text in the chat or in tool output in **Tasks** and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), the Notes tab goes away. **Files** then lists the notes that the chat saved or read, and each opens in Logbook in a new browser tab. Note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+Select text in the chat or in tool output in **Tasks** and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), **Open Logbook** in **Files** replaces the **Notes** tab and opens Logbook in a new browser tab. Note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
 To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, the request asks Pilot to save the note there so you can refer to it by title in another chat.
 

@@ -13,6 +13,7 @@ import type { PasskeyStore } from './passkey-store.ts';
 import { mountPasskeys } from './passkeys.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
+import { logbookPath, savedPath } from './logbook.ts';
 import { logbookExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, offline, uuid, workspaceRevision } from './request.ts';
 import { mountRoutines } from './routine-routes.ts';
@@ -355,7 +356,8 @@ export function createApp(options: {
     const configure = c.req.query('summary') === '1' ? runtime.configureSummary : runtime.configure;
     return c.json(await configure(c.req.param('id'), trimConversation(await body(c, patch))));
   });
-  chat.get('/files', compress(), async c => jsonBody(c, await runtime.files(c.req.param('id'), c.req.query('before'), c.req.raw.signal, c.req.query('sources') === '1')));
+  chat.get('/files', compress(), async c => jsonBody(c, await runtime.files(c.req.param('id'), c.req.query('before'), c.req.raw.signal,
+    c.req.query('sources') === '1', mcp?.logbook && { logbookPath, savedPath })));
   chat.get('/history', compress(), async c => {
     const { before, from, around } = c.req.query();
     return jsonBody(c, await runtime.history(c.req.param('id'), Number(before), {
