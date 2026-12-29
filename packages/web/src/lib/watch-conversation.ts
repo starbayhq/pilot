@@ -2,7 +2,7 @@ import { conversationHeartbeatMs, modelFailureReasons, thinkingLevels, workspace
 import { createContext } from 'svelte';
 import { apiPath } from './api.ts';
 
-// An approval can appear in the parent chat or in an expanded delegate's own stream.
+// All approval cards, including a specialist’s, use the parent stream.
 export const [getConversationResync, setConversationResync] = createContext<() => void>();
 
 // Give the stream time to deliver an accepted action before requesting a fresh baseline.

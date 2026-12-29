@@ -12,6 +12,7 @@
   import { setOpenSummary } from './lib/ChatEntry.svelte';
   import { setOpenArtifact } from './lib/WebArtifact.svelte';
   import Composer from './lib/Composer.svelte';
+  import type { TaskTarget } from './lib/transcript.svelte';
   import ConversationThread from './lib/ConversationThread.svelte';
   import { workspaceLabel, workspaceSettingsKey } from './lib/workspace-choice';
   import CommandSwitcher, { type SwitcherItem } from './lib/CommandSwitcher.svelte';
@@ -100,8 +101,16 @@
     saved.width = width;
     try { localStorage.setItem(panelKey, JSON.stringify(saved)); } catch { /* Keep it for this visit. */ }
   }
-  let taskTarget = $state.raw<{ key: string }>();
-  async function showPanel(id: string | null, back = false, target?: { key: string }) {
+  let taskTarget = $state.raw<TaskTarget>();
+  async function showPanel(id: string | null, back = false, target?: TaskTarget) {
+    if (back && taskTarget?.child && (!taskTarget.direct || desktop.current)) {
+      const { child, key } = taskTarget;
+      taskTarget = { key };
+      await tick();
+      sidePanel?.focus();
+      document.querySelector<HTMLButtonElement>('#side-panel [data-child="' + CSS.escape(child.conversationId) + '"]')?.focus();
+      return false;
+    }
     const owner = active;
     if (sidePanel && id !== sideView?.id) {
       try { if (fileView?.beforeLeave(back) === false || !await sidePanel.mayLeave(back)) return false; }
@@ -138,6 +147,7 @@
     target?.scrollIntoView({ block: 'start' });
   }
   const panelNotice = $derived(approvalNotice ? 'Review approval in chat' : workspace.question ? 'Answer a question in chat'
+    : workspace.error && shownPanel === '/tasks' ? 'View error in chat'
     : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
     : ['Reconnecting', 'Disconnected'].includes(active.connection) ? 'Connection lost. Return to chat' : '');
   async function returnToChat() {
@@ -482,7 +492,8 @@
 {#snippet tasks()}
   {#key active}
     {#await loadTasks() then Tasks}
-      <Tasks transcript={active.transcript} target={taskTarget} earlier={gap => thread?.loadOlder(gap)}/>
+      <Tasks {workspace} target={taskTarget} earlier={gap => thread?.loadOlder(gap)}
+        open={child => taskTarget = { child, key: taskTarget?.key }} back={() => showPanel(null, true)}/>
     {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
   {/key}
 {/snippet}
@@ -585,7 +596,7 @@
         {/if}
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} showActivity={key => showPanel('/tasks', false, { key })} branch={async message => {
+        <ConversationThread bind:this={thread} {workspace} viewing={taskTarget?.child?.conversationId} showActivity={target => showPanel('/tasks', false, target)} branch={async message => {
           if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
         }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>

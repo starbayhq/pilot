@@ -111,6 +111,9 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
 
 function purpose(call: Step) {
   const label = toolLabel(call.name), detail = toolPurpose(call.name, call.arguments);
+  if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
+  if (call.name === publicWebSearchTool) return [call.status === 'running' ? 'Searching the web…' : 'Web search', detail].filter(Boolean).join(' · ');
+  if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;
   if (call.name.startsWith('mcp__')) return [label, detail, call.status === 'running' && 'running'].filter(Boolean).join(' · ');
   if (call.status === 'running') {
     if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
@@ -150,7 +153,8 @@ export function activitySummary(group: Activity) {
   const count = calls.length + ' calls';
   let text = purpose(first);
   if (calls.length > 1) {
-    if (!live && states.size === 1 && states.has('completed') && calls.every(c => c.name === 'read' || c.name === 'workspace_read')) text = 'Read ' + calls.length + ' files';
+    if (states.size === 1 && states.has('completed') && calls.every(c => c.name === 'delegate')) text = 'Requested ' + calls.length + ' tasks';
+    else if (states.size === 1 && states.has('completed') && calls.every(c => c.name === 'read' || c.name === 'workspace_read')) text = 'Read ' + calls.length + ' files';
     else if (states.size === 1 && states.has('completed') && calls.length === 2) text += ' · ' + purpose(calls[1]);
     else text += ' · ' + count;
   }

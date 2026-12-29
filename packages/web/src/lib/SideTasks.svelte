@@ -1,11 +1,34 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import type { Activity, Row, Transcript } from './transcript.svelte';
+  import type { Delegation } from '@starbayhq/pilot-core/contracts';
+  import type { ChatWorkspace } from './chat-workspace.svelte';
+  import { ongoing, type Activity, type Row, type TaskTarget } from './transcript.svelte';
+  import DelegateRow from './DelegateRow.svelte';
+  import DelegateTranscript from './DelegateTranscript.svelte';
   import ToolGroup from './ToolGroup.svelte';
 
-  let { transcript, target, earlier }: {
-    transcript: Transcript; target?: { key: string }; earlier: (gap: boolean) => void;
+  let { workspace, target, earlier, open, back }: {
+    workspace: ChatWorkspace; target?: TaskTarget; earlier: (gap: boolean) => void;
+    open: (child: Delegation) => void; back: () => void;
   } = $props();
+  const transcript = $derived(workspace.active.transcript);
+  const tasks = $derived.by(() => {
+    const records = new Map<string, Delegation>();
+    const results = new Map<string, string>();
+    for (const row of transcript.rows) {
+      if (!('delegation' in row) || !row.delegation) continue;
+      const child = row.delegation;
+      records.set(child.conversationId, child);
+      if (row.role === 'tool' && !ongoing(child)) results.set(child.conversationId, row.text);
+      else results.delete(child.conversationId);
+    }
+    for (const child of workspace.active.delegations ?? []) {
+      const last = records.get(child.conversationId);
+      if (last?.title !== child.title || last.status !== child.status) results.delete(child.conversationId);
+      records.set(child.conversationId, child);
+    }
+    return { records, results, groups: Map.groupBy(records.values(), ongoing) };
+  });
   let body: HTMLDivElement;
   let pinned = $derived(target?.key);
   const key = $derived(pinned && transcript.stepKey(pinned));
@@ -28,9 +51,10 @@
     return { work: rows.slice(start, end).filter(isWork), gap: start && rows[start - 1].role === 'gap', partial: !start && transcript.before };
   });
 
-  const requested = $derived(target && transcript.stepKey(target.key));
+  const requested = $derived(target?.key && transcript.stepKey(target.key));
   // Follow a deliberate jump once. A tool update must never move focus or reopen a closed row.
   $effect(() => {
+    if (target?.child) { void tick().then(() => body?.querySelector('button')?.focus()); return; }
     const request = target && requested;
     if (!request) return;
     void tick().then(() => {
@@ -44,7 +68,26 @@
   });
 </script>
 
-<div class="tasks" data-pilot-region="activity" bind:this={body}>
+{#snippet list(live: boolean)}
+  {#each tasks.groups.get(live) ?? [] as child (child.conversationId)}
+    <DelegateRow {child} {workspace} open={() => open(child)}/>
+    {const result = $derived(tasks.results.get(child.conversationId))}
+    {#if result}<div class="plain">{result}</div>{/if}
+  {/each}
+{/snippet}
+
+<div class="tasks" class:transcript={!!target?.child} data-pilot-region="activity" bind:this={body}>
+{#if target?.child}
+  {const child = $derived(tasks.records.get(target.child.conversationId))}
+  <button class="back" aria-label="Back" onclick={back}>‹ Back</button>
+  {#if child && child.assignmentId === target.child.assignmentId}
+    {#key child.conversationId}
+      <DelegateTranscript id={child.conversationId} name={child.title} live={!!child.assignmentId && ongoing(child)}
+        failure={child.status === 'failed' ? tasks.results.get(child.conversationId) : undefined}/>
+    {/key}
+  {:else}<p>This assignment is no longer available.</p>{/if}
+{:else}
+  {@render list(true)}
   <h2>Activity for this reply</h2>
   {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
     <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
@@ -56,13 +99,19 @@
     {#each reply?.work ?? [] as group (group.id)}
       <ToolGroup {group} target={key}/>
     {:else}
-      <p>{target ? 'This activity is no longer loaded.' : 'Tool calls and web searches appear here.'}</p>
+      <p>{target?.key ? 'This activity is no longer loaded.' : 'Tool calls and web searches appear here.'}</p>
     {/each}
   </div>
+  {@render list(false)}
+{/if}
 </div>
 
 <style>
   .tasks { overflow:auto; padding:1rem; font-size:.8125rem; overflow-wrap:anywhere; }
+  .back { position:sticky; top:0; z-index:1; }
+  .plain { padding:0 .7rem .8rem; line-height:1.6; }
+  .tasks :global(.delegation-head) { border-top:1px solid var(--line); }
+  .tasks :global(.delegate-title) { white-space:normal; }
   h2 { font-size:inherit; font-weight:600; margin:0 0 .8rem; }
   p { color:var(--muted); }
   button, .tasks :global(.transcript-flow > button) { min-height:44px; }

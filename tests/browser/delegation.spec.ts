@@ -7,7 +7,7 @@ import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj, str } from '@earendil-works/pi-schema';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
-test('shows why one parallel task failed and cancels only the chosen task', async ({ page }) => {
+test('shows why one parallel task failed and cancels only the chosen task', async ({ page, isMobile }) => {
   const started = new Set<string>();
   const release = Promise.withResolvers<void>();
   const extension = defineExtension({ name: 'test.parallel', tools: [defineTool({
@@ -55,25 +55,41 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       await expect(failed).toContainText('failed');
       await failed.click();
       await expect(page.getByRole('region', { name: 'Check insurance transcript' })).toContainText('The provider’s usage limit was reached.');
-      await page.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true }).click();
+      const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
+      await page.getByRole('button', { name: /Back/ }).click();
+      if (isMobile) {
+        await expect(failed).toBeFocused();
+        await page.getByRole('button', { name: 'Show sidebar' }).click();
+      }
+      await tasks.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true }).click();
+      await expect(tasks.getByRole('button', { name: /Compare pricing transcript/ })).toContainText('stopped');
+      await page.getByRole('button', { name: 'Close sidebar' }).click();
       await expect(first).toContainText('stopped');
       await expect(second).toContainText('running');
       await expect(page.getByRole('button', { name: 'Cancel task: Compare pricing', exact: true })).toHaveCount(0);
       // A finished task stays below its turn, and what follows goes below it.
-      const order = () => page.locator('.thread > *').evaluateAll(rows =>
+      const order = () => page.locator('.thread > :is(article, .delegation)').evaluateAll(rows =>
         rows.flatMap(row => /Compare pricing|Check availability|Research|Also \w+/.exec(row.textContent)?.[0] ?? []));
       await send(page, 'Also flights.');
       await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability']);
       release.resolve();
-      await expect(second).toContainText('completed');
-      await second.click();
+      await expect(page.getByText('Delegated task “Check availability” finished.', { exact: true })).toBeVisible();
+      await expect(second).toHaveCount(0);
+      await page.getByRole('button', { name: 'Show sidebar' }).click();
+      const completed = tasks.getByRole('button', { name: /Check availability transcript/ });
+      await expect(completed).toContainText('completed');
+      await completed.click();
       const transcript = page.getByRole('region', { name: 'Check availability transcript' });
       await expect(transcript.getByText('Check availability is finished.', { exact: true })).toBeVisible();
       const opened = await transcript.elementHandle();
-      await send(page, 'Also trains.');
-      await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Check availability', 'Also trains']);
-      expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
-      await expect(page.locator('.delegation')).toHaveCount(3);
+      if (!isMobile) {
+        await send(page, 'Also trains.');
+        await expect.poll(order).toEqual(['Research', 'Compare pricing', 'Also flights', 'Check availability', 'Also trains']);
+        expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
+      }
+      await page.getByRole('button', { name: /Back/ }).click();
+      await expect(completed).toBeFocused();
+      await expect(page.locator('.delegation')).toHaveCount(2);
     });
   } finally { release.resolve(); }
 });

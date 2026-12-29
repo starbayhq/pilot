@@ -2,7 +2,7 @@
   import { getAbortSignal, onDestroy } from 'svelte';
   import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
   import { Transcript } from './transcript.svelte';
-  import { setConversationResync, watchConversation } from './watch-conversation';
+  import { watchConversation } from './watch-conversation';
   import { getUnauthorizedHandler, request } from './api';
   import { describeRunError } from './status-text';
   import ToolGroup from './ToolGroup.svelte';
@@ -13,14 +13,12 @@
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
   const transcript = new Transcript();
-  let watch: ReturnType<typeof watchConversation> | undefined;
-  setConversationResync(() => watch?.resync());
   let error = $state('');
   let paging = $state(false);
   let retry = $state(0);
   let reconnecting = $state(false);
-  let mounted = true;
-  onDestroy(() => { mounted = false; });
+  const lifetime = new AbortController();
+  onDestroy(() => lifetime.abort());
 
   function report(cause: unknown) {
     if (!handleUnauthorized(cause)) error = cause instanceof Error ? cause.message : 'Could not load the transcript.';
@@ -30,13 +28,12 @@
     error = '';
     reconnecting = false;
     if (!live) return;
-    watch = watchConversation(id, next => {
+    return watchConversation(id, next => {
       reconnecting = false;
       error = '';
       transcript.apply(next);
     }, () => { reconnecting = true; error = 'Reconnecting to the transcript…'; },
     () => { reconnecting = false; error = 'Reload to use this server version.'; });
-    return watch;
   });
 
   // The stream starts with a full snapshot. On a sustained failure, a GET also
@@ -55,9 +52,9 @@
     if (!before || paging) return;
     paging = true;
     try {
-      const page = await transcript.fetchEarlier(id, before);
-      if (mounted) transcript.prepend(page, before);
-    } catch (cause) { if (mounted) report(cause); }
+      const page = await transcript.fetchEarlier(id, before, lifetime.signal);
+      if (!lifetime.signal.aborted) transcript.prepend(page, before);
+    } catch (cause) { if (!lifetime.signal.aborted) report(cause); }
     finally { paging = false; }
   }
 </script>

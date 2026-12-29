@@ -431,17 +431,19 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     await expect(approval).toBeVisible();
     await toggle.click();
     const transcript = page.getByRole('region', { name: 'Check the directory. transcript' });
-    await expect(transcript.getByRole('region', { name: 'Workspace approval' })).toBeVisible();
-    await expect(approval).toHaveCount(1);
-    await expect(toggle).toContainText('· waiting for approval');
-    await toggle.click();
+    await expect(transcript).toContainText('Check the directory.');
+    await expect(transcript.locator('[aria-label="Workspace approval"]')).toHaveCount(0);
+    await expect(page.locator('.thread [aria-label="Workspace approval"]')).toHaveCount(1);
+    if (isMobile) await page.getByRole('button', { name: 'Review approval in chat' }).click();
+    else await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(transcript).toHaveCount(0);
     await expect(approval).toHaveCount(1);
     expect(executions()).toBe(0);
     await decide(approval.getByRole('button', { name: 'Approve', exact: true }));
     await expect(page.getByText('Developer checked it.', { exact: true })).toBeVisible();
     expect(executions()).toBe(1);
-    await expect(toggle).toContainText('· completed');
+    await expect(page.getByText('Delegated task “Check the directory.” finished.', { exact: true })).toBeVisible();
+    await expect(toggle).toHaveCount(0);
     await expect(approval).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('/session');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -521,7 +523,7 @@ test('a delayed Cancel from one tab cannot stop the follow-up requested in anoth
       await first.click();
       await expect(first).toBeDisabled();
       await decide(other.getByRole('button', { name: 'Deny', exact: true }));
-      await expect(other.getByRole('button', { name: /^First check transcript/ })).toContainText('completed');
+      await expect(other.getByText('Delegated task “First check” finished.', { exact: true })).toBeVisible();
       await send(other, 'Continue.');
       await expect(second).toBeEnabled();
     } finally { release.resolve(); }
@@ -534,7 +536,7 @@ test('a delayed Cancel from one tab cannot stop the follow-up requested in anoth
   });
 });
 
-test('shows one card for a delegated task request whether or not its transcript is open', async ({ page }) => {
+test('shows one card for a delegated task request whether or not its transcript is open', async ({ page, isMobile }) => {
   // The specialist's request stays visible after a restart that leaves the host without project tools.
   const { agent } = workspaceTools();
   await withBrowserHost({ agent }, async host => {
@@ -570,8 +572,14 @@ test('shows one card for a delegated task request whether or not its transcript 
     await expect(page.getByRole('status').filter({ hasText: /^Check the directory. needs approval for bash\.$/ })).toBeAttached();
     expect(opened).toBe(false);
     await toggle.click();
-    await expect(page.getByRole('region', { name: 'Check the directory. transcript' }).getByRole('region', { name: 'Workspace approval' })).toBeVisible();
-    await expect(cards).toHaveCount(1);
+    const viewer = page.getByRole('region', { name: 'Check the directory. transcript' });
+    await expect(viewer).toContainText('Check the directory.');
+    await expect(page.locator('[aria-label="Workspace approval"]')).toHaveCount(1);
+    await expect(page.locator('.thread [aria-label="Workspace approval"]')).toContainText('The workspace has changed');
+    if (isMobile) {
+      await page.getByRole('button', { name: 'Review approval in chat' }).click();
+      await expect(cards).toBeFocused();
+    }
     await decide(cards.getByRole('button', { name: 'Approve', exact: true }));
     // The decision goes to the specialist's conversation and names the park on the parent's delegate slot.
     await expect.poll(() => decisions).toEqual(['98765/workspace-approvals/27 {"allow":true,"park":3}']);

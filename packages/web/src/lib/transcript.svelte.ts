@@ -1,9 +1,11 @@
-import type { ChatMessage, ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import type { ChatMessage, ConversationSnapshot, Delegation } from '@starbayhq/pilot-core/contracts';
 import { request } from './api';
 
 type Page = Pick<ConversationSnapshot, 'messages' | 'before'>;
 export type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
+export type TaskTarget = { key?: string; child?: Delegation; direct?: boolean };
+export const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
 export type Step = { key: string; name: string; arguments?: string; status: string; output: string };
 export type Activity =
   | { role: 'tools'; id: string; calls: Step[] }
@@ -97,7 +99,9 @@ export class Transcript {
         const match = round.get(message.callId), call = match?.call;
         if (call && call.name === message.name && !results.has(call)) {
           results.set(call, { status: message.failed ? 'failed' : 'completed', output: message.text });
-          paired.set(this.#saved.get(message) ?? 'result:' + message.id, match.key);
+          paired.set('result:' + message.id, match.key);
+          const live = this.#saved.get(message);
+          if (live) paired.set(live, match.key);
           shownIn = group;
           // The result updates its call, but a delegated task also has a transcript of its own.
           if (!message.delegation) continue;

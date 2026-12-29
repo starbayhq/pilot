@@ -1,12 +1,13 @@
 <script lang="ts">
   import { getAbortSignal, onDestroy, tick, untrack, type Snippet } from 'svelte';
-  import { SvelteSet } from 'svelte/reactivity';
+  import DelegateRow from './DelegateRow.svelte';
   import type { ChatMessage, Delegation } from '@starbayhq/pilot-core/contracts';
-  import { api, controlTimeout, getUnauthorizedHandler } from './api';
+  import { getUnauthorizedHandler } from './api';
   import { focusRequest } from './approval-focus';
-  import { onMissingUpdate, setConversationResync } from './watch-conversation';
+  import { setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
   import { entryOf, type ChatWorkspace, type MessageTarget } from './chat-workspace.svelte';
+  import type { TaskTarget } from './transcript.svelte';
   import { activitySummary } from './tool-summary';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
@@ -15,15 +16,15 @@
   import WebArtifact from './WebArtifact.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { workspace, onScreen, onmissing, branch, children, showActivity }: {
-    workspace: ChatWorkspace; showActivity: (key: string) => void;
+  let { workspace, onScreen, onmissing, branch, children, showActivity, viewing }: {
+    workspace: ChatWorkspace; showActivity: (target: TaskTarget) => void; viewing?: string;
     branch: (message: ChatMessage) => void;
     /** Whether the page is visible with nothing over the chat. */
     onScreen: boolean;
     onmissing: () => void;
     children: Snippet;
   } = $props();
-  let { preview, report } = $derived(workspace);
+  let { preview } = $derived(workspace);
   // Keyed by selection, so late callbacks always refer to the old chat.
   const owner = untrack(() => workspace.active);
   const { transcript: chat, id: selected } = owner;
@@ -220,53 +221,21 @@
     }
   }
 
-  const expandedDelegates = new SvelteSet<string>();
-  const cancellingDelegates = new SvelteSet<string>();
-  async function cancelDelegation({ conversationId, assignmentId }: Delegation) {
-    const id = selected;
-    if (!id || !assignmentId || cancellingDelegates.has(assignmentId)) return;
-    workspace.error = '';
-    cancellingDelegates.add(assignmentId);
-    try {
-      await api(`conversations/${id}/delegations/${conversationId}/cancel`, 'POST', { assignmentId }, controlTimeout());
-      onMissingUpdate(owner.watch?.resync, () => !!owner.delegations?.some(task =>
-        task.conversationId === conversationId && task.assignmentId === assignmentId &&
-        (task.status === 'running' || task.status === 'waiting')));
-    } catch (cause) { if (!lifetime.signal.aborted) report(cause); }
-    finally { cancellingDelegates.delete(assignmentId); }
-  }
 </script>
 
-{#snippet delegateActivity(child: Delegation, live: boolean, result?: string)}
-  {const { title: name, conversationId, assignmentId, status } = $derived(child)}
-  {const expanded = $derived(expandedDelegates.has(conversationId))}
-  {const waiting = $derived(live && !!child.approvals?.length)}
-  <div class="delegation" id={'task:' + conversationId}>
-    <div class="delegation-head">
-      <button type="button" aria-expanded={expanded} onclick={() => {
-        if (expanded) expandedDelegates.delete(conversationId);
-        else expandedDelegates.add(conversationId);
-      }}><span class="disclosure"><Icon name="chevron"/></span><span class="delegate-title" title={name}>{name}<span class="visually-hidden"> transcript</span></span> <span class={['delegate-status', { attention: waiting }]}>· {waiting ? 'waiting for approval' : status}</span></button>
-      {#if live && assignmentId}
-        {#key assignmentId}
-          <button class="delegate-cancel" type="button" aria-label={'Cancel task: ' + name} disabled={cancellingDelegates.has(assignmentId)} onclick={() => cancelDelegation(child)}>Cancel</button>
-        {/key}
+{#snippet delegateActivity(child: Delegation, show: boolean)}
+  {#if show}
+    <div class="delegation" id={'task:' + child.conversationId}>
+      <DelegateRow {child} {workspace} expanded={viewing === child.conversationId} open={() => showActivity({ child, direct: true })}/>
+      {#if child.approvals?.length}
+        <div class="delegate-approvals">
+          {#each child.approvals as { name, approval } (approval.taskId)}
+            <WorkspaceApproval id={child.conversationId} {name} {approval}/>
+          {/each}
+        </div>
       {/if}
     </div>
-    {#if expanded}
-      {#key conversationId}
-        {#await import('./DelegateTranscript.svelte') then { default: DelegateTranscript }}
-          <DelegateTranscript id={conversationId} {name} {live} failure={status === 'failed' ? result : undefined}/>
-        {/await}
-      {/key}
-    {:else if waiting}
-      <div class="delegate-approvals">
-        {#each child.approvals ?? [] as { name, approval } (approval.taskId)}
-          <WorkspaceApproval id={conversationId} {name} {approval}/>
-        {/each}
-      </div>
-    {/if}
-  </div>
+  {/if}
   {#each child.artifacts ?? [] as artifact (artifact.id)}<WebArtifact {artifact} anchor/>{/each}
 {/snippet}
 
@@ -291,7 +260,7 @@
         <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet work(group)}
             {const line = $derived(activitySummary(group))}
-            <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity(line.key)}>
+            <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity({ key: line.key })}>
               <Icon name="chevron"/><span><bdi>{line.text}</bdi>{#if line.problem}<span class="error">{" · "}{line.problem}</span>{/if}</span>
             </button>
           {/snippet}

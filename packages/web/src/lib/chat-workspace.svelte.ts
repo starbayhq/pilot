@@ -1,5 +1,5 @@
 import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
 import { api, ApiError, controlTimeout, request } from './api';
@@ -64,6 +64,7 @@ class ActiveConversation {
   // Text-only deltas retain both arrays, so they need no new approval announcement.
   #liveTools = $derived(this.current?.liveTools);
   delegations = $derived(this.current?.delegations);
+  readonly cancelling = new SvelteSet<string>();
   approvalNotice = $derived((this.#liveTools ?? []).flatMap(({ name, approval }) =>
     approval ? [`Approval needed for ${name}.`] : [])
     .concat((this.delegations ?? []).flatMap(delegationNotice)).join(' '));

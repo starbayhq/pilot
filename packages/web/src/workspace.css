@@ -402,11 +402,12 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .delegation-head { display:flex; align-items:center; gap:.25rem; }
 .delegation-head > button { min-height:var(--activity-height,32px); }
 .delegation-head > button:first-child { display:flex; flex:1; min-width:0; align-items:center; gap:.35rem; width:100%; padding:.5rem .7rem; text-align:start; background:none; border:0; font-size:.78rem; }
-.delegation .disclosure { display:inline-flex; }
-.delegation .disclosure svg { width:12px; height:12px; }
+.delegation-head .disclosure { display:inline-flex; }
+.delegation-head .disclosure svg { width:12px; height:12px; }
 .delegation-head > [aria-expanded=true] .disclosure { transform:rotate(90deg); }
-.delegate-status { flex:none; color:var(--muted); }
+.delegate-status { max-width:50%; color:var(--muted); overflow-wrap:anywhere; }
 .delegate-approvals { display:grid; gap:.8rem; padding:.8rem; border-top:1px solid var(--line); }
+.delegate-status.failed { color:var(--danger); }
 .delegate-status.attention { color:var(--pilot-foreground); font-weight:650; }
 
 .delegate-title { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

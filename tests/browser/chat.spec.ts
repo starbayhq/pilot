@@ -1312,7 +1312,7 @@ test('reads a live delegated transcript from one stream and checks the session w
   await expect(page.getByText('Check the new cache.', {exact:true})).toBeVisible();
   expect(requests).toEqual([stream]);
   const closed = page.waitForEvent('requestfailed', req => req.url() === stream);
-  await toggle.click();
+  await page.getByRole('button', {name:'Close sidebar'}).click();
   expect((await closed).failure()?.errorText).toMatch(/abort/i);
 
   expired = true;
@@ -1366,19 +1366,21 @@ test('opens a live delegated transcript and keeps it readable after completion a
   parent.messages = [{id:'2', role:'tool', name:'wait_delegate', text:'Clear the cache on writes.', delegation:{...delegation, status:'completed', artifacts}}];
   parent.delegations = [{...delegation, status:'completed', artifacts}];
   await refreshSnapshot(page);
-  await expect(toggle).toContainText('completed');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.thread .delegation')).toHaveCount(0);
   await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
   await expect(transcript.getByRole('textbox')).toHaveCount(0);
   const card = page.getByRole('region', {name:'Cache demo'});
   await expect(card.getByRole('link', {name:'Download HTML'}))
     .toHaveAttribute('href', new RegExp('/conversations/' + delegation.conversationId + '/artifacts/31/download$'));
   await page.reload();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const tasks = page.getByRole('tabpanel', {name:'Tasks'});
+  await expect(tasks.getByText('Clear the cache on writes.', {exact:true})).toBeVisible();
   await expect(card).toBeVisible();
-  await toggle.click();
+  await tasks.getByRole('button', {name:/Review the patch transcript/}).click();
   await expect(transcript.getByText('Check the new cache.')).toBeVisible();
   await expect(transcript.getByText('Clear the cache on writes.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tasks.getByRole('button', {name:/Review the patch transcript/})).toBeFocused();
   // A task that only earlier messages mention stays above the next turn.
   parent.before = 12;
   parent.messages = [{id:'12', role:'assistant', text:'Tests pass.'}, {id:'13', role:'user', text:'What next?'}, {id:'14', role:'assistant', text:'Ship it.'}];

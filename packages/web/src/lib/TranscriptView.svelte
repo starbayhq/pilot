@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { ChatMessage, Delegation } from '@starbayhq/pilot-core/contracts';
-  import type { Activity, Row, Transcript } from './transcript.svelte';
+  import { ongoing, type Activity, type Row, type Transcript } from './transcript.svelte';
   import { describeCompaction, describeRetry } from './status-text';
   import ChatEntry from './ChatEntry.svelte';
   import Mark from './Mark.svelte';
@@ -14,29 +14,33 @@
     /** Rendered below each reply that has ended and each routine that could not start, with the last message there. */
     seam?: Snippet<[string]>;
     assistantName: string; userName?: string; anchor?: boolean; waitingFor?: string | null; connected: boolean;
-    delegateActivity?: Snippet<[Delegation, boolean, string?]>;
+    delegateActivity?: Snippet<[Delegation, boolean]>;
   } = $props();
 
   let snapshot = $derived(transcript.snapshot);
   let delegations = $derived(snapshot?.delegations);
-  const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
   // Each task stays below the turn that last mentions it, so that later messages follow it. It stays at the end while it
   // runs, and until the chat says how it ended or the owner stops it.
   let withTasks = $derived.by(() => {
     if (!delegateActivity || !delegations) return transcript.rows;
-    const mentions = new Map<string, { turn: number; ended: boolean }>();
+    const mentions = new Map<string, { turn: number; ended: boolean; delivered: boolean }>();
     let turn = 0, first = 0;
     for (const row of transcript.rows) {
       if (row.role === 'user') turn++;
       else if (row.role === 'gap') first = ++turn;
-      else if ('delegation' in row && row.delegation) mentions.set(row.delegation.conversationId, { turn, ended: !ongoing(row.delegation) });
+      else if ('delegation' in row && row.delegation) {
+        const key = 'result:' + row.id;
+        mentions.set(row.delegation.conversationId, { turn, ended: !ongoing(row.delegation),
+          delivered: row.delegation.status === 'completed' && (row.role === 'system' || !!row.delegation.artifacts?.length || transcript.stepKey(key) !== key) });
+      }
     }
     // Messages that are not loaded mention the others. The first turn below them can be the end of the same one.
     const turns = Map.groupBy(delegations, task => {
       const mention = mentions.get(task.conversationId);
       return ongoing(task) || (mention && !mention.ended && task.status !== 'stopped') ? turn : mention?.turn ?? first;
     });
-    const tasks = (turn: number) => (turns.get(turn) ?? []).map(task => ({ role: 'task', id: 'task:' + task.conversationId, task }) as const);
+    const tasks = (turn: number) => (turns.get(turn) ?? []).map(task => ({ role: 'task', id: 'task:' + task.conversationId, task,
+      show: task.status !== 'completed' || !mentions.get(task.conversationId)?.delivered }) as const);
     let next = 0;
     return [...transcript.rows.flatMap<Row | ReturnType<typeof tasks>[number]>(row => row.role === 'user' || row.role === 'gap' ? [...tasks(next++), row] : [row]), ...tasks(turn)];
   });
@@ -66,10 +70,10 @@
   {#if row.role === 'live'}
     {#each transcript.live as group (group.id)}{@render work(group)}{/each}
   {:else if row.role === 'task'}
-    {@render delegateActivity?.(row.task, ongoing(row.task))}
+    {@render delegateActivity?.(row.task, row.show)}
   {:else if row.role === 'gap'}
     {@render gap?.()}
-  {:else if row.role === 'assistant' && row.id && row.id === snapshot?.pendingQuestionId}
+  {:else if anchor && row.role === 'assistant' && row.id && row.id === snapshot?.pendingQuestionId}
     <div id={'message-' + row.id} data-message-id={row.id} class="waiting-response">
       <Mark size={20} /><span><bdi>{assistantName}</bdi> has {('questions' in row && row.questions && row.questions.length > 1) ? row.questions.length + ' questions' : 'a question'} for you</span>
     </div>
@@ -77,7 +81,7 @@
     {@render work(row)}
   {:else if delegateActivity && row.role === 'tool' && row.delegation}
     {#if !delegateIds?.has(row.delegation.conversationId)}
-      {@render delegateActivity(row.delegation, false, row.text)}
+      {@render delegateActivity(row.delegation, true)}
     {/if}
   {:else}
     <ChatEntry msg={row} {assistantName} {userName} {anchor} branch={branch && row.id && row.branchable ? () => branch?.(row) : undefined}/>
@@ -98,7 +102,7 @@
     {/each}
   {/if}
   {#each snapshot.liveTools as tool, index (transcript.liveToolKey(index))}
-    {#if tool.approval}
+    {#if anchor && tool.approval}
       {#key tool.approval.taskId}
         <WorkspaceApproval id={snapshot.id} name={tool.name} approval={tool.approval}/>
       {/key}
