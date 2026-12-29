@@ -306,11 +306,34 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(paste).toHaveValue('{"mcpServers":');
   await paste.fill('https://mcp.example.com/mcp?key=${OPENAI_API_KEY}');
   await expect(settings.getByText('Pilot fills in ${OPENAI_API_KEY} from its own environment.')).toBeVisible();
+  const name = settings.getByLabel('Name');
+  await name.fill('reports');
+  // Passing through the chosen name while typing a host must not restore automatic naming.
+  await paste.fill('https://reports');
+  await paste.pressSequentially('-dev');
+  await paste.fill('https://mcp.example.com/mcp');
+  await expect(name).toHaveValue('reports');
+  // Retype the scheme and replace a missing slash without clearing the whole address.
+  for (const prefix of ['h://', 'http:/', 'http://']) await paste.fill(prefix + 'mcp.example.com/mcp');
+  await expect(name).toHaveValue('reports');
+  await paste.selectText();
+  await paste.pressSequentially('https://other.example.com/mcp');
+  await expect(name).toHaveValue('reports');
+  await name.fill('example');
+  await paste.fill('https://tools.example/mcp');
+  await expect(name).toHaveValue('tools');
+  await name.fill('reports');
   await paste.fill('claude mcp add --transport http sentry https://mcp.sentry.dev/mcp --header "Authorization: Bearer <key>"');
   await expect(settings.getByRole('group', { name: 'Web server' })).toContainText('https://mcp.sentry.dev/mcp');
   await expect(settings.getByLabel('Name')).toHaveValue('sentry');
   await expect(settings.getByLabel(/Authorization/)).toHaveAttribute('type', 'password');
   await expect(add).toBeDisabled();
+  await paste.fill('https://tools.example/mcp');
+  await expect(name).toHaveValue('tools');
+  await name.fill('reports');
+  await paste.clear();
+  await paste.pressSequentially('https://tools.example/mcp');
+  await expect(name).toHaveValue('tools');
   await paste.fill('codex mcp add notes --env API_KEY=<your key> -- npx -y @example/notes-mcp@latest --site https://notes.example');
   await expect(settings.getByRole('group', { name: 'Program' })).toContainText('Pilot will run this program on the machine where Pilot runs.');
   // As on macOS, where Pilot can't lock a program away.

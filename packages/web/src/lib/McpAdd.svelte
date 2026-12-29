@@ -22,6 +22,7 @@
   const url = $derived(logbook && logbookAddress(text));
   let problem = $state('');
   let drafts = $state<(McpDraft & { skip?: boolean; error?: string })[]>([]);
+  let suggested: string | undefined, renamed: string | undefined, afterScheme = '';
   let chosen = $derived(drafts.filter(draft => !draft.skip));
   let unfilled = $derived(chosen.some(draft => draft.fields.some(field => field.hint && !field.value.trim())));
   let field: HTMLTextAreaElement | undefined = $state();
@@ -36,10 +37,20 @@
         ? [{ name: 'logbook', entry: { url, headers: { Authorization: 'Bearer ' + key.trim() } }, fields: [] }] : [];
       return;
     }
-    const result = readMcpInput(text);
+    const input = text.trim(), result = readMcpInput(input);
+    if (/^https?:\/\/\S+$/i.test(input) && typeof result !== 'string') {
+      afterScheme = input.slice(input.indexOf('//') + 2);
+      suggested = result[0].name;
+      result[0].name = renamed ?? suggested;
+    } else {
+      suggested = undefined;
+      // The owner can retype the whole URL starting with “h”, or just replace the scheme.
+      const scheme = input && ('https'.startsWith(input.toLowerCase()) || /^https?:/i.test(input));
+      if (!scheme && (/\s/.test(input) || !input.endsWith(afterScheme))) renamed = undefined;
+    }
     // A pasted JSON leaves the field at its last lines. Show its start beside what Pilot understood.
     if (!drafts.length && typeof result !== 'string') field!.scrollTop = 0;
-    [drafts, problem] = typeof result === 'string' ? [[], result] : [result, discourseHint(text.trim()) ?? ''];
+    [drafts, problem] = typeof result === 'string' ? [[], result] : [result, discourseHint(input) ?? ''];
   }
 
   async function add() {
@@ -98,7 +109,10 @@
             {#if own}<p>Pilot fills in {[...new Set(own)].join(', ')} from its own environment. Add it only if this server may have that value.</p>{/if}
             {#if program}<p>Pilot will run this program on the machine where Pilot runs. Add it only if you trust where it comes from.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}</p>{/if}
             <label>Name
-              <input bind:value={draft.name} oninput={() => draft.error = ''} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
+              <input bind:value={draft.name} oninput={() => {
+                draft.error = '';
+                if (suggested) renamed = draft.name === suggested ? undefined : draft.name;
+              }} disabled={draft.skip} required pattern="[A-Za-z0-9_\-]+" maxlength="64"
                 autocapitalize="off" autocomplete="off" spellcheck="false" title="Letters, digits, hyphens and underscores">
             </label>
             {#each draft.fields as field, at (at)}
