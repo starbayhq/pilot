@@ -74,6 +74,8 @@ Choose **Resume response** above the composer if you stop a reply, it hits a tim
 
 ## Files and images
 
+Open **Files** in the sidebar or type `/files` to find pages and files Pilot made and attachments you sent in this chat. **Look further back** checks older messages. Select a name to open it or **Show in chat** to return to the message. Text you attached opens in its message.
+
 Use **Attach files**, drop files anywhere in the chat, or paste a screenshot. Select a thumbnail to check the image before sending. PNG, JPEG, GIF, and WebP images require an image-capable model. PDFs work with either kind of model, but a PDF with no selectable text requires an image-capable model. Both get the selectable text by page. A text-only model also gets filled form fields and typed annotations. An image-capable model gets a picture of each page. Animated images contribute a still frame. Check the note under an image to see what changed for the model. Click the attachment to open the original.
 
 The model gets a photo without the details that phones and cameras save in it, such as the place, the time, the camera and any embedded video. The original in Pilot keeps them, and so does a photo that Pilot publishes from a project.
@@ -115,7 +117,7 @@ To receive routine results in a Telegram channel, configure a bot and channel on
 
 ## Web artifacts
 
-Ask Pilot to make an interactive demo, calculator, or widget. **Open preview** runs the artifact in a sandboxed frame and **Download HTML** saves its source. Ask for a revision in the same chat to publish a new version alongside the original. Artifacts are self-contained HTML documents with inline CSS and JavaScript.
+Ask Pilot to make an interactive demo, calculator, or widget. **Open preview** runs the artifact in a sandboxed frame in **Files**. You can keep chatting beside it on a desktop. **Download HTML** saves its source. Ask for a revision in the same chat to publish a new version alongside the original. Artifacts are self-contained HTML documents with inline CSS and JavaScript.
 
 The preview has no storage, cookies, top-level navigation or popups, and its policy blocks fetches and external resources. Browsers still let its scripts open WebRTC connections, which can send data from the artifact, or text typed into it, to another host. Keep sensitive information out of previews. Opening downloaded HTML separately runs it outside Pilot’s sandbox. [Web artifacts](server.md#web-artifacts)
 
