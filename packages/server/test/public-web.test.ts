@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createRuntime } from '@starbayhq/pilot-core';
+import { handoverIntro } from '@starbayhq/pilot-core/contracts';
 import { defineTool, type Extension } from '@earendil-works/pi-durable';
 import { compile, obj } from '@earendil-works/pi-schema';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { publicWebExtension } from '../src/public-web.ts';
+import { manualClock } from '../../../tests/manual-clock.ts';
 
 const extension: Extension = publicWebExtension;
 const request = vi.fn<typeof fetch>();
@@ -95,6 +97,43 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
     expect(request).toHaveBeenCalledTimes(4);
   } finally { await runtime.close(); }
 }, 15_000);
+
+it('keeps two page decisions separate over a restart and pauses the clock only once', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-reader-'));
+  const clock = manualClock();
+  const urls = ['https://docs.example.org/one', 'https://docs.example.org/two'];
+  const calls = urls.map(url => fauxToolCall('read_url', { url }));
+  const open = () => createRuntime({ dataDir: dir.path, extensions: [extension], clock, runTimeoutMs: 10_000,
+    mockResponse: () => fauxAssistantMessage(calls, { stopReason: 'toolUse' }) });
+  let runtime = await open();
+  request.mockImplementation((_url, options) => new Promise((_resolve, reject) =>
+    options!.signal!.addEventListener('abort', () => reject(options!.signal!.reason))));
+  try {
+    const { id } = await runtime.create();
+    await runtime.submit(id, handoverIntro + '\n\n> Private', 'private');
+    const pending = await vi.waitUntil(async () => {
+      const tools = (await runtime.get(id)).liveTools;
+      return tools.length === 2 && tools.every(t => t.approval) && tools.map(t => t.approval!);
+    }, 5000);
+    expect(pending.map(a => JSON.parse(a.arguments).url)).toEqual(urls);
+    const [one, two] = pending;
+    expect(one.taskId).not.toBe(two.taskId);
+    await runtime.close();
+    await clock.advance(60_000);
+    runtime = await open();
+    await runtime.approveWorkspace(id, two.taskId, false, two.park);
+    await expect(runtime.approveWorkspace(id, two.taskId, true, two.park)).rejects.toMatchObject({ status: 409 });
+    expect(request).not.toHaveBeenCalled();
+    await clock.advance(30_000);
+    await runtime.approveWorkspace(id, one.taskId, true, one.park);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    expect(request.mock.calls[0][0]).toBe('https://r.jina.ai/' + urls[0]);
+    await clock.advance(9999);
+    expect((await runtime.get(id)).status).toBe('running');
+    await clock.advance(1);
+    expect(await runtime.get(id)).toMatchObject({ status: 'failed', error: 'time limit reached' });
+  } finally { await runtime.close(); }
+});
 
 it('makes one keyless Exa call and bounds results, URLs, titles and excerpts', async () => {
   const url = 'https://docs.example.org/help';

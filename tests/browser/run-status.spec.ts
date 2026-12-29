@@ -4,7 +4,7 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
-import { obj } from '@earendil-works/pi-schema';
+import { obj, str } from '@earendil-works/pi-schema';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
 test('a second tap on Stop cannot send the draft underneath it', async ({ page, isMobile }) => {
@@ -249,6 +249,36 @@ test('shows steering that a failed reply did not read and sends it with Resume',
       await expect(lost).toHaveCount(0);
       await expect(page.locator('article.user').last()).toContainText('Only touch staging.');
     } finally { fail.resolve(); }
+  });
+});
+
+test('keeps parallel lookups in order in Tasks and stops queued reads', async ({ page }) => {
+  const urls = ['culture', 'science', 'travel', 'technology', 'business'].map(section => 'https://example.org/' + section);
+  const started: string[] = [];
+  const lookup = defineTool({
+    name: 'read_url', description: 'Read one page.', parameters: obj({ url: str() }), executionMode: 'parallel',
+    async execute({ url }, _api, ctx) {
+      started.push(url);
+      await new Promise(resolve => ctx.abortSignal!.addEventListener('abort', resolve, { once: true }));
+      return {};
+    }
+  });
+  await withBrowserHost({ extensions: [{ name: 'test.pages', tools: [lookup] }],
+    mockResponse: () => fauxAssistantMessage(urls.map(url => fauxToolCall(lookup.name, { url })), { stopReason: 'toolUse' })
+  }, async host => {
+    await openWorkspace(page, host);
+    await send(page, 'Read these five sections for the morning digest.');
+    await expect.poll(() => started.length).toBe(3);
+    const line = page.locator('.activity-line');
+    await expect(line).toContainText('5 steps');
+    await line.click();
+    const rows = page.getByRole('tabpanel', { name: 'Tasks' }).locator('.tool-activity');
+    await expect(rows.locator('.status')).toHaveText(urls.map(() => '· running'));
+    await expect(rows.locator('.milestone strong')).toHaveText(urls);
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
+    await page.getByRole('button', { name: 'Stop response', exact: true }).click();
+    await expect(line).toContainText('5 failed');
+    expect(started).toHaveLength(3);
   });
 });
 

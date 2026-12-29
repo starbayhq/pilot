@@ -17,7 +17,7 @@ export async function createProjectReadExtension(directory: string, dataDir: str
   const environment = codingEnvironment(cwd, data);
   const tool = imageReader();
   const read: typeof tool = {
-    ...tool, parameters: projectReadParameters, replay: 'safe',
+    ...tool, parameters: projectReadParameters, replay: 'safe', executionMode: 'parallel',
     execute(args, api, context) {
       return imageReader(context.abortSignal).execute(args, Object.create(api, { env: { value: environment.reader(args.path) } }), context);
     }

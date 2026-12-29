@@ -3,6 +3,7 @@ import {
   type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
+import { locks } from 'node:worker_threads';
 import { resolve } from 'node:path';
 import { BACKGROUND_CONTEXT as context, awaitWithContext, createContextKey, withAbortSignal, withContextValue, type Context } from '@earendil-works/chord/context';
 import { copyJson, type JsonValue } from '@earendil-works/chord/json';
@@ -161,7 +162,11 @@ function endsWhenStopped(tool: ToolRegistration, limitMs: number): ToolRegistrat
       using _listener = addAbortListener(ctx.abortSignal, () => {
         timer = setTimeout(() => late.reject(new Error('The tool did not stop in time.')), limitMs);
       });
-      try { return await Promise.race([tool.execute(args, api, ctx), late.promise]); } finally { clearTimeout(timer); }
+      // Share three places across chats, including reads requested by Code Mode.
+      const run = () => Promise.race([tool.execute(args, api, ctx), late.promise]);
+      try { return await (tool.executionMode === 'parallel'
+        ? locks.request('pilot.read.' + api.taskId % 3, { signal: ctx.abortSignal }, run) : run()); }
+      finally { clearTimeout(timer); }
     }
   };
 }
@@ -259,19 +264,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     clock, commit: change => harness.commit(change, context), approvals: waitingApprovals
   });
   const questions = createQuestions(questionsEnabled);
-  registry.install(questions);
   const drain = createDrain(() => harness);
   const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
-  registry.install(turnBudget);
   const chatHistory = createChatHistory(() => harness);
-  registry.install(chatHistory);
   function nameInstruction() {
     const name = locations?.assistantName;
     if (name) return `The user named you ${JSON.stringify(name)}. Answer to that name and give it when asked who you are. If asked what you run on, stay truthful about Pilot and your model.`;
   }
   const naming = { name: 'pilot.assistant-name', sections: [section('pilot_assistant_name', nameInstruction, { tag: false })] };
-  registry.install(naming);
   async function authorizeDelegate(tx: Tx, parentId: ConversationId) {
     if (!delegationEnabled || (await tx.conversation(parentId))?.owner ||
       requiresInteractiveSession((await tx.doc(AgentDoc, parentId)).model?.provider)) throw new Error('This chat cannot delegate tasks.');
@@ -314,7 +315,6 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     finishWait: id => exclusive(() => checkRunDeadline(id))
   });
-  registry.install(workers.extension);
   const routines = createRoutines({
     enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
     writable, exclusive, prepare: prepareRoutineAdmission
@@ -327,7 +327,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     startsOffline, defaultYolo: meta => locations?.settings().defaultYolo && workspaceStatus(meta).yolo,
     settings: (input, meta, offline) => settings(input, boundWorkspace(meta), meta.location, offline)
   });
-  registry.install(direct.extension);
+  // Pi runs the whole round in order if even one tool is sequential.
+  for (const extension of [questions, turnBudget, chatHistory, naming, workers.extension, direct.extension] as Extension[]) {
+    registry.install({ ...extension, tools: extension.tools?.map(tool => ({ ...tool, executionMode: 'sequential' })) });
+  }
   // Pi calls execute again on a parked wake or a replay-safe recovery, without
   // rerunning beforeTool. Check the current allowlist at that same execution boundary.
   const externalApprovals = new Map<string, GuardedTool['approval']>();
@@ -341,7 +344,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       ...extension,
       // The limit after Stop also covers the checks before a call and before its approval request.
       tools: extension.tools?.map(({ approval, online = extension.online, ...tool }: GuardedTool) => endsWhenStopped({
-        ...tool,
+        ...tool, executionMode: tool.executionMode === 'parallel' ? 'parallel' : 'sequential',
         ...((approval || (scope !== undefined && !projectReaders.includes(tool.name))) && { callers: tool.callers?.filter(caller => caller === 'model') ?? ['model'] as const }),
         async execute(args, api, ctx) {
           const wake = api.wake;
@@ -542,7 +545,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             || message.content.some(block => block.type === 'text' && block.text.length > 0);
         }
       },
-      restartLimit, toolExecution: 'sequential', contextRetentionMs: 60_000
+      restartLimit, contextRetentionMs: 60_000
     }
   }, context);
 
@@ -1907,7 +1910,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         // An approved call starts at once, past the hold on new calls.
         checkOpen();
         const result = await conv.commit(async tx => {
-          const slot = (await tx.doc(LiveDoc, conv.id)).tools?.find(item => item.taskId === taskId && item.status === 'sleeping');
+          const tools = (await tx.doc(LiveDoc, conv.id)).tools ?? [];
+          const slot = tools.find(item => item.taskId === taskId && item.status === 'sleeping');
           const request = slot && approvalDetails(slot.details);
           const record = request && await tx.task(taskId);
           if (!record || record.abortRequested || record.conversationId !== conv.id || record.state.status !== 'sleeping') return;
@@ -1921,8 +1925,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (allow && request.external && !externalApprovals.has(slot.name)) {
             throw new RuntimeError(409, 'This tool is unavailable. Try again when it is connected or deny the request.');
           }
+          // Another waiting card will account for the overlap when it is decided.
+          let now = clock.now();
+          for (const { taskId: other, details } of tools) {
+            const since = approvalDetails(details)?.requestedAt;
+            if (other && other !== taskId && since !== undefined && (await tx.task(other))?.state.status === 'sleeping') now = Math.min(now, since);
+          }
           if (await tx.signal(taskId, WorkspaceDecision, key, { allow }) !== 'delivered') return;
-          const now = clock.now();
           (await tx.doc(Chat, conv.id)).deadline += Math.max(0, now - (request.requestedAt ?? record.startedAt ?? now));
           return true;
         }, context);

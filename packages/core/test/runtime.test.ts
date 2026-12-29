@@ -1059,28 +1059,38 @@ it('disconnects and reattaches during generation, retaining the final answer and
   expect(models[0]).toMatchObject({ cached: 0, cacheWrite: 0 });
 });
 
-it('keeps the run ID as sequential tools start and changes it between rounds', async () => {
-  const gates = Array.from({ length: 3 }, () => Promise.withResolvers<void>());
+it('keeps a mixed round sequential and gives the model parallel results in call order', async () => {
+  const gates = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  let value = 'old';
+  const lookup = defineTool({
+    name: 'lookup', description: 'Look up a value.', parameters: obj({ step: str() }), executionMode: 'parallel',
+    async execute({ step }) {
+      const text = step === '1' ? value : step;
+      await gates[Number(step)].promise;
+      return { output: [{ type: 'text', text }] };
+    }
+  });
   const image = { type: 'image' as const, mimeType: 'image/png', data: 'cGl4ZWxz' };
   const extension = defineExtension({
     name: 'test.tool-identity',
-    tools: [defineTool({
-      name: 'hold', description: 'Wait until the test releases this call.', parameters: obj({ step: str() }),
-      executionMode: 'sequential',
+    tools: [lookup, defineTool({
+      name: 'change', description: 'Update the value.', parameters: obj({ step: str() }),
       async execute({ step }) {
         await gates[Number(step)].promise;
-        return step === '0' ? { output: [image, { type: 'text', text: 'Views' }, image] } : {};
+        value = 'new';
+        return { output: [image, { type: 'text', text: 'Views' }, image] };
       }
     })]
   });
-  const call = (step: number, id: string) => fauxToolCall('hold', { step: String(step) }, { id });
+  const call = (step: number, id: string) => fauxToolCall(step ? 'lookup' : 'change', { step: String(step) }, { id });
+  let seen: string[] = [];
   const runtime = await open({
     extensions: [extension],
     agent: { model: 'faux/faux-1', instructions: '' },
     mockResponse: ctx => {
-      const results = ctx.messages.filter(message => message.role === 'toolResult').length;
-      if (results === 0) return fauxAssistantMessage([call(0, 'reused'), call(1, 'second')], { stopReason: 'toolUse' });
-      if (results === 2) return fauxAssistantMessage(call(2, 'reused'), { stopReason: 'toolUse' });
+      seen = ctx.messages.filter(message => message.role === 'toolResult').map(message => contentText(message.content));
+      if (!seen.length) return fauxAssistantMessage([call(0, 'reused'), call(1, 'second')], { stopReason: 'toolUse' });
+      if (seen.length === 2) return fauxAssistantMessage([call(2, 'reused'), call(3, 'last')], { stopReason: 'toolUse' });
       return fauxAssistantMessage('Done.');
     }
   });
@@ -1099,7 +1109,7 @@ it('keeps the run ID as sequential tools start and changes it between rounds', a
 
     gates[1].resolve();
     const replacement = await stream.until('next tool round', state =>
-      state.liveTools.length === 1 && state.liveTools[0].status === 'running' ? state : undefined);
+      state.liveTools.length === 2 && state.liveTools.every(t => t.status === 'running') ? state : undefined);
     // Appending results and calls keeps the earlier projected rows for SSE.
     const prior = first.messages.find(message => message.calls?.length);
     expect(prior).toBeDefined();
@@ -1107,12 +1117,15 @@ it('keeps the run ID as sequential tools start and changes it between rounds', a
     expect(replacement.messages.find(message => message.role === 'tool')).toMatchObject({ text: 'Views', pictureCount: 2 });
     expect(JSON.stringify(replacement)).not.toContain(image.data);
     expect(replacement.messages.flatMap(message => message.calls?.map(call => call.id) ?? []))
-      .toEqual(['reused', 'second', 'reused']);
+      .toEqual(['reused', 'second', 'reused', 'last']);
     expect(replacement.runId).toEqual(expect.any(String));
     expect(replacement.runId).not.toBe(first.runId);
 
+    gates[3].resolve();
+    await stream.until('last call finishing first', state => state.messages.find(m => m.callId === 'last'));
     gates[2].resolve();
     expect(await stream.until('finished run', state => state.status === 'running' ? undefined : state.status)).toBe('idle');
+    expect(seen.slice(1)).toEqual(['new', '2', '3']);
   } finally {
     for (const gate of gates) gate.resolve();
     await stream.close();
