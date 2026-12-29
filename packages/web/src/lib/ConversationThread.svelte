@@ -203,7 +203,7 @@
     if (top !== undefined) {
       if (!target) return scrollToLatest();
       transcript.scrollTop += target.getBoundingClientRect().top - transcript.getBoundingClientRect().top - top;
-      owner.follow = followsTranscript(transcript);
+      owner.follow = followsTranscript(transcript, true);
       return;
     }
     const active = document.activeElement;
@@ -211,7 +211,7 @@
     if (target) {
       // Show a message that is taller than the page from its beginning.
       target.scrollIntoView({ block: target.offsetHeight > transcript.clientHeight ? 'start' : 'center' });
-      owner.follow = followsTranscript(transcript);
+      owner.follow = followsTranscript(transcript, true);
       target.tabIndex = -1;
       if (restoreFocus) target.focus({ preventScroll: true });
       target.animate([{ outline: '2px solid var(--pilot-accent)' }, { outline: '2px solid transparent' }], 1900);

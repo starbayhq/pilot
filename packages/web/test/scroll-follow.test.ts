@@ -38,6 +38,9 @@ describe('scroll following', () => {
     expect(follow(scroller(499, 1010))).toBe(true);
     expect(follow(scroller(498, 1010))).toBe(true);
     expect(follow(scroller(497))).toBe(false);
+    // Jumping to an older message can leave scrollTop at zero even as the history grows.
+    expect(follow(scroller(0, 500))).toBe(true);
+    expect(follow(scroller(0, 1300), true)).toBe(false);
   });
 
   it('keeps separate history for each scroller', () => {

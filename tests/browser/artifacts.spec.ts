@@ -144,6 +144,8 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     const chat = await (await page.request.get(reads[0].slice(0, -'/files'.length))).json();
     const id = Number(/\/artifacts\/(\d+)/.exec(previewUrl)![1]);
     await streamSnapshot(page, { ...chat, before: id + 100, messages: [{ id: id + 101 + '.0', role: 'assistant', text: 'Later reply' }] });
+    // The latest reply fits without scrolling. Opening the earlier page must leave the card in view.
+    chat.messages.at(-1).text = 'Counter instructions.\n\n'.repeat(30);
     await page.route('**/history?before=' + (id + 100) + '&around=' + id, route =>
       route.fulfill({ json: { messages: chat.messages, next: id + 10 } }));
     await page.reload();
@@ -159,6 +161,7 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     await panel.getByRole('button', { name: 'Show in chat' }).click();
     await expect(card).toBeFocused();
     await expect(page.getByRole('button', { name: 'Load messages in between' })).toBeVisible();
+    await expect(card).toBeInViewport();
 
     if (!isMobile) {
       await panel.getByRole('button', { name: /^Close/ }).click();
