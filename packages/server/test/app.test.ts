@@ -1104,12 +1104,20 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   expect((await request('POST', routes, { ...definition, prompt: '   ' })).status).toBe(400);
   const input = { ...definition, id: crypto.randomUUID(), name: `  ${definition.name}  `,
     schedule: { ...definition.schedule, expression: '  0 9 * * 1-5  ', timezone: '  Asia/Kolkata  ' } };
+  const expired = { ...input, expectedNextRunAt: 1 };
+  const late = await request('POST', routes, expired);
+  expect([late.status, await late.json()]).toMatchObject([409, { code: 'routine_schedule_conflict' }]);
+  expect(await (await request('GET', routes)).json()).toEqual([]);
   const [first, duplicate] = await Promise.all([request('POST', routes, input), request('POST', routes, input)]);
   expect(first.status).toBe(201);
   const created = await first.json();
   expect(created).toMatchObject({ name: definition.name, schedule: definition.schedule });
   expect(await duplicate.json()).toEqual(created);
+  // After a lost response a repeated creation must still return the accepted routine.
+  expect(await (await request('POST', routes, expired)).json()).toEqual(created);
   const route = routes + '/' + input.id;
+  expect((await request('PUT', route, { ...definition, expectedNextRunAt: 1,
+    schedule: { ...definition.schedule, expression: '0 8 * * *' } })).status).toBe(409);
   expect((await request('POST', routes, { ...input, prompt: 'changed' })).status).toBe(409);
   expect(await (await request('GET', routes)).json()).toHaveLength(1);
   expect((await request('PATCH', '/conversations/' + other.id + '/routines/' + input.id, { paused: true })).status).toBe(404);

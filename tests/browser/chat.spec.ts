@@ -3921,8 +3921,21 @@ test('adds days to a weekly routine without changing its local time or timezone'
   }
   await cron.fill(expression);
   await frequency.selectOption('weekly');
+  await expect(button('More runs')).toBeVisible();
+  // A stale preview must not let a save silently choose a different date.
+  await page.route('**/api/v1/routines/preview', async route => {
+    const response = await route.fetch();
+    const { nextRunAt } = await response.json();
+    await route.fulfill({ response, json: { nextRunAt: nextRunAt - 7 * 86_400_000 } });
+  }, { times: 1 });
   await frequency.selectOption('cron');
   await expect(cron).toHaveValue(expression);
+  await button('Create routine').click();
+  await expect(form.getByRole('alert')).toContainText('The next time changed');
+  await expect(form.getByRole('alert')).toBeFocused();
+  await expect(cron).toHaveValue(expression);
+  await expect(button('More runs')).toBeVisible();
+  await expect(form.getByRole('alert')).toBeInViewport({ ratio: 1 });
   await button('Create routine').click();
   await expect(form.getByText('Sat, Sun at 16:35 · Asia/Kolkata')).toBeVisible();
   await button('Edit').click();

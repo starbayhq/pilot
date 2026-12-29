@@ -14,6 +14,7 @@ const scheduleFields = union([
 const schedule = compileRequest(scheduleFields);
 const routine = {
   name: boundedText(1, 160, true), prompt: boundedText(1, messageLimit), schedule: scheduleFields,
+  expectedNextRunAt: opt(int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
   condition: opt(obj({ kind: lit('service'), name: str({ pattern: serviceNamePattern.source }), scope: opt(oneOf(['system', 'user'])) }))
 };
 const createRoutine = compileRequest(obj({ ...routine, id: opt(uuid), workspaceRevision, expectedModel, offline }));
@@ -40,12 +41,14 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   const routines = api.basePath('/conversations/:id/routines');
   routines.get('/', every(compress(), async (c: Context) => jsonBody(c, await runtime.routines.list(c.req.param('id')!))));
   routines.post('/', async c => {
-    const { id, schedule, workspaceRevision, expectedModel, offline, ...input } = await body(c, createRoutine);
-    return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision, { expectedModel, offline }), 201);
+    const { id, schedule, workspaceRevision, expectedModel, offline, expectedNextRunAt, ...input } = await body(c, createRoutine);
+    return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision,
+      { expectedModel, offline, expectedNextRunAt }), 201);
   });
   routines.put('/:routine', async c => {
-    const { revision, offline, schedule, ...input } = await body(c, replaceRoutine);
-    return c.json(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) }, revision, { offline }));
+    const { revision, offline, schedule, expectedNextRunAt, ...input } = await body(c, replaceRoutine);
+    return c.json(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) },
+      revision, { offline, expectedNextRunAt }));
   });
   routines.patch('/:routine', async c => {
     const { paused, revision, offline } = await body(c, pause);

@@ -67,7 +67,7 @@ const reference = { id: str({ format: 'uuid' }), revision: num({ minimum: 1, max
 const patchFields = { ...reference, name: opt(definitionFields.name), prompt: opt(definitionFields.prompt), schedule: opt(definitionFields.schedule) };
 const withCondition = obj({ ...patchFields, condition: opt(union([serviceCondition, lit(false)])) });
 /** What the client showed when the owner made a change. */
-type Expected = { expectedModel?: string; offline?: boolean };
+type Expected = { expectedModel?: string; offline?: boolean; expectedNextRunAt?: number };
 type Change = (state: RoutineState, archived: boolean, workspace: WorkspacePin, fromTool: boolean) => StoredRoutine | undefined;
 const output = (text: string) => ({ output: [{ type: 'text' as const, text }] });
 
@@ -361,7 +361,12 @@ export function createRoutines(options: {
     const revisions = new Map(state.items.map(item => [item.id, item.revision]));
     const item = apply(state, chat.archived, fromTool && chat.routineWorkspace ? chat.routineWorkspace : chat, fromTool);
     // A replay returns the original routine even after a model, workspace or web access change.
-    if (item && revisions.get(item.id) !== item.revision) checkOffline(chat, expected.offline);
+    if (item && revisions.get(item.id) !== item.revision) {
+      checkOffline(chat, expected.offline);
+      if (item.state === 'active' && expected.expectedNextRunAt !== undefined && item.nextRunAt !== expected.expectedNextRunAt) {
+        throw new RuntimeError(409, 'The next time changed. Check it before saving again.', 'routine_schedule_conflict');
+      }
+    }
     if (item?.state === 'active') {
       const agent = await tx.doc(AgentDoc, id);
       if (!revisions.has(item.id)) selectedModel(agent, expected.expectedModel);

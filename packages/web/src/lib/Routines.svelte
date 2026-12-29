@@ -20,6 +20,7 @@
   const handleUnauthorized = getUnauthorizedHandler();
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
+  let actionError = $state<HTMLDivElement>();
   let target = untrack(() => initialRoutine);
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
   type Editor = { id: string; initial?: Routine; draft?: Draft; expectedModel?: string; offline: boolean; workspaceRevision?: number };
@@ -152,12 +153,13 @@
       // WebKit can still report the disabled button as focused until the next layout.
       await tick();
       if (dialog?.open) {
-        if (!dialog.contains(document.activeElement) && trigger instanceof HTMLElement && dialog.contains(trigger)) trigger.focus();
+        if (editor && actionError) actionError.focus();
+        else if (!dialog.contains(document.activeElement) && trigger instanceof HTMLElement && dialog.contains(trigger)) trigger.focus();
         if (!dialog.contains(document.activeElement) || document.activeElement?.matches(':disabled')) focusRoutine(routine);
       }
     }
   }
-  async function save(input: RoutineInput) {
+  async function save(input: RoutineInput & { expectedNextRunAt?: number }) {
     if (!editor) return;
     const { id: routine, initial, draft, expectedModel, workspaceRevision } = editor;
     // Web access can have gone off since the editor opened.
@@ -167,6 +169,7 @@
       ? api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff })
       : api<Routine>(path, 'POST', { ...input, id: routine, expectedModel, offline: webOff, workspaceRevision }));
     if (saved && draft) scheduled(chat, draft);
+    if (!saved) return conflict;
   }
   // After a conflicting change the editor keeps what was typed until the user reloads the routine as it is now.
   async function reload() {
@@ -197,35 +200,38 @@
   </div>
     <button class="dialog-close" aria-label="Close routines" onclick={() => { if (confirmDiscard(!!editor && dirty)) { dialog.close(); close(); } }}><Icon name="close"/></button>
   </div>
-  {#if error && !failedRow}<div class="error" role="alert">{error.message}
-    {#if conflict === 'routine_revision_conflict' && editor?.initial}
-      <button disabled={busy} onclick={reload}>Reload routine</button>
-    {:else if conflict === 'submission_conflict' && editor?.offline && !offline}
-      <button disabled={busy} onclick={() => {
-        editor = { ...editor!, offline: false };
-        error = undefined;
-      }}>Use web access</button>
-    {:else if conflict === 'submission_conflict' && editor && !editor.initial && activeModel && !interactiveOnly && editor.expectedModel !== activeModel.id}
-      <button disabled={busy} onclick={() => {
-        editor = { ...editor!, expectedModel: activeModel!.id };
-        error = undefined;
-      }}>Use {activeModel.name}</button>
-    {:else if conflict === 'workspace_revision_conflict' && editor && workspace && editor.workspaceRevision !== workspace.revision}
-      <button disabled={busy} onclick={() => {
-        editor = { ...editor!, workspaceRevision: workspace!.revision };
-        error = undefined;
-      }}>Use {workspace.name}</button>
-    {/if}
-  </div>{/if}
+  {#snippet feedback()}
+    {#if error && !failedRow}<div class={['error', { editing: !!editor }]} role="alert" tabindex="-1" bind:this={actionError}>{error.message}
+      {#if conflict === 'routine_revision_conflict' && editor?.initial}
+        <button type="button" disabled={busy} onclick={reload}>Reload routine</button>
+      {:else if conflict === 'submission_conflict' && editor?.offline && !offline}
+        <button type="button" disabled={busy} onclick={() => {
+          editor = { ...editor!, offline: false };
+          error = undefined;
+        }}>Use web access</button>
+      {:else if conflict === 'submission_conflict' && editor && !editor.initial && activeModel && !interactiveOnly && editor.expectedModel !== activeModel.id}
+        <button type="button" disabled={busy} onclick={() => {
+          editor = { ...editor!, expectedModel: activeModel!.id };
+          error = undefined;
+        }}>Use {activeModel.name}</button>
+      {:else if conflict === 'workspace_revision_conflict' && editor && workspace && editor.workspaceRevision !== workspace.revision}
+        <button type="button" disabled={busy} onclick={() => {
+          editor = { ...editor!, workspaceRevision: workspace!.revision };
+          error = undefined;
+        }}>Use {workspace.name}</button>
+      {/if}
+    </div>{/if}
+  {/snippet}
   {#if stale && !editor}<div class="error" role="alert">{stale}
     <button onclick={() => { stale = ''; fetches++; }}>Refresh</button>
   </div>{/if}
   {#if editor}
     <!-- A reloaded routine starts a new editor, which compares its input with the routine as it is now. -->
     {#key editor.initial}
-      <RoutineEditor initial={editor.initial} draft={editor.draft} {serviceChecks} {offline} {busy} bind:dirty {save} cancel={cancelEdit}/>
+      <RoutineEditor initial={editor.initial} draft={editor.draft} {serviceChecks} {offline} {documentVisible} {feedback} {busy} bind:dirty {save} cancel={cancelEdit}/>
     {/key}
   {:else}
+    {@render feedback()}
     {#if !groups && !stale}<p role="status">Loading routines…</p>
     {:else if groups?.length}
       {#each groups as group (group.conversationId)}
@@ -327,5 +333,6 @@
   .foot { margin-top:1rem; justify-content:flex-end; }
   .foot button { display:flex; align-items:center; gap:.4rem; }
   .error { margin:.6rem 0; }
+  .error.editing { margin:0; scroll-margin-block-end:5rem; }
   @media (max-width:760px) { .routines { width:100%; padding:1.25rem 1rem max(1rem,var(--dialog-bottom)); } }
 </style>

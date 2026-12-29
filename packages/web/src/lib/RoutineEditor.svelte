@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { getAbortSignal, onMount, tick, untrack } from 'svelte';
-  import { sameRoutineCondition, sameSchedule, serviceNamePattern, type Routine, type RoutineCondition, type RoutineInput, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
+  import { getAbortSignal, onMount, tick, untrack, type Snippet } from 'svelte';
+  import { sameRoutineCondition, sameSchedule, serviceNamePattern, type ApiErrorCode, type Routine, type RoutineCondition, type RoutineInput, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
   import type { Draft } from './attachments';
   import { draftTitle, lengthWarning } from './drafts';
@@ -15,8 +15,9 @@
   let dateInput = $state<HTMLInputElement>();
   onMount(() => { void tick().then(() => (source && initialName ? dateInput : nameInput)?.focus()); });
 
-  let { initial, draft, serviceChecks, offline, busy, dirty = $bindable(false), save, cancel }: {
-    initial?: Routine; draft?: Draft; serviceChecks: boolean; offline: boolean; busy: boolean; dirty?: boolean; save: (input: RoutineInput) => Promise<void>;
+  let { initial, draft, serviceChecks, offline, documentVisible, feedback, busy, dirty = $bindable(false), save, cancel }: {
+    initial?: Routine; draft?: Draft; serviceChecks: boolean; offline: boolean; documentVisible: boolean; feedback: Snippet; busy: boolean; dirty?: boolean;
+    save: (input: RoutineInput & { expectedNextRunAt?: number }) => Promise<ApiErrorCode | undefined>;
     cancel: () => void;
   } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -101,6 +102,7 @@
     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
   } as const;
   let preview = $state.raw<{ times: number[]; zone: string } | null>(null);
+  let refresh = $state(0);
   let expanded = $state(false);
   let issue = $state('');
   let serviceIssue = $derived(condition && !serviceNamePattern.test(condition.name));
@@ -119,28 +121,42 @@
       if (original?.nextRunAt) preview = { times: [original.nextRunAt], zone: candidate.timezone };
       return;
     }
+    if (!documentVisible) return;
+    void refresh;
     const missing = !candidate.timezone ? 'Choose a timezone.'
       : candidate.kind === 'once' ? !candidate.localTime && 'Choose a date and time.'
       : frequency === 'cron' ? !candidate.expression && 'Enter a cron expression.'
       : !/^\d\d:\d\d/.test(time) && 'Choose a time.';
     if (missing) { issue = missing; return; }
     const signal = getAbortSignal();
-    const timer = setTimeout(async () => {
+    let timer = setTimeout(async () => {
       try {
         const { nextRunAt, following = [] } = await api<{ nextRunAt: number; following?: number[] }>('routines/preview', 'POST', candidate, signal);
-        if (!signal.aborted) preview = { times: [nextRunAt, ...following], zone: candidate.timezone };
+        if (signal.aborted) return;
+        preview = { times: [nextRunAt, ...following], zone: candidate.timezone };
+        // The form can stay open past the displayed time. Never spin if this device's clock is ahead.
+        const delay = nextRunAt - Date.now();
+        if (delay > 0) timer = setTimeout(() => refresh++, Math.min(delay, 2_147_483_647));
       } catch (error) {
         if (!signal.aborted && !handleUnauthorized(error)) issue = (error instanceof Error && error.message) || 'Could not preview this schedule.';
       }
     }, 180);
     return () => clearTimeout(timer);
   });
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy || !canSave) return;
+    // A repeating schedule can slip a whole week while the save is in flight.
+    const expectedNextRunAt = !unchanged && !paused && schedule.kind === 'cron' ? preview?.times[0] : undefined;
+    if (await save({ name, prompt, schedule, expectedNextRunAt, ...(condition && { condition }) }) === 'routine_schedule_conflict') refresh++;
+  }
 </script>
 
-<form onsubmit={event => { event.preventDefault(); if (!busy && canSave) void save({ name, prompt, schedule, ...(condition && { condition }) }); }}>
+<form onsubmit={submit}>
   <fieldset disabled={busy}>
     <label>Name<input bind:this={nameInput} dir="auto" required maxlength="160" bind:value={name} placeholder="Morning system report"/></label>
-    <label>Prompt<textarea rows="3" dir="auto" required bind:value={prompt} placeholder="What should Pilot do?"
+    <!-- Set direction once so updating the length warning doesn't reflow every line. -->
+    <label>Prompt<textarea rows="3" {@attach field => { field.dir = 'auto'; }} required bind:value={prompt} placeholder="What should Pilot do?"
       onpaste={event => guard.reject(event)} ondrop={event => guard.reject(event)}
       aria-invalid={!!tooLong} aria-describedby={tooLong ? 'routine-prompt-limit' : offline ? 'routine-web' : undefined}></textarea></label>
     <PromptGuard bind:this={guard}/>
@@ -214,6 +230,7 @@
         {/if}
       </div>
     {:else if !missingDays && (!unchanged || paused)}<p class="preview" role="status">Checking schedule…</p>{/if}
+    {@render feedback()}
     <div class="buttons"><button type="button" onclick={cancel}>Cancel</button>
       <button class="primary" disabled={!canSave}>{original ? 'Save changes' : frequency === 'once' ? 'Schedule message' : 'Create routine'}</button>
     </div>
