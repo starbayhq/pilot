@@ -17,15 +17,13 @@ Use Node.js \`>=26.13.1 <27\` and pnpm \`12.30.1\`. These commands start a fresh
 
 \`\`\`sh
 git clone ${pilot.repo}.git &&
-  cd pilot &&
-  git checkout --detach ${pilot.commit} &&
-  pnpm install --frozen-lockfile &&
-  pnpm dev
+  git -C pilot checkout --detach ${pilot.commit} &&
+  node pilot/scripts/first-start.mjs
 \`\`\`
 
-Open \`http://127.0.0.1:1969/\`. Enter the token from \`data/access-token\` in the browser. Keep it out of chat and logs. Try [your first chat](${chapter('meet-pilot')}) with **Local echo** without a model account. Remote models receive the conversation context. Web lookups can send queries to Exa and URLs to Jina Reader.
+The [first start](${inPilot('scripts/first-start.mjs')}) installs dependencies, builds Pilot and starts the server. Open the printed address, usually \`http://127.0.0.1:1969/\`. Click **Choose token file** and select \`pilot/data/access-token\`. Keep it out of chat and logs. Try [your first chat](${chapter('meet-pilot')}) with **Local echo** without a model account. Remote models receive the conversation context. Web lookups can send queries to Exa and URLs to Jina Reader.
 
-\`pnpm dev\` watches the server and web client. Reload the page after a client rebuild. Check the default listener from another terminal with \`curl -fsS http://127.0.0.1:1969/healthz\`. Expect \`{"ok":true}\`.
+Stop Pilot with Ctrl+C. For later starts, run \`pnpm start\` inside \`pilot/\`. For development, \`pnpm dev\` watches the server and web client. Reload the page after a client rebuild. Check the default listener from another terminal with \`curl -fsS http://127.0.0.1:1969/healthz\`. Expect \`{"ok":true}\`.
 
 ## Build and configure the server
 

@@ -217,13 +217,13 @@ After interruption, `followUpInput()` can include the last 16,384 UTF-16 code un
 
 ## Read the host log when the tab has gone quiet
 
-If Pilot rejects the address or can’t find the page, open the full `url` from the `ready` line, including any path such as `/ai/`. The line also gives the `version`, `origin` and, when applicable, `accessTokenFile` or `passkeyCodeFile`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
+If Pilot rejects the address or can’t find the page, open the full address printed in the terminal, including any `/ai/` prefix. In service logs, use `url` from `ready`. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/request-guards.ts" /> <Source file="packages/server/src/app.ts" />
 
 If startup fails, Pilot prints the error and exits with code 1. For a missing configuration file, check `PILOT_CONFIG`. For missing instructions, start in the checkout’s root or check `agent.instructions`. If Pilot can’t create `storage.data_dir`, check the parent folder’s permissions. For a busy port, change `server.port` or stop the other service. <Source file="packages/server/src/start.mjs" /> <Source file="packages/server/src/config-file.ts" /> <Source file="packages/core/src/agent.ts" /> <Source file="packages/server/src/host.ts" />
 
 If startup rejects `runtime.api_models`, check the provider name, the model ID and the server’s API key. [Configuration, annotated](/handbook/configuration/) lists the variables. <Source file="packages/core/src/api-models.ts" />
 
-Pilot can reach `ready` even if a location fails its startup check. Look for `Workspace <id> unavailable: <reason>` in the log and use **Retry connection** in Settings. If you change the destination in TOML, restart Pilot. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/host.ts" />
+Pilot can start even if a location fails its startup check. Look for `Workspace <id> unavailable: <reason>` in the log and use **Retry connection** in Settings. If you change the destination in TOML, restart Pilot. <Source file="packages/server/src/workspace-locations.ts" /> <Source file="packages/server/src/host.ts" />
 
 <DeepDive title="How to read Docker, Telegram and task errors">
 

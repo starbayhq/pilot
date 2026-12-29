@@ -26,7 +26,7 @@ export const startup = {
     { from: 'host', to: 'files', label: 'Open sign-in store', title: 'Prepare workspace sign-in', body: 'Depending on the mode, load the access token or open the passkey database. Passkey setup or recovery can also write a one-time code file. Then check that the port is free.' },
     { from: 'core', to: 'files', label: 'Open durable.sqlite', title: 'Open the store and check saved deadlines', body: 'Core checks pending inputs one chat at a time, withdrawing expired work and stopping overdue tasks before `harness.resume()` lets the scheduler continue.' },
     { from: 'host', to: 'http', label: 'Listen', title: 'Start taking requests', body: 'The host creates the Hono app and gives its fetch handler to Node’s HTTP server on the loopback address.' },
-    { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if an account is connected, starts any applicable provider warmup, then logs `ready` with the browser URL and any sign-in file path.' }
+    { from: 'http', to: 'host', kind: 'event', label: 'listening', title: 'Report readiness', body: 'After the `listening` event, the host starts the Telegram receiver if an account is connected, starts any applicable provider warmup, then prints the browser URL and any sign-in file path.' }
   ]
 };
 
@@ -36,7 +36,7 @@ export const accessModes = {
     { id: 'passkey', label: 'Passkey', sub: 'server.auth = "passkey"', layer: 'server' }
   ],
   rows: [
-    { label: 'First entry', cells: { token: 'Read `data/access-token` on the host and enter it in the browser.', passkey: 'Use the host’s setup code to register a passkey.' } },
+    { label: 'First entry', cells: { token: 'Choose `data/access-token` on local HTTP or paste the token.', passkey: 'Use the host’s setup code to register a passkey.' } },
     { label: 'Later sign-in', cells: { token: 'Send the same secret to `POST /api/v1/session` as `{token}`.', passkey: 'Ask for a challenge and have your authenticator sign it.' } },
     { label: 'What the host keeps', cells: { token: 'The token file. The app compares SHA-256 digests when you sign in.', passkey: 'Public credentials and counters in `data/passkeys/auth.sqlite`.' } },
     { label: 'What the browser gets', cells: { token: 'A `pilot_session` cookie.', passkey: 'The same kind of `pilot_session` cookie, linked to the credential.' } }
@@ -71,7 +71,7 @@ export const signInSteps = [
 ];
 
 <Lede>
-You start Pilot and wait for the `ready` line. By the time the URL appears, the process has read its settings, claimed the data directory, and prepared a way for your browser to sign in. The next boundary is the first request the browser sends.
+You start Pilot and wait for the workspace address. By the time the URL appears, the process has read its settings, claimed the data directory, and prepared a way for your browser to sign in. The next boundary is the first request the browser sends.
 </Lede>
 
 <Learn>
@@ -85,7 +85,7 @@ You start Pilot and wait for the `ready` line. By the time the URL appears, the 
 
 ## The host prepares the workspace before listening
 
-<Figure caption="Start at the launcher and follow the lock through startup. The ready line comes after the listener opens." wide>
+<Figure caption="Start at the launcher and follow the lock through startup. The address appears after the listener opens." wide>
   <Walkthrough id="hono-startup" title="From startup to ready" {...startup} />
 </Figure>
 
@@ -111,7 +111,7 @@ For example, the `pilot.public-web` entry in `builtins.ts` imports `publicWebExt
 
 Before Core resumes replies, the callback restores matching <Term id="mcp">MCP</Term> tools from `mcp-tools.json`. If Pilot finds `durable.sqlite` but no saved tool lists, Pilot waits up to five seconds for the web servers in [your MCP file](/handbook/mcp-tools/#connect-a-server-and-grant-its-tools-to-pilot). Other servers refresh in the background once the runtime opens. Pilot can reach `ready` while [a tool server is down](/handbook/mcp-tools/#when-the-service-is-unavailable). When the server answers, `runtime.installExtension()` makes its updated tools available without a restart. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/mcp.ts" />
 
-`ready` gives the configured origin and the workspace URL with its base path. It gives the token file path in token mode and the code file path when the passkey store issued a grant. After the `listening` event, the host starts the optional [Telegram receiver](/handbook/telegram/) and any background provider module warmup, then logs `ready`. The receiver asks Telegram for new messages over outbound HTTPS. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/telegram.ts" />
+After `listening`, the host starts the optional [Telegram receiver](/handbook/telegram/) and any provider warmup. In a terminal it prints the sign-in file path, if any, and the workspace URL. Elsewhere it logs a `ready` event with those details and the configured origin. The receiver asks Telegram for new messages over outbound HTTPS. <Source file="packages/server/src/host.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 The first `SIGINT` or `SIGTERM` aborts the host’s shutdown signal and stops the HTTP listener. Event streams end and Pilot closes idle connections, including those a tab kept open. A timer closes any remaining HTTP connections after five seconds. Running replies and tools get up to 15 seconds to finish while Core holds the calls they would start next. A send or an approval that arrives now gets 503. After 28 seconds in total the host logs `shutdown_timeout` and exits with code 1, and the next start recovers the rest. If `runtime.closed` reports failure, the host logs `storage_failed`, sets exit code 1, and calls the same stop function. <Source file="packages/server/src/host.ts" /> <Source file="packages/core/src/drain.ts" /> <Source file="packages/server/src/conversation-events.ts" />
 
@@ -199,7 +199,7 @@ Token mode is the default. If the token file is absent, Pilot writes a secret ge
 
 The browser learns the sign-in mode from `GET /api/v1/access`. If startup fails because a protected request returns 401, App passes that same lookup to the sign-in screen. <Source file="packages/web/src/App.svelte" /> <Source file="packages/web/src/lib/Access.svelte" />
 
-In token mode, the browser trims what you enter and sends `{token}` to `POST /api/v1/session`. A wrong token gets 401 and leaves the form ready for another try. A match creates a session and returns 200 with `{ok: true}`. <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/app.ts" />
+On local HTTP, **Choose token file** reads `access-token` in the browser. For either a file or pasted text, the browser trims the token and sends `{token}` to `POST /api/v1/session`. A wrong token gets 401 and leaves the form ready for another try. A match creates a session and returns 200 with `{ok: true}`. <Source file="packages/web/src/lib/Access.svelte" /> <Source file="packages/web/src/App.svelte" /> <Source file="packages/server/src/app.ts" />
 
 <DeepDive title="What token sign-in returns and what sign-out clears">
 

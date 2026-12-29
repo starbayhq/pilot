@@ -15,8 +15,8 @@ export const firstChat = {
     { id: 'browser', label: 'Browser', layer: 'browser' }
   ],
   steps: [
-    { from: 'terminal', to: 'pilot', label: 'pnpm dev', title: 'Start Pilot', body: 'The development command builds the browser files. It starts the server and watches for changes to the server and the page.' },
-    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Once the terminal says `ready`, go to `http://127.0.0.1:1969`. With the default settings, sign in using the token from `data/access-token`.' },
+    { from: 'terminal', to: 'pilot', label: 'First start', title: 'Start Pilot', body: 'Run `node pilot/scripts/first-start.mjs` beside the folder you cloned. It installs the dependencies, builds Pilot and starts the server.' },
+    { from: 'browser', to: 'pilot', label: 'Open page', title: 'Open your workspace', body: 'Open the address printed in the terminal. With the defaults, click **Choose token file** and select `pilot/data/access-token`.' },
     { from: 'browser', to: 'pilot', label: 'Send text', title: 'Start a Local echo chat', body: 'Check that the model button says **Local echo**. Type a line and press **Send**. With no files attached, the browser sends the chat settings and the first message together.' },
     { from: 'pilot', to: 'pilot', kind: 'self', label: 'Accept', title: 'Pilot saves the message', body: 'Pilot records the line and the work of answering it on the host.' },
     { from: 'pilot', to: 'browser', kind: 'reply', label: 'Receipt', title: 'The browser gets a chat to watch', body: 'The receipt includes a snapshot of the conversation with its ID.' },
@@ -65,18 +65,16 @@ Use Node.js 26 (at least 26.13.1) and pnpm 12.30.1. The workspace needs Safari 1
 
 <Callout type="try" title="Send a line to Local echo">
 
-In a terminal, get Pilot and start the development server.
+Run both commands in the same folder. The second installs what Pilot needs, builds it and starts the server. <Source file="scripts/first-start.mjs" />
 
 ```sh
 git clone https://github.com/starbayhq/pilot.git
-cd pilot
-pnpm install --frozen-lockfile
-pnpm dev
+node pilot/scripts/first-start.mjs
 ```
 
-Leave the terminal running. When you see `ready`, open the full `url` on that line. With the defaults it’s `http://127.0.0.1:1969/`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="packages/server/src/host.ts" /> <Source file="packages/web/index.html" />
+Leave the terminal running. Open the address the terminal prints. With the defaults it’s `http://127.0.0.1:1969/`. If the page gets stuck on “Opening workspace…”, look for **Try again** after ten seconds. <Source file="packages/server/src/host.ts" /> <Source file="packages/web/index.html" />
 
-In the `pilot` folder you just cloned, open `data/access-token` with a text editor. Paste the contents into **Access token** and choose **Open workspace**. Keep the token private. <Source file="README.md" /> <Source file="packages/web/src/lib/Access.svelte" />
+Click **Choose token file** and select `pilot/data/access-token`. You can also paste the file’s contents into **Access token** and choose **Open workspace**. Keep the file private. <Source file="README.md" /> <Source file="packages/web/src/lib/Access.svelte" />
 
 A fresh installation starts with **Local echo**. Type “The price list is ready” in the message box and press **Send**. <Source file="packages/core/src/models.ts" />
 
@@ -102,7 +100,7 @@ Select a line of the reply. **Quote** puts it above your draft. **Save note** ke
 
 If you leave a task running, a [Telegram bot](/handbook/telegram/) of your own can tell you when the reply has ended or when a chat waits for you. Choose **Set up Telegram** in **Settings** to connect it. You can also send the bot a question. Pilot keeps those questions and answers in a chat called **Telegram** in the web sidebar. <Source file="packages/core/src/direct-messages.ts" /> <Source file="packages/core/src/owner-alerts.ts" />
 
-To run without file watchers, stop the development server, run `pnpm build` and then `pnpm start`. The build produces a server bundle and the browser files. The second command starts `packages/server/dist/server.mjs`. Both ways of starting use the same data directory with the same configuration. <Source file="package.json" />
+Press <Kbd>Ctrl C</Kbd> in the terminal to stop Pilot. Next time, run `pnpm start` inside the `pilot` folder. Use the same token file to sign in. If you’re editing Pilot’s code, use `pnpm dev` instead to watch for changes. <Source file="docs/server.md" />
 
 <DeepDive title="What starts when you run pnpm dev">
 

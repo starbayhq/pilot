@@ -178,7 +178,7 @@ For a host module, check `tests/browser/host-module.spec.ts`. When the configura
 
 ## Identify the revision before comparing results
 
-Look at the root `package.json` for the release version shared by the web client, server and core. The server prints it in `ready`, and the web build shows its version under **Settings → Account → Workspace session**. Two untagged checkouts can have the same manifest version and different code. Include the revision in a report so someone else can find the same source. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/server/src/host.ts" />
+Look at the root `package.json` for the release version shared by the web client, server and core. The server prints it in the terminal or logs it in `ready`, and the web build shows its version under **Settings → Account → Workspace session**. Two untagged checkouts can have the same manifest version and different code. Include the revision in a report so someone else can find the same source. <Source file="packages/web/src/lib/Settings.svelte" /> <Source file="packages/server/src/host.ts" />
 
 <Aside>
 
