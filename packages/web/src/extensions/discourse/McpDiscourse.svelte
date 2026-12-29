@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, ApiError, getUnauthorizedHandler } from '../../lib/api';
+  import { api, getUnauthorizedHandler } from '../../lib/api';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { forumAddress, forumSignIn } from '../../lib/mcp-entry';
   import { confirmDiscard } from '../../lib/lazy-dialog';
@@ -8,7 +8,7 @@
   import McpSignIn from '../../lib/McpSignIn.svelte';
   import MessageActions from '../../lib/MessageActions.svelte';
 
-  let { address, level, privateMessages = false, servers, unconfined, passkeyMode, current, reload, done, cancel, dirty = $bindable() }: {
+  let { address, level, privateMessages = false, servers, unconfined, passkeyMode, current, remove, loadError, reload, done, cancel, dirty = $bindable() }: {
     address: string;
     level?: McpServerView['discourse'];
     privateMessages?: boolean;
@@ -16,6 +16,8 @@
     unconfined?: boolean;
     passkeyMode: boolean;
     current: () => boolean;
+    remove: (name: string) => Promise<void>;
+    loadError: string;
     reload: () => Promise<void>;
     done: (name?: string) => void;
     cancel: () => void;
@@ -41,13 +43,10 @@
   let busy = $state(false);
   let error = $state('');
   let pending = $derived(signIn && servers.find(server => server.name === signIn!.name));
+  // Until a list arrives, keep the link and any answer for the attempt we just started.
+  let waiting = $derived(pending ? pending.state === 'signin' : !!loadError);
   $effect(() => { dirty = signIn ? !!payload.trim() : site.trim() !== address; });
-  $effect(() => { if (pending && !native && !forumSignIn(pending)) done(pending.name); });
-  $effect(() => {
-    if (!signIn || native) return;
-    const timer = setInterval(reload, 2000);
-    return () => clearInterval(timer);
-  });
+  $effect(() => { if (!busy && pending && !native && !forumSignIn(pending)) done(pending.name); });
 
   async function send<T>(path: string, data: object) {
     busy = true;
@@ -68,11 +67,13 @@
     if (!current()) return false;
     busy = true;
     try {
-      if (signIn) await api('mcp/servers/' + signIn.name, 'DELETE');
+      if (signIn && (pending || loadError)) await remove(signIn.name);
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) return true; // A rejected answer already ended it.
-      if (!handleUnauthorized(e)) error = passkeyError(e);
+      if (!handleUnauthorized(e)) {
+        error = passkeyError(e);
+        if (waiting) void reload();
+      }
       busy = false;
       return false;
     }
@@ -82,15 +83,16 @@
   }
   async function connect() {
     if (!await drop() || !current()) return;
-    signIn = await send('mcp/discourse', { site: forum, write, privateMessages, ...write && admin && { admin } }) ?? signIn;
+    signIn = undefined;
     payload = '';
+    signIn = await send('mcp/discourse', { site: forum, write, privateMessages, ...write && admin && { admin } });
   }
 </script>
 
 {#if signIn && native}
   <McpSignIn name={signIn.name} {passkeyMode} {current} initial={signIn} bind:dirty/>
   <div class="actions"><button type="button" onclick={cancel}>Back to servers</button></div>
-{:else if signIn?.url && pending?.state === 'signin'}
+{:else if signIn?.url && waiting}
   <p>Pilot will run <code>@discourse/mcp</code> on its machine. Its key can read everything that your account can, including private messages, drafts and chat.{#if unconfined}{' '}On this system it can read everything that Pilot can, such as your chats and keys.{/if}{#if write}{' '}Its key allows everything that your account may do on the forum, such as managing members and categories.{/if}</p>
   <p>Open your forum, sign in there and approve Pilot. Pilot never sees your password.</p>
   <a class="continue" href={signIn.url} target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Open {new URL(signIn.url).host} <Icon name="external"/></a>
@@ -106,7 +108,8 @@
         <p id="mcp-forum-hint">After you approve, the forum shows a long text. Copy all of it and paste it here.</p>
         <textarea id="mcp-forum-answer" bind:value={payload} required rows="3" aria-describedby="mcp-forum-hint" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
       {/if}
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>
+      {:else if loadError}<p class="error" role="alert">Could not check the sign-in. Pilot will try again.</p>{/if}
       <div class="actions">
         <button type="button" onclick={cancelSignIn}>Cancel</button>
         {#if signIn.paste}<button class="primary" disabled={!payload.trim()}>{busy ? 'Checking…' : 'Finish'}</button>{/if}

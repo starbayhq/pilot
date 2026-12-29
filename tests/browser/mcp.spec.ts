@@ -267,7 +267,7 @@ test('connects Logbook without reloading and returns to Notes when its server is
 });
 
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {
-  const { sent, approve } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
+  const { sent, approve, servers } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target: 'http://127.0.0.1:4100/mcp', state: 'down',
     message: 'Logbook did not answer. Pilot keeps trying.', tools: [tool('search_notes')], offline: true }]);
   await page.clock.install({ time: Date.now() - 60_000 });
   await page.clock.pauseAt(Date.now());
@@ -425,7 +425,7 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await discourse.click();
   await expect(settings.getByRole('heading', { name: 'Discourse', exact: true })).toBeVisible();
   await expect(settings.getByLabel('Forum address')).toBeFocused();
-  const connect = settings.getByRole('button', { name: 'Connect' });
+  const connect = settings.getByRole('button', { name: 'Connect', exact: true });
   await expect(connect).toBeDisabled();
   await settings.getByLabel('Forum address').fill('forum.example.com/t/welcome/12?u=sam');
   await expect(settings.getByLabel('Forum address')).toHaveAccessibleDescription('Pilot connects to https://forum.example.com');
@@ -444,10 +444,12 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(discourse).toHaveCount(0);
   await expect(row('discourse').getByLabel('Ask before changes')).toBeChecked();
 
-  // New access means a new sign-in. The form starts from what Pilot may do now.
+  // The old connection is gone even if the list fails to refresh after removal.
+  await page.route('**/mcp/servers', route => route.abort(), { times: 1 });
   page.once('dialog', dialog => dialog.accept());
   await row('discourse').getByRole('button', { name: 'Change access' }).click();
   await expect(settings.getByLabel('Forum address')).toHaveValue('https://forum.example.com');
+  await expect(connect).toBeVisible();
   await expect(settings.getByLabel('Let Pilot write posts')).toBeChecked();
   await expect(settings.getByLabel('Let Pilot manage the forum')).not.toBeChecked();
   await settings.getByLabel('Let Pilot write posts').uncheck();
@@ -455,6 +457,24 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
   await expect(settings.getByText('K7QP-2M9X')).toBeVisible();
   expect(sent.slice(-2)).toEqual([{ method: 'DELETE', path: 'servers/discourse', body: null },
     { method: 'POST', path: 'discourse', body: { site: 'https://forum.example.com', write: false, privateMessages: false } }]);
+
+  // Approval from a poll started before Cancel cannot hide the forum's revocation warning.
+  const poll = Promise.withResolvers<void>(), removing = Promise.withResolvers<Route>();
+  await page.route('**/mcp/servers', async route => { await poll.promise; await route.fallback(); });
+  await page.route('**/mcp/servers/discourse', route => removing.resolve(route), { times: 1 });
+  await Promise.all([page.waitForRequest('**/mcp/servers'), page.clock.fastForward(2000)]);
+  const cancel = settings.getByRole('button', { name: 'Cancel' });
+  await cancel.click();
+  const removal = await removing.promise;
+  approve('discourse');
+  const response = page.waitForResponse('**/mcp/servers');
+  poll.resolve();
+  await (await response).finished();
+  await expect(cancel).toBeDisabled();
+  servers.pop();
+  const warning = 'Pilot removed the server but the forum did not confirm revocation. Revoke Pilot’s key in your forum preferences.';
+  await removal.fulfill({ status: 502, json: { error: warning } });
+  await expect(settings.getByRole('alert')).toHaveText(warning);
 });
 
 test('says why a forum sign-in ended, takes an older forum’s pasted answer, and tells when a forum kept the key', async ({ page, harness }) => {
@@ -477,8 +497,11 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await privateMessages.check();
   const site = 'https://forum.example.com/community/p/42';
   await address.fill(site + '/t/welcome/7');
+  // Losing the first list does not invalidate the link that Connect just returned.
+  await page.route('**/mcp/servers', route => route.abort(), { times: 1 });
   await settings.getByRole('button', { name: 'Connect' }).click();
   await expect(link).toBeVisible();
+  await expect(settings.getByRole('alert')).toContainText('Pilot will try again.');
 
   // A sign-in that ran out of time takes its link away, says why, and starts again under the same name.
   Object.assign(servers[0], { state: 'failed', message: 'The forum sign-in has expired. Start again in Settings → MCP servers.' });
@@ -513,6 +536,9 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(forum.locator('summary')).toContainText('Ready');
   Object.assign(servers[0], waiting);
   await forum.getByRole('button', { name: 'Read again' }).click();
+  await failDelete();
+  await again.click();
+  await expect(forum.getByRole('alert')).toHaveText('Could not reach Pilot.');
   await again.click();
   await expect(address).toHaveValue(site);
   await address.fill(site + '/');
@@ -555,6 +581,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await setExtension(settings, 'Discourse', true);
   await settings.getByRole('button', { name: 'Discourse', exact: true }).click();
   await address.fill('old.example.com');
+  const failList = (route: Route) => route.abort();
+  await page.route('**/mcp/servers', failList);
   await settings.getByRole('button', { name: 'Connect' }).click();
   await answer.fill('unfinished');
   await failDelete();
@@ -565,6 +593,8 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   page.once('dialog', dialog => dialog.accept());
   await cancel.click();
   await expect(settings.getByText('No server yet.')).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await page.unroute('**/mcp/servers', failList);
   expect(calls(2)).toEqual(['POST discourse', 'DELETE servers/discourse']);
 
   // A forum with an MCP server of its own signs the owner in on its pages, in this tab. Managing the forum needs writing.

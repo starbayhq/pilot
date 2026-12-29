@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { McpServerView, McpState } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler, setUnauthorizedHandler } from './api';
+  import { api, ApiError, getUnauthorizedHandler, setUnauthorizedHandler } from './api';
   import { confirmDiscard } from './lazy-dialog';
   import { confirmPasskey, passkeyError } from './passkey';
   import Icon from './Icon.svelte';
@@ -55,8 +55,9 @@
 
   async function load() {
     if (!current()) return;
-    // Slow forum polls can overlap. Accept each answer until a newer one has arrived.
+    // A poll can overlap a change. Accept each answer until a newer one has arrived.
     const id = ++reads;
+    let poll;
     clearTimeout(timer);
     try {
       const list = await api<{ servers: McpServerView[]; unconfined?: true }>('mcp/servers');
@@ -66,13 +67,16 @@
       if (feedback?.name && unconfirmed.has(feedback.name)) feedback = undefined;
       unconfirmed.clear();
       // A first install can take a minute. A forum's approval arrives from another tab.
-      clearTimeout(timer);
-      if (servers.some(server => server.state === 'starting' || server.state === 'signin' && forumSignIn(server))) timer = setTimeout(load, 2000);
+      poll = servers.some(server => server.state === 'starting' || server.state === 'signin' && forumSignIn(server));
     } catch (e) {
       if (id < applied || handleUnauthorized(e)) return;
       loadError = passkeyError(e);
+      // The approval link can arrive even when the first list does not.
+      poll = view === 'discourse';
     }
     applied = id;
+    clearTimeout(timer);
+    if (poll) timer = setTimeout(load, 2000);
   }
   onMount(() => {
     // The way back from a sign-in opens the server that the owner left for.
@@ -94,8 +98,8 @@
       catch { feedback = { role: 'alert', text: 'Could not load Discourse. Reload the page to try again.' }; return; }
       finally { busy = false; }
       if (forum) {
-        await act(forum, path => api(path, 'DELETE'));
-        if (feedback?.role === 'alert' && !forumSignIn(forum)) return; // The forum may still have the key.
+        await act(forum, () => remove(forum.name));
+        if (feedback?.role === 'alert') return;
       }
     }
     if (!current()) return;
@@ -133,6 +137,22 @@
     if (!kept) { await tick(); section?.querySelector('h3')?.focus(); }
   }
 
+  async function remove(name: string) {
+    // An approval that raced Cancel must not dismiss the form before DELETE answers.
+    clearTimeout(timer);
+    applied = reads + 1;
+    let warning;
+    try { await api('mcp/servers/' + encodeURIComponent(name), 'DELETE'); }
+    catch (e) {
+      // An expired attempt may already be gone. Pilot reports failed revocation after local removal.
+      if (!(e instanceof ApiError) || e.status !== 404 && e.status !== 502) throw e;
+      if (e.status === 502) warning = e;
+    }
+    servers = servers?.filter(row => row.name !== name);
+    loadError = '';
+    if (warning) throw warning;
+  }
+
   async function patch(server: McpServerView, change: object, confirm: boolean) {
     let unanswered = false;
     await act(server, async path => {
@@ -167,7 +187,7 @@
   <h3 id="mcp-title" tabindex="-1">{titles[view]}</h3>
   {#if view !== 'list'}
     {const Form = $derived(view === 'discourse' ? McpDiscourse! : McpAdd)}
-    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} reload={load} bind:dirty
+    <Form logbook={view === 'logbook'} address={retry?.connectedForum ?? retry?.target ?? ''} level={retry?.discourse} privateMessages={retry?.privateMessages} servers={servers ?? []} {unconfined} {passkeyMode} {current} {remove} {loadError} reload={load} bind:dirty
       done={name => show('list', name)} cancel={() => { if (confirmDiscard(dirty)) void show('list'); }}/>
   {:else}
     <p>An MCP server gives Pilot tools for your forum, notes or tickets. Chats without web access keep only the servers you choose.</p>
@@ -276,7 +296,7 @@
               {#if own || forum}
                 <button type="button" class="delete" disabled={busy} onclick={() => {
                   if (window.confirm('Remove ' + name + '? Pilot forgets its address and its keys' +
-                    (server.kind === 'program' ? ' and deletes what the program saved in its own folder.' : '.'))) void act(server, path => api(path, 'DELETE'), 'Removed ' + name + '.');
+                    (server.kind === 'program' ? ' and deletes what the program saved in its own folder.' : '.'))) void act(server, () => remove(name), 'Removed ' + name + '.');
                 }}>Remove</button>
               {/if}
             </div>
