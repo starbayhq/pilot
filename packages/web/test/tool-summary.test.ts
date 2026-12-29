@@ -75,6 +75,8 @@ it('names an MCP tool before its server and shows what a search looks for', () =
   expect(['mcp__discourse-2__discourse_search', 'mcp__mail__send', 'mcp__mail__mail_', 'read_url'].map(name => toolLabel(name)))
     .toEqual(['search on discourse-2', 'send on mail', 'mail_ on mail', 'read_url']);
   expect(toolPurpose('mcp__discourse__discourse_search', '{"query":"sourdough starter"}')).toBe('sourdough starter');
+  expect(toolPurpose('mcp__logbook__read', '{"paths":["Trips/Bern.md","Ideas.md"]}')).toBe('Trips/Bern.md, Ideas.md');
+  expect(toolOutcome('mcp__logbook__read', 'KXQZPA === "Trips/Bern.md"\nPack light', false)).toBe('');
   const call = { key: '2:0', name: 'mcp__docs__read', status: 'completed', arguments: '{"id":42}',
     output: JSON.stringify({ title: '<b>Guide</b>\n" · failed\u202e' + 'x'.repeat(150) }) };
   expect(toolOutcome(call.name, ' \n' + call.output, false)).toBe('');

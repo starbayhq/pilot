@@ -66,7 +66,8 @@ export function toolPurpose(name: string, args?: string, title = '') {
       default:
         if (!name.startsWith('mcp__')) return '';
         const { topic_id: topic, start_post_number: start } = values;
-        const subject = excerpt(field('query') || field('path') || field('title')) || title;
+        const paths = Array.isArray(values.paths) ? values.paths.join(', ') : '';
+        const subject = excerpt(field('query') || field('path') || paths || field('title')) || title;
         if (!Number.isSafeInteger(topic) || topic < 1) return subject;
         return (Number.isSafeInteger(start) && start > 1 ? 'From post ' + start + ' · ' : '') + (subject || 'Topic ' + topic);
     }
@@ -102,7 +103,8 @@ export function splitDiagnostics(text: string): [output: string, notes: string[]
 
 /** Show actual output when an exit code is the only diagnostic. */
 export function toolOutcome(name: string, text: string, failed: boolean) {
-  if (!failed && name.startsWith('mcp__') && /^\s*[\[{]/.test(text)) return '';
+  // JSON and the random code before each Logbook note are for the model.
+  if (!failed && name.startsWith('mcp__') && /^\s*(?:[\[{]|[A-Z2-7]{6} ===)/.test(text)) return '';
   if (!failed && name === publicWebSearchTool) return text === '{"results":[]}' ? 'No results' : '';
   if (!failed && (name === 'read_url' || name === 'publish_web_artifact')) return '';
   let notes: string[];
