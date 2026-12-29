@@ -499,6 +499,7 @@ const admin = ['mcp:profile:write', 'mcp:groups:write', 'mcp:reports:read', 'mcp
   ...['categories', 'data-explorer', 'moderation', 'site-settings', 'tag-groups', 'themes', 'users', 'webhooks']
     .flatMap(key => ['mcp:' + key + ':read', 'mcp:' + key + ':write'])];
 
+const longPost = JSON.stringify({ id: 42, raw: 'x'.repeat(50_000) });
 function nativeForum() {
   const resource = site + '/mcp', oauth = site + '/oauth2/mcp/';
   const metadata = site + '/.well-known/oauth-protected-resource/mcp';
@@ -593,7 +594,7 @@ function nativeForum() {
         uriTemplate: `discourse://${kind}/{${kind}_id}`, name: 'discourse.' + kind, title: 'Discourse ' + kind,
         description: 'A ' + kind + ' visible to the authenticated user.'
       })) }
-      : method === 'resources/read' ? { contents: [{ uri: params.uri, mimeType: 'application/json', text: '{"id":42}' }] }
+      : method === 'resources/read' ? { contents: [{ uri: params.uri, mimeType: 'application/json', text: longPost }] }
       : method === 'tools/list' ? {
         tools: server.tools.slice(from, from + 50).map(name => ({ name, inputSchema: { type: 'object', properties: {} },
           annotations: { readOnlyHint: !name.startsWith('discourse_create_') } })),
@@ -820,7 +821,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   const list = JSON.stringify((await read()).output);
   for (const kind of ['topic', 'post']) {
     expect(list).toContain(`discourse://${kind}/{${kind}_id}`);
-    await expect(read('discourse://' + kind + '/42')).resolves.toMatchObject({ isError: false, output: [{ text: '{"id":42}' }] });
+    await expect(read('discourse://' + kind + '/42')).resolves.toMatchObject({ isError: false, output: [{ text: longPost }] });
   }
   const call = (name = 'discourse_read_topic') =>
     tools.find(t => t.name === 'mcp__discourse__' + name)!.execute({ topic_id: 42 }, { conversationId: 1 } as never, {} as never);

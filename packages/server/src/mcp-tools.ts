@@ -191,7 +191,7 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
           ...remoteName === 'write' && { logbookFolder: notes.logbookFolder },
           review: async (args, api) => api.wake?.reason === 'signal' || notes.asks(remoteName, args, String(api.conversationId))
         } },
-      // execute() bounds the text itself: 20 KiB of it, or 48 from Logbook, and the 32,768 characters that a PDF can have.
+      // execute() bounds the text itself, to 20 KiB and the 32,768 characters that a PDF can have. Logbook and forums do that on their side.
       outputLimits: { maxBytes: 160 * 1024, maxLines: Infinity },
       async execute(params, api, ctx) {
         const args = params as Record<string, unknown>, chat = String(api.conversationId);
@@ -203,8 +203,8 @@ export function mcpExtension(server: McpServer, id: string, catalog: Catalog, al
         const [pdf, ...others] = result.content.flatMap(block => pdfIn(block) ?? []);
         const rest = pdf ? { content: result.content.filter(block => !pdfIn(block)) } : result;
         const content = await fitPictures(await toMcpModelContent(server.name, rest), ctx.abortSignal);
-        // Logbook limits its answers itself. Without their middle, an agent would replace a note that it has not read whole.
-        const output = logbook ? content : (await limitMcpContent(content)).content;
+        // Logbook and Discourse limit their answers. Without the middle, an agent would replace a note or sum up a topic that it has not read whole.
+        const output = logbook || discourse ? content : (await limitMcpContent(content)).content;
         if (pdf) {
           const { model } = await api.agent(ctx);
           const vision = model && api.models.getModel(model.provider, model.modelId)?.input.includes('image');
