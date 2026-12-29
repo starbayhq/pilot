@@ -133,6 +133,8 @@ h1,h2,p { margin:0; }
 :where(.work) > header > button:not(.workspace-chip) {
   min-width:var(--header-control); min-height:var(--header-control); font-size:.75rem; color:var(--muted); padding:.4rem;
 }
+:where(.work) > header > button[aria-controls="side-panel"] { display:grid; place-items:center; }
+:where(.work) > header > button[aria-controls="side-panel"][aria-expanded=true] { color:var(--accent-text); background:var(--tint); }
 .new-conversation > header { border-bottom-color:transparent; }
 /* No title fills the space until the server has created the chat. */
 .untitled > header { justify-content:flex-end; }
