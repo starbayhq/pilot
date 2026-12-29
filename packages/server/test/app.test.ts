@@ -1267,6 +1267,8 @@ it('treats routine IDs without regard to case and limits a chat to 50 routines',
   expect(first.status).toBe(201);
   const retry = await request('POST', routes, { ...report, id: upper.toLowerCase() });
   expect(await retry.json()).toEqual(await first.json());
+  const occupied = await request('POST', routes, { ...report, id: upper, name: 'Changed' });
+  expect([occupied.status, await occupied.json()]).toMatchObject([409, { code: 'routine_id_conflict' }]);
   expect((await request('PATCH', routes + '/' + upper, { paused: true })).status).toBe(200);
   for (let count = 1; count < 50; count++) expect((await request('POST', routes, report)).status).toBe(201);
   const full = await request('POST', routes, report);

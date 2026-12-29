@@ -3904,7 +3904,12 @@ test('adds days to a weekly routine without changing its local time or timezone'
   await expect(form.getByRole('alert')).toHaveText('Choose at least one day.');
   await expect(form.getByRole('alert')).toBeInViewport();
   await expect(button('Create routine')).toBeDisabled();
+  await page.route('**/api/v1/routines/preview', route => route.abort(), { times: 1 });
   await button('Saturday').click();
+  await expect(button('Retry preview')).toBeVisible();
+  await expect(button('Create routine')).toBeDisabled();
+  await button('Retry preview').press('Enter');
+  await expect(form.getByRole('status')).toContainText('Next run');
   await button('Sunday').click();
   await expect(form.getByRole('status')).toContainText('Next run');
   expect(await form.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -4171,7 +4176,13 @@ test('retries a lost Run now receipt after reload and starts a new run only on r
   await page.reload();
   await message.fill('/routines');
   await message.press('Enter');
-  await dialog.getByRole('button', { name: 'Retry run' }).click();
+  const retry = dialog.getByRole('button', { name: 'Retry run' });
+  await page.route(url + '/*/run', route => route.fulfill({
+    status: 504, json: { error: 'Gateway timeout.', code: 'GATEWAY_TIMEOUT' }
+  }), { times: 1 });
+  await retry.click();
+  await expect(dialog.getByRole('alert')).toContainText('Gateway timeout.');
+  await retry.click();
   await expect(run).toBeEnabled();
   expect(receipts.bodies[1]).toEqual(receipts.bodies[0]);
   await run.click();
@@ -4228,20 +4239,93 @@ test('schedules draft text directly without losing attached files or sending the
   expect(await list.json()).toMatchObject([{ prompt: draft }]);
 });
 
+async function dailyDraft(page: Page, message: Locator, time = '09:00') {
+  await message.click();
+  await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('combobox', { name: 'Schedule' }).selectOption('daily');
+  await dialog.getByLabel('Local time').fill(time);
+  await dialog.getByLabel('Timezone').fill('UTC');
+  return dialog.getByRole('button', { name: 'Create routine' });
+}
+
+async function closeBeforeConfirmation(page: Page, url: string, save: Locator) {
+  const saved = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    await expect(response).toBeOK();
+    saved.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await save.click();
+  await saved.promise;
+  page.once('dialog', confirmation => confirmation.accept());
+  await page.getByRole('button', { name: 'Close routines' }).click();
+  return release.resolve;
+}
+
+test('keeps a different schedule started while the previous confirmation was in flight', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await message.fill('Daily news');
+  const create = await dailyDraft(page, message);
+  const release = await closeBeforeConfirmation(page, url, create);
+  await dailyDraft(page, message, '11:00');
+  release();
+  await expect(message).toHaveValue('');
+  const lost = await loseReplies(page, url, 201);
+  await create.click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText('Could not reach Pilot.');
+  lost.found();
+  page.once('dialog', confirmation => confirmation.accept());
+  await page.reload();
+  await expect(message).toHaveValue('Daily news');
+  await dailyDraft(page, message, '11:00');
+  await create.click();
+  await expect(message).toHaveValue('');
+  expect(lost.bodies[1]).toEqual(lost.bodies[0]);
+  expect(await (await page.request.get(url)).json()).toHaveLength(2);
+});
+
+test('offers a separate copy only after checking a conflicting save', async ({ page, harness, message }) => {
+  const [chat] = await seedChats(page.request, harness, ['Reports']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const lost = await loseReplies(page, url, 201);
+  const dialog = page.getByRole('dialog');
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await message.fill('Daily news');
+  const create = await dailyDraft(page, message);
+  await create.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  const [saved] = await (await page.request.get(url)).json();
+  await expect(await page.request.put(url + '/' + saved.id, { headers: { Origin: harness.origin },
+    data: { name: 'Updated', prompt: saved.prompt, schedule: { ...saved.schedule, expression: '0 11 * * *' } }
+  })).toBeOK();
+  await page.unroute(url);
+  page.once('dialog', confirmation => confirmation.accept());
+  await page.reload();
+  await dailyDraft(page, message);
+  await create.click();
+  await expect(dialog.getByRole('alert')).toContainText('Updated · Daily at 11:00 · UTC');
+  await dialog.getByRole('button', { name: 'Prepare a separate copy' }).click();
+  await expect(message).toHaveValue('Daily news');
+  expect(await (await page.request.get(url)).json()).toEqual([expect.objectContaining({ id: saved.id, name: 'Updated' })]);
+  await create.click();
+  await expect(message).toHaveValue('');
+  expect(await (await page.request.get(url)).json()).toMatchObject([{ id: saved.id, name: 'Updated' }, { name: 'Daily news' }]);
+  expect(lost.bodies).toHaveLength(1);
+});
+
 test('recovers a scheduled draft after a lost reply and a new preview, then allows another copy', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Reports']);
   const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
   const lost = await loseReplies(page, url, 201);
   const dialog = page.getByRole('dialog');
   const prompt = 'Summarize the news';
-  async function schedule() {
-    await message.click();
-    await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
-    await dialog.getByRole('combobox', { name: 'Schedule' }).selectOption('daily');
-    await dialog.getByLabel('Local time').fill('09:00');
-    await dialog.getByLabel('Timezone').fill('UTC');
-    await dialog.getByRole('button', { name: 'Create routine' }).click();
-  }
+  const schedule = async () => (await dailyDraft(page, message)).click();
   await page.goto(harness.url + '/chats/' + chat.id);
   await message.fill(prompt);
   await schedule();
@@ -4253,7 +4337,12 @@ test('recovers a scheduled draft after a lost reply and a new preview, then allo
   expect(lost.bodies).toHaveLength(1);
   // A stale preview would reject a fresh create, but the original routine already exists.
   await page.route('**/api/v1/routines/preview', route => route.fulfill({ json: { nextRunAt: 1 } }));
+  // Echoing the request, even with the right ID, doesn't confirm a save.
+  await page.route(url, route => route.fulfill({ status: 201, json: route.request().postDataJSON() }), { times: 1 });
   await schedule();
+  await expect(dialog.getByRole('alert')).toHaveText('Could not reach Pilot.');
+  await expect(message).toHaveValue(prompt);
+  await dialog.getByRole('button', { name: 'Create routine' }).click();
   await expect(message).toHaveValue('');
   expect(lost.bodies[1]).toEqual({ ...lost.bodies[0], expectedNextRunAt: 1 });
   expect(await (await page.request.get(url)).json()).toHaveLength(1);
@@ -4273,6 +4362,7 @@ test('schedules the composer draft from the quick switcher and clears it from th
   await message.press('Enter');
   await expect(page.getByRole('dialog').getByLabel('Name', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.routines')).not.toBeAttached();
   await expect(message).toBeFocused();
   await page.keyboard.type('Remind me to rotate the keys.');
   await message.press('Control+k');
@@ -4288,20 +4378,9 @@ test('schedules the composer draft from the quick switcher and clears it from th
   await dialog.getByLabel('Name', { exact: true }).fill('Rotate keys');
   await dialog.getByLabel('Prompt', { exact: true }).fill('Rotate the expired keys only.');
   await dialog.getByLabel('Timezone').fill('UTC');
-  const saved = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  await page.route('**/conversations/' + chat.id + '/routines', async route => {
-    if (route.request().method() !== 'POST') return route.continue();
-    const response = await route.fetch();
-    await expect(response).toBeOK();
-    saved.resolve();
-    await release.promise;
-    await route.fulfill({ response });
-  }, { times: 1 });
-  await dialog.getByRole('button', { name: 'Schedule message' }).click();
-  await saved.promise;
-  page.once('dialog', confirmation => confirmation.accept());
-  await dialog.getByRole('button', { name: 'Close routines' }).click();
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  const save = dialog.getByRole('button', { name: 'Schedule message' });
+  const release = await closeBeforeConfirmation(page, url, save);
   // The first reply arrives after the user has reopened the same draft.
   await message.click();
   await page.getByRole('button', { name: 'Schedule message', exact: true }).click();
@@ -4309,11 +4388,11 @@ test('schedules the composer draft from the quick switcher and clears it from th
   await dialog.getByLabel('Name', { exact: true }).fill('Rotate keys');
   await dialog.getByLabel('Prompt', { exact: true }).fill('Rotate the expired keys only.');
   await dialog.getByLabel('Timezone').fill('UTC');
-  release.resolve();
+  release();
   await expect(message).toHaveValue('');
-  await dialog.getByRole('button', { name: 'Schedule message' }).click();
+  await save.click();
   await expect(dialog.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
-  expect(await (await page.request.get(harness.url + '/api/v1/conversations/' + chat.id + '/routines')).json()).toHaveLength(1);
+  expect(await (await page.request.get(url)).json()).toHaveLength(1);
 });
 
 test('keeps routine errors and keyboard focus beside the affected action on refresh', async ({ page, harness, message }) => {

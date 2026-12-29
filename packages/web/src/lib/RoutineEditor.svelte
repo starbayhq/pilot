@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getAbortSignal, onMount, tick, untrack, type Snippet } from 'svelte';
   import { sameRoutineCondition, sameSchedule, serviceNamePattern, type ApiErrorCode, type Routine, type RoutineCondition, type RoutineInput, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, ApiError, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import type { Draft } from './attachments';
   import { draftTitle, lengthWarning } from './drafts';
   import { browserTimezone } from './dates';
@@ -104,7 +104,8 @@
   let preview = $state.raw<{ times: number[]; zone: string } | null>(null);
   let refresh = $state(0);
   let expanded = $state(false);
-  let issue = $state('');
+  let issue = $state<string | Error>('');
+  let result: HTMLDivElement;
   let serviceIssue = $derived(condition && !serviceNamePattern.test(condition.name));
   let tooLong = $derived(lengthWarning(prompt.length));
   let canSave = $derived(!!name.trim() && !!prompt.trim() && !tooLong && !!(preview || unchanged) && !serviceIssue);
@@ -133,7 +134,8 @@
     let timer = setTimeout(async () => {
       try {
         const requested = Date.now();
-        const { nextRunAt, following = [] } = await api<{ nextRunAt: number; following?: number[] }>('routines/preview', 'POST', candidate, signal);
+        const { nextRunAt, following = [] } = await api<{ nextRunAt: number; following?: number[] }>(
+          'routines/preview', 'POST', candidate, AbortSignal.any([signal, controlTimeout()]));
         if (signal.aborted) return;
         // Recheck a date that passed in transit, without looping if this device's clock is ahead.
         if (candidate.kind === 'cron' && nextRunAt > requested) {
@@ -143,7 +145,7 @@
         }
         preview = { times: [nextRunAt, ...following], zone: candidate.timezone };
       } catch (error) {
-        if (!signal.aborted && !handleUnauthorized(error)) issue = (error instanceof Error && error.message) || 'Could not preview this schedule.';
+        if (!signal.aborted && !handleUnauthorized(error)) issue = error instanceof Error && error.message ? error : 'Could not preview this schedule.';
       }
     }, 180);
     return () => clearTimeout(timer);
@@ -213,7 +215,13 @@
       {/if}
     {/if}
     </div>
-    {#if issue}<p class="error" role="alert">{issue}</p>
+    <div class="result" tabindex="-1" bind:this={result}>
+    {#if issue}
+      <p class="error" role="alert">{typeof issue === 'string' ? issue : issue.message}
+        {#if issue instanceof Unreachable || issue instanceof ApiError && issue.status >= 500}
+          <button type="button" onclick={() => { result.focus(); refresh++; }}>Retry preview</button>
+        {/if}
+      </p>
     {:else if preview !== null}
       {const scheduled = $derived(new Intl.DateTimeFormat(undefined, { ...dateOptions, timeZone: preview.zone }))}
       {const local = $derived(new Intl.DateTimeFormat(undefined, dateOptions))}
@@ -235,6 +243,7 @@
         {/if}
       </div>
     {:else if !missingDays && (!unchanged || paused)}<p class="preview" role="status">Checking schedule…</p>{/if}
+    </div>
     {@render feedback()}
     <div class="buttons"><button type="button" onclick={cancel}>Cancel</button>
       <button class="primary" disabled={!canSave}>{original ? 'Save changes' : frequency === 'once' ? 'Schedule message' : 'Create routine'}</button>
@@ -277,6 +286,8 @@
   }
   @media(pointer:coarse) { .preview button { min-height:44px; margin-block:-.75rem; } }
   .error { margin:0; }
+  .result:empty { display:none; }
+  .error button { margin-inline-start:.4rem; font-size:.8rem; color:var(--pilot-foreground); }
   .buttons { display:flex; justify-content:flex-end; gap:.5rem; padding-top:.9rem; border-top:1px solid var(--line); }
   .buttons button { min-height:2.3rem; padding:.4rem .85rem; font-size:.85rem; }
   @media(max-width:23rem) {

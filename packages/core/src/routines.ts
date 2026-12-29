@@ -399,7 +399,7 @@ export function createRoutines(options: {
       const existing = state.items.find(item => item.id === key);
       if (existing) {
         if (sameDefinition(existing)) return existing;
-        throw new RuntimeError(409, 'This routine ID is already in use.');
+        throw new RuntimeError(409, 'This routine ID is already in use.', 'routine_id_conflict');
       }
       checkWorkspaceRevision(workspace, workspaceRevision);
       if (definition.condition && !options.checkService) throw new RuntimeError(400, 'Local service checks are unavailable on this host.');

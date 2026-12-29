@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getAbortSignal, onMount, tick, untrack } from 'svelte';
-  import { requiresInteractiveSession, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
+  import { requiresInteractiveSession, sameRoutineCondition, sameSchedule, type ModelInfo, type Routine, type RoutineGroup, type RoutineInput } from '@starbayhq/pilot-core/contracts';
   import type { Draft, RoutineAttempt } from './attachments';
   import { messageDigest, type Drafts } from './drafts';
   import { api, ApiError, controlTimeout, getUnauthorizedHandler, request, Unreachable } from './api';
@@ -23,7 +23,9 @@
   let actionError = $state<HTMLDivElement>();
   let target = untrack(() => initialRoutine);
   // Keep the settings the user reviewed across retries, even if the chat stream reports a switch.
-  type Editor = Omit<RoutineAttempt, 'digest'> & { initial?: Routine; draft?: Draft; key?: string; previous?: RoutineAttempt[] };
+  type Editor = Omit<RoutineAttempt, 'digest'> & {
+    initial?: Routine; draft?: Draft; key?: string; previous?: RoutineAttempt[]; separateFrom?: RoutineAttempt;
+  };
   function newRoutine(draft?: Draft): Editor {
     // A blank editor has no composer draft. Its retries survive clearing a slash command.
     const key = 'routine:' + (draft && drafts.has(id) ? '' : 'new:') + id;
@@ -37,6 +39,7 @@
   let starting = $state('');
   let dirty = $state(false);
   let error = $state.raw<Error>();
+  let occupied = $state.raw<{ item: Routine; attempt?: RoutineAttempt }>();
   let failedAction = $state<string>();
   let failedRow = $derived(error && !editor && groups?.[0]?.routines.find(item => item.id === failedAction));
   let conflict = $derived(error instanceof ApiError ? error.code : undefined);
@@ -73,9 +76,10 @@
     let failures = 0;
     async function refresh() {
       try {
+        const init = { signal: AbortSignal.any([signal, controlTimeout()]) };
         const result = chat.conversationId
-          ? [{ ...chat, routines: await request<Routine[]>(url, { signal }) }]
-          : await request<RoutineGroup[]>(url, { signal });
+          ? [{ ...chat, routines: await request<Routine[]>(url, init) }]
+          : await request<RoutineGroup[]>(url, init);
         if (signal.aborted) return;
         // A refresh can push the focused action offscreen or detach its row while reordering.
         const focused = dialog.querySelector<HTMLElement>('section :focus, .foot :focus');
@@ -147,7 +151,7 @@
   async function mutate(routine: string, action: () => Promise<Routine | undefined>, manual = false) {
     if (busy) return false;
     const trigger = document.activeElement;
-    busy = true; error = undefined;
+    busy = true; error = undefined; occupied = undefined;
     try {
       const before = groups;
       const result = await action();
@@ -178,6 +182,15 @@
       }
     }
   }
+  // A proxy can echo the request, including its ID. Require the saved definition and server state.
+  function confirms(result: Routine, id: string, input: RoutineInput) {
+    return result?.id === id && Number.isSafeInteger(result.revision) && result.revision > 0 &&
+      result.name === input.name.trim() && result.prompt === input.prompt && result.schedule &&
+      (result.schedule.kind !== 'once' || typeof result.schedule.localTime === 'string') &&
+      sameSchedule(input.schedule, result.schedule) && sameRoutineCondition(input.condition, result.condition) &&
+      (result.state === 'active' ? Number.isFinite(result.nextRunAt) : (result.state === 'paused' || result.state === 'finished') && result.nextRunAt === null) &&
+      (result.lastRun === null || Number.isFinite(result.lastRun?.scheduledAt) && typeof result.lastRun.status === 'string');
+  }
   async function runNow(item: Routine) {
     const key = runPrefix + item.id;
     const previous = drafts.get(key)?.run;
@@ -187,13 +200,14 @@
     drafts.set(key, { text: '', attachments: [], run: attempt });
     try {
       const result = await api<Routine>(path + '/' + item.id + '/run', 'POST', attempt, controlTimeout());
-      if (result?.id !== item.id || !result.lastRun) throw new Unreachable();
+      if (!confirms(result, item.id, item) || result.revision !== item.revision || !result.lastRun) throw new Unreachable();
       if (drafts.get(key)?.run === attempt) drafts.delete(key);
       return result;
     } catch (e) {
       // A temporary refusal on a retry says nothing about the earlier request.
       if (e instanceof ApiError && drafts.get(key)?.run === attempt &&
-          (e.code || e.status === 400 || e.status === 404 || (!retry && (e.status === 409 || e.status === 429)))) drafts.delete(key);
+          ((!retry && [400, 404, 409, 429].includes(e.status)) ||
+            (e.status === 409 && (e.code === 'routine_revision_conflict' || e.code === 'submission_conflict')))) drafts.delete(key);
       throw e;
     } finally { starting = ''; }
   }
@@ -205,26 +219,29 @@
     const webOff = current.offline || offline;
     const chat = id;
     const saved = await mutate(routine, async () => {
-      if (initial) return api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff });
+      if (initial) return api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff }, controlTimeout());
       // The preview can advance between attempts. Only the source and saved definition identify a retry.
       const digest = await messageDigest([draft?.text, input.name.trim(), input.prompt, input.schedule, input.condition]);
       if (!dialog?.open || !dialog.isConnected || id !== chat || editor !== current) throw new Unreachable(undefined);
       const key = current.key!;
       const prior = drafts.get(key)?.routines ?? [];
-      const older = prior.find(item => item.digest === digest);
+      // Preparing a copy bypasses only the conflicting attempt. Cancelling leaves it intact.
+      const older = prior.find(item => item.digest === digest && item !== current.separateFrom);
       // A late reply may have cleared the receipt since this editor opened.
       const retry = older ?? previous?.find(item => item.digest === digest);
       const target = retry && retry.id !== routine ? retry : current;
       const options = { id: target.id, expectedModel: target.expectedModel ?? current.expectedModel, offline: target.offline || webOff || offline,
         workspaceRevision: target.workspaceRevision ?? (workspace ? 0 : undefined) };
       const attempt = { digest, ...options };
-      editor = { ...current, ...options, previous: undefined };
+      editor = { ...current, ...options, previous: undefined, separateFrom: undefined };
       // Keep at most a chat's worth of distinct attempts, without copying any prompt or file.
       const remember = (routines: RoutineAttempt[]) => drafts.set(key, { text: '', attachments: [], routines: routines.slice(0, 50) });
+      // A late confirmation consumed the source, but this reopened editor is saving a different schedule.
+      if (draft?.text && previous && !retry && !drafts.has(chat)) drafts.set(chat, draft);
       if (key !== 'routine:' + chat || drafts.get(chat) === draft) remember([attempt, ...prior.filter(item => item.digest !== digest)]);
       try {
-        const result = await api<Routine>(path, 'POST', { ...input, ...options });
-        if (result?.id !== attempt.id) throw new Unreachable(undefined);
+        const result = await api<Routine>(path, 'POST', { ...input, ...options }, controlTimeout());
+        if (!confirms(result, attempt.id, input)) throw new Unreachable();
         const active = drafts.get(key)?.routines;
         if (active?.[0] === attempt && draft && !draft.attachments.length && drafts.get(chat) === draft) drafts.delete(chat);
         else if (active?.includes(attempt)) remember(active.filter(item => item.id !== attempt.id));
@@ -235,10 +252,17 @@
         if (active?.includes(attempt) && e instanceof ApiError && [400, 404, 409, 413, 429].includes(e.status)) {
           remember(active.flatMap(item => item === attempt ? older ?? [] : item));
         }
+        if (dialog?.open && e instanceof ApiError && e.status === 409 && e.code === 'routine_id_conflict') {
+          const item = await readRoutine(attempt.id);
+          if (item?.schedule) occupied = { item, attempt: older };
+        }
         throw e;
       }
     });
     if (!saved) return conflict;
+  }
+  async function readRoutine(routine: string) {
+    return (await request<Routine[]>(path, { signal: controlTimeout() })).find(item => item.id === routine);
   }
   // After a conflicting change the editor keeps what was typed until the user reloads the routine as it is now.
   async function reload() {
@@ -246,11 +270,12 @@
     if (busy || !routine) return;
     busy = true;
     try {
-      const current = (await api<Routine[]>(path)).find(item => item.id === routine);
+      const current = await readRoutine(routine);
+      if (!dialog?.open) return;
       error = undefined;
       if (current) editor = { id: routine, initial: current, offline };
       else { editor = undefined; error = new Error('This routine was deleted.'); }
-    } catch (e) { report(e); }
+    } catch (e) { if (dialog?.open) report(e); }
     finally { busy = false; }
     await tick();
     if (!dialog?.open) return;
@@ -271,7 +296,15 @@
     <button class="dialog-close" aria-label="Close routines" onclick={() => { if (confirmDiscard(!!editor && dirty)) { dialog.close(); close(); } }}><Icon name="close"/></button>
   </div>
   {#snippet feedback()}
-    {#if error && !failedRow}<div class={['error', { editing: !!editor }]} role="alert" tabindex="-1" bind:this={actionError}>{error.message}
+    {#if error && !failedRow}<div class={['error', { editing: !!editor }]} role="alert" tabindex="-1" bind:this={actionError}>
+      {#if occupied && editor}
+        Already saved with different details. {occupied.item.name} · {describeSchedule(occupied.item.schedule)}{occupied.item.state === 'active' ? '' : ' (' + occupied.item.state + ')'}.
+        <button type="button" disabled={busy} onclick={() => {
+          editor = { ...editor!, id: crypto.randomUUID(), separateFrom: occupied!.attempt };
+          error = undefined;
+          dialog.querySelector<HTMLElement>('form input')?.focus();
+        }}>Prepare a separate copy</button>
+      {:else}{error.message}{/if}
       {#if conflict === 'routine_revision_conflict' && editor?.initial}
         <button type="button" disabled={busy} onclick={reload}>Reload routine</button>
       {:else if conflict === 'submission_conflict' && editor?.offline && !offline}
@@ -342,7 +375,7 @@
                       <span id={labelId + '-confirm'}>Delete this routine?</span>
                       <button class="keep" disabled={busy} aria-describedby={labelId + '-confirm'} onclick={() => setDeleteConfirmation(item, false)}>Cancel</button>
                       <button disabled={busy} aria-describedby={labelId + '-confirm'}
-                        onclick={() => mutate(item.id, () => api(path + '/' + item.id + '?revision=' + item.revision, 'DELETE').then(() => undefined))}>Confirm delete</button>
+                        onclick={() => mutate(item.id, () => api(path + '/' + item.id + '?revision=' + item.revision, 'DELETE', undefined, controlTimeout()).then(() => undefined))}>Confirm delete</button>
                     {:else}
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
                       <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
@@ -351,7 +384,7 @@
                         <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
                           onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', {
                             paused: item.state === 'active', revision: item.revision, offline: offline && item.state !== 'active'
-                          }))}>
+                          }, controlTimeout()))}>
                           {item.state === 'active' ? 'Pause' : 'Resume'}
                         </button>
                       {/if}
@@ -405,6 +438,6 @@
   .foot { margin-top:1rem; justify-content:flex-end; }
   .foot button { display:flex; align-items:center; gap:.4rem; }
   .error { margin:.6rem 0; }
-  .error.editing { margin:0; scroll-margin-block-end:5rem; }
+  .error.editing { margin:0; scroll-margin-block-end:5rem; overflow-wrap:anywhere; }
   @media (max-width:760px) { .routines { width:100%; padding:1.25rem 1rem max(1rem,var(--dialog-bottom)); } }
 </style>

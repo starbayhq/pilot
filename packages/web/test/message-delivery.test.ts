@@ -245,6 +245,26 @@ it('drops schedule retries with their composer and all remaining attempts on sig
   expect(restored.size).toBe(0);
 });
 
+it('keeps only still-pending saved routine IDs when more attempts exceed tab storage', () => {
+  mockStorage();
+  const key = 'routine:new:chat';
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(digest => ({ id: crypto.randomUUID(), digest, offline: true }));
+  const put = (routines: typeof a[]) => drafts.set(key, { text: '', attachments: [], routines });
+  const reload = () => { const next = new Drafts(); next.restore(); return next.get(key)?.routines; };
+  put([b, a]);
+  const size = sessionStorage.getItem(draftPrefix + key)!.length;
+  sessionStorage.setItem = (key, value) => {
+    if (value.length > size) throw new Error('Storage full');
+    sessionStorage[key] = value;
+  };
+  put([c, b, a]);
+  expect(drafts.get(key)?.routines).toEqual([c, b, a]);
+  expect(reload()).toEqual([b, a]);
+  put([d, c, b, a]);
+  put([d, c, a]); // b was confirmed. The remaining three still won't fit.
+  expect(reload()).toEqual([a]);
+});
+
 it('recovers an accepted receipt with the original model, workspace and web access after reloading a draft', async () => {
   mockStorage();
   drafts.set('chat', { text: 'Run the tests', attachments: [] });

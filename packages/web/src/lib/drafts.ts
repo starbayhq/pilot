@@ -40,10 +40,24 @@ export class Drafts extends SvelteMap<string, Draft> {
       return this;
     }
     super.set(id, draft);
+    const key = draftPrefix + id;
     try {
-      sessionStorage.setItem(draftPrefix + id, JSON.stringify({ ...draft, attachments: draft.attachments.map(savedFile) }));
+      sessionStorage.setItem(key, JSON.stringify({ ...draft, attachments: draft.attachments.map(savedFile) }));
       this.unsaved.delete(id);
     } catch {
+      // If the longer list won't fit, keep previously saved attempts that still need confirmation.
+      if (draft.routines) {
+        try {
+          const saved = sessionStorage.getItem(key);
+          const previous: Draft = JSON.parse(saved!);
+          const routines = draft.routines.filter(item => previous?.routines?.some(old => old.id === item.id && old.digest === item.digest));
+          if (routines.length) {
+            const smaller = JSON.stringify({ ...draft, routines });
+            if (smaller !== saved) sessionStorage.setItem(key, smaller);
+            return this;
+          }
+        } catch { /* No usable saved attempts. */ }
+      }
       // A reload must never restore an earlier version as the current draft.
       forgetSavedDraft(id);
       // Pending routine receipts have no unsent text to warn about on reload.
