@@ -44,6 +44,12 @@ class CatalogClient extends McpClient {
   toolsExpireAt = Infinity;
   beforePage?: () => void;
 
+  override async listTools(options?: McpRequestOptions) {
+    // A partial list must not renew the previous tools.
+    try { return await super.listTools(options); }
+    catch (error) { this.toolsExpireAt = 0; throw error; }
+  }
+
   override async request<T>(method: string, params?: Record<string, unknown>, options?: McpRequestOptions): Promise<T> {
     const key = method === 'tools/list' ? 'tools' : method === 'resources/list' ? 'resources'
       : method === 'resources/templates/list' ? 'resourceTemplates' : undefined;
@@ -211,9 +217,17 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   oauth?: Awaited<ReturnType<typeof mcpOAuth>>, programs = mcpPrograms(dataDir), defer?: (server: McpServer, ms: number) => void) {
   const connections = new Set<Connection>();
   const limits = new WeakMap<McpServer, { until: number }>();
-  const failures = new WeakMap<McpServer, symbol>();
+  const published = new WeakMap<McpServer, number>();
   const removed = new WeakSet<McpServer>();
+  let sequence = 0;
   let closed = false;
+
+  function acceptResult(server: McpServer, order: number, schedulesRetry = false) {
+    // A call can fail after publishing its own list. Only a new retry supersedes every list in flight.
+    if (order < (published.get(server) ?? 0)) return false;
+    published.set(server, schedulesRetry ? ++sequence : order);
+    return true;
+  }
 
   async function disconnect(c: Connection) {
     if (c.transport instanceof McpHttpTransport) await c.transport.finishCancellation();
@@ -328,11 +342,11 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
   }
 
   // A 429 can arrive while a notification is queued, a session is opening or a call is listing tools.
-  function checkLimit(c: Connection, { call, override }: Operation, betweenPages = false) {
+  function checkLimit(c: Connection, { call, override }: Operation) {
     const wait = limits.get(c.server);
     if (!wait || wait === override || Date.now() >= wait.until) return;
-    if (c.client && (!call || betweenPages)) c.client.toolsExpireAt = 0;
     if (!call) {
+      if (c.client) c.client.toolsExpireAt = 0;
       c.changed = false;
       defer?.(c.server, wait.until - Date.now());
     }
@@ -343,7 +357,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
     const { server } = c, { call, abort, override } = operation;
     if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();
     checkLimit(c, operation);
-    const lastFailure = failures.get(server);
+    const order = ++sequence;
     if (call) call.started = true;
     const timeout = server.timeout !== undefined ? Math.ceil(server.timeout * 1000) : 'command' in server && !c.client ? 120_000 : 30_000;
     // Progress renews the shared setup/call timeout, at most tenfold or ten minutes. Never shorten a longer configured timeout.
@@ -380,7 +394,7 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       signal.throwIfAborted();
       // Catalog and resource lists hold the connection exclusively, including between pages.
       if (!shared && 'url' in server) {
-        client.beforePage = () => checkLimit(c, operation, true);
+        client.beforePage = () => checkLimit(c, operation);
         timers.defer(() => { client.beforePage = undefined; });
       }
       if (!call || !shared && (!c.tools || c.changed || Date.now() >= client.toolsExpireAt || toolChanged(c, call))) {
@@ -391,8 +405,8 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
         checkReply(server, catalog);
         c.tools = tools;
         checkLimit(c, operation);
-        // This session can use its list, but an older reply must not undo another chat's retry.
-        if (lastFailure === failures.get(server)) {
+        // A session can use its own list. Only a newer request can replace the shared catalog or cancel its retry.
+        if (acceptResult(server, order)) {
           listed(server, catalog);
           // Read again can clear the wait it started with, never a newer 429 from another chat.
           if (override && limits.get(server) === override) limits.delete(server);
@@ -463,16 +477,14 @@ export function mcpConnections(dataDir: string, listed: (server: McpServer, cata
       const uncertain = sent && !signIn && !call?.readOnly && !refused(error);
       const message = `MCP mcp.${server.name}: ${reason}.`;
       if (!sent || !(error instanceof McpError)) {
-        if (!signal.aborted || deadline.aborted) {
-          failures.set(server, Symbol());
-          failed(server, signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
-            : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed', message,
-            error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
+        const issue = signIn ? 'signin' : serverDown(error) && !c.badOutput ? 'down'
+          : denied instanceof McpHttpError && [401, 403].includes(denied.status) ? 'denied' : 'failed';
+        if ((!signal.aborted || deadline.aborted) && acceptResult(server, order, issue === 'down')) {
+          failed(server, issue, message, error instanceof RateLimit && Number.isFinite(error.seconds) ? error.seconds * 1000 : undefined);
         }
-        // Expire the list without silencing later notifications. The retry may use another session.
-        if (!call && error instanceof RateLimit && c.client?.connectionState === 'connected') c.client.toolsExpireAt = 0;
-        else if (shared) c.stale = true;
-        else await disconnect(c);
+        // Keep listening for changes after a rate-limited background refresh.
+        if (shared) c.stale = true;
+        else if (call || !(error instanceof RateLimit) || c.client?.connectionState !== 'connected') await disconnect(c);
       }
       if (uncertain) throw new Error(message + uncertainOutcome);
       if (abort?.aborted || c.stop.signal.aborted) throw new McpAbortError();

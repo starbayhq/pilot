@@ -121,7 +121,7 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     else if (hadTools) retry(m, 5000);
     m.backoff = undefined;
     m.message = oauth.forumNotice(server);
-    m.state = 'ready';
+    m.state = m.retry ? 'starting' : 'ready';
   }
   function failed(server: McpServer, issue: McpIssue | 'signin', message: string, retryMs = 0) {
     const m = managed.get(server.name);

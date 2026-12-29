@@ -549,7 +549,9 @@ it('refreshes the tools of an already connected chat when Settings reads them ag
 
 const docsServer = { name: 'docs', url: 'https://docs.example/mcp', protocol: '2026-07-28' } as const;
 const readTool = { name: 'read', inputSchema: { type: 'object', properties: {} } };
-function mockCatalog(list: () => object[] | Promise<object[] | Response | { tools: object[]; nextCursor: string }>, { call, capabilities, listeners }: {
+const limit = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
+type ToolList = object[] | Response | { tools: object[]; nextCursor?: string; ttlMs?: number };
+function mockCatalog(list: () => ToolList | Promise<ToolList>, { call, capabilities, listeners }: {
   call?: Promise<Response>; capabilities?: () => object; listeners?: (() => void)[];
 } = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
@@ -580,6 +582,7 @@ it('checks once more when a working server returns an empty tool list', async ()
       mcp.refresh('docs');
       await vi.advanceTimersByTimeAsync(0);
       expect(mcp.extensions()[0].tools).toEqual([]);
+      expect(mcp.list()[0].state).toBe('starting'); // Settings keeps polling through the recheck.
       if (recover) tools = [readTool];
       await vi.advanceTimersByTimeAsync(4999);
       expect(lists).toBe(before + 1);
@@ -590,6 +593,86 @@ it('checks once more when a working server returns an empty tool list', async ()
       expect(lists).toBe(before + 2);
     }
   } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  { late: 'old tools', reply: [{ ...readTool, name: 'old' }], fresh: [] },
+  { late: 'no tools', reply: [], fresh: [readTool] },
+  { late: 'a failure', reply: new Response(null, { status: 503 }), fresh: [readTool] }
+])('keeps the newer Read again result when another chat returns $late', async ({ reply, fresh }) => {
+  const slow = Promise.withResolvers<ToolList>(), call = Promise.withResolvers<Response>();
+  let lists = 0;
+  using _fetch = mockCatalog(() => ++lists === 2 ? slow.promise : lists === 3 ? fresh : [readTool], { call: fresh.length ? call.promise : undefined });
+  const mcp = await open([docsServer]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    const read = mcp.extensions()[0].tools![0];
+    const attempt = (conversationId: number) => read.execute({}, { conversationId } as never, {} as never);
+    const first = attempt(1);
+    const late = attempt(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lists).toBe(2);
+    if (fresh.length) {
+      call.resolve(limit(17));
+      await expect(first).rejects.toThrow('too many requests');
+    } else await first;
+    mcp.refresh('docs');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lists).toBe(3);
+    slow.resolve(reply);
+    await expect(late).rejects.toThrow(reply instanceof Response ? 'HTTP 503' : 'permissions changed');
+    expect(mcp.list()[0]).toMatchObject({ state: fresh.length ? 'ready' : 'starting', tools: fresh.map(({ name }) => ({ name })) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(lists).toBe(fresh.length ? 3 : 4);
+    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'read' }] });
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([403, 503])('accepts a newer Read again after HTTP %i unless a retry was scheduled', async status => {
+  const older = Promise.withResolvers<Response>(), manual = Promise.withResolvers<object[]>();
+  const fresh = [{ ...readTool, name: 'replacement' }];
+  let lists = 0;
+  using _fetch = mockCatalog(() => {
+    if (++lists === 1) return { tools: [readTool], ttlMs: 0 };
+    if (lists === 2) return older.promise;
+    return lists === 3 ? manual.promise : fresh;
+  });
+  const mcp = await open([docsServer]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    await mcp.start();
+    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+    await vi.advanceTimersByTimeAsync(0);
+    mcp.refresh('docs');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lists).toBe(3);
+    older.resolve(new Response(null, { status }));
+    await expect(call).rejects.toThrow('HTTP ' + status);
+    manual.resolve(fresh);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(mcp.list()[0]).toMatchObject(status === 403 ? { state: 'ready', tools: [{ name: 'replacement' }] }
+      : { state: 'down', tools: [{ name: 'read' }] });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lists).toBe(status === 403 ? 3 : 4);
+    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'replacement' }] });
+  } finally { vi.useRealTimers(); }
+});
+
+it('restarts a paged tool list after a short rate limit instead of calling a withdrawn tool', async () => {
+  const replacement = { ...readTool, name: 'replacement' };
+  let lists = 0;
+  using fetch = mockCatalog(async () => {
+    if (++lists === 1) return { tools: [readTool], ttlMs: 0 };
+    if (lists === 2) return { tools: [replacement], nextCursor: 'page2' };
+    if (lists === 3) return limit(1);
+    return [replacement];
+  });
+  const mcp = await open([docsServer]);
+  await mcp.start();
+  await expect(mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow('permissions changed');
+  expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
+  expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
 });
 
 it.each([[503, false], [503, true], [429, false], [429, true]] as const)(
@@ -640,7 +723,6 @@ it('reconnects the chat that saw no capabilities when the tools return', async (
 });
 
 it.each(['an empty list', 'a short discovery retry', 'a paged retry'])('honors a longer wait received during %s', async when => {
-  const limit = (seconds: number) => new Response(null, { status: 429, headers: { 'Retry-After': String(seconds) } });
   const call = Promise.withResolvers<Response>(), pending = Promise.withResolvers<void>();
   let lists = 0;
   using fetch = mockCatalog(async () => {
