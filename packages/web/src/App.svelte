@@ -27,6 +27,7 @@
   import { lazyDialog } from './lib/lazy-dialog';
   import './workspace.css';
 
+  const loadTasks = lazyDialog(() => import('./lib/SideTasks.svelte'));
   const loadChanges = lazyDialog(() => import('./lib/Changes.svelte'));
   const loadFiles = lazyDialog(() => import('./lib/SideFiles.svelte'));
   const loadSettings = lazyDialog(() => import('./lib/Settings.svelte'));
@@ -99,13 +100,16 @@
     saved.width = width;
     try { localStorage.setItem(panelKey, JSON.stringify(saved)); } catch { /* Keep it for this visit. */ }
   }
-  async function showPanel(id: string | null, back = false) {
+  let taskTarget = $state.raw<{ key: string }>();
+  async function showPanel(id: string | null, back = false, target?: { key: string }) {
     const owner = active;
     if (sidePanel && id !== sideView?.id) {
       try { if (fileView?.beforeLeave(back) === false || !await sidePanel.mayLeave(back)) return false; }
       catch (error) { report(error); }
       if (back && desktop.current) { focusChat(chatArchived, false); return false; }
     }
+    if (owner !== active) return false;
+    taskTarget = target;
     if (!sideOpen && id !== null) opener = document.activeElement;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
     sideOpen = id !== null;
@@ -184,6 +188,7 @@
     { label: 'Choose reasoning effort', command: '/effort', available: !!activeModel?.thinkingLevels.length && activeModel.reasoning && !controlsDisabled, run: () => composer?.openRuntime('thinking') },
     { label: 'Show changes', command: '/changes', available: !!changesUrl, run: () => { void showPanel('/changes'); } },
     { label: 'Show files', command: '/files', run: () => { void showPanel('/files'); } },
+    { label: 'Show tasks', command: '/tasks', available: !!selected, run: () => { void showPanel('/tasks'); } },
     { label: 'Show session info', command: '/session', run: () => openDetails('/info') },
     { label: 'Save chat as Markdown', command: '/export', available: hasConversation,
       run: () => Object.assign(document.createElement('a'), { href: apiPath('conversations/' + selected + '/export'), download: '' }).click() },
@@ -232,6 +237,7 @@
     const views: PanelView[] = uiRegistry.panels(uiContext);
     views.unshift({ id: '/info', title: 'Info', content: info });
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
+    if (selected) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
     views.unshift({ id: '/files', title: 'Files', content: files });
     if (changesUrl) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
@@ -262,7 +268,7 @@
   }
 
   function closePanels(changed: boolean) {
-    if (changed) { title = undefined; summary = ''; }
+    if (changed) { title = undefined; summary = ''; taskTarget = undefined; }
     drawer = false;
     showLogin = false;
     showTelegram = false;
@@ -473,6 +479,14 @@
   {/key}
 {/snippet}
 
+{#snippet tasks()}
+  {#key active}
+    {#await loadTasks() then Tasks}
+      <Tasks transcript={active.transcript} target={taskTarget} earlier={gap => thread?.loadOlder(gap)}/>
+    {:catch}<p role="status">Could not load tasks. Reload the page to try again.</p>{/await}
+  {/key}
+{/snippet}
+
 {#snippet changes()}
   {#if changesUrl && current}
     {#key changesUrl}
@@ -571,7 +585,7 @@
         {/if}
       </header>
       {#key active}
-        <ConversationThread bind:this={thread} {workspace} branch={async message => {
+        <ConversationThread bind:this={thread} {workspace} showActivity={key => showPanel('/tasks', false, { key })} branch={async message => {
           if (await workspace.branch(message)) { await tick(); focusChat(active.archived); }
         }} onScreen={visibility === 'visible' && (!sidePanel || desktop.current) && !drawer && !panel && !showLogin && !showTelegram} onmissing={() => heading?.focus({ preventScroll: true })}>
           <div data-pilot-region="welcome" class="welcome" tabindex="-1" bind:this={heading}>

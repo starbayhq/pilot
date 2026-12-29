@@ -256,10 +256,11 @@ test('labels calls skipped at the model output limit after a reload', { tag: '@d
     await expect(page.locator('footer').getByRole('status')).toHaveText('Reply cut short at the output limit');
     await page.reload();
     await expect(notice).toBeVisible();
-    const group = page.locator('.tool-group > summary').last();
+    const group = page.locator('.activity-line').last();
     await expect(group).toContainText('2 not run');
     await group.click();
-    await expect(page.locator('.tool-group').last().locator('.tool-activity .status')).toHaveText(['· not run', '· not run']);
+    await expect(page.locator('.tool-activity .status')).toHaveText(['· not run', '· not run', '· not run', '· not run']);
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
     await resume.click();
     await expect(page.getByText('Continued.')).toBeVisible();

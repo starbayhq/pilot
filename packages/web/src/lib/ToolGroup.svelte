@@ -1,53 +1,21 @@
 <script lang="ts">
-  import type { ToolCall, Transcript } from './transcript.svelte';
-  import { describeToolStatus } from './status-text';
-  import Icon from './Icon.svelte';
+  import type { Activity } from './transcript.svelte';
+  import SearchActivity from './SearchActivity.svelte';
   import ToolActivity from './ToolActivity.svelte';
-  import { toolLabel } from './tool-summary';
 
-  let { calls, transcript }: { calls: ToolCall[]; transcript: Transcript } = $props();
-  let names = $derived([...new Set(calls.map(call => toolLabel(call.name)))]);
-  let rows = $derived(calls.map(call => {
-    const activity = transcript.activity(call);
-    const waiting = activity && 'approval' in activity && activity.approval;
-    return { call, status: waiting ? 'waiting for approval' : activity?.status ?? 'call', output: activity?.output ?? '' };
-  }));
-  let statuses = $derived(Map.groupBy(rows.filter(row => row.status !== 'completed' && row.status !== 'done'), row => describeToolStatus(row.status)));
-  let visited = $state(false);
+  let { group, target, follow = false }: { group: Activity; target?: string; follow?: boolean } = $props();
+  const calls = $derived(group.role === 'tools' ? group.calls : []);
+  // Mount one page around the requested step even when it is hundreds of calls into a reply.
+  const page = $derived(Math.max(0, Math.floor((target ? calls.findIndex(call => call.key === target) : 0) / 100) * 100));
+  let start = $derived(page), end = $derived(page + 100);
 </script>
 
-{#snippet activities()}
-  {#each rows as {call, status, output} (call)}
-    <ToolActivity name={call.name} args={call.arguments} {status} {output}/>
-  {/each}
-{/snippet}
-
-{#if calls.length === 1}
-  {@render activities()}
+{#if group.role === 'search'}
+  <SearchActivity searches={group.searches} step={group.id} live={follow}/>
 {:else}
-  <details class="tool-group" ontoggle={event => { if (event.currentTarget.open) visited = true; }}>
-    <summary class="activity-heading">
-      <span class="caret"><Icon name="chevron"/></span>
-      <strong>{calls.length} tool calls</strong>
-      <span class="names">· {names.slice(0, 3).join(', ')}{names.length > 3 ? '…' : ''}</span>
-      <span class="statuses">
-        {#each statuses as [status, entries] (status)}
-          <span class={{ failed: status === 'failed' }}>{entries.length} {status}</span>
-        {:else}
-          <span class="success" role="img" aria-label="Completed" title="Completed"><Icon name="check"/></span>
-        {/each}
-      </span>
-    </summary>
-    {#if visited}{@render activities()}{/if}
-  </details>
+  {#if start}<button onclick={() => start -= 100}>Show earlier calls</button>{/if}
+  {#each calls.slice(start, end) as call (call.key)}
+    <ToolActivity name={call.name} args={call.arguments} status={call.status} output={call.output} step={call.key} followLive={follow}/>
+  {/each}
+  {#if end < calls.length}<button onclick={() => end += 100}>Show more calls</button>{/if}
 {/if}
-
-<style>
-  summary { gap:.45rem; }
-  summary:hover { background:var(--tint); }
-  strong { flex:none; font-weight:550; color:var(--pilot-foreground); }
-  .names { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .failed { color:var(--danger); }
-  .success { display:inline-flex; color:var(--syntax-green); }
-  .tool-group > :global(.tool-activity) { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; background:transparent; }
-</style>

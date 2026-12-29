@@ -57,8 +57,8 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       : fauxAssistantMessage([fauxToolCall('bash', { command: 'node --version', description: 'Check Node version' }),
         fauxToolCall('bash', { command })], { stopReason: 'toolUse' })
   }, async host => {
-    const group = page.locator('.tool-group');
-    const toggle = group.locator(':scope > summary');
+    const group = page.getByRole('tabpanel', { name: 'Tasks' });
+    const toggle = page.locator('.activity-line');
     const rows = group.locator('.tool-activity');
     const first = rows.nth(0).locator(':scope > summary');
     const second = rows.nth(1).locator(':scope > summary');
@@ -69,21 +69,22 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await send(page, 'Run both checks.');
       await expect(approval.locator('.request pre')).toHaveText('node --version');
       await decide(approve);
-      await expect(group).not.toHaveAttribute('open');
-      await expect(toggle).toContainText('1 running');
+      await expect(group).toHaveCount(0);
+      await expect(toggle).toContainText('Running Check Node version');
       await toggle.click();
       await expect(first).toContainText('Check Node version');
       await expect(first).toContainText('bash · running');
       await expect(rows.nth(0).locator(':scope > pre')).toContainText(process.version);
       await first.click();
       await expect(first).toContainText(process.version);
+      await page.getByRole('button', { name: 'Close sidebar' }).click();
     } finally { release.resolve(); }
 
     await expect(approval.locator('.request pre')).toHaveText(command);
     await decide(approve);
     await expect(page.getByText('Checks finished.', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(toggle).toContainText('1 failed');
+    await expect(toggle).toContainText('1 failed · Missing fixture dependency');
     await toggle.click();
     await expect(rows).toHaveCount(2);
     await expect(first).toContainText('Check Node version');
@@ -235,7 +236,7 @@ test('decides only the request that was on screen and moves focus on to the next
     await decide(approve);
     await expect(page.getByText('Commands finished.', { exact: true })).toBeVisible();
     expect(executions()).toBe(3);
-    await expect(page.locator('.tool-group > summary')).toBeFocused();
+    await expect(page.locator('.activity-line')).toBeFocused();
   });
 });
 
@@ -1510,7 +1511,11 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(switcher).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(files).toBeFocused();
-    await files.press('End');
+    await expect(changes.getByRole('tab')).toHaveText(['Changes', 'Files', 'Tasks', 'Ask', 'Info', 'Notes']);
+    await files.press('ArrowRight');
+    const tasks = page.getByRole('tab', { name: 'Tasks' });
+    await expect(tasks).toBeFocused();
+    await tasks.press('End');
     await expect(notes).toBeFocused();
     await expect(changes).toContainText('version 2');
     await notes.press('Enter');

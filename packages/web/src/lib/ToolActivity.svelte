@@ -7,34 +7,33 @@
   import { describeToolStatus } from './status-text';
   import { splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
-  let { name, status, output, args }: { name: string; status: string; output: string; args?: string } = $props();
+  let { name, status, output, args, step, followLive }: { step: string; followLive: boolean; name: string; status: string; output: string; args?: string } = $props();
   let purpose = $derived(toolPurpose(name, args));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
-  let autoOpen = $derived((name === 'bash' || name === 'powershell') && fromEnd);
-  let open = $derived(autoOpen);
+  let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
   let compact = $derived(!open && (status === 'completed' || status === 'done' || status === 'result'));
-  let argsOnly = $derived(status === 'call' || status === 'not run');
+  let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
   let preview = $derived(!open && !argsOnly && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
-  let box: HTMLPreElement;
+  let box = $state<HTMLPreElement>();
   let follow = $state(true);
   const trackScroll = createScrollFollower(20);
 
   $effect(() => {
-    if (!open || !fromEnd) follow = true;
+    if (!open || !box) { shown = ''; follow = true; return; }
+    if (!fromEnd) follow = true;
     if (shown !== text) {
       // Append in place to preserve selections. Hold rewrites while reading earlier lines.
-      if (open && box.firstChild instanceof Text && text.startsWith(shown)) {
+      if (box.firstChild instanceof Text && text.startsWith(shown)) {
         box.firstChild.appendData(text.slice(shown.length));
       } else if (follow) box.textContent = text;
       else return;
       shown = text;
     }
 
-    if (!open) return;
     if (!fromEnd) {
       box.scrollTop = 0;
     } else if (follow) {
@@ -44,7 +43,7 @@
   });
 </script>
 
-<details class="tool-activity" bind:open>
+<details class="tool-activity" data-step={step} bind:open>
   <summary class={['activity-heading', { compact }]}>
     <span class="caret"><Icon name="chevron"/></span>
     <span class="tool" title={name}>{toolLabel(name)} <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' }]}>· {describeToolStatus(status)}</span></span>
@@ -56,11 +55,13 @@
     {/if}
     {#if compact}<span class="success" title="Completed"><Icon name="check"/></span>{/if}
   </summary>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
-  <pre hidden={!text && notes.length > 0} bind:this={box} tabindex="0" onscroll={(event) => {
-    if (open && fromEnd) follow = trackScroll(event.currentTarget);
-  }}></pre>
-  {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
+  {#if open}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
+    <pre hidden={!text && notes.length > 0} bind:this={box} tabindex="0" onscroll={(event) => {
+      if (open && fromEnd) follow = trackScroll(event.currentTarget);
+    }}></pre>
+    {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
+  {/if}
   {#if open && args && !argsOnly}
     {#if name === 'edit' && (status === 'completed' || status === 'failed')}
       {const edit = $derived(requestedEdit(args))}
@@ -75,7 +76,7 @@
 </details>
 
 <style>
-  .tool-activity { line-height:1.5; overflow-wrap:anywhere; }
+  .tool-activity { flex:none; line-height:1.5; overflow-wrap:anywhere; }
   .activity-heading { gap:.5rem; }
   summary:hover { background:var(--tint); }
   .arguments summary:focus-visible, pre:focus-visible { outline-offset:-2px; }

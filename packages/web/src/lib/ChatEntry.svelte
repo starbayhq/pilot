@@ -19,10 +19,8 @@
 
 <script lang="ts">
   import { isCitationUrl, type ChatMessage } from '@starbayhq/pilot-core/contracts';
-  import ToolActivity from './ToolActivity.svelte';
   import Mark from './Mark.svelte';
   import MessageActions from './MessageActions.svelte';
-  import SearchActivity from './SearchActivity.svelte';
   import SentMessage from './SentMessage.svelte';
   import WebArtifact from './WebArtifact.svelte';
   import { chatTime } from './dates';
@@ -37,8 +35,6 @@
 
 {#if msg.artifact}
   <WebArtifact artifact={msg.artifact} {anchor}/>
-{:else if msg.role === 'tool'}
-  <ToolActivity name={msg.name ?? 'Tool'} status={msg.failed ? 'failed' : 'result'} output={msg.text}/>
 {:else}
   <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user' }}
     aria-busy={msg.id === undefined}>
@@ -63,7 +59,6 @@
       {:else}
         <h2 class="assistant-name"><span class="speaker"><Mark size={20} /><bdi class="name">{assistantName}</bdi></span></h2>
       {/if}
-      {#if msg.searches?.length}<SearchActivity searches={msg.searches}/>{/if}
       {#if msg.text && Markdown && !msg.questions}
         <Markdown text={msg.text} streaming={msg.id === undefined}/>
       {:else if msg.text}

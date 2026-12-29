@@ -4,9 +4,13 @@ import { request } from './api';
 type Page = Pick<ConversationSnapshot, 'messages' | 'before'>;
 export type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
+export type Step = { key: string; name: string; arguments?: string; status: string; output: string };
+export type Activity =
+  | { role: 'tools'; id: string; calls: Step[] }
+  | { role: 'search'; id: string; searches: NonNullable<ChatMessage['searches']> };
 export type Row =
   | ChatMessage
-  | { role: 'tools'; id: string; calls: ToolCall[] }
+  | Activity
   | { role: 'gap'; id: 'gap' };
 
 function outsideWindow(messages: ChatMessage[], window: ChatMessage[]) {
@@ -51,12 +55,17 @@ export class Transcript {
     return message.id === undefined ? this.partialKey : this.#promoted.get(message) ?? message.id;
   }
 
+  // A text delta doesn't change a tool or a search. Keep it out of both projections.
+  #tools = $derived(this.snapshot?.liveTools);
+  #searches = $derived(this.snapshot?.liveSearches);
+  #run = $derived(this.snapshot?.runId ?? this.snapshot?.messages.at(-1)?.id);
   #running = $derived(this.snapshot?.status === 'running');
   // Render a call and its result in the assistant's original order. A page can start
   // with an orphan result, and providers can reuse call IDs in a later round. A system
   // message, such as a routine that could not start, can land in the middle of a round.
   #toolHistory = $derived.by(() => {
-    const round = new Map<string, ToolCall>();
+    const round = new Map<string, { call: ToolCall; key: string }>();
+    const paired = new Map<string, string>();
     const results = new Map<ToolCall, Pick<LiveTool, 'status' | 'output'>>();
     const rows: Row[] = [];
     // The rows that end a reply or are news of their own, such as a routine that could not start, with the last message that they show.
@@ -80,42 +89,73 @@ export class Transcript {
       }
       if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
-        for (const call of message.calls ?? []) {
+        for (const [index, call] of (message.calls ?? []).entries()) {
           if (message.outputLimited) results.set(call, { status: 'not run', output: '' });
-          else round.set(call.id, call);
+          else round.set(call.id, { call, key: message.id + ':' + index });
         }
       } else if (message.callId && !message.artifact) {
-        const call = round.get(message.callId);
+        const match = round.get(message.callId), call = match?.call;
         if (call && call.name === message.name && !results.has(call)) {
           results.set(call, { status: message.failed ? 'failed' : 'completed', output: message.text });
+          paired.set(this.#saved.get(message) ?? 'result:' + message.id, match.key);
           shownIn = group;
           // The result updates its call, but a delegated task also has a transcript of its own.
           if (!message.delegation) continue;
         }
       }
       const calls = message.role === 'assistant' && !message.artifact ? message.calls : undefined;
-      if (!calls || hasContent(message)) rows.push(message);
+      if (message.searches?.length) rows.push({ role: 'search', id: this.#saved.get(message) ?? 'search:' + message.id, searches: message.searches });
+      if (message.role === 'tool' && !message.artifact && !message.delegation) {
+        const key = this.#saved.get(message) ?? 'result:' + message.id;
+        rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', status: message.failed ? 'failed' : 'result', output: message.text }] });
+      } else if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
+        const steps = calls.map((call, index) => this.#step(call, message.id + ':' + index));
         const last = rows.at(-1);
-        if (last?.role === 'tools') last.calls.push(...calls);
-        else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: [...calls] });
+        if (last?.role === 'tools' && last.id.startsWith('tools:')) last.calls.push(...steps);
+        else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: steps });
         group = rows.at(-1);
       }
       shownIn = rows.at(-1);
     }
-    return { rows, results, round, ends };
+    return { rows, results, round, ends, paired };
   });
   get rows() { return this.#toolHistory.rows; }
   get ends(): ReadonlyMap<unknown, string> { return this.#toolHistory.ends; }
 
+  // Keys belong to this transcript and one position in a saved message. A provider ID is only for pairing within its round.
+  stepKey(key: string) {
+    return this.#toolHistory.paired.get(key) ?? key;
+  }
+  #step(call: ToolCall, key: string): Step {
+    const current = () => this.activity(call);
+    const pending = () => this.#running && this.#toolHistory.round.get(call.id)?.call === call;
+    return { ...call, key, get output() { return current()?.output ?? ''; }, get status() {
+      const tool = current();
+      return tool && 'approval' in tool && tool.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
+    } };
+  }
+
+  #saved = new WeakMap<ChatMessage, string>();
+  live = $derived.by(() => {
+    const rows: Activity[] = [];
+    if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#run, searches: this.#searches });
+    this.#tools?.forEach((tool, index) => {
+      if (tool.approval || this.liveCall(tool)) return;
+      const key = 'live:' + this.#run + ':' + index;
+      rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });
+    });
+    return rows;
+  });
+
   liveCall(tool: LiveTool) {
     if (!tool.callId) return;
-    const call = this.#toolHistory.round.get(tool.callId);
+    const call = this.#toolHistory.round.get(tool.callId)?.call;
     return call?.name === tool.name ? call : undefined;
   }
 
   activity(call: ToolCall) {
-    return this.#toolHistory.results.get(call) ?? this.snapshot?.liveTools.find(tool => this.liveCall(tool) === call);
+    return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.liveCall(tool) === call);
   }
 
   liveToolKey(index: number) {
@@ -128,12 +168,31 @@ export class Transcript {
     return tool;
   }
 
+  readingActivity = false;
   apply(next: ConversationSnapshot, retainDisplaced = false) {
     // Persisted messages are immutable. Stream updates usually change only live output.
     const previous = this.snapshot;
-    if (next.messages !== previous?.messages || next.before !== previous?.before) this.#recent = this.#mergeWindow(next, retainDisplaced);
+    if (next.messages !== previous?.messages || next.before !== previous?.before) this.#recent = this.#mergeWindow(next, retainDisplaced || this.readingActivity);
     const tail = next.messages.at(-1);
     const lastId = previous?.messages.at(-1)?.id;
+    // Only promote unpaired live rows into the immediate continuation of this round.
+    if (previous && lastId !== tail?.id && (previous.liveSearches?.length || previous.liveTools.length)) {
+      const run = previous.runId ?? lastId;
+      const end = next.messages.findLastIndex(message => message.id === lastId);
+      if (end >= 0 || !lastId) {
+        let index = 0;
+        for (const message of next.messages.slice(end + 1)) {
+          if (message.role === 'user') break;
+          if (message.role === 'assistant') {
+            if (message.searches?.length && previous.liveSearches?.length) this.#saved.set(message, 'search-live:' + run);
+            break;
+          }
+          if (message.role !== 'tool' || message.artifact) continue;
+          if (previous.liveTools[index]?.name === message.name) this.#saved.set(message, 'live:' + run + ':' + index);
+          index++;
+        }
+      }
+    }
     if (next.partial) {
       if (!this.partialKey || lastId !== tail?.id || previous?.runId !== next.runId) this.partialKey = Symbol();
     } else if (this.partialKey) {

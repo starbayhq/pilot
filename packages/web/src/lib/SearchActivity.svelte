@@ -11,7 +11,7 @@
   import type { WebSearchActivity } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
 
-  let { searches, live = false }: { searches: WebSearchActivity[]; live?: boolean } = $props();
+  let { searches, step, live = false }: { step: string; searches: WebSearchActivity[]; live?: boolean } = $props();
 
   function previewText(input: string | undefined, search: WebSearchActivity) {
     const url = search.url && URL.parse(search.url);
@@ -27,7 +27,7 @@
   let running = $derived(searches.some(search => search.status === 'running'));
 </script>
 
-<details bind:open class="search-activity">
+<details bind:open data-step={step} class="search-activity">
   <summary class="group-heading activity-heading">
     <span class="caret"><Icon name="chevron" /></span>
     <strong>Web search</strong>
@@ -41,7 +41,7 @@
       {/if}
     </span>
   </summary>
-  <ol>
+  {#if open}<ol>
     {#each searches as search (search.id)}
       {const action = $derived(actions[search.action ?? 'search'] ?? { label: 'Web search', icon: 'search' as const })}
       {const queries = $derived([...new Set([search.query, ...(search.queries ?? [])].filter(Boolean))])}
@@ -68,12 +68,12 @@
         {/if}
       </li>
     {/each}
-  </ol>
+  </ol>{/if}
 </details>
 
 <style>
   .search-activity { margin:0 0 .75rem; }
-  .group-heading, .call-heading { gap:.4rem; }
+  .group-heading, .call-heading { flex-wrap:wrap; gap:.4rem; }
   .node, .success { display:inline-flex; align-items:center; }
   .caret { align-items:center; flex:none; color:var(--muted); }
   strong { font-weight:550; }
@@ -85,7 +85,7 @@
   .node { position:relative; margin-top:calc(var(--call-height)/2 - .5rem); background:var(--surface); color:var(--muted); }
   .call { margin:0; border:0; background:transparent; }
   .call > .call-heading { min-height:var(--call-height); padding:.2rem .15rem; }
-  .call-heading strong, .extra { flex:none; }
+  .call-heading strong, .extra { overflow-wrap:anywhere; }
   .preview { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .call-heading .caret { margin-inline-start:auto; }
   .call[open] .preview, .call[open] .extra { display:none; }

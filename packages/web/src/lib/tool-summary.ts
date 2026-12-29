@@ -1,4 +1,6 @@
 import { graphemeSlice, isCitationUrl, publicWebSearchTool, visibleArguments } from '@starbayhq/pilot-core/contracts';
+import { describeToolStatus } from './status-text';
+import type { Activity, Step } from './transcript.svelte';
 
 function singleLine(value: string) {
   return visibleArguments(value).arguments.replace(/\s+/gu, ' ').trim();
@@ -105,4 +107,52 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
   if (at < 0) return excerpt(diagnostic ?? '');
   const end = text.indexOf('\n', at);
   return excerpt(text.slice(text.lastIndexOf('\n', at) + 1, end < 0 ? undefined : end));
+}
+
+function purpose(call: Step) {
+  const label = toolLabel(call.name), detail = toolPurpose(call.name, call.arguments);
+  if (call.name.startsWith('mcp__')) return [label, detail, call.status === 'running' && 'running'].filter(Boolean).join(' · ');
+  if (call.status === 'running') {
+    if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
+    return 'Running ' + (detail || label) + '…';
+  }
+  if (call.status === 'completed' && /^Run /.test(detail)) return detail.replace(/^Run /, 'Ran ');
+  if (call.status === 'completed' && call.name === 'edit' && detail) return detail.replace(/^Edit /, 'Edited ');
+  if (call.name === 'bash' || call.name === 'powershell') return detail ? 'Command · ' + detail : label;
+  return detail || label;
+}
+
+export function activitySummary(group: Activity) {
+  if (group.role === 'search') {
+    const searches = group.searches, active = searches.find(s => s.status === 'running');
+    const failed = searches.filter(s => s.status === 'failed'), cut = searches.filter(s => s.status === 'interrupted');
+    const hint = (s: typeof active) => s && excerpt(s.query || s.queries?.[0] || URL.parse(s.url ?? '')?.host || s.pattern || '');
+    const pages = searches.filter(s => s.action === 'open_page' && s.status === 'completed').length;
+    const label = active ? 'Searching the web…' : failed.length || cut.length ? 'Web search' : 'Searched the web';
+    return { key: group.id, text: [label, active ? hint(active) : pages ? pages + (pages === 1 ? ' page' : ' pages') : hint(searches[0])].filter(Boolean).join(' · '),
+      problem: [failed.length && failed.length + ' failed', cut.length && cut.length + ' interrupted', hint(failed[0] ?? cut[0])].filter(Boolean).join(' · ') };
+  }
+  const calls = group.calls;
+  const states = Map.groupBy(calls, call => describeToolStatus(call.status));
+  const failed = states.get('failed')?.[0], live = states.get('running')?.[0];
+  const first = live ?? failed ?? states.get('waiting for approval')?.[0] ?? calls[0];
+  const problems: string[] = [], waiting: string[] = [];
+  for (const [state, steps] of states) {
+    if (['completed', 'done', 'result', 'running'].includes(state)) continue;
+    (state.startsWith('waiting') || state === 'awaiting result' ? waiting : problems).push(steps.length + ' ' + state);
+  }
+  if (failed) {
+    const reason = toolOutcome(failed.name, toolText(failed.output), true);
+    if (reason) problems.push(reason);
+    if (/outcome is unknown|may already have happened/i.test(failed.output) && !/outcome is unknown|may already have happened/i.test(reason))
+      problems.push('Outcome unknown. Check before retrying.');
+  }
+  const count = calls.length + ' calls';
+  let text = purpose(first);
+  if (calls.length > 1) {
+    if (!live && states.size === 1 && states.has('completed') && calls.every(c => c.name === 'read' || c.name === 'workspace_read')) text = 'Read ' + calls.length + ' files';
+    else if (states.size === 1 && states.has('completed') && calls.length === 2) text += ' · ' + purpose(calls[1]);
+    else text += ' · ' + count;
+  }
+  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? first).key, text: [text, ...waiting].join(' · '), problem: problems.join(' · ') };
 }

@@ -1,18 +1,15 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { ChatMessage, Delegation } from '@starbayhq/pilot-core/contracts';
-  import type { Row, Transcript } from './transcript.svelte';
+  import type { Activity, Row, Transcript } from './transcript.svelte';
   import { describeCompaction, describeRetry } from './status-text';
   import ChatEntry from './ChatEntry.svelte';
   import Mark from './Mark.svelte';
-  import SearchActivity from './SearchActivity.svelte';
-  import ToolActivity from './ToolActivity.svelte';
-  import ToolGroup from './ToolGroup.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
   let { transcript, branch, assistantName, userName = 'You', anchor = false,
-    waitingFor = 'response', connected, delegateActivity, gap, seam }: {
-    transcript: Transcript; gap?: Snippet;
+    waitingFor = 'response', connected, work, delegateActivity, gap, seam }: {
+    transcript: Transcript; work: Snippet<[Activity]>; gap?: Snippet;
     branch?: (message: ChatMessage) => void;
     /** Rendered below each reply that has ended and each routine that could not start, with the last message there. */
     seam?: Snippet<[string]>;
@@ -44,11 +41,11 @@
     return [...transcript.rows.flatMap<Row | ReturnType<typeof tasks>[number]>(row => row.role === 'user' || row.role === 'gap' ? [...tasks(next++), row] : [row]), ...tasks(turn)];
   });
   const live = { role: 'live', id: Symbol() } as const;
-  let searching = $derived(!!snapshot?.liveSearches?.length);
+  let hasLiveWork = $derived(!!transcript.live.length);
   // Keep the row stable across chunks. Only its text depends on the current snapshot.
   const draft = { role: 'assistant' as const, id: undefined, get text() { return snapshot!.partial; } };
   let rows = $derived.by(() => {
-    if (!searching) return transcript.partialKey ? [...withTasks, draft] : withTasks;
+    if (!hasLiveWork) return transcript.partialKey ? [...withTasks, draft] : withTasks;
     return transcript.partialKey ? [...withTasks, live, draft] : [...withTasks, live];
   });
   let delegateIds = $derived(delegations && new Set(delegations.map(child => child.conversationId)));
@@ -67,7 +64,7 @@
 
 {#each rows as row (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
   {#if row.role === 'live'}
-    {#if snapshot?.liveSearches?.length}<SearchActivity searches={snapshot.liveSearches} live/>{/if}
+    {#each transcript.live as group (group.id)}{@render work(group)}{/each}
   {:else if row.role === 'task'}
     {@render delegateActivity?.(row.task, ongoing(row.task))}
   {:else if row.role === 'gap'}
@@ -76,8 +73,8 @@
     <div id={'message-' + row.id} data-message-id={row.id} class="waiting-response">
       <Mark size={20} /><span><bdi>{assistantName}</bdi> has {('questions' in row && row.questions && row.questions.length > 1) ? row.questions.length + ' questions' : 'a question'} for you</span>
     </div>
-  {:else if row.role === 'tools'}
-    <ToolGroup calls={row.calls} {transcript}/>
+  {:else if row.role === 'tools' || row.role === 'search'}
+    {@render work(row)}
   {:else if delegateActivity && row.role === 'tool' && row.delegation}
     {#if !delegateIds?.has(row.delegation.conversationId)}
       {@render delegateActivity(row.delegation, false, row.text)}
@@ -105,8 +102,6 @@
       {#key tool.approval.taskId}
         <WorkspaceApproval id={snapshot.id} name={tool.name} approval={tool.approval}/>
       {/key}
-    {:else if !transcript.liveCall(tool)}
-      <ToolActivity name={tool.name} status={tool.status} output={tool.output}/>
     {/if}
   {/each}
 {/if}

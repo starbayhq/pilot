@@ -7,7 +7,7 @@
   import { onMissingUpdate, setConversationResync } from './watch-conversation';
   import { createScrollFollower } from './scroll-follow';
   import { entryOf, type ChatWorkspace, type MessageTarget } from './chat-workspace.svelte';
-  import DelegateTranscript from './DelegateTranscript.svelte';
+  import { activitySummary } from './tool-summary';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
   import SentMessage from './SentMessage.svelte';
@@ -15,8 +15,8 @@
   import WebArtifact from './WebArtifact.svelte';
   import WorkspaceApproval from './WorkspaceApproval.svelte';
 
-  let { workspace, onScreen, onmissing, branch, children }: {
-    workspace: ChatWorkspace;
+  let { workspace, onScreen, onmissing, branch, children, showActivity }: {
+    workspace: ChatWorkspace; showActivity: (key: string) => void;
     branch: (message: ChatMessage) => void;
     /** Whether the page is visible with nothing over the chat. */
     onScreen: boolean;
@@ -126,7 +126,8 @@
     return done;
   }
 
-  function loadOlder() {
+  export function loadOlder(gap = false) {
+    if (gap) return loadHistory('gap', signal => chat.readExcerpt(selected, signal));
     return loadHistory('earlier', async signal => {
       const cursor = chat.before;
       if (!cursor) return;
@@ -254,7 +255,9 @@
     </div>
     {#if expanded}
       {#key conversationId}
-        <DelegateTranscript id={conversationId} {name} {live} failure={status === 'failed' ? result : undefined}/>
+        {#await import('./DelegateTranscript.svelte') then { default: DelegateTranscript }}
+          <DelegateTranscript id={conversationId} {name} {live} failure={status === 'failed' ? result : undefined}/>
+        {/await}
       {/key}
     {:else if waiting}
       <div class="delegate-approvals">
@@ -282,10 +285,16 @@
     {:else}
       <div class="thread transcript-flow">
         {#if chat.before}
-          <button disabled={pagingDisabled} onclick={loadOlder}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
+          <button disabled={pagingDisabled} onclick={() => loadOlder()}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
           {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
         <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
+          {#snippet work(group)}
+            {const line = $derived(activitySummary(group))}
+            <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity(line.key)}>
+              <Icon name="chevron"/><span><bdi>{line.text}</bdi>{#if line.problem}<span class="error"> · {line.problem}</span>{/if}</span>
+            </button>
+          {/snippet}
           {#snippet seam(seen: string)}
             <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
           {/snippet}

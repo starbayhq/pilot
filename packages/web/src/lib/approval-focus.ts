@@ -21,7 +21,7 @@ export function followRequests(transcript: Element, flow: Element) {
     const next = focusRequest(transcript);
     if (next) target = next;
     else if (!target?.isConnected) {
-      target = [...flow.querySelectorAll<HTMLElement>(':scope > details > summary, :scope > .delegation-head > button')].at(-1);
+      target = [...flow.querySelectorAll<HTMLElement>(':scope > .activity-line, :scope > .delegation-head > button:first-child')].at(-1);
       target?.focus({ preventScroll: true });
     }
   }

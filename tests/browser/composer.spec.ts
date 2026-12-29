@@ -202,8 +202,8 @@ test('names the Stop button in full and describes waiting tools in words', async
   await expect(stop).toBeVisible();
   if (!isMobile) expect(await stop.innerText()).toBe('Stop response');
   await expect(page.locator('main footer .connection-status')).toHaveText('Replying…');
-  const group = page.locator('.tool-group > summary');
-  await expect(group.locator('.statuses > span')).toHaveText(['1 waiting for approval', '2 waiting']);
+  const group = page.locator('.activity-line');
+  await expect(group).toContainText('1 waiting for approval · 2 waiting');
   await group.click();
   await expect(page.locator('.tool-activity .status')).toHaveText(['· waiting for approval', '· waiting', '· waiting']);
 });
