@@ -112,9 +112,10 @@
       {#each reply?.work ?? [] as group (group.id)}
         <ToolGroup {group} target={key}/>
       {:else}
-        <p>{target?.key ? 'This activity is no longer loaded.' : 'Tool calls and web searches appear here.'}</p>
+        <p>{target?.key ? 'This activity is no longer loaded.' : 'Searches, commands and other steps of a reply appear here.'}</p>
       {/each}
     </div>
+    {#if tasks.groups.has(false)}<h2>Finished tasks</h2>{/if}
     {@render list(false)}
   {/if}
 </div>
@@ -123,9 +124,13 @@
   .tasks { overflow:auto; padding:1rem; font-size:.8125rem; overflow-wrap:anywhere; }
   .back { position:sticky; top:0; z-index:1; }
   .plain { padding:0 .7rem .8rem; line-height:1.6; }
-  .tasks :global(.delegation-head) { border-top:1px solid var(--line); }
-  .tasks :global(.delegate-title) { white-space:normal; }
-  h2 { font-size:inherit; font-weight:600; margin:0 0 .8rem; }
+  .tasks :global(:is(.delegation-head,.tool-activity,.search-activity)) { margin:0; border:0; border-top:1px solid var(--line); border-radius:0; background:none; }
+  /* Where a long title leaves no room beside it, the status takes a line of its own. */
+  .tasks :global(.delegation-head > button:first-child) { flex-wrap:wrap; }
+  .tasks :global(.delegate-title) { flex:1 1 60%; max-width:max-content; white-space:normal; }
+  .tasks :global(.delegate-status) { max-width:none; }
+  h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
+  h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }
   button, .tasks :global(.transcript-flow > button) { min-height:44px; }
 </style>

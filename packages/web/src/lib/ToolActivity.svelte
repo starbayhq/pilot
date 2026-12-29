@@ -87,13 +87,12 @@
   .milestone > * { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
   .milestone strong { color:var(--pilot-foreground); font-weight:550; }
   .preview, .tool { color:var(--muted); }
-  summary:not(.compact) .tool:has(+ .milestone) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
+  summary:not(.compact) .tool:has(+ .milestone), .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
   .compact .tool, .compact .milestone { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .compact .tool { font-weight:600; color:var(--pilot-foreground); }
-  .compact .tool:has(+ .milestone) { max-width:40%; }
-  .compact .milestone > * { display:inline; color:var(--muted); font-weight:400; }
+  .compact .tool:not(:has(+ .milestone > strong)) { max-width:40%; font-weight:600; color:var(--pilot-foreground); }
+  .compact .milestone > * { display:inline; font-weight:400; }
   .compact strong + .preview::before { content:' · '; }
-  .success { display:flex; flex:none; margin-inline-start:auto; color:var(--syntax-green); }
+  .success { display:flex; flex:none; order:2; margin-inline-start:auto; color:var(--syntax-green); }
   .status { color:var(--muted); }
   .failed { color:var(--danger); }
   p { padding:.45rem .7rem; white-space:pre-wrap; }
