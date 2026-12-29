@@ -42,9 +42,11 @@ The SQLite part of the patch reads a document, its most recent checkpoint at the
 
 The runtime patch exposes Pi’s existing wait for earlier commits as `tx.waitForPriorCommits()`. Admission uses it before reading the set of pending submissions maintained by the commit observer. This keeps concurrent web, scheduled and Telegram requests in sync without scanning all tasks on every send.
 
-Pilot patches Pi AI 1.12.0 for two OpenAI behaviors. The ChatGPT adapter supports sign-in with a saved client ID. It passes the ID token and one-time nonce to [Pilot’s verifier](../packages/core/src/chatgpt-session.ts) and refuses redirects during token exchange and refresh. Pi still owns PKCE and token rotation.
+Pilot patches Pi AI 1.12.0 for two OpenAI behaviors and a limit on tool arguments. The ChatGPT adapter supports sign-in with a saved client ID. It passes the ID token and one-time nonce to [Pilot’s verifier](../packages/core/src/chatgpt-session.ts) and refuses redirects during token exchange and refresh. Pi still owns PKCE and token rotation.
 
 For OpenAI Responses, Pi finishes the turn once the provider confirms completion and all streamed items have closed. A completed snapshot can supply a missing assistant answer or extend an exact prefix. It cannot replace conflicting text, replay commentary or create a tool call. [Pi AI patch](../patches/pi-ai-1.12.0-openai.patch) · [Stream tests](../packages/core/test/responses-final.test.ts)
+
+Tool arguments nested more than 200 levels deep count as malformed, whichever provider sent them. SQLite can’t save JSON with 1,000 levels, so a model stuck in brackets would otherwise end the session. The model gets an error and can try again. [Argument test](../packages/core/test/api-models.test.ts)
 
 `pnpm spike` creates fresh temporary stores, runs the production adapter in child processes and removes the fixtures after verification. It uses Pi AI's local faux provider. The same scenarios run under `pnpm test`.
 

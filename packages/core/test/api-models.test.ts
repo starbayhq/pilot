@@ -159,6 +159,21 @@ it('keeps a Go Responses answer supplied only in the final snapshot without aski
   expect((await runtime.get(id)).messages.at(-1)?.text).toBe('The total is 327.');
 });
 
+it('continues after tool arguments nested too deeply to save', async () => {
+  const call = { index: 0, id: 'call_1', type: 'function', function: { name: 'read', arguments: '{"path":' + '['.repeat(1200) } };
+  const end = { ...call, id: undefined, function: { arguments: ']'.repeat(1200) + '}' } };
+  const reply = (...deltas: object[]) => new Response(deltas.map((delta, index) => 'data: ' + JSON.stringify({ choices: [{
+    index: 0, delta, finish_reason: index < deltas.length - 1 ? null : 'tool_calls' in delta ? 'tool_calls' : 'stop' }] }) + '\n\n').join('')
+    + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => reply({ content: 'Read it.' }));
+  post.mockResolvedValueOnce(reply({ tool_calls: [call] }, { tool_calls: [end] }));
+  const runtime = await open({ apiModels: [go] });
+  const { id } = await runtime.create({ model: go });
+  await runtime.submit(id, 'Read the file', 'one', { expectedModel: go });
+  await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Read it.'));
+  expect(post.mock.calls[1]?.[1]?.body).toContain('"arguments":"{}"');
+});
+
 it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
   const apiModels = [go];
   let runtime = await open({ apiModels });

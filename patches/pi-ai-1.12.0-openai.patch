@@ -238,3 +238,49 @@ diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.
      }
      catch (error) {
          if (interaction.signal.aborted)
+diff --git a/dist/utils/json-parse.js b/dist/utils/json-parse.js
+--- a/dist/utils/json-parse.js
++++ b/dist/utils/json-parse.js
+@@ -80,6 +80,10 @@ export function parseJsonWithRepair(json) {
+         throw error;
+     }
+ }
++/** Deeper tool arguments count as malformed: SQLite refuses JSON with 1,000 levels, which would end the session. */
++export const MAX_ARGUMENT_DEPTH = 200;
++const isDeeper = (value, levels) => typeof value === "object" && value !== null &&
++    (levels === 0 || Object.values(value).some((child) => isDeeper(child, levels - 1)));
+ /**
+  * Parses the model's complete arguments text of a finished tool call.
+  *
+@@ -96,6 +100,8 @@ export function parseToolCallArguments(json) {
+         if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+             throw new Error("Tool arguments must be a JSON object");
+         }
++        if (isDeeper(parsed, MAX_ARGUMENT_DEPTH))
++            throw new Error("Tool arguments are nested too deeply");
+         return { arguments: parsed };
+     }
+     catch (error) {
+diff --git a/dist/utils/streaming-json.js b/dist/utils/streaming-json.js
+--- a/dist/utils/streaming-json.js
++++ b/dist/utils/streaming-json.js
+@@ -32,7 +32,7 @@
+  * the credit. So a document that keeps a very large container open (thousands of elements) shows a preview that lags
+  * a little behind the text, and no input makes the total work grow faster than the text.
+  */
+-import { parseToolCallArguments } from "./json-parse.js";
++import { MAX_ARGUMENT_DEPTH, parseToolCallArguments } from "./json-parse.js";
+ // Changes are reported at most this deep, so a path costs O(1) to build.
+ const MAX_REPORTED_DEPTH = 32;
+ const ROOT_SLOT = { kind: "root" };
+@@ -315,6 +315,10 @@ export class StreamingJsonParser {
+         return value === undefined ? undefined : { slot, value };
+     }
+     #openContainer(container) {
++        if (this.#stack.length === MAX_ARGUMENT_DEPTH) {
++            this.#done = true;
++            return;
++        }
+         const slot = this.#valueSlot();
+         const path = this.#reportedPath(slot);
+         this.#place(slot, container);
