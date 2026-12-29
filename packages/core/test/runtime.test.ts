@@ -3985,6 +3985,91 @@ it('resumes an overdue routine once, keeps its receipt and pauses the next alarm
   } finally { clock.mockRestore(); }
 });
 
+it.each([
+  // A pause of one week or two leaves both copies of the November 7 slot unused.
+  ['30 1 * * 7', '2027-10-24T05:30Z', '2027-11-07T06:10Z', '2027-11-07T06:30Z', '2027-10-31T05:30Z'],
+  ['30 1 * * 7', '2027-10-31T05:30Z', '2027-11-07T06:10Z', '2027-11-07T06:30Z', '2027-11-07T05:30Z'],
+  ['30 * * * *', '2027-11-07T05:30Z', '2027-11-07T06:10Z', '2027-11-07T06:30Z'],
+  ['30 1 * * *', '2027-11-07T05:30Z', '2027-11-07T05:29Z', '2027-11-08T06:30Z'],
+  ['30 1 * * *', '2027-11-07T05:30Z', '2027-11-07T06:10Z', '2027-11-08T06:30Z'],
+  ['30 2 * * 7', '2027-03-07T07:30Z', '2027-03-14T07:10Z', '2027-03-14T07:30Z'],
+  // An intervening match passed while paused. Skip it without losing the clock change.
+  ['15,45 1 * * *', '2027-11-07T05:15Z', '2027-11-07T06:10Z', '2027-11-08T06:15Z', '2027-11-07T05:45Z'],
+  ['15,45 1 * * 7', '2027-11-07T05:15Z', '2027-11-07T06:20Z', '2027-11-14T06:15Z', '2027-11-07T05:45Z'],
+  ['30 2 * * *', '2027-03-12T07:30Z', '2027-03-14T07:10Z', '2027-03-14T07:30Z', '2027-03-13T07:30Z']
+])('keeps the next run of routine %s across a clock change from %s to %s', async (expression, first, resume, next, pending = next) => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(first) - 60_000);
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression };
+  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
+  await runtime.close();
+  clock.mockReturnValue(Date.parse(first));
+  runtime = await open({ dataDir: roots[0] });
+  const ran = await vi.waitUntil(async () => {
+    const [item] = await runtime.routines.list(id);
+    return item.lastRun?.status === 'completed' && item;
+  });
+  expect(ran).toMatchObject({ lastRun: { scheduledAt: Date.parse(first) }, nextRunAt: Date.parse(pending) });
+  const paused = await runtime.routines.setPaused(id, routine.id, true);
+  expect(paused).toEqual({ ...ran, state: 'paused', revision: 2, nextRunAt: null });
+  await runtime.close();
+  clock.mockReturnValue(Date.parse(resume));
+  runtime = await open({ dataDir: roots[0] });
+  await runtime.routines.edit(id, routine.id, { ...paused, name: 'Morning news' });
+  expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse(next));
+});
+
+it('counts a scheduled service check but not Run now in the first copy of a repeated hour', async () => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-07T05:29Z'));
+  const options = { routineServiceCheck: async () => 'active' as const };
+  let runtime = await open(options);
+  const { id } = await runtime.create();
+  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression: '30 1 * * *' };
+  const checked = await runtime.routines.create(id, { ...serviceRoutine, schedule });
+  await runtime.close();
+  clock.mockReturnValue(Date.parse('2027-11-07T05:31Z'));
+  runtime = await open({ ...options, dataDir: roots[0] });
+  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toMatchObject([{ lastCheck: { status: 'active' }, lastRun: null }]));
+  const manual = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
+  for (const item of [checked, manual]) await runtime.routines.setPaused(id, item.id, true);
+  await runtime.routines.run(id, manual.id);
+  await settled(runtime, id);
+  clock.mockReturnValue(Date.parse('2027-11-07T06:10Z'));
+  expect((await runtime.routines.setPaused(id, checked.id, false)).nextRunAt).toBe(Date.parse('2027-11-08T06:30Z'));
+  expect((await runtime.routines.setPaused(id, manual.id, false)).nextRunAt).toBe(Date.parse('2027-11-07T06:30Z'));
+});
+
+it.each([
+  ['0 9 * * 7', false, '2027-03-14T14:00Z'],
+  ['0 9 * * 7', true, '2027-03-21T14:00Z'],
+  ['0,30 9 * * *', true, '2027-03-14T14:30Z'],
+  ['0 * * * *', true, '2027-03-14T14:00Z']
+])('uses current timezone rules for %s without repeating a slot (already ran: %s)', async (expression, ran, expected) => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(ran ? '2027-03-14T12:59Z' : '2027-03-08T13:00Z'));
+  let runtime = await open();
+  const { id } = await runtime.create();
+  const schedule = { kind: 'cron' as const, timezone: 'America/New_York', expression };
+  const routine = await runtime.routines.create(id, { name: 'News', prompt: 'Report', schedule });
+  expect(routine.nextRunAt).toBe(Date.parse('2027-03-14T13:00Z'));
+  if (ran) {
+    await runtime.close();
+    clock.mockReturnValue(Date.parse('2027-03-14T13:05Z'));
+    runtime = await open({ dataDir: roots[0] });
+    await vi.waitUntil(async () => (await runtime.routines.list(id))[0].lastRun?.status === 'completed');
+    await runtime.routines.run(id, routine.id);
+    await settled(runtime, id);
+  }
+  await runtime.configure(id, { archived: true });
+  await runtime.configure(id, { archived: false });
+  // Simulate a timezone update cancelling Sunday's move to daylight saving time.
+  const convert = Temporal.Instant.prototype.toZonedDateTimeISO;
+  using _zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
+    return convert.call(this, tz === schedule.timezone ? 'Etc/GMT+5' : tz);
+  });
+  expect((await runtime.routines.setPaused(id, routine.id, false)).nextRunAt).toBe(Date.parse(expected));
+});
+
 it.each([false, true])('recovers a rate-limited notification after routine deletion (changed destination: %s)', async changed => {
   const start = Date.parse('2027-01-01T00:00Z');
   using clock = vi.spyOn(Date, 'now').mockReturnValue(start);

@@ -23,7 +23,7 @@ function field(text: string, min: number, max: number) {
   return [...values].sort((a, b) => a - b);
 }
 
-function cron(expression: string, timezone: string, now: number, due = now) {
+function cron(expression: string, timezone: string, now: number, due = now, afterWall = -Infinity) {
   if (expression.length > 128 || !/^[\d*/,\-]+(?: +[\d*/,\-]+){4}$/.test(expression)) {
     throw new RuntimeError(400, 'Use five numeric cron fields: minute, hour, day of month, month, day of week.');
   }
@@ -76,7 +76,9 @@ function cron(expression: string, timezone: string, now: number, due = now) {
       const after = start + offset;
       // Every-hour schedules see both copies of a repeated hour. Restricted hours run only once.
       const before = hours.length < 24 && due < start ? start + zoned(start - 1).offsetNanoseconds / 1e6 : after;
-      const from = Math.max(before, after, (reverse ? now - horizon : now + 1) + offset);
+      // Updated timezone rules can put a consumed local slot ahead of the current instant.
+      const earliest = !reverse && hours.length < 24 ? afterWall + 1 : -Infinity;
+      const from = Math.max(before, after, earliest, (reverse ? now - horizon : now + 1) + offset);
       const until = end + offset;
       const hit = wallTime(from, until, reverse);
       if (before < after && (!reverse || hit === Infinity)) {
@@ -136,11 +138,11 @@ export function nextOccurrence(schedule: RoutineSchedule, now: number): number {
 }
 
 /** Coalesce overdue occurrences without iterating through the entire outage. */
-export function dueOccurrence(schedule: RoutineSchedule, due: number, now: number) {
+export function dueOccurrence(schedule: RoutineSchedule, due: number, now: number, afterWall?: number) {
   if (schedule.kind === 'once') return { scheduledAt: due, nextRunAt: null };
   try {
     if (due > now) throw new RangeError();
-    return cron(schedule.expression, schedule.timezone, now, due);
+    return cron(schedule.expression, schedule.timezone, now, due, afterWall);
   } catch { throw new RuntimeError(400, 'Pilot could not calculate the run times of this schedule.'); }
 }
 

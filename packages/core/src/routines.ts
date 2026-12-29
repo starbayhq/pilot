@@ -25,6 +25,10 @@ import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 type StoredRun = { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId };
 type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
   workspace?: WorkspacePin;
+  /** Keep the next cron match across clock changes. Older hosts may edit the schedule without clearing it. */
+  pausedRun?: { at: number; revision: number };
+  /** Only scheduled runs and checks advance this. Null before the first slot, absent in old stores. */
+  lastSlot?: { at: number; wall: number; revision: number } | null;
   serviceState?: Exclude<RoutineCheck['status'], 'unavailable'>;
   /** `entry` shows the error in the chat. */
   lastRun: StoredRun | null;
@@ -103,13 +107,51 @@ function find(state: RoutineState, id: string, revision?: number) {
 }
 /** A change of a routine's definition or state, which an editor that loaded an earlier revision must not overwrite. */
 function revise(item: StoredRoutine) {
+  if (item.lastSlot?.revision === item.revision) item.lastSlot.revision++;
   item.revision++;
+}
+function advance(item: StoredRoutine, occurrence?: ReturnType<typeof dueOccurrence>) {
+  item.nextRunAt = occurrence?.nextRunAt ?? null;
+  if (occurrence && item.nextRunAt !== null) {
+    const at = occurrence.scheduledAt;
+    const offset = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(item.schedule.timezone).offsetNanoseconds;
+    item.lastSlot = { at, wall: at + offset / 1e6, revision: item.revision };
+  }
 }
 function pause(item: StoredRoutine) {
   if (item.state !== 'active') return;
   item.state = 'paused';
-  item.nextRunAt = null;
   revise(item);
+  if (item.schedule.kind === 'cron' && item.nextRunAt !== null) {
+    item.pausedRun = { at: item.nextRunAt, revision: item.revision };
+  }
+  item.nextRunAt = null;
+}
+function nextAfterPause({ schedule, pausedRun, revision, lastSlot, lastRun, previous, lastCheck }: StoredRoutine, now: number) {
+  if (schedule.kind !== 'cron' || pausedRun?.revision !== revision) return nextOccurrence(schedule, now);
+  const local = (at: number) => Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(schedule.timezone);
+  const used = lastSlot === null || lastSlot?.revision === revision ? lastSlot : undefined;
+  if (used) now = Math.max(now, used.at);
+  else if (used === undefined) {
+    // Older stores mix scheduled and manual runs. Never count the pending slot as consumed.
+    const seen = Math.max(lastCheck?.checkedAt ?? now, lastRun?.scheduledAt ?? now, ...(previous ?? []).map(run => run.scheduledAt));
+    now = Math.max(now, Math.min(seen, pausedRun.at - 1));
+  }
+  const future = (from: number) => dueOccurrence(schedule, from, now, used?.wall).nextRunAt;
+  const next = future(now);
+  if (next === pausedRun.at) return next;
+  const change = local(now + 1).getTimeZoneTransition('previous');
+  if (!change || (pausedRun.at >= change.epochMilliseconds && pausedRun.at <= now)) return next;
+  const before = change.epochMilliseconds - 1;
+  const repeat = (local(before).offsetNanoseconds - change.offsetNanoseconds) / 1e6;
+  if (now > before + Math.abs(repeat)) return next;
+  if (repeat > 0) {
+    // A pause can span any number of missed runs. Only a slot in the first copy matters here.
+    const usedFirst = used === undefined ? pausedRun.at > nextOccurrence(schedule, before - repeat) : used && used.at > before - repeat;
+    if (!usedFirst) return next;
+  }
+  // Search under the current rules, keeping the transition but discarding all elapsed matches.
+  return future(before);
 }
 function validate(input: RoutineInput): RoutineInput {
   const name = input.name.trim();
@@ -166,7 +208,7 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
 }
 async function present(tx: Tx, id: ConversationId, item: StoredRoutine,
   { completed, fromTool }: { completed?: CompletedRuns; fromTool?: boolean } = {}): Promise<Routine> {
-  const { serviceState: _baseline, lastFailure: _failure, workspace, lastRun, previous, ...definition } = item;
+  const { serviceState: _baseline, lastFailure: _failure, pausedRun: _paused, lastSlot: _slot, workspace, lastRun, previous, ...definition } = item;
   return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed),
     ...(!fromTool && previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
@@ -251,7 +293,8 @@ export function createRoutines(options: {
               let lastRun: StoredRoutine['lastRun'] = null;
               if (failure === undefined) {
                 attempted = { routineId: item.id, revision: item.revision, dueAt: due };
-                const { scheduledAt, nextRunAt } = dueOccurrence(item.schedule, due, now);
+                const occurrence = dueOccurrence(item.schedule, due, now);
+                const { scheduledAt } = occurrence;
                 let prompt = item.prompt;
                 let shouldRun = true;
                 if (item.condition) {
@@ -278,15 +321,15 @@ export function createRoutines(options: {
                 }
                 const observed = item.lastCheck?.status;
                 if (item.condition && observed && observed !== 'unavailable') item.serviceState = observed;
-                item.nextRunAt = nextRunAt;
-                if (nextRunAt === null) { item.state = 'finished'; revise(item); }
+                advance(item, occurrence);
+                if (item.nextRunAt === null) { item.state = 'finished'; revise(item); }
               } else if (matchesOccurrence(item, attempted)) {
                 // Recover from the saved due time too. Starting fresh at 'now' can repeat a run when clocks go back.
                 let occurrence;
                 try { occurrence = dueOccurrence(item.schedule, due, now); } catch { /* Pause a broken calendar below. */ }
                 lastRun = { scheduledAt: occurrence?.scheduledAt ?? due,
                   error: failure instanceof RuntimeError ? failure.message : 'Pilot could not send this prompt.' };
-                item.nextRunAt = occurrence?.nextRunAt ?? null;
+                advance(item, occurrence);
                 if (item.nextRunAt === null) { item.state = item.schedule.kind === 'once' ? 'finished' : 'paused'; revise(item); }
               }
               if (lastRun) {
@@ -414,7 +457,7 @@ export function createRoutines(options: {
       if (state.items.length >= routineLimit) throw new RuntimeError(409, `A chat can have ${routineLimit} routines. Delete one to add another.`);
       const item: StoredRoutine = {
         ...(pin && { workspace: pin }),
-        ...definition, id: key, revision: 1, state: 'active', nextRunAt: nextOccurrence(definition.schedule, Date.now()), lastRun: null
+        ...definition, id: key, revision: 1, state: 'active', nextRunAt: nextOccurrence(definition.schedule, Date.now()), lastRun: null, lastSlot: null
       };
       state.items.push(item);
       return item;
@@ -426,8 +469,10 @@ export function createRoutines(options: {
       const definition = validate(update(item));
       if (!sameSchedule(item.schedule, definition.schedule)) {
         const at = nextOccurrence(definition.schedule, Date.now());
+        delete item.pausedRun;
+        item.lastSlot = null;
         if (item.state !== 'paused') { checkActive(archived); item.state = 'active'; item.nextRunAt = at; }
-      }
+      } else if (item.pausedRun?.revision === item.revision) item.pausedRun.revision++;
       if (!sameRoutineCondition(item.condition, definition.condition)) {
         if (definition.condition && !options.checkService) throw new RuntimeError(400, 'Local service checks are unavailable on this host.');
         delete item.serviceState;
@@ -448,8 +493,9 @@ export function createRoutines(options: {
       else if (item.state === 'paused') {
         checkActive(archived);
         // A saved one-off names a valid time, so only its passing can stop it from resuming.
-        try { item.nextRunAt = nextOccurrence(item.schedule, Date.now()); }
+        try { item.nextRunAt = nextAfterPause(item, Date.now()); }
         catch (error) { throw item.schedule.kind === 'once' ? new RuntimeError(409, 'This one-off time has passed. Edit its time to schedule it again.') : error; }
+        delete item.pausedRun;
         item.state = 'active';
         revise(item);
       }
