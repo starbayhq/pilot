@@ -11,7 +11,7 @@ export type McpServer = Pick<McpHttpServerConfig, 'timeout' | 'protocol'> & {
   offline?: true;
   redactions?: string[];
   credentials?: string[];
-  /** Configured keys that no answer needs. Other values, such as a folder or a language, can be part of one. */
+  /** See isKey. An answer that repeats one is refused. */
   keys?: string[];
   problem?: string;
 } & (Pick<McpHttpServerConfig, 'url' | 'headers'> | Pick<McpStdioServerConfig, 'command' | 'args' | 'env' | 'cwd'>);
@@ -33,6 +33,10 @@ export function record(value: unknown): value is Record<string, unknown> {
 const sensitive = /key|token|secret|password|passwd|authorization|credential|cookie|bearer|signature|auth|private|\b(?:pat|pass|pwd|dsn)\b/i;
 const opaque = /[\w-]{28,}|^(?:sk-|gh[pousr]_|eyJ|xox[baprs]-)/;
 const mask = '•••';
+
+/** Whether no answer needs this value. A sign-in link names the client ID, and an error the file or address of a setting. */
+const isKey = (name: string, value: string) => sensitive.test(name) && opaque.test(value)
+  && !/client[-_]?id$/i.test(name) && !/^(?:https?:\/\/[^?@]+$|[~.]{0,2}\/.*[-_.])/i.test(value);
 
 export function redact(server: McpServer, text: string, identifier = false) {
   for (const secret of server.redactions ?? []) text = text.replaceAll(secret, mask);
@@ -75,7 +79,7 @@ export function parseMcpServer(name: string, entry: unknown): McpServer {
   for (const [key, value] of Object.entries((validated.kind === 'http' ? validated.config.headers : validated.config.env) ?? {})) {
     const expanded = expand(value);
     const secret = expanded.replace(/^(?:Bearer|Basic)\s+/i, '');
-    if (sensitive.test(key) && opaque.test(secret)) keys.push(secret);
+    if (isKey(key, secret)) keys.push(secret);
     if (validated.kind === 'http') {
       if (value.trimStart().startsWith('!')) throw invalid('Command-valued headers (!command) are unsupported. Use a static value or an environment variable.');
       try {

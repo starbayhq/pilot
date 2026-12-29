@@ -1152,6 +1152,11 @@ it('masks addresses in long text from a server without stalling', () => {
     expect(redact(parsed, 'secret-one')).toBe('•••');
     if ('command' in parsed) expect(redact(parsed, parsed.args!.join(' '))).toBe('notes --api-key •••');
   }
+  // No answer needs a key. But a sign-in link names the client ID, and an error the file or address of a setting.
+  const key = (n: number) => 'k'.repeat(40) + n;
+  const program = parseMcpServer('docs', { command: 'notes', env: { API_KEY: key(1), GOOGLE_OAUTH_CLIENT_ID: key(0) + '.apps.example',
+    GOOGLE_APPLICATION_CREDENTIALS: `/home/me/${key(0)}.json`, AUTHORITY: 'https://login.example/' + key(0) } });
+  expect(program.keys).toEqual([key(1)]);
   const started = performance.now();
   redact(server, 'http://a@'.repeat(20_000));
   expect(performance.now() - started).toBeLessThan(2000);
