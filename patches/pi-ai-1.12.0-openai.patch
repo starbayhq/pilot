@@ -154,7 +154,7 @@ diff --git a/dist/api/transform-messages.js b/dist/api/transform-messages.js
              const transformedContent = assistantMsg.content.flatMap((block) => {
                  if (block.type === "thinking") {
                      // Thinking from another model is dropped. Signatures and encrypted reasoning are
-@@ -112,19 +118,16 @@ export function transformMessages(messages, model, normalizeToolCallId) {
+@@ -112,25 +118,25 @@ export function transformMessages(messages, model, normalizeToolCallId) {
                  }
                  if (block.type === "toolCall") {
                      const toolCall = block;
@@ -184,6 +184,16 @@ diff --git a/dist/api/transform-messages.js b/dist/api/transform-messages.js
                  }
                  return block;
              });
++            // Providers refuse a reply that ends in reasoning, such as one that the token limit cut off there.
++            const end = transformedContent.findLastIndex((block) => block.type !== "thinking" &&
++                (block.type !== "text" || block.text.trim() || block.textSignature));
+             return {
+                 ...assistantMsg,
+-                content: transformedContent,
++                content: transformedContent.slice(0, end + 1),
+             };
+         }
+         return msg;
 diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
 --- a/dist/auth/oauth/openai-chatgpt.js
 +++ b/dist/auth/oauth/openai-chatgpt.js

@@ -211,11 +211,14 @@ it('builds requests that providers accept after odd replies', async () => {
     await send(text, go);
   }
   await runtime.configure(id, { model: claude });
-  const blocks = (await send('four', claude)).filter(m => Array.isArray(m.content)).flatMap(m => m.content);
+  post.mockImplementationOnce(async () => anthropic({ type: 'thinking', thinking: 'Hm', signature: 'c2ln' }, 'max_tokens'));
+  await send('four', claude);
+  const blocks = (await send('five', claude)).filter(m => Array.isArray(m.content)).flatMap(m => m.content);
   const used = blocks.filter(block => block.type === 'tool_use');
   expect(used.map(block => block.input)).toEqual(Array(4).fill({ a: '\ufffd', b: '\\ud83d 😀' }));
   expect(new Set(used.map(block => block.id)).size).toBe(4);
   expect(blocks.filter(block => block.type === 'tool_result').map(block => block.tool_use_id)).toEqual(used.map(block => block.id));
+  expect(blocks.filter(block => block.type === 'thinking')).toEqual([]);
 });
 
 it.each(['answer', 'summary'])('waits for explicit resume after a restart during a Go %s', async step => {
