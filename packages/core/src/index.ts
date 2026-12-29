@@ -1451,10 +1451,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (closed || drain.stopping) return null;
     return async (tx, item, scheduledAt, byOwner) => {
       const requestId = item.requestId ?? `routine:${item.id}:${scheduledAt}${byOwner ? ':now' : ''}`;
-      // The same time can come again after the clock went back. The prompt has run then, whatever has changed since. During
-      // a run it waits like any other, so that nobody takes that run for its own.
+      // An edit after a clock correction can make the same occurrence due again.
+      // Wait for a busy chat as usual, then advance the alarm without recording another run.
       const prior = !item.requestId && await tx.submissionByRequest(conv.id, requestId);
-      if (prior && !(await tx.doc(LiveDoc, conv.id)).run) return prior.id;
+      if (prior && !(await tx.doc(LiveDoc, conv.id)).run) return;
       const { place, meta } = await admission(tx, conv);
       const pin = item.workspace;
       // An unpinned standalone routine must never inherit a later workspace or its approvals.

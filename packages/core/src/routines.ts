@@ -253,7 +253,7 @@ export function routineReader(harness: Harness) {
 }
 
 /** `byOwner` marks a run outside the schedule, so that it never counts as the occurrence of the same time. */
-export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string; requestId?: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId>;
+export type AdmitRoutine = (tx: Tx, item: Pick<StoredRoutine, 'id' | 'name' | 'prompt' | 'workspace'> & { timezone: string; requestId?: string }, scheduledAt: number, byOwner?: boolean) => Promise<SubmissionId | undefined>;
 export function createRoutines(options: {
   enabled?: boolean;
   notifier?: RoutineNotifier;
@@ -321,7 +321,7 @@ export function createRoutines(options: {
                 if (shouldRun) {
                   try {
                     const submissionId = await admit(tx, { id: item.id, name: item.name, prompt, workspace: item.workspace, timezone: item.schedule.timezone }, scheduledAt);
-                    lastRun = { scheduledAt, submissionId };
+                    if (submissionId !== undefined) lastRun = { scheduledAt, submissionId };
                   } catch (error) {
                     if (error instanceof AdmissionBusy) {
                       return error.runTask === undefined ? retry : { status: 'waiting', on: [error.runTask], policy: 'any', checkpoint } as const;
@@ -383,7 +383,6 @@ export function createRoutines(options: {
   async function notify(tx: Tx, id: ConversationId, item: StoredRoutine, lastRun: NonNullable<StoredRoutine['lastRun']>, now: number) {
     const destination = options.notifier?.destination;
     if (!destination) return;
-    // A fresh admission sets live.run here. Reusing a settled receipt after a clock change starts no run.
     const { submissionId } = lastRun;
     const run = submissionId && (await tx.doc(LiveDoc, id)).run;
     const occurrence = run && submissionId
@@ -685,9 +684,11 @@ export function createRoutines(options: {
         const prompt = item.prompt + (condition ? `\n\nThe owner started this run. Pilot did not observe a change of the ${condition.scope ?? 'system'} service ${condition.name}.` : '');
         const now = Date.now();
         const submissionId = await admit(tx, { id: item.id, name, prompt, workspace, timezone, requestId }, now, true);
-        const run = { scheduledAt: now, submissionId };
-        recordRun(item, run);
-        await notify(tx, conv.id, item, run, now);
+        if (submissionId !== undefined) {
+          const run = { scheduledAt: now, submissionId };
+          recordRun(item, run);
+          await notify(tx, conv.id, item, run, now);
+        }
         return copyJson(item) as StoredRoutine;
       }, context));
       // Pi can read the new submission only in a later commit. Another device may have changed or deleted the routine by then.

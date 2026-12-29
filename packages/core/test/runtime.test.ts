@@ -3924,7 +3924,7 @@ it('distinguishes a delayed Friday report from Run now on Monday without routine
   expect(done.messages.filter(m => m.role === 'user').map(m => m.text)).toEqual([prompt, prompt, prompt]);
 });
 
-it('retries Run now across a weekly delivery without sending either prompt twice', async () => {
+it('keeps one record of each manual and scheduled run when either receipt is replayed', async () => {
   const due = Date.parse('2032-01-05T09:00Z');
   using clock = vi.spyOn(Date, 'now').mockReturnValue(due - 60_000);
   const routineNotifier = recordingNotifier();
@@ -3950,6 +3950,17 @@ it('retries Run now across a weekly delivery without sending either prompt twice
   expect((await runtime.get(id)).messages.filter(message => message.role === 'user')).toHaveLength(3);
   await runtime.routines.setPaused(id, routine.id, true, routine.revision);
   await expect(run()).rejects.toMatchObject({ code: 'routine_revision_conflict' });
+
+  // After a clock correction, changing Mondays to weekdays makes the same Monday due again.
+  clock.mockReturnValue(due - 60_000);
+  await runtime.routines.edit(id, routine.id, { ...routine, schedule: { kind: 'cron', expression: '0 9 * * 1-5', timezone: 'UTC' } });
+  const resumed = await runtime.routines.setPaused(id, routine.id, false);
+  expect(resumed.nextRunAt).toBe(due);
+  await runtime.close();
+  clock.mockReturnValue(due);
+  runtime = await open({ dataDir: roots[0], routineNotifier });
+  await vi.waitFor(async () => expect(await runtime.routines.list(id)).toEqual([{ ...resumed, nextRunAt: Date.parse('2032-01-06T09:00Z') }]));
+  expect(routineNotifier.send).toHaveBeenCalledTimes(3);
 });
 
 it('resumes an overdue routine once, keeps its receipt and pauses the next alarm when archived', async () => {
