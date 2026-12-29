@@ -24,6 +24,7 @@
     return false;
   }
   const unauthorized = getUnauthorizedHandler(), notice = $props.id();
+  const newTab = 'Opens in a new tab';
   let files = $state.raw<ChatFile[]>([]), before = $state<string>(), error = $state('');
   let pages = $state.raw<ChatFiles & { from: number }>();
   let topics = $state.raw<WebSource[]>([]);
@@ -141,8 +142,8 @@
 {#snippet warning()}
   <p id={notice}>{previewNotice}</p>
 {/snippet}
-{#snippet jump(file: ChatFile)}
-  <button class="jump-link" onclick={() => show(files.find(row => key(row) === key(file)) ?? file)}>Show in chat</button>
+{#snippet jump(file: ChatFile, name: string)}
+  <button class="jump-link" aria-description={name} onclick={() => show(files.find(row => key(row) === key(file)) ?? file)}>Show in chat</button>
 {/snippet}
 
 {#if selected && detail}
@@ -151,7 +152,7 @@
     <div class="bar">
       <button {@attach el => { el.focus(); }} onclick={back}>‹ Files</button>
       <strong title={detail.name}>{detail.name}</strong>
-      {@render jump(item)}
+      {@render jump(item, detail.name)}
       <a href={detail.url} download={detail.name} aria-describedby={detail.preview ? notice : undefined}>Download</a>
     </div>
     {#if detail.preview}
@@ -160,7 +161,7 @@
     {:else if detail.kind === 'Image' && !failed}
       <img src={detail.url} alt={detail.name} onerror={() => failed = true}/>
     {:else if failed}
-      <p>Could not load the preview. <a href={detail.url} target="_blank" rel="noopener noreferrer">Open original</a></p>
+      <p>Could not load the preview. <a href={detail.url} target="_blank" rel="noopener noreferrer" aria-description={newTab}>Open original</a></p>
     {:else if content === undefined}<p>Loading…</p>
     {:else}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable preview needs keyboard focus.) -->
@@ -187,11 +188,12 @@
     <div class="row">
       <!-- A link in Chrome's PDF viewer can replace the tab that embeds it. -->
       {#if info.kind === 'File' || info.kind === 'PDF'}
-        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" download={info.kind === 'File' ? '' : undefined}>{@render label()}</a>
+        <a id={'file-' + key(file)} href={info.url} target="_blank" rel="noopener noreferrer" download={info.kind === 'File' ? '' : undefined}
+          aria-description={info.kind === 'File' ? 'Downloads file' : newTab}>{@render label()}</a>
       {:else}
         <button id={'file-' + key(file)} aria-describedby={info.preview ? notice : undefined} onclick={() => info.url ? selected = file : show(file)}>{@render label()}</button>
       {/if}
-      {@render jump(file)}
+      {@render jump(file, info.name)}
     </div>
   {/each}
   {#if error}<p role="alert">{error} <button onclick={() => read = { ...read! }}>Retry</button></p>
@@ -203,25 +205,25 @@
     {#each notes as { path, saved, timestamp } (path)}
       {const [, folder, name] = $derived(/^(?:(.*)\/)?(.*?)(?:\.md)?$/.exec(path)!)}
       <div class="row">
-        <a href={openLogbook + '?path=' + encodeURIComponent(path)} target="_blank" rel="noreferrer"><Icon name="external"/>
+        <a href={openLogbook + '?path=' + encodeURIComponent(path)} target="_blank" rel="noreferrer" aria-description={newTab}><Icon name="external"/>
           <span><strong dir="auto" title={name}>{name}</strong>
             <small title={chatTime.format(timestamp)}>{saved ? 'Saved' : 'Read'} by Pilot{folder ? ' · in ' + folder : ''} · {relativeTime(timestamp, $now)}</small>
           </span></a>
       </div>
     {/each}
-    <div class="row"><a href={openLogbook} target="_blank" rel="noreferrer"><Icon name="external"/>Open Logbook</a></div>
+    <div class="row"><a href={openLogbook} target="_blank" rel="noreferrer" aria-description={newTab}><Icon name="external"/>Open Logbook</a></div>
   {/if}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
   <h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>
   {#each groups as { source, refs }, i}
     <div class="row citation">
-      <a href={source.url} target="_blank" rel="noopener noreferrer">
+      <a href={source.url} target="_blank" rel="noopener noreferrer" aria-description={newTab}>
         {#if answer}[{answer[i].number}]{/if}
         <span><bdi>{source.title || source.url}</bdi><small dir="ltr">{new URL(source.url).host}</small></span>
       </a>
       {#each refs as ref}
-        <button class="jump-link" onclick={() => show(ref)}>Show in chat [{ref.number}]</button>
+        <button class="jump-link" aria-description={source.title || source.url} onclick={() => show(ref)}>Show in chat [{ref.number}]</button>
       {/each}
     </div>
   {/each}
