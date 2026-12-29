@@ -455,6 +455,17 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
       (button as HTMLButtonElement).click();
     });
     await expect(approve).toBeEnabled();
+    if (isMobile) {
+      // Back uncovers the card without a click. The next tap can still be meant for the sheet.
+      await page.getByRole('button', { name: 'Show sidebar' }).click();
+      await expect(approve).toBeEnabled();
+      await approve.evaluate(async button => {
+        history.back();
+        while (document.querySelector('#side-panel')) await new Promise(requestAnimationFrame);
+        (button as HTMLButtonElement).click();
+      });
+      await expect(approve).toBeEnabled();
+    }
     expect(executions()).toBe(0);
     await decide(approve);
     await expect(page.getByText('Developer checked it.', { exact: true })).toBeVisible();

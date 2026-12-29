@@ -14,7 +14,7 @@
   import SentMessage from './SentMessage.svelte';
   import TranscriptView from './TranscriptView.svelte';
   import WebArtifact from './WebArtifact.svelte';
-  import WorkspaceApproval from './WorkspaceApproval.svelte';
+  import WorkspaceApproval, { delayDecisions } from './WorkspaceApproval.svelte';
 
   let { workspace, onScreen, onmissing, branch, children, showActivity, viewing }: {
     workspace: ChatWorkspace; showActivity: (target: TaskTarget) => void; viewing?: TaskTarget['child'];
@@ -29,6 +29,7 @@
   const owner = untrack(() => workspace.active);
   const { transcript: chat, id: selected } = owner;
   setConversationResync(() => owner.watch?.resync());
+  $effect(() => { if (onScreen) untrack(delayDecisions); });
   const lifetime = new AbortController();
   onDestroy(() => lifetime.abort());
   const followsTranscript = createScrollFollower(72);

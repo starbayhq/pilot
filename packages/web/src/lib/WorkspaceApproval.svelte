@@ -1,6 +1,8 @@
 <script module lang="ts">
   // Shared by all cards, so that a press on one also delays the card that moves into its place.
   let presses = $state(0);
+  /** Back and Escape uncover a card without a click. The next tap can still be meant for what covered it. */
+  export function delayDecisions() { presses++; }
   // The blocks of Hebrew, Arabic and the other scripts that Unicode writes from right to left.
   const rightToLeft = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
 </script>
