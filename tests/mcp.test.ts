@@ -570,30 +570,34 @@ function mockCatalog(list: () => ToolList | Promise<ToolList>, { call, capabilit
   });
 }
 
+async function startCatalog({ servers = [docsServer], fakeDate = true, fakeNodeBuiltins = false } = {}) {
+  const mcp = await open(servers);
+  vi.useFakeTimers({ fakeNodeBuiltins, toFake: fakeDate ? ['setTimeout', 'clearTimeout', 'Date'] : ['setTimeout', 'clearTimeout'] });
+  cleanup.push(async () => { vi.useRealTimers(); });
+  await mcp.start();
+  return mcp;
+}
+
 it('checks once more when a working server returns an empty tool list', async () => {
   let tools = [readTool], lists = 0;
   using _fetch = mockCatalog(() => { lists++; return tools; });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    await mcp.start();
-    for (const recover of [true, false]) {
-      const before = lists;
-      tools = [];
-      mcp.refresh('docs');
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mcp.extensions()[0].tools).toEqual([]);
-      expect(mcp.list()[0].state).toBe('starting'); // Settings keeps polling through the recheck.
-      if (recover) tools = [readTool];
-      await vi.advanceTimersByTimeAsync(4999);
-      expect(lists).toBe(before + 1);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(lists).toBe(before + 2);
-      expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: recover ? [{ name: 'read' }] : [] });
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(lists).toBe(before + 2);
-    }
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog({ fakeDate: false });
+  for (const recover of [true, false]) {
+    const before = lists;
+    tools = [];
+    mcp.refresh('docs');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mcp.extensions()[0].tools).toEqual([]);
+    expect(mcp.list()[0].state).toBe('starting'); // Settings keeps polling through the recheck.
+    if (recover) tools = [readTool];
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(lists).toBe(before + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lists).toBe(before + 2);
+    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: recover ? [{ name: 'read' }] : [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(lists).toBe(before + 2);
+  }
 });
 
 it.each([
@@ -604,30 +608,26 @@ it.each([
   const slow = Promise.withResolvers<ToolList>(), call = Promise.withResolvers<Response>();
   let lists = 0;
   using _fetch = mockCatalog(() => ++lists === 2 ? slow.promise : lists === 3 ? fresh : [readTool], { call: fresh.length ? call.promise : undefined });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const read = mcp.extensions()[0].tools![0];
-    const attempt = (conversationId: number) => read.execute({}, { conversationId } as never, {} as never);
-    const first = attempt(1);
-    const late = attempt(2);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lists).toBe(2);
-    if (fresh.length) {
-      call.resolve(limit(17));
-      await expect(first).rejects.toThrow('too many requests');
-    } else await first;
-    mcp.refresh('docs');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lists).toBe(3);
-    slow.resolve(reply);
-    await expect(late).rejects.toThrow(reply instanceof Response ? 'HTTP 503' : 'permissions changed');
-    expect(mcp.list()[0]).toMatchObject({ state: fresh.length ? 'ready' : 'starting', tools: fresh.map(({ name }) => ({ name })) });
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(lists).toBe(fresh.length ? 3 : 4);
-    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'read' }] });
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  const read = mcp.extensions()[0].tools![0];
+  const attempt = (conversationId: number) => read.execute({}, { conversationId } as never, {} as never);
+  const first = attempt(1);
+  const late = attempt(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(2);
+  if (fresh.length) {
+    call.resolve(limit(17));
+    await expect(first).rejects.toThrow('too many requests');
+  } else await first;
+  mcp.refresh('docs');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(3);
+  slow.resolve(reply);
+  await expect(late).rejects.toThrow(reply instanceof Response ? 'HTTP 503' : 'permissions changed');
+  expect(mcp.list()[0]).toMatchObject({ state: fresh.length ? 'ready' : 'starting', tools: fresh.map(({ name }) => ({ name })) });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(lists).toBe(fresh.length ? 3 : 4);
+  expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'read' }] });
 });
 
 it.each([403, 503])('accepts a newer Read again after HTTP %i unless a retry was scheduled', async status => {
@@ -639,25 +639,21 @@ it.each([403, 503])('accepts a newer Read again after HTTP %i unless a retry was
     if (lists === 2) return older.promise;
     return lists === 3 ? manual.promise : fresh;
   });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
-    await vi.advanceTimersByTimeAsync(0);
-    mcp.refresh('docs');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lists).toBe(3);
-    older.resolve(new Response(null, { status }));
-    await expect(call).rejects.toThrow('HTTP ' + status);
-    manual.resolve(fresh);
-    await vi.advanceTimersByTimeAsync(4999);
-    expect(mcp.list()[0]).toMatchObject(status === 403 ? { state: 'ready', tools: [{ name: 'replacement' }] }
-      : { state: 'down', tools: [{ name: 'read' }] });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(status === 403 ? 3 : 4);
-    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'replacement' }] });
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+  await vi.advanceTimersByTimeAsync(0);
+  mcp.refresh('docs');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(3);
+  older.resolve(new Response(null, { status }));
+  await expect(call).rejects.toThrow('HTTP ' + status);
+  manual.resolve(fresh);
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(mcp.list()[0]).toMatchObject(status === 403 ? { state: 'ready', tools: [{ name: 'replacement' }] }
+    : { state: 'down', tools: [{ name: 'read' }] });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(status === 403 ? 3 : 4);
+  expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'replacement' }] });
 });
 
 it('restarts a paged tool list after a short rate limit instead of calling a withdrawn tool', async () => {
@@ -669,40 +665,32 @@ it('restarts a paged tool list after a short rate limit instead of calling a wit
     if (lists === 3) return limit(1);
     return [replacement];
   });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
-    const refused = expect(call).rejects.toThrow('permissions changed');
-    await vi.advanceTimersByTimeAsync(0);
-    vi.setSystemTime(Date.now() - 1); // The timer fires a millisecond before Retry-After ends.
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(lists).toBe(3);
-    await vi.advanceTimersByTimeAsync(1);
-    await refused;
-    expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
-    expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+  const refused = expect(call).rejects.toThrow('permissions changed');
+  await vi.advanceTimersByTimeAsync(0);
+  vi.setSystemTime(Date.now() - 1); // The timer fires a millisecond before Retry-After ends.
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(lists).toBe(3);
+  await vi.advanceTimersByTimeAsync(1);
+  await refused;
+  expect(mcp.list()[0].tools).toMatchObject([{ name: 'replacement' }]);
+  expect(fetch).toHaveBeenCalledTimes(5); // One handshake, four list pages and no tool call.
 });
 
 it.each(['read', 'stopped read', 'write'])('retries a short 429 once only for an uninterrupted read (%s)', async kind => {
   const tool = { ...readTool, annotations: { readOnlyHint: kind !== 'write' } };
   using fetch = mockCatalog(() => [tool], { call: Promise.resolve(limit(1)) });
-  const mcp = await open([docsServer]);
   const stop = new AbortController();
-  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
-    const refused = expect(call).rejects.toThrow(kind === 'stopped read' ? 'aborted' : '1 second');
-    await vi.advanceTimersByTimeAsync(999);
-    expect(fetch).toHaveBeenCalledTimes(3); // Handshake, list and one call.
-    if (kind === 'stopped read') stop.abort();
-    await vi.advanceTimersByTimeAsync(2001);
-    await refused;
-    expect(fetch).toHaveBeenCalledTimes(kind === 'read' ? 4 : 3);
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog({ fakeNodeBuiltins: true });
+  const call = mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, { abortSignal: stop.signal } as never);
+  const refused = expect(call).rejects.toThrow(kind === 'stopped read' ? 'aborted' : '1 second');
+  await vi.advanceTimersByTimeAsync(999);
+  expect(fetch).toHaveBeenCalledTimes(3); // Handshake, list and one call.
+  if (kind === 'stopped read') stop.abort();
+  await vi.advanceTimersByTimeAsync(2001);
+  await refused;
+  expect(fetch).toHaveBeenCalledTimes(kind === 'read' ? 4 : 3);
 });
 
 it.each([[503, false], [503, true], [429, false], [429, true]] as const)(
@@ -715,74 +703,62 @@ it.each([[503, false], [503, true], [429, false], [429, true]] as const)(
     if (lists === 4) return new Response(null, { status, headers: { 'Retry-After': '17' } });
     return [readTool];
   });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    await vi.advanceTimersByTimeAsync(600_000); // Both chats need fresh connections.
-    const read = mcp.extensions()[0].tools![0];
-    const calls = Promise.allSettled([1, 2].map(conversationId => read.execute({}, { conversationId } as never, {} as never)));
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(mcp.list()[0]).toMatchObject({ state: 'down', tools: [] });
-    slow.resolve(hasTools ? [readTool] : []);
-    expect((await calls).map(result => result.status)).toEqual([hasTools && status === 503 ? 'fulfilled' : 'rejected', 'rejected']);
-    expect(mcp.list()[0]).toMatchObject({ state: 'down', tools: [] });
-    await vi.advanceTimersByTimeAsync(status === 429 ? 16_999 : 4999);
-    expect(lists).toBe(4);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'read' }] });
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  await vi.advanceTimersByTimeAsync(600_000); // Both chats need fresh connections.
+  const read = mcp.extensions()[0].tools![0];
+  const calls = Promise.allSettled([1, 2].map(conversationId => read.execute({}, { conversationId } as never, {} as never)));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(mcp.list()[0]).toMatchObject({ state: 'down', tools: [] });
+  slow.resolve(hasTools ? [readTool] : []);
+  expect((await calls).map(result => result.status)).toEqual([hasTools && status === 503 ? 'fulfilled' : 'rejected', 'rejected']);
+  expect(mcp.list()[0]).toMatchObject({ state: 'down', tools: [] });
+  await vi.advanceTimersByTimeAsync(status === 429 ? 16_999 : 4999);
+  expect(lists).toBe(4);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mcp.list()[0]).toMatchObject({ state: 'ready', tools: [{ name: 'read' }] });
 });
 
 it('reconnects the chat that saw no capabilities when the tools return', async () => {
   let ready = true;
   using _fetch = mockCatalog(() => [readTool], { capabilities: () => ready ? { tools: {} } : {} });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    await mcp.start();
-    const call = (conversationId: number) => mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
-    await call(1);
-    ready = false;
-    await expect(call(2)).rejects.toThrow('permissions changed');
-    expect(mcp.list()[0].tools).toEqual([]);
-    ready = true;
-    await vi.advanceTimersByTimeAsync(5000);
-    await expect(call(2)).resolves.toMatchObject({ isError: false });
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog({ fakeDate: false });
+  const call = (conversationId: number) => mcp.extensions()[0].tools![0].execute({}, { conversationId } as never, {} as never);
+  await call(1);
+  ready = false;
+  await expect(call(2)).rejects.toThrow('permissions changed');
+  expect(mcp.list()[0].tools).toEqual([]);
+  ready = true;
+  await vi.advanceTimersByTimeAsync(5000);
+  await expect(call(2)).resolves.toMatchObject({ isError: false });
 });
 
 it('keeps shared waits and the scheduled retry across Settings edits to the same server', async () => {
   let lists = 0;
   using fetch = mockCatalog(async () => ++lists === 1 ? [readTool] : new Response(null, { status: 503 }), { call: Promise.resolve(limit(17)) });
-  const mcp = await open([]);
   const { name, ...entry } = docsServer;
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    await mcp.change(name, { entry }, true);
-    await vi.advanceTimersByTimeAsync(0);
-    const call = () => mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
-    await expect(call()).rejects.toThrow('17 seconds');
-    const before = fetch.mock.calls.length;
-    await mcp.change(name, { offline: true });
-    await expect(call()).rejects.toThrow('too many requests');
-    await vi.advanceTimersByTimeAsync(16_999);
-    expect(fetch).toHaveBeenCalledTimes(before);
-    await vi.advanceTimersByTimeAsync(2001); // Two seconds into the five-second backoff after a 503.
-    expect(lists).toBe(2);
-    await mcp.change(name, { approval: 'never' });
-    await vi.advanceTimersByTimeAsync(2999);
-    expect(mcp.list()[0]).toMatchObject({ state: 'down', offline: true, approval: 'never' });
-    expect(lists).toBe(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(3);
-    await vi.advanceTimersByTimeAsync(9999);
-    expect(lists).toBe(3);
-    await mcp.change(name, { entry: { ...entry, url: 'https://other.example/mcp' } });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(4); // The new server starts immediately. The old retry was cancelled.
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog({ servers: [] });
+  await mcp.change(name, { entry }, true);
+  await vi.advanceTimersByTimeAsync(0);
+  const call = () => mcp.extensions()[0].tools![0].execute({}, { conversationId: 1 } as never, {} as never);
+  await expect(call()).rejects.toThrow('17 seconds');
+  const before = fetch.mock.calls.length;
+  await mcp.change(name, { offline: true });
+  await expect(call()).rejects.toThrow('too many requests');
+  await vi.advanceTimersByTimeAsync(16_999);
+  expect(fetch).toHaveBeenCalledTimes(before);
+  await vi.advanceTimersByTimeAsync(2001); // Two seconds into the five-second backoff after a 503.
+  expect(lists).toBe(2);
+  await mcp.change(name, { approval: 'never' });
+  await vi.advanceTimersByTimeAsync(2999);
+  expect(mcp.list()[0]).toMatchObject({ state: 'down', offline: true, approval: 'never' });
+  expect(lists).toBe(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(3);
+  await vi.advanceTimersByTimeAsync(9999);
+  expect(lists).toBe(3);
+  await mcp.change(name, { entry: { ...entry, url: 'https://other.example/mcp' } });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(4); // The new server starts immediately. The old retry was cancelled.
 });
 
 it.each(['an empty list', 'a short discovery retry', 'a paged retry'])('honors a longer wait received during %s', async when => {
@@ -800,29 +776,25 @@ it.each(['an empty list', 'a short discovery retry', 'a paged retry'])('honors a
     }
     return [readTool];
   }, { call: call.promise });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const read = mcp.extensions()[0].tools![0];
-    const refused = expect(read.execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow(/too many requests/);
-    await vi.advanceTimersByTimeAsync(0);
-    mcp.refresh('docs');
-    await vi.advanceTimersByTimeAsync(when === 'an empty list' ? 0 : 5000);
-    expect(lists).toBe(when === 'an empty list' ? 2 : 3);
-    call.resolve(limit(17));
-    await refused;
-    pending.resolve();
-    const before = lists;
-    await vi.advanceTimersByTimeAsync(16_999);
-    expect(lists).toBe(before);
-    if (when === 'a paged retry') expect(mcp.list()[0].tools).toEqual([]);
-    const requests = fetch.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetch).toHaveBeenCalledTimes(requests + 1); // Just tools/list on the existing connection.
-    expect(lists).toBe(before + 1);
-    expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  const read = mcp.extensions()[0].tools![0];
+  const refused = expect(read.execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow(/too many requests/);
+  await vi.advanceTimersByTimeAsync(0);
+  mcp.refresh('docs');
+  await vi.advanceTimersByTimeAsync(when === 'an empty list' ? 0 : 5000);
+  expect(lists).toBe(when === 'an empty list' ? 2 : 3);
+  call.resolve(limit(17));
+  await refused;
+  pending.resolve();
+  const before = lists;
+  await vi.advanceTimersByTimeAsync(16_999);
+  expect(lists).toBe(before);
+  if (when === 'a paged retry') expect(mcp.list()[0].tools).toEqual([]);
+  const requests = fetch.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(1);
+  expect(fetch).toHaveBeenCalledTimes(requests + 1); // Just tools/list on the existing connection.
+  expect(lists).toBe(before + 1);
+  expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
 });
 
 it.each([false, true])('skips a queued notification only after a read finished listing tools (cancelled %s)', async cancelled => {
@@ -836,28 +808,24 @@ it.each([false, true])('skips a queued notification only after a read finished l
     if (lists === 3 && cancelled) stop.abort();
     return lists === expected ? [readTool] : [tool];
   }, { listeners });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const read = mcp.extensions()[0].tools![0];
-    const call = (abortSignal?: AbortSignal) => read.execute({}, { conversationId: 1 } as never, { abortSignal } as never);
-    const first = call(), second = expect(call(stop.signal)).rejects.toThrow(cancelled ? 'aborted' : 'permissions changed');
-    await vi.advanceTimersByTimeAsync(0);
-    listeners[0](); // The second read is already waiting for the first to finish discovery.
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(2);
-    pending.resolve([tool]);
-    await Promise.all([first, second]);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lists).toBe(expected);
-    expect(fetch.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).method === 'tools/call')).toHaveLength(1);
-    expect(mcp.list()[0].tools[0].asks).toBe(true);
-    listeners.at(-1)!();
-    await vi.advanceTimersByTimeAsync(101);
-    expect(lists).toBe(expected + 1);
-    expect(mcp.list()[0].tools[0].asks).toBe(false);
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  const read = mcp.extensions()[0].tools![0];
+  const call = (abortSignal?: AbortSignal) => read.execute({}, { conversationId: 1 } as never, { abortSignal } as never);
+  const first = call(), second = expect(call(stop.signal)).rejects.toThrow(cancelled ? 'aborted' : 'permissions changed');
+  await vi.advanceTimersByTimeAsync(0);
+  listeners[0](); // The second read is already waiting for the first to finish discovery.
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(2);
+  pending.resolve([tool]);
+  await Promise.all([first, second]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(expected);
+  expect(fetch.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).method === 'tools/call')).toHaveLength(1);
+  expect(mcp.list()[0].tools[0].asks).toBe(true);
+  listeners.at(-1)!();
+  await vi.advanceTimersByTimeAsync(101);
+  expect(lists).toBe(expected + 1);
+  expect(mcp.list()[0].tools[0].asks).toBe(false);
 });
 
 it.each(['pending', 'queued', 'later'])('honors a rate limit and a %s change notification on the original chat session', async when => {
@@ -868,32 +836,28 @@ it.each(['pending', 'queued', 'later'])('honors a rate limit and a %s change not
     if (++lists === 2) return blocked.promise;
     return lists === 1 || ready ? [readTool] : [];
   }, { listeners });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const read = mcp.extensions()[0].tools![0];
-    await read.execute({}, { conversationId: 1 } as never, {} as never);
-    const [notify] = listeners;
+  const mcp = await startCatalog();
+  const read = mcp.extensions()[0].tools![0];
+  await read.execute({}, { conversationId: 1 } as never, {} as never);
+  const [notify] = listeners;
+  notify();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(2);
+  if (when !== 'later') {
     notify();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(2);
-    if (when !== 'later') {
-      notify();
-      await vi.advanceTimersByTimeAsync(when === 'queued' ? 101 : 1);
-    }
-    blocked.resolve(new Response(null, { status: 429, headers: { 'Retry-After': '17' } }));
-    await vi.advanceTimersByTimeAsync(16_999);
-    expect(lists).toBe(2);
-    await expect(read.execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow('too many requests');
-    await vi.advanceTimersByTimeAsync(5001); // The retry and one empty-list check.
-    expect(lists).toBe(4);
-    expect(mcp.list()[0].tools).toEqual([]);
-    ready = true;
-    notify();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
-  } finally { vi.useRealTimers(); }
+    await vi.advanceTimersByTimeAsync(when === 'queued' ? 101 : 1);
+  }
+  blocked.resolve(limit(17));
+  await vi.advanceTimersByTimeAsync(16_999);
+  expect(lists).toBe(2);
+  await expect(read.execute({}, { conversationId: 1 } as never, {} as never)).rejects.toThrow('too many requests');
+  await vi.advanceTimersByTimeAsync(5001); // The retry and one empty-list check.
+  expect(lists).toBe(4);
+  expect(mcp.list()[0].tools).toEqual([]);
+  ready = true;
+  notify();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(mcp.list()[0].tools).toMatchObject([{ name: 'read' }]);
 });
 
 it.each(['before', 'after'])('holds a call on 429 and defers a notification received %s its list returns', async when => {
@@ -901,28 +865,24 @@ it.each(['before', 'after'])('holds a call on 429 and defers a notification rece
   const listeners: (() => void)[] = [];
   let lists = 0;
   using fetch = mockCatalog(() => ++lists === 2 ? list.promise : [readTool], { call: call.promise, listeners });
-  const mcp = await open([docsServer]);
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  try {
-    await mcp.start();
-    const read = mcp.extensions()[0].tools![0];
-    const attempt = (conversationId: number) => expect(read.execute({}, { conversationId } as never, {} as never)).rejects.toThrow('too many requests');
-    const first = attempt(1), second = attempt(2);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(lists).toBe(2);
-    call.resolve(new Response(null, { status: 429, headers: { 'Retry-After': '17' } }));
-    await first;
-    const before = fetch.mock.calls.length;
-    if (when === 'before') listeners[0]();
-    await vi.advanceTimersByTimeAsync(1);
-    list.resolve([readTool]);
-    await second;
-    if (when === 'after') listeners[0]();
-    await vi.advanceTimersByTimeAsync(16_998);
-    expect(fetch).toHaveBeenCalledTimes(before);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(lists).toBe(3);
-  } finally { vi.useRealTimers(); }
+  const mcp = await startCatalog();
+  const read = mcp.extensions()[0].tools![0];
+  const attempt = (conversationId: number) => expect(read.execute({}, { conversationId } as never, {} as never)).rejects.toThrow('too many requests');
+  const first = attempt(1), second = attempt(2);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lists).toBe(2);
+  call.resolve(limit(17));
+  await first;
+  const before = fetch.mock.calls.length;
+  if (when === 'before') listeners[0]();
+  await vi.advanceTimersByTimeAsync(1);
+  list.resolve([readTool]);
+  await second;
+  if (when === 'after') listeners[0]();
+  await vi.advanceTimersByTimeAsync(16_998);
+  expect(fetch).toHaveBeenCalledTimes(before);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(lists).toBe(3);
 });
 
 it('opens a fresh session just once after an expired session refuses a read', async () => {
