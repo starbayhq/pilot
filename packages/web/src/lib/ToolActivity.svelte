@@ -87,7 +87,7 @@
       {#if edit}<EditReview {edit}/>{/if}
     {/if}
     <details class="arguments">
-      <summary class="activity-heading"><span class="caret"><Icon name="chevron"/></span>Arguments</summary>
+      <summary class="activity-heading">Arguments<span class="caret"><Icon name="chevron"/></span></summary>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (The complete arguments need keyboard scrolling.) -->
       <pre class="exact" tabindex="0">{visibleArguments(args).arguments}</pre>
     </details>
@@ -116,10 +116,9 @@
   .tool .status { display:inline-block; font-family:var(--pilot-font); font-size:.75rem; }
   .count { flex:none; }
   .failed { color:var(--danger); }
-  .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding:.5rem .7rem; }
-  p { padding:.45rem .7rem; white-space:pre-wrap; }
-  .tool-activity > pre { margin-inline-start:1.95rem; }
-  .tool-activity pre { border:0; padding:.6rem .7rem; max-height:min(24rem,50dvh); white-space:pre-wrap; }
-  .arguments { margin:0 0 .4rem 1.95rem; border:0; background:none; }
-  .arguments .activity-heading { color:var(--muted); }
+  .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding-block:.5rem; }
+  p { padding-block:.45rem; white-space:pre-wrap; }
+  .tool-activity pre { border:0; padding:.1rem 0 .4rem; background:none; max-height:min(24rem,50dvh); white-space:pre-wrap; }
+  .arguments { margin-block:0 .4rem; }
+  .arguments .activity-heading { color:var(--muted); width:fit-content; }
 </style>

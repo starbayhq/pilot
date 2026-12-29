@@ -1570,6 +1570,11 @@ test('keeps successful commands on one line with their output and arguments avai
   await expect(row.locator(':scope > pre')).toHaveText('First result\nLast result\n});');
   await row.locator('.arguments summary').click();
   await expect(row.locator('.arguments pre')).toContainText(command);
+  const left = (await row.locator('.milestone').boundingBox())!.x;
+  for (const part of [':scope > pre', '.arguments summary', '.arguments pre']) {
+    expect(await row.locator(part).evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)
+      + parseFloat(getComputedStyle(el).borderLeftWidth))).toBeCloseTo(left);
+  }
   await summary.press('Space');
   await expect(row).not.toHaveAttribute('open');
   await expect(summary).toHaveAccessibleName(/bash · completed/);
@@ -2021,7 +2026,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect(activity.locator('li').first()).toContainText('https://example.org/pi');
   await expect(activity.locator('li').last()).toContainText('pi-durable examples');
   const heading = activity.locator('summary');
-  expect((await activity.locator('li').first().boundingBox())!.x).toBeGreaterThan((await heading.locator('.label').boundingBox())!.x);
+  expect((await activity.locator('li').first().boundingBox())!.x).toBeCloseTo((await heading.locator('.label').boundingBox())!.x);
   await heading.press('Space');
   await expect(heading).toHaveAccessibleName(/Web search.*example.org.*2 steps.*1 failed/);
   await expect(heading.getByText('1 failed')).toBeVisible();

@@ -78,6 +78,6 @@
 </section>
 
 <style>
-  .delegate-transcript { --entry-gap:1rem; padding:.8rem; border-top:1px solid var(--line); }
+  .delegate-transcript { --entry-gap:1rem; padding-block:.8rem; border-top:1px solid var(--line); }
   .delegate-transcript p { font-size:.78rem; color:var(--muted); }
 </style>

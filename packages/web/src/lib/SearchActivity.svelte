@@ -62,7 +62,7 @@
   .preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .running { color:var(--accent-text); font-weight:600; }
   .failed { color:var(--danger); }
-  ol { margin:0 .7rem .5rem 1.95rem; padding:.1rem 0 .1rem 1rem; list-style:none; border-inline-start:1px solid var(--line); }
+  ol { margin-block:0 .5rem; padding-block:.1rem; list-style:none; }
   li + li { margin-top:.5rem; }
   strong { font-weight:550; margin-inline-end:.4rem; }
   li bdi { display:block; white-space:pre-wrap; }
