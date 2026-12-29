@@ -153,7 +153,7 @@
             {#if needsReload}
               {#if unsavedDrafts}<p>This browser could not save all your drafts for reload.</p>{/if}
               {#if reattachFiles}<p>Reattach local files after reloading.</p>{/if}
-              <button type="button" disabled={busy} onclick={() => window.location.reload()}>Reload to apply</button>
+              <button type="button" disabled={busy} onclick={() => { if (confirmDiscard(dirty)) window.location.reload(); }}>Reload to apply</button>
             {/if}
             {#if extensions.registry.errors.length}
               <details><summary>Browser extension errors ({extensions.registry.errors.length})</summary>
