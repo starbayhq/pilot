@@ -3,6 +3,7 @@ import { api, ApiError, Unreachable } from './api';
 import { uploadAttachment, type Draft, type DraftSettings } from './attachments';
 import { browserTimezone } from './dates';
 import { draftTitle, messageDigest, type Drafts } from './drafts';
+import { validSnapshot } from './watch-conversation';
 
 const sendTimeout = 30_000;
 // Pilot accepts text at once. A longer wait often means a dead connection, and a browser can hold several of them.
@@ -11,6 +12,9 @@ const giveUpAfter = 45_000;
 const setupTimeoutMessage = 'Chat setup timed out. Try sending again.';
 
 type Receipt = { id: string; requestId: string; messageId?: string };
+
+// A response arrived without a matching receipt. Only the owner should retry.
+export class MissingReceipt extends Error {}
 
 function confirmed(receipt: Receipt, requestId: string) {
   return receipt?.requestId === requestId && typeof receipt.id === 'string' && receipt.id.length > 0
@@ -108,7 +112,7 @@ export async function createConversation(drafts: Drafts, draft: Draft, settings:
         api<Receipt & { snapshot: ConversationSnapshot }>('conversations', 'POST',
           { ...creation, firstMessage: { text, timezone: first.timezone, allowQuestions: true } }, signal));
       if (drafts.get('') !== pending) return;
-      if (!confirmed(receipt, creation.requestId) || !receipt.snapshot?.id) throw new Error('Missing first message receipt.');
+      if (!confirmed(receipt, creation.requestId) || !validSnapshot(receipt.snapshot)) throw new MissingReceipt('Missing first message receipt.');
       drafts.delete('');
       return { snapshot: receipt.snapshot, receipt };
     }
@@ -240,7 +244,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
       if (draft.settings?.model === expectedModel) attempt.expectedModel = expectedModel;
     }
     if (draft.attempt && draft.attempt !== attempt && !attempt.steerId) options.onEditedRetry();
-    pending = { ...draft, attempt };
+    pending = { ...draft, attempt, checkQueue: undefined };
     drafts.set(id, pending);
     // Without a known revision, admit a fresh managed send only before the first switch.
     const revision = attempt.workspaceRevision ?? (workspaceRevision === undefined ? undefined : 0);
@@ -251,7 +255,7 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
     const receipt = await sendRequest(timeout, 'Send timed out. Check this chat before retrying.',
       signal => api<Receipt>('conversations/' + id + '/messages', 'POST', body, signal));
     if (drafts.get(id) !== pending) return;
-    if (!confirmed(receipt, attempt.requestId)) throw new Error('Message not confirmed. Check this chat before retrying.');
+    if (!confirmed(receipt, attempt.requestId)) throw new MissingReceipt('Message not confirmed. Check this chat before retrying.');
     drafts.delete(id);
     return receipt;
   } catch (error) {
@@ -260,8 +264,11 @@ export async function postMessage(drafts: Drafts, id: string, draft: Draft, opti
       // A rejected edit says nothing about an earlier send. Restore its key without losing the edit.
       const replay = pending.attempt === draft.attempt;
       if (!replay && draft.attempt && !draft.attempt.rejected) drafts.set(id, draft);
-      else if (needsNewRequest(error, replay)) drafts.set(id, { ...pending, attempt: undefined });
-      else if (!replay) {
+      else if (needsNewRequest(error, replay)) {
+        // A resumed reply can include this text even though the original request ID is spent.
+        const checkQueue = replay && pending.attempt.steerId && error.code === 'submission_conflict';
+        drafts.set(id, { ...pending, attempt: undefined, checkQueue: checkQueue || undefined });
+      } else if (!replay) {
         // Keep the target so an unchanged retry cannot silently move to another workspace or run.
         drafts.set(id, { ...pending, attempt: { ...pending.attempt, rejected: true } });
       }

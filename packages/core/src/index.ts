@@ -1342,7 +1342,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function previousSubmission(tx: Tx, conversationId: ConversationId, requestId: string, text: string, attachments: readonly AttachmentInput[]) {
     const prior = await tx.submissionByRequest(conversationId, requestId);
     if (!prior) return;
-    if (prior.status === 'unanswered' && !prior.entry) throw submissionConflict('This queued message was cancelled. Send it again to retry.');
+    // Resume may already have included the withdrawn text under its own request ID.
+    if (prior.status === 'unanswered' && !prior.entry) {
+      throw submissionConflict('This message is no longer queued. Check the chat and any undelivered messages before sending again.');
+    }
     const item = prior.status === 'queued' ? (await tx.doc(InboxDoc, conversationId)).items.find(item => item.id === prior.id) : undefined;
     const queued = item?.mode === 'write' ? undefined : item;
     const placed = prior.entry && await tx.entry(prior.entry);

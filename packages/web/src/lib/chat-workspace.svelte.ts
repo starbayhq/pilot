@@ -2,12 +2,12 @@ import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, Co
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
 import { onMissingUpdate, validSummary, watchConversation } from './watch-conversation';
-import { api, ApiError, controlTimeout, request } from './api';
+import { api, ApiError, controlTimeout, request, Unreachable } from './api';
 import { ChatRuntime } from './chat-runtime.svelte';
 import { Drafts, draftPrefix } from './drafts';
 import type { Draft } from './attachments';
 import { browserTimezone } from './dates';
-import { createConversation, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
+import { createConversation, MissingReceipt, postAnswer, postMessage, untilAnswered, type UploadProgress } from './message-delivery';
 import { toolLabel } from './tool-summary';
 import { workspaceSettingsKey } from './workspace-choice';
 
@@ -64,6 +64,7 @@ class ActiveConversation {
   loadingFiles = $state(false);
   busy = $state(false);
   controlError = $state<() => string>();
+  queueNotice = $state<string>();
   current = $derived(this.transcript.snapshot);
   running = $derived(this.current?.status === 'running');
   archived = $derived(!!this.current?.archived);
@@ -182,6 +183,13 @@ export class ChatWorkspace {
   preview = $derived(this.active.accepted ??
     (this.pending?.preview && this.pending.preview.previousUser === this.active.latestUser ? this.pending.preview : undefined));
   busy = $derived(!!this.pending || this.active.busy);
+  // Delivery belongs to the draft. A failed reply or a separate action can need attention at the same time.
+  deliveryNotice = $derived.by(() => {
+    if (this.busy) return;
+    const { attempt, checkQueue } = this.runtime.draft;
+    if (checkQueue) return this.active.queueNotice ?? 'Check the chat and any undelivered messages before sending again.';
+    if (attempt && !attempt.rejected) return `Delivery is unconfirmed. Check ${this.active.id ? 'this chat' : 'recent chats'} before retrying.`;
+  });
   composingDisabled = $derived(this.busy || !!this.active.accepted || (!!this.active.id && !this.active.current));
   controlsDisabled = $derived(this.composingDisabled || this.active.running);
 
@@ -690,8 +698,12 @@ export class ChatWorkspace {
       }
     } catch (cause) {
       if (id === this.active.id && this.#outbox.get(id) === pending) {
+        // The draft's unconfirmed-delivery notice still applies after the connection returns.
+        if ((cause instanceof Unreachable || cause instanceof MissingReceipt) && !pending.uploading && this.drafts.get(id)?.attempt) return owner;
         if (!id && cause instanceof ApiError && cause.status !== 401 && this.runtime.location) void this.runtime.refreshAgent();
-        this.report(cause);
+        if (cause instanceof ApiError && cause.code === 'submission_conflict' && this.drafts.get(id)?.checkQueue) {
+          this.active.queueNotice = cause.message;
+        } else this.report(cause);
       }
     } finally {
       if (this.#outbox.get(id) === pending) this.#outbox.delete(id);

@@ -709,6 +709,37 @@ test('sends a message again by itself while its answer is lost', { tag: '@deskto
   }
 });
 
+test('asks the reader to check the chat when retries end without a receipt', async ({ page, harness, message, isMobile }) => {
+  const [chat] = await seedChats(page.request, harness, ['Review']);
+  await page.clock.install();
+  await page.goto(harness.url + '/chats/' + chat.id);
+  const { bodies, sent, found } = await loseReplies(page, '**/conversations/*/messages', 202);
+  await sendMessage(page, 'Read once');
+  await sent();
+  await page.clock.fastForward(50_000);
+  const notice = page.getByText('Delivery is unconfirmed. Check this chat before retrying.');
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(message).toHaveValue('Read once');
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Show sidebar' }).click();
+    await page.getByRole('tab', { name: 'Tasks' }).click();
+    await page.getByRole('button', { name: 'Check message delivery in chat' }).click();
+  }
+  await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+    name: 'empty.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(0)
+  });
+  await expect(page.getByRole('alert')).toHaveText('empty.pdf is empty.');
+  await expect(notice).toBeVisible();
+  found();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(message).toHaveValue('');
+  expect(bodies.length).toBeGreaterThan(2);
+  expect(bodies).toEqual(bodies.map(() => bodies[0]));
+  await expect(page.locator('article.user')).toHaveCount(1);
+});
+
 test('sends the browser timezone and preserves it across lost-reply retries after a timezone change', { tag: '@desktop' }, async ({page,harness,message}) => {
   await page.addInitScript(() => {
     const resolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;

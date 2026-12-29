@@ -194,6 +194,7 @@
   const panelNotice = $derived(approvalNotice ? 'Review approval in chat' : workspace.question ? 'Answer a question in chat'
     : workspace.error && shownPanel === '/tasks' ? 'View error in chat'
     : current?.status === 'failed' || current?.error ? 'View failed reply in chat'
+    : shownPanel === '/tasks' && workspace.deliveryNotice ? 'Check message delivery in chat'
     : ['Reconnecting', 'Disconnected'].includes(active.connection) ? 'Connection lost. Return to chat' : '');
   async function returnToChat() {
     if (!await uiContext.revealChat()) return;

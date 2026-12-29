@@ -70,6 +70,9 @@ export class ChatRuntime {
 
   updateDraft(next: Draft) {
     const id = this.#id;
+    if (next.checkQueue && (next.text.trim() !== this.draft.text.trim() || next.attachments.length)) {
+      next = { ...next, checkQueue: undefined };
+    }
     const settings = id ? { model: this.model, thinkingLevel: this.thinkingLevel, ...next.settings } : { ...this.#settings };
     // What was written without web access must not go out with it unnoticed.
     if ((this.offline || next.settings?.offline) && (next.text || next.attachments.length)) settings.offline = true;

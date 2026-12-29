@@ -145,6 +145,7 @@
     const action = !attachments.length && actions.find(item => item.command === prompt);
     if (action && !followUp) return executeCommand(action);
     if (!canSend) return;
+    if (draft.checkQueue && !window.confirm('A resumed reply may already include this message. Send a new copy?')) return;
     const trigger = document.activeElement, origin = active;
     void tick().then(() => { if (origin === active) scrollToLatest(); });
     const owner = await workspace.send(followUp);
@@ -277,8 +278,8 @@
     {/if}
   </div>
   {#if running}<TelegramOffer {runtime} connect={openTelegram}/>{/if}
-  {#if !busy && draft.attempt && !draft.attempt.rejected && (!error || !selected)}
-    <p role="status">Delivery is unconfirmed. Check {selected ? 'this chat' : 'recent chats'} before retrying.</p>
+  {#if workspace.deliveryNotice}
+    <p role="status" class="connection-status">{workspace.deliveryNotice}</p>
   {/if}
   {#if runtime.unsaved}<p role="status">This browser could not save your draft for reload.</p>{/if}
   {#if tooLong}<p role="alert" class="error" id="message-limit">{tooLong}{fileLength ? ' Shorten the message or remove a file.' : ''}</p>{/if}

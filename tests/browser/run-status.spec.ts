@@ -232,22 +232,37 @@ test('shows steering that a failed reply did not read and sends it with Resume',
       await openWorkspace(page, host);
       await send(page, 'Deploy it.');
       const message = page.getByRole('textbox', { name: 'Message', exact: true });
-      for (const text of ['Only touch staging.', 'Dismiss this.']) {
+      const steer = async (text: string) => {
         await message.fill(text);
         await page.getByRole('button', { name: 'Steer', exact: true }).click();
         await expect(page.getByText('Queued · ' + text)).toBeVisible();
-      }
+      };
+      await steer('Dismiss this.');
+      await page.route('**/conversations/*/messages', async route => route.fulfill({ response: await route.fetch(), json: {} }), { times: 1 });
+      await steer('Only touch staging.');
+      await expect(page.getByText(/Delivery is unconfirmed/)).toBeVisible();
       fail.resolve();
       const lost = page.getByText(/^Not delivered · /);
-      await expect(lost).toHaveText(['Not delivered · Only touch staging.', 'Not delivered · Dismiss this.']);
+      await expect(lost).toHaveText(['Not delivered · Dismiss this.', 'Not delivered · Only touch staging.']);
       await expect(page.getByText('Resume response includes undelivered messages.')).toBeVisible();
-      await page.getByRole('button', { name: 'Remove undelivered message' }).last().click();
+      await page.getByRole('button', { name: 'Remove undelivered message' }).first().click();
       await expect(lost).toHaveCount(1);
       await page.reload();
       await page.getByRole('button', { name: 'Resume response' }).click();
       await expect(page.getByText('Done.', { exact: true })).toBeVisible();
       await expect(lost).toHaveCount(0);
       await expect(page.locator('article.user').last()).toContainText('Only touch staging.');
+      const submit = page.getByRole('button', { name: 'Send', exact: true });
+      await submit.click();
+      await expect(page.getByText(/This message is no longer queued/)).toBeVisible();
+      let prompt = '';
+      page.once('dialog', dialog => { prompt = dialog.message(); return dialog.dismiss(); });
+      await submit.click();
+      expect(prompt).toContain('Send a new copy?');
+      await expect(message).toHaveValue('Only touch staging.');
+      page.once('dialog', dialog => dialog.accept());
+      await submit.click();
+      await expect(page.locator('article.user')).toHaveCount(3);
     } finally { fail.resolve(); }
   });
 });

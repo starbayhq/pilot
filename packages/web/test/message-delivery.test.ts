@@ -88,12 +88,15 @@ it.each(['text', 'workspace', 'model', 'approval', 'attachment'])('checks an edi
 it('retries a rejected first send with the original creation key and keeps the draft on an incomplete receipt', async () => {
   drafts.set('', { text: 'Read this', attachments: [] });
   const { request } = mockDelivery();
-  request.mockResolvedValueOnce(Response.json({ error: 'Busy' }, { status: 429 })).mockResolvedValueOnce(Response.json({}));
+  request.mockResolvedValueOnce(Response.json({ error: 'Busy' }, { status: 429 })).mockResolvedValueOnce(Response.json({}))
+    .mockImplementationOnce(async (_, init) => Response.json({ id: '3', snapshot: { id: 'new' },
+      requestId: JSON.parse(String(init?.body)).requestId, messageId: '3.0' }));
   const send = () => createConversation(drafts, drafts.get('')!, settings);
   await expect(send()).rejects.toThrow('Busy');
   expect(drafts.get('')?.attempt).toBeUndefined();
   await expect(send()).rejects.toThrow('Missing first message receipt');
-  expect(request.mock.calls[1][1]?.body).toEqual(request.mock.calls[0][1]?.body);
+  await expect(send()).rejects.toThrow('Missing first message receipt');
+  expect(new Set(request.mock.calls.map(([, init]) => init?.body)).size).toBe(1);
   expect(drafts.get('')?.text).toBe('Read this');
 });
 
@@ -118,8 +121,12 @@ it.each([400, 413, 429])('distinguishes a first rejection (%i) from a rejected r
 it('starts over only on request after a first-send conflict', async () => {
   drafts.set('', { text: 'Original', attachments: [] });
   const { request } = mockDelivery();
+  const snapshot = {
+    id: 'new', title: 'Original', archived: false, model: settings.model, thinkingLevel: null, createdAt: 0,
+    contextWindow: { used: 0, limit: null, source: 'estimated' }, status: 'idle', partial: '', liveTools: [], messages: []
+  };
   request.mockResolvedValueOnce(Response.json({ error: 'The chat changed.' }, { status: 409 }))
-    .mockImplementationOnce(async (_, init) => Response.json({ id: '3', snapshot: { id: 'new' },
+    .mockImplementationOnce(async (_, init) => Response.json({ id: '3', snapshot,
       requestId: JSON.parse(String(init?.body)).requestId, messageId: '3.0' }));
   const send = () => createConversation(drafts, drafts.get('')!, settings);
   await expect(send()).rejects.toThrow('send again to start a new chat');
@@ -502,6 +509,7 @@ it('can replay the original message after a rejected edit and a temporary confli
 });
 
 it('releases a lost steering request only when the conflict is final', async () => {
+  mockStorage();
   drafts.set('chat', { text: 'Add detail', attachments: [] });
   const { request } = mockDelivery();
   request.mockRejectedValueOnce(new Error('Lost reply'))
@@ -515,12 +523,17 @@ it('releases a lost steering request only when the conflict is final', async () 
   await expect(steer()).rejects.toMatchObject({ status: 409 });
   expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({ followUp: true, requestId: attempt?.requestId });
   expect(drafts.get('chat')?.attempt).toBe(attempt);
+  expect(drafts.get('chat')?.checkQueue).toBeUndefined();
   await expect(steer()).rejects.toMatchObject({ status: 409 });
   expect(drafts.get('chat')?.attempt).toBeUndefined();
+  const restored = new Drafts();
+  restored.restore();
+  expect(restored.get('chat')).toMatchObject({ text: 'Add detail', checkQueue: true });
 
   // An older host rejects followUp. The owner can still choose Steer with the same text.
   request.mockResolvedValueOnce(Response.json({}, { status: 400 })).mockImplementationOnce(accepted());
   await expect(steer(true)).rejects.toMatchObject({ status: 400 });
+  expect(drafts.get('chat')?.checkQueue).toBeUndefined();
   await steer();
   expect(JSON.parse(String(request.mock.lastCall![1]?.body))).not.toHaveProperty('followUp');
 });

@@ -2025,6 +2025,9 @@ it.each(['model error', 'turn limit', 'time limit reached'])('shows steering tha
   const failed = await settled(runtime, id);
   expect(failed).toMatchObject({ status: 'failed', error });
   expect(failed.undelivered).toEqual([{ id: steer.id, text }, { id: extra.id, text: 'Dismiss this.' }]);
+  const retry = () => runtime.submit(id, text, 'two', { steerId });
+  const conflict = { status: 409, code: 'submission_conflict', message: expect.stringContaining('Check the chat and any undelivered messages') };
+  await expect(retry()).rejects.toMatchObject(conflict);
   await runtime.removeSteer(id, extra.id);
   await expect(runtime.removeSteer(id, extra.id)).rejects.toMatchObject({ status: 409 });
   await runtime.close();
@@ -2035,6 +2038,7 @@ it.each(['model error', 'turn limit', 'time limit reached'])('shows steering tha
   const done = await settled(runtime, id);
   expect(done.undelivered).toBeUndefined();
   expect(done.messages.at(-2)?.text).toContain(text);
+  await expect(retry()).rejects.toMatchObject(conflict);
   expect(JSON.stringify(requests.at(-1)).split(text)).toHaveLength(2);
 });
 

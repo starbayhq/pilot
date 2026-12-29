@@ -115,6 +115,17 @@ const snapshotHeader = shape({
   partial: string, status: oneOf('idle', 'running', 'failed', 'stopped')
 });
 
+// A first message receipt and a stream both supply the transcript's initial snapshot.
+export function validSnapshot(next: unknown): next is ConversationSnapshot {
+  if (!record(next) || typeof next.id !== 'string' || !next.id || !snapshotHeader(next)) return false;
+  freeze(next);
+  if (!messages(next.messages) || !liveTools(next.liveTools) || !liveSearches(next.liveSearches)) return false;
+  if (!retry(next.retry) || (next.retry !== undefined && next.status !== 'running') ||
+    !compactions(next.compactions) || !lastCompactionFailure(next.lastCompactionFailure) ||
+    (next.failureReason !== undefined && (next.status !== 'failed' || !failureReason(next.failureReason)))) return false;
+  return true;
+}
+
 // Copy only the containers on the edited path. A bad edit cannot change a previously published view.
 function edit(value: unknown, path: unknown[], at: number, op: unknown[]): unknown {
   if (at === path.length) {
@@ -172,13 +183,8 @@ export function conversationReplica(id: string) {
           next = edit(next, op[1], 0, op);
         }
       } else if (type !== 'snapshot') return invalid();
-      if (!record(next) || next.id !== id || !snapshotHeader(next)) return invalidShape();
-      freeze(next);
-      if (!messages(next.messages) || !liveTools(next.liveTools) || !liveSearches(next.liveSearches)) return invalidShape();
-      if (!retry(next.retry) || (next.retry !== undefined && next.status !== 'running') ||
-        !compactions(next.compactions) || !lastCompactionFailure(next.lastCompactionFailure) ||
-        (next.failureReason !== undefined && (next.status !== 'failed' || !failureReason(next.failureReason)))) return invalidShape();
-      snapshot = next as unknown as ConversationSnapshot;
+      if (!validSnapshot(next) || next.id !== id) return invalidShape();
+      snapshot = next;
       revision = type === 'delta' ? revision + 1 : 0;
       return snapshot;
     }
