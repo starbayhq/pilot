@@ -58,6 +58,7 @@
     if (event.repeat) event.preventDefault(); else cancel(event);
   }}>
   <header>
+    <strong aria-hidden="true">{active.title}</strong>
     <div role="tablist" aria-label="Sidebar views">
       {#each tabs as tab, index (tab.id)}
         <button role="tab" title={tab.title} id={'side-tab-' + tab.id} aria-controls={'side-view-' + tab.id}
@@ -101,11 +102,22 @@
     color:var(--muted); background:transparent; border:0; outline-offset:-2px; white-space:nowrap; }
   [role=tab] { display:block; overflow:hidden; text-overflow:ellipsis; max-width:100cqi; }
   [role=tab][aria-selected=true] { color:var(--accent-text); font-weight:600; box-shadow:inset 0 -2px; border-radius:0; }
+  strong { display:none; padding:0 .5rem; }
   [role=status] button { width:100%; min-height:44px; color:var(--accent-text); font-size:.8125rem; }
   p { margin:1rem; font-size:.85rem; }
   @media (min-width:961px) { :global(.shell):has(> dialog) { margin-right:var(--panel-width); } }
   @media (pointer:coarse), (max-width:960px) { header button { min-width:44px; min-height:44px; } }
   @media (max-width:960px) {
     dialog { width:100%; border:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  }
+  /* Tabs at the thumb. Close stays on top: at the bottom, a second tap would hit Send or Stop in the chat.
+     With the keyboard open or a phone on its side, the height is needed for the view. */
+  @media (max-width:960px) and (min-height:600px) {
+    dialog { padding-bottom:calc(49px + env(safe-area-inset-bottom)); }
+    header { justify-content:space-between; }
+    strong { display:block; }
+    [role=tablist] { position:absolute; inset:auto 0 env(safe-area-inset-bottom); height:49px; border-top:1px solid var(--line); }
+    [role=tab] { flex:1 0 auto; }
+    [role=tab][aria-selected=true] { box-shadow:inset 0 2px; }
   }
 </style>
