@@ -61,7 +61,7 @@
     {#if existing && project && (location === 'local' || location === 'ssh')}
       {#if location === 'ssh'}<span class="short-location">{'SSH · '}</span>{/if}<span class="full-location">{workspaceName(location) + ' · '}</span>{project}
     {:else}
-      {workspaceName(location)}{#if project}<span class="project">{' · ' + project}</span>{/if}
+      {current}
     {/if}
   </span>
   <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -136,7 +136,6 @@
   @container (width > 32rem) {
     .workspace-chip:not(.existing) > :global(svg:first-child) { display:none; }
   }
-  @container (32rem < width <= 38rem) { .workspace-chip:not(.existing) .project { display:none; } }
   @container (max-width:52rem) {
     .full-location { display:none; }
     .short-location { display:inline; }

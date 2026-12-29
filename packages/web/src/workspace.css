@@ -304,7 +304,7 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .controls,.extension-actions,.send-controls { display:flex; align-items:center; gap:6px; }
 .controls { gap:4px; }
 .extension-actions { flex-wrap:wrap; }
-@container (max-width:32rem) {
+@container (max-width:38rem) {
   .controls:has(.workspace-chip:not(.empty)) { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; }
   .controls .workspace-chip { grid-row:1; grid-column:1 / -1; justify-self:start; max-width:100%; }
   .controls .runtime-chip { justify-self:start; min-width:var(--composer-control); }

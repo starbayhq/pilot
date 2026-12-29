@@ -1382,7 +1382,8 @@ test('recovers an SSH draft and its lost create reply after the default changes'
     await send(page, '/new-here');
     await expect(page).toHaveURL(host.url + 'chats/new');
     await expect(message).toHaveValue('');
-    await expect(page.getByRole('button', { name: /^Workspace, / })).toContainText('SSH machine · Old checkout');
+    await page.setViewportSize({ width: 550, height: 800 });
+    await expect(page.getByRole('button', { name: /^Workspace, / })).toHaveText('SSH machine · Old checkout', { useInnerText: true });
     await expect(runtime).toHaveAccessibleName(/Reasoner, SSH machine · Old checkout, thinking High, web access off$/);
     options.workspaceApproval.locations.settings().enabled = ['local'];
     const retry = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/conversations'));
