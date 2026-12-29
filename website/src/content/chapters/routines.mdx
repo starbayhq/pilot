@@ -202,7 +202,9 @@ If admission returns a runtime error other than a busy rejection, the alarm reco
 
 <Callout type="key" title="Check Last run for the outcome">
 
-A one-off stays in **Routines** while it runs or waits for approval. When it succeeds, find the reply in its chat. If it failed or you stopped it, the row says **Finished**. Check **Last run** for the reason. An empty reply or one cut short at the model’s output limit counts as failed. <Source file="packages/web/src/lib/Routines.svelte" /> <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/WorkspaceApproval.svelte" />
+**Completed with a tool error** means a tool reported an error, even if a retry worked. Check the steps in **Tasks**. Denied approvals and errors inside delegated tasks don’t count. <Source file="packages/core/src/turn-budget.ts" /> <Source file="packages/core/src/contracts.ts" />
+
+A completed one-off leaves **Routines**. Find the reply in its chat. If it failed or you stopped it, look under **Finished** for the reason. Empty replies and replies cut short at the model’s output limit count as failures. <Source file="packages/web/src/lib/RoutineStatus.svelte" /> <Source file="packages/core/src/routines.ts" />
 
 </Callout>
 
@@ -220,7 +222,7 @@ Archiving a chat pauses its active routines. Restore the chat and resume the sch
 
 <DeepDive title="The receipt tracks the run, and the revision protects the editor">
 
-When admission succeeds, the stored last run points at its submission receipt. A completed receipt yields `completed` unless the reply hit the output limit or has no answer. A pending one can read `running` or `waiting`. Pilot checks approvals in this chat and in a delegated child when the parent has a sleeping waiter for that child. Stopping the routine’s parent response leaves independent children running. An aborted receipt reads `stopped`, or `failed` with the time-limit reason when Core marked that submission in `pilot.routine-deadline`. For `model_error`, `present()` adds the same [failure category](/handbook/when-things-go-wrong/) the chat uses. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
+After admission, the last run points at its receipt. A completed receipt with a full answer yields `completed`. `afterTools` records `toolError` in `pilot.routine-deadline` for that submission. <Source file="packages/core/src/turn-budget.ts" /> A pending one can read `running` or `waiting`. Pilot checks approvals in this chat and in a delegated child when the parent has a sleeping waiter for that child. Stopping the routine’s parent response leaves independent children running. An aborted receipt reads `stopped`, or `failed` with the time-limit reason when Core marked that submission in `pilot.routine-deadline`. For `model_error`, `presentRun()` adds the same [failure category](/handbook/when-things-go-wrong/) the chat uses. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/index.ts" />
 
 The *revision* lets Pilot detect concurrent edits. It starts at 1 and increases for definition changes, pause, resume, and when dispatch finishes a one-off or pauses a faulty schedule. Updates to `nextRunAt`, `lastCheck`, `lastRun` and `previousRuns` leave it unchanged. The browser sends the revision with PUT and PATCH and in the DELETE query. A stale value gets HTTP 409 with `routine_revision_conflict`. For an edit, the form keeps your input and offers **Reload routine**. <Source file="packages/core/src/routines.ts" /> <Source file="packages/web/src/lib/Routines.svelte" />
 

@@ -24,7 +24,7 @@ export const clockStream = (() => {
     status: 'running', runId: '14', responseId: '12', partial: '', liveTools: []
   };
   const running = { status: 'Running', messages: [question] };
-  const clock = { name: 'current_time', callId: 'clock-1', status: 'running', output: '' };
+  const clock = { name: 'current_time', callId: 'clock-1', status: 'running', output: '', startedAt: 1796112000000 };
   const activeCall = { role: 'tool', text: clock.name + ' · running' };
   const preamble = 'I’ll check the clock for the current';
   const liveText = preamble + ' UTC time.';

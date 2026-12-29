@@ -207,7 +207,7 @@ The [Telegram delivery tasks](/handbook/telegram/) belong to the chat. Alerts ha
 | Delivery | Records in the conversation |
 | --- | --- |
 | Private reply | `pilot.direct-message` marks the message ID received in the same commit as the `pilot.direct-message-reply` task. |
-| Routine post | `pilot.routine-notification` follows one occurrence. The chat’s `pilot.routine-deadline` record is keyed by submission ID. Telegram and the routine list use it to distinguish a timeout from Stop. |
+| Routine post | `pilot.routine-notification` follows one occurrence. For each submission, `pilot.routine-deadline` records `expired` for a timeout and `toolError` for a tool error. Telegram and the routine list use both flags. |
 
 <DeepDive title="The other Pilot record kinds and their definitions">
 
@@ -309,7 +309,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 | `resumableRunId`, `unanswered`, `undelivered` | `unanswered` means no text or tool result. The button says **Try again**. Resume skips `undelivered` items marked `earlier:true`. <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/contracts.ts" /> |
 | `pendingQuestionId`, `pendingQuestion` | A question can wait in an idle chat. The second field carries it when later routine failures pushed it out of `messages`. <Source file="packages/core/src/view.ts" /> |
 | `retry`, `compactions`, `lastCompactionFailure` | Scheduled generation retry, active summary tasks and the most recent summary failure. The [API reference](/handbook/http-api/#the-event-stream) lists their fields. <Source file="packages/core/src/contracts.ts" /> |
-| `partial`, `liveSearches`, `liveTools`, `delegations` | Reply text, searches, tool slots and child tasks with their assignment IDs, approvals and artifacts. <Source file="packages/core/src/contracts.ts" /> |
+| `partial`, `liveSearches`, `liveTools`, `delegations` | Reply text, searches, tool slots and child assignments with approvals and artifacts. Running items can include `startedAt`. <Source file="packages/core/src/contracts.ts" /> |
 | `contextWindow` | Used tokens, model limit (or null), and whether the count is reported or estimated. [Search, context and cost](/handbook/search-context-and-cost/) traces the measurement. <Source file="packages/core/src/context-window.ts" /> |
 
 | Message fields | Meaning |
@@ -317,7 +317,7 @@ Select **Saved transcript**, then **Work in progress** in the figure. The first 
 | `id`, `role`, `text`, `timestamp`, `workspaceChange`, `notice` | ID, role (`user`, `assistant`, `tool`, `system`) and text are required. Artifact cards and `workspaceChange` rows omit timestamps. Cards have empty text. `notice` marks Pilot’s request to finish a reply that ended early. <Source file="packages/core/src/contracts.ts" /> <Source file="packages/core/src/view.ts" /> |
 | `attachments`, `routineName`, `workspaceName` | Ordered files contain `{name, text}` or `{id, name, mimeType, mode?}`. Scheduled input can name the earlier workspace. <Source file="packages/core/src/contracts.ts" /> |
 | `calls`, `failed`, `questions`, `outputLimited`, `searches`, `sources` | An output limit has its own flag. `failed` also marks a routine that could not start. Saved searches still marked running become interrupted. <Source file="packages/core/src/view.ts" /> |
-| `name`, `callId`, `delegation`, `artifact` | Tool identity, links to delegated work and artifact references. <Source file="packages/core/src/view.ts" /> |
+| `name`, `callId`, `pictureCount`, `delegation`, `artifact` | Tool identity, number of saved pictures, delegated work and artifact references. <Source file="packages/core/src/view.ts" /> |
 
 `chatMessage()` strips echoed arguments from failed HTML publish and question calls. Successful `read_web_artifact` results show “Read saved artifact source.” <Source file="packages/core/src/view.ts" /> <Source file="packages/core/src/web-artifacts.ts" />
 

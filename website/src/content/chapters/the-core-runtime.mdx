@@ -89,7 +89,7 @@ A text-only first Send asks Core to create the chat and admit the message in sep
 | Discover settings and manage the model account | `models`, `agent`, `chatgpt`, `goUsage` |
 | Create a chat or change its settings or location | `create`, `configure`, `configureSummary` |
 | Find and read chats | `list`, `get`, `search`, `history`, `watch`, `sessionInfo` |
-| Retrieve artifacts | `webArtifact` for HTML previews, `downloadArtifact` for HTML or published file downloads |
+| Retrieve files and pictures | `files`, `toolPicture`, `webArtifact` for HTML previews, `downloadArtifact` for downloads |
 | Send, answer, interrupt or continue | `submit`, `answer`, `removeSteer`, `stop`, `resume` and `cancelDelegation` |
 | Schedule prompts | `list`, `listAll`, `create`, `edit`, `setPaused`, `remove`, `run` on `routines` |
 | Accept a private message from the host’s Telegram receiver | `receiveDirectMessage` in `direct-messages.ts` opens the [bot’s chat](/handbook/telegram/) and saves a reply task with the incoming message’s receipt. <Source file="packages/core/src/direct-messages.ts" /> |
@@ -220,7 +220,7 @@ The same extension asks the model once per run to finish a reply that has no ans
 
 A reply starts with 40 minutes in a project, 20 otherwise. At admission, `beginRun()` adds that time to the current clock reading and saves the <Term id="run-deadline">run deadline</Term> in `pilot.chat` as milliseconds since the Unix epoch. The timer lives in memory. When it fires, Core checks the chat’s outstanding inputs and sets another timer if the deadline has moved later. <Source file="packages/core/src/index.ts" />
 
-If the effective deadline is due while the run is waiting for a workspace decision, Core leaves it parked. When Core delivers your approval or denial, it adds the elapsed wait to the saved deadline and checks the clock again. The wait can include time when the host was down. An approved command can also spend time on its own clock, and a reply already showing text can get one finishing window. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision itself. <Source file="packages/core/src/index.ts" />
+If the deadline arrives during an approval wait, Core leaves the run parked. Each decision extends the deadline by the wait, including time the host was down. Overlapping waits count once. Core then checks the clock again. An approved command can also spend time on its own clock, and a reply already showing text can get one finishing window. [Approvals and YOLO](/handbook/approvals-and-yolo/) follows the decision itself. <Source file="packages/core/src/index.ts" />
 
 <Aside>
 The finishing window is the smaller of `run_timeout_ms` and 90,000 ms. Core uses the same calculation for a separate per-stream timeout. Core saves the allowance for chat inputs and clears it when it extends the deadline. <Source file="packages/core/src/index.ts" />

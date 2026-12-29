@@ -161,7 +161,7 @@ Renaming the chat keeps its creation key. Another account gets a different key a
 
 ## A channel post belongs to one occurrence
 
-Suppose your Monday [routine](/handbook/routines/) asks for a project update at nine. The post gives the routine’s name and status, its scheduled time, its actual start if it ran, and its finish time, all in the routine’s saved time zone. A completed run includes the final answer. A failed run includes a reason. A run you stop is labeled **stopped**. A run waiting for approval still has an open question, so the bot waits for the outcome. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/server/src/telegram.ts" />
+Your Monday [routine](/handbook/routines/) asks for a project update at nine. The post gives its name, status, scheduled time, actual start if it ran, and finish time in the routine’s time zone. A completed run includes the answer, even when marked **completed with a tool error**. A failure includes a reason. A run you stop says **stopped**. The bot waits for pending approvals. <Source file="packages/core/src/routine-notifications.ts" /> <Source file="packages/server/src/telegram.ts" />
 
 The scheduler saves a delivery task when it dispatches the occurrence. That task carries Monday’s routine name, time zone, destination and a reference to Monday’s submission, or the dispatch error if the prompt could not start. You can rename the routine for Tuesday or delete its schedule. The pending task still has what it needs to report Monday’s outcome. If you change the configured channel before delivery, it skips the old post. <Source file="packages/core/src/routines.ts" /> <Source file="packages/core/src/message-delivery.ts" />
 
