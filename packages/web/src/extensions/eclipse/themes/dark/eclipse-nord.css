@@ -17,4 +17,5 @@
   --palette-blue: #81a1c1;
   --palette-magenta: #b48ead;
   --eclipse-on-magenta: #000000;
+  #side-panel { --tint: var(--surface); }
 }
