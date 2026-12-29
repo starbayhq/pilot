@@ -168,7 +168,7 @@ it.each([go, gemini])('continues after %s sends tool arguments nested too deeply
   const call = { index: 0, id: 'call_1', type: 'function', function: { name: 'read', arguments: args.slice(0, 1300) } };
   const end = { index: 0, function: { arguments: args.slice(1300) } };
   const [first, answer] = model === go ? [stream(chunk({ tool_calls: [call] }), chunk({ tool_calls: [end] }, 'tool_calls')), chunk({ content: 'Read it.' }, 'stop')]
-    : [stream(part({ functionCall: { name: 'read', args: JSON.parse(args) } })), part({ text: 'Read it.' })];
+    : [stream(part({ functionCall: { name: 'docs.lookup', args: JSON.parse(args) }, thoughtSignature: 'c2ln' })), part({ text: 'Read it.' })];
   using post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stream(answer));
   post.mockResolvedValueOnce(first);
   const runtime = await open({ apiModels: [model] });
@@ -176,7 +176,12 @@ it.each([go, gemini])('continues after %s sends tool arguments nested too deeply
   await runtime.submit(id, 'Read the file', 'one', { expectedModel: model });
   await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Read it.'));
   const [url, init] = post.mock.calls[1]!;
-  expect(await new Request(url, init).text()).toMatch(/"arguments":"{}"|"args":{}/);
+  const body = await new Request(url, init).text();
+  expect(body).toMatch(/"arguments":"{}"|"args":{}/);
+  if (model === gemini) {
+    expect(body.match(/"name":"docs\.lookup"/g)).toHaveLength(2); // Call and response.
+    expect(body).toContain('"thoughtSignature":"c2ln"');
+  }
 });
 
 it('builds requests that providers accept after odd replies', async () => {
