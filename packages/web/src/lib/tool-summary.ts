@@ -103,8 +103,9 @@ export function splitDiagnostics(text: string): [output: string, notes: string[]
 
 /** Show actual output when an exit code is the only diagnostic. */
 export function toolOutcome(name: string, text: string, failed: boolean) {
-  // JSON and the random code before each Logbook note are for the model. A note in brackets says what is missing.
-  if (!failed && name.startsWith('mcp__') && /^\s*(?:\{|\[[\s\[\]{"]|[A-Z2-7]{6} ===)/.test(text)) return '';
+  // JSON and the random code before each Logbook note are for the model. A note in brackets says what is missing,
+  // and many servers report a failure only as {"error":"…"}.
+  if (!failed && name.startsWith('mcp__') && /^\s*(?:\{(?!\s*"error"\s*:\s*["{])|\[[\s\[\]{"]|[A-Z2-7]{6} ===)/.test(text)) return '';
   if (!failed && name === publicWebSearchTool) return text === '{"results":[]}' ? 'No results' : '';
   if (!failed && (name === 'read_url' || name === 'publish_web_artifact')) return '';
   let notes: string[];
