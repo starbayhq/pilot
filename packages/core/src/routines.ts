@@ -295,6 +295,7 @@ export function createRoutines(options: {
   notifier?: RoutineNotifier;
   checkService?: RoutineServiceCheck;
   writable: (id: string) => Promise<Conversation>;
+  checkModel: (id: string) => void;
   exclusive: <T>(fn: () => Promise<T>) => Promise<T>;
   prepare: (conv: ConversationHandle) => AdmitRoutine | null;
 }) {
@@ -468,7 +469,8 @@ export function createRoutines(options: {
     }
     if (item?.state === 'active') {
       const agent = await tx.doc(AgentDoc, id);
-      if (!before) selectedModel(agent, expected.expectedModel);
+      // A connection can disappear while the routine editor is open. Keep existing receipts replayable.
+      if (before?.state !== 'active') options.checkModel(selectedModel(agent, before ? undefined : expected.expectedModel));
       if (requiresInteractiveSession(agent.model?.provider)) throw new RuntimeError(409, 'Choose another model to schedule prompts.');
     }
     return item;

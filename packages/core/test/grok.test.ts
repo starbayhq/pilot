@@ -49,12 +49,13 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   expect(first.agent.model).toBe('faux/faux-1');
   const daily = await first.create();
   const report = { name: 'Morning', prompt: 'News', schedule: onceIn(60_000) };
-  await first.routines.create(daily.id, report);
+  const morning = await first.routines.create(daily.id, report);
   const model = first.grok.status().model;
-  await expect(first.configure(daily.id, { model })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Pause') });
-  const chat = await first.create({ model, autoTitle: true });
-  await expect(first.routines.create(chat.id, report)).rejects.toMatchObject({ status: 409 });
-  await expect(first.submit(chat.id, 'Unconfirmed', 'stale')).rejects.toMatchObject({ status: 409 });
+  await first.configure(daily.id, { model });
+  const chat = await first.create({ model });
+  const paused = await first.routines.create(chat.id, report);
+  await first.routines.setPaused(chat.id, paused.id, true);
+  await expect(first.submit(chat.id, 'Stale draft', 'stale', { expectedModel: 'faux/faux-1' })).rejects.toMatchObject({ status: 409 });
   await first.close();
 
   const next = await open({ dataDir: roots[0], openaiModel: 'gpt-5.5' });
@@ -74,12 +75,18 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   expect(request.headers.has('openai-project')).toBe(false);
   const body = await request.json();
   expect(body).toMatchObject({ model: 'grok-4.7', store: false });
-  expect(JSON.stringify(body.tools ?? [])).not.toMatch(/create_routine|delegate/);
+  expect(body.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'create_routine' }), expect.objectContaining({ name: 'delegate' })]));
+  await next.routines.run(daily.id, morning.id);
+  expect((await settled(next, daily.id)).messages.at(-1)?.text).toBe('Report ready.');
+  expect(requests[1].headers.get('authorization')).toBe('Bearer rotated');
+  expect(await requests[1].json()).toMatchObject({ model: 'grok-4.7', store: false });
   await next.grok.logout();
   expect(next.models.some(model => model.provider === 'xai')).toBe(false);
   expect((await next.get(chat.id)).model).toBe(chat.model);
   await expect(next.submit(chat.id, 'Do it again.', 'two')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Reconnect Grok') });
-  expect(post).toHaveBeenCalledTimes(4);
+  await expect(next.routines.setPaused(chat.id, paused.id, false)).rejects.toThrow('Reconnect Grok');
+  await expect(next.routines.create(chat.id, report)).rejects.toThrow('Reconnect Grok');
+  expect(post).toHaveBeenCalledTimes(5);
 });
 
 it('asks for Grok sign-in again when the provider rejects a refresh and keeps the details private', async () => {

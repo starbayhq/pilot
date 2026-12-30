@@ -317,7 +317,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   });
   const routines = createRoutines({
     enabled: routinesEnabled, notifier: options.routineNotifier, checkService: options.routineServiceCheck,
-    writable, exclusive, prepare: prepareRoutineAdmission
+    writable, exclusive, checkModel: getModel, prepare: prepareRoutineAdmission
   });
   const workerControls = (workers.extension.tools ?? []).filter(tool => tool.name !== 'delegate');
   const initiallyHidden = [...(routinesEnabled ? routines.controls : []), ...(delegationEnabled ? workerControls : [])];

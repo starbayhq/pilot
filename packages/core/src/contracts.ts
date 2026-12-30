@@ -171,7 +171,6 @@ export type ThinkingLevel = typeof thinkingLevels[number];
 /** Keep unattended work off interactive subscriptions. */
 export function interactivePlan(provider?: string) {
   if (provider === 'opencode-go') return 'OpenCode Go';
-  if (provider === 'xai') return 'Grok';
 }
 export function requiresInteractiveSession(provider?: string) {
   return !!interactivePlan(provider);
