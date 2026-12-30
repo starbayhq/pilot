@@ -411,7 +411,7 @@
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
                       <!-- Releasing a held retry after confirmation must never start a fresh run. -->
                       {#key retry}
-                        <button disabled={busy || archived || schedulingUnavailable || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
+                        <button disabled={busy || archived || (schedulingUnavailable && !retry) || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
                           aria-describedby={labelId} onpointerdown={event => pressedRun = event.currentTarget}
                           onclick={event => {
                             // Touch can retarget the click to the replacement button.

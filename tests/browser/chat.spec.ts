@@ -3911,18 +3911,26 @@ test('checks a lost Grok disconnect reply without repeating the change', async (
   expect([reads,changes]).toEqual([3,3]);
 });
 
-test('offers routines in Grok chats while connected and explains how to reconnect', async ({page,harness,message}) => {
+test('lets a disconnected Grok chat confirm a run without starting another', async ({page,harness,message}) => {
   let connected = true;
   const { model } = await mockGrokCatalog(page,harness,() => connected);
   const [chat] = await seedChats(page.request,harness,['Draft']);
+  const url = harness.url + '/api/v1/conversations/' + chat.id + '/routines';
+  await expect(await page.request.post(url, { headers: { Origin: harness.origin }, data: {
+    name: 'Weekly', prompt: 'Report', schedule: { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' }
+  } })).toBeOK();
+  const receipts = await loseReplies(page, url + '/*/run', 202);
   await openSnapshot(page,harness,{...chat,model:model.id});
   await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
   const dialog = page.getByRole('dialog',{name:'Routines'});
   const create = dialog.getByRole('button',{name:'New routine'});
+  const run = dialog.getByRole('button',{name:'Run now'});
   await message.fill('/routines');
   await message.press('Enter');
   await expect(create).toBeEnabled();
-  await page.keyboard.press('Escape');
+  await run.click();
+  await expect(dialog.getByRole('alert')).toContainText('Run now wasn’t confirmed');
+  receipts.found();
   connected = false;
   await page.reload();
   await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
@@ -3930,6 +3938,11 @@ test('offers routines in Grok chats while connected and explains how to reconnec
   await message.press('Enter');
   await expect(dialog).toContainText('Reconnect Grok in Settings');
   await expect(create).toHaveCount(0);
+  const retry = dialog.getByRole('button',{name:'Retry run'});
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(run).toBeDisabled();
+  expect(receipts.bodies[1]).toEqual(receipts.bodies[0]);
 });
 
 test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
