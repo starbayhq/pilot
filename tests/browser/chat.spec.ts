@@ -1777,6 +1777,7 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   const height = () => first.evaluate(step => step.clientHeight);
   const reserved = await height();
   loaded.resolve();
+  await expect(picture).toHaveJSProperty('naturalWidth', 300);
   await picture.evaluate((img: HTMLImageElement) => img.decode());
   expect(await height()).toBe(reserved);
   const url = harness.url + '/api/v1/conversations/' + snapshot.id + '/pictures/3.0/1';
