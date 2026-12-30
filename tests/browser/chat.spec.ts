@@ -2642,7 +2642,8 @@ test('highlights fenced diffs and copies the original patch', async ({page,harne
   await expect.poll(copied).toBe(patch);
 });
 
-test('shows the sent time and copies the original user and assistant text after reload', async ({page,harness}) => {
+test('shows the sent time and copies the original user and assistant text after reload', async ({page,harness,isMobile}) => {
+  if (isMobile) await page.setViewportSize({ width:320, height:740 });
   await openWorkspace(page, harness);
   const text = 'Compare these two\n\nKeep the **original** formatting.';
   await sendMessage(page, text);
@@ -2676,10 +2677,14 @@ test('shows the sent time and copies the original user and assistant text after 
   await page.keyboard.press('Escape');
   await expect(user.locator(':popover-open')).toHaveCount(0);
 
+  const reply = page.locator('article').filter({has:page.locator('.markdown')});
+  await reply.getByRole('button', {name:/^Replied /}).click();
+  await expect(reply.locator(':popover-open')).toBeInViewport({ratio:1});
+  await page.keyboard.press('Escape');
   await user.getByRole('button', {name:'Copy message'}).click();
   await expect(user.getByRole('status')).toHaveText('Copied');
   expect(copied()).toBe(text);
-  await page.locator('article').filter({has:page.locator('.markdown')}).getByRole('button', {name:'Copy Markdown'}).click();
+  await reply.getByRole('button', {name:'Copy Markdown'}).click();
   await expect.poll(copied).toBe('Local echo: ' + text);
 });
 

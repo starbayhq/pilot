@@ -117,8 +117,12 @@
   .full-time { width:max-content; max-width:calc(100vw - 2rem); padding:.35rem .55rem; font-size:.74rem;
     border:1px solid var(--control-border); border-radius:var(--radius-sm); color:var(--pilot-foreground); background:var(--surface); }
   @supports (position-anchor:auto) and (top:anchor(bottom)) {
-    .full-time { position-anchor:auto; inset:auto; max-width:calc(100vw - 4.75rem); bottom:calc(anchor(top) + .2rem); right:anchor(right); margin:0; position-try-fallbacks:flip-block; }
-    .assistant .full-time { right:auto; left:anchor(left); }
+    /* Leave room for the actual buttons next to the time, including Edit or Continue. */
+    .full-time {
+      position-anchor:auto; width:fit-content; margin:0 0 0 auto; inset:auto anchor(right) calc(anchor(top) + .2rem) .5rem;
+      position-try-fallbacks:flip-block;
+    }
+    .assistant .full-time { margin:0 auto 0 0; left:anchor(left); right:.5rem; }
   }
   @media (pointer:coarse), (max-width:760px) {
     .actions button { min-width:44px; min-height:44px; }
