@@ -142,7 +142,7 @@
       {/key}
     {:else}<p>This assignment is no longer available.</p>{/if}
   {:else}
-    {#if transcript.snapshot?.plan}<PlanSteps plan={transcript.snapshot.plan}/>{/if}
+    {#if transcript.snapshot?.plan}<PlanSteps plan={transcript.snapshot.plan} {running}/>{/if}
     {@render list(true)}
     <h2 tabindex="-1">Activity for this reply</h2>
     {#if reply?.more}{@render pageSteps('laterSteps', true)}{/if}

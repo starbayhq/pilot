@@ -27,15 +27,18 @@ test('shows where the plan stands above the message box and all of it in Tasks',
     // The plan is not a step of its own.
     await expect(page.locator('.activity-line')).toHaveCount(0);
     if (isMobile) expect((await line.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const plan = page.getByRole('tabpanel', { name: 'Tasks' }).getByRole('region', { name: 'Plan' });
+    await line.click();
+    await expect(plan.getByRole('listitem').first()).toHaveText(/Find the cause\s*In progress/);
+    await page.getByRole('button', { name: 'Close sidebar' }).click();
     gates[0].resolve();
     await expect(page.getByText('I need the database password first.')).toBeVisible();
     await expect(line).toHaveText(/Stopped at step 2 of 3\s*Correct the setup/);
 
     await line.click();
-    const plan = page.getByRole('tabpanel', { name: 'Tasks' }).getByRole('region', { name: 'Plan' });
     await expect(plan.getByRole('heading')).toHaveText(/Plan\s*1 of 3 done/);
     await expect(plan.getByText('The specs share one database.')).toBeVisible();
-    await expect(plan.getByRole('listitem')).toHaveText([/Find the cause\s*Completed/, /Correct the setup\s*In progress/, /Run the specs\s*Pending/]);
+    await expect(plan.getByRole('listitem')).toHaveText([/Find the cause\s*Completed/, /Correct the setup\s*Stopped here/, /Run the specs\s*Pending/]);
     await expect(plan.locator('[aria-current="step"]')).toContainText('Correct the setup');
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(line).toBeFocused();

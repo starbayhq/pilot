@@ -2,7 +2,10 @@
   import type { ChatPlan } from '@starbayhq/pilot-core/contracts';
   import Icon from './Icon.svelte';
 
-  let { plan }: { plan: ChatPlan } = $props();
+  let { plan, running }: { plan: ChatPlan; running: boolean } = $props();
+  // A reply can end in the middle of a step. The line above the message box says so too.
+  const at = $derived(plan.steps.findIndex(step => step.status === 'in_progress'));
+  const stopped = $derived(running ? -1 : at < 0 ? plan.steps.findIndex(step => step.status === 'pending') : at);
   const labels = { pending: 'Pending', in_progress: 'In progress', completed: 'Completed' };
   const done = $derived(plan.steps.filter(step => step.status === 'completed').length);
 </script>
@@ -11,11 +14,11 @@
   <h2>Plan <small>{done} of {plan.steps.length} done</small></h2>
   {#if plan.explanation}<p><bdi>{plan.explanation}</bdi></p>{/if}
   <ol>
-    {#each plan.steps as { step, status }}
-      <li class={status} aria-current={status === 'in_progress' ? 'step' : undefined}>
+    {#each plan.steps as { step, status }, i}
+      <li class={[status, { stopped: i === stopped }]} aria-current={status === 'in_progress' || i === stopped ? 'step' : undefined}>
         <span class="mark">{#if status === 'completed'}<Icon name="check"/>{/if}</span>
         <bdi>{step}</bdi>
-        <span class={['status', { 'visually-hidden': status !== 'in_progress' }]}>{labels[status]}</span>
+        <span class={['status', { 'visually-hidden': status !== 'in_progress' && i !== stopped }]}>{i === stopped ? 'Stopped here' : labels[status]}</span>
       </li>
     {/each}
   </ol>
@@ -36,4 +39,7 @@
   .in_progress { font-weight:550; }
   .in_progress .mark { border:4px solid var(--accent-text); }
   .status { flex:none; font-size:.75rem; font-weight:600; color:var(--accent-text); }
+  .stopped { font-weight:550; }
+  .stopped .mark { border:4px solid var(--muted); }
+  .stopped .status { color:var(--muted); }
 </style>
