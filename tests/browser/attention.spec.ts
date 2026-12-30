@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
@@ -193,8 +193,16 @@ test('keeps a reply unread until its end was on screen', async ({ page, isMobile
     expect(await unread()).toBe(1);
     await page.keyboard.press('Control+K');
     await expect(page.getByRole('dialog')).toBeVisible();
+    // On the phone, the failed request reaches the page after the online event.
+    const poll = Promise.withResolvers<Route>();
+    if (isMobile) await page.route('**/conversations/activity', route => poll.resolve(route), { times: 1 });
+    await page.context().setOffline(true);
     await setVisibility(page, 'visible');
+    await expect(page.getByText('Reconnecting…')).toBeAttached();
+    await page.context().setOffline(false);
     await expect(page.getByText('All done.', { exact: true })).toHaveCount(2);
+    if (isMobile) await (await poll.promise).abort();
+    await expect(page).toHaveTitle(/^\(1\) /);
     expect(await unread()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(unread).toBe(0);

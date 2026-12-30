@@ -156,7 +156,14 @@
       void untrack(() => workspace.refreshRows(signal)).catch(() => {});
     }
     returning = true;
+    let failed = false, reconnected = false;
+    if (documentVisible) window.addEventListener('online', () => {
+      if (failed) void refresh();
+      else reconnected = true;
+    }, { signal });
     async function refresh() {
+      failed = reconnected = false;
+      window.clearTimeout(timer);
       polledAt = Date.now();
       const asked = performance.now(), before = untrack(() => workspace.byId);
       try {
@@ -164,7 +171,9 @@
         if (signal.aborted) return;
         if (!workspace.updateActivity(activity, asked, before)) return void refresh();
       } catch (e) {
-        if (!signal.aborted) handleUnauthorized(e);
+        if (signal.aborted || handleUnauthorized(e)) return;
+        if (reconnected && navigator.onLine) return void refresh();
+        failed = true;
       }
       if (!signal.aborted) timer = window.setTimeout(refresh, interval);
     }
