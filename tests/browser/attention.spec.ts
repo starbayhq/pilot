@@ -92,6 +92,22 @@ test('shows missing MCP tools until the server recovers, keeping a refusal in vi
   });
 });
 
+test('checks for replies on reconnect after closing the chat list offline @mobile', async ({ page }) => {
+  await withBrowserHost({ mockResponse: reply }, async host => {
+    await openDraft(page, host);
+    await expect(page).toHaveTitle(/^Starbay Pilot/);
+    await page.context().setOffline(true);
+    const failed = page.waitForEvent('requestfailed', r => r.url().endsWith('/conversations/activity'));
+    await openList(page, true);
+    await failed;
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toBeHidden();
+    await device(page, host).start('Report', 'Work');
+    await page.context().setOffline(false);
+    await expect(page).toHaveTitle(/^\(1\) /);
+  });
+});
+
 test('gathers what happened while the owner was away, and clears it on every device once read', async ({ page, browser, isMobile }) => {
   const release = Promise.withResolvers<void>();
   const mockResponse = async (ctx: Context) => {

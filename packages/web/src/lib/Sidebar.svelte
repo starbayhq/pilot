@@ -164,12 +164,14 @@
     async function refresh() {
       failed = reconnected = false;
       window.clearTimeout(timer);
-      polledAt = Date.now();
+      // Closing the drawer can abort this check. Only a successful reply counts as recent.
+      polledAt = 0;
       const asked = performance.now(), before = untrack(() => workspace.byId);
       try {
         const activity = await request<ConversationActivity>('conversations/activity', { signal });
         if (signal.aborted) return;
         if (!workspace.updateActivity(activity, asked, before)) return void refresh();
+        polledAt = Date.now();
       } catch (e) {
         if (signal.aborted || handleUnauthorized(e)) return;
         if (reconnected && navigator.onLine) return void refresh();
