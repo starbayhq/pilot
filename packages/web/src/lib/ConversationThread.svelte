@@ -53,6 +53,7 @@
   const followsTranscript = createScrollFollower(72);
   let transcript: HTMLDivElement;
   let ready = $derived(!!chat.snapshot);
+  let atStart = $state(false);
 
   $effect(() => {
     if (markdownReady()) return;
@@ -126,7 +127,7 @@
     if (!typing() && !focusRequest(transcript)) onmissing();
   }
 
-  type HistorySource = 'earlier' | 'gap' | 'link' | 'olderSteps' | 'laterSteps';
+  type HistorySource = 'earlier' | 'start' | 'gap' | 'link' | 'olderSteps' | 'laterSteps';
   const unauthorized = getUnauthorizedHandler();
   let pageError = $state.raw<{ source: HistorySource; text: string }>();
   let history = $state.raw<{ source: HistorySource; done: Promise<void> }>();
@@ -169,6 +170,36 @@
       if (signal.aborted) return;
       transcript.scrollTop = scrollTop + transcript.scrollHeight - scrollHeight;
       followsTranscript(transcript);
+    });
+  }
+
+  // The steps of a long reply can fill the first page. Load the message that they answer too.
+  let loadedPrompt = false;
+  $effect(() => {
+    if (loadedPrompt || !chat.before || pagingDisabled || owner.jump || chat.rows.some(row => row.role === 'user')) return;
+    loadedPrompt = true;
+    untrack(() => void loadOlder());
+  });
+
+  /** Loads what is left of the chat and shows its beginning. */
+  function goToStart() {
+    const trigger = document.activeElement;
+    return loadHistory('start', async signal => {
+      for (let cursor = chat.before; cursor; cursor = chat.before) {
+        const page = await chat.fetchEarlier(selected, cursor, signal);
+        if (signal.aborted) return;
+        chat.prepend(page, cursor);
+        if (chat.before === cursor) return;
+      }
+      await tick();
+      if (signal.aborted) return;
+      transcript.scrollTop = 0;
+      owner.follow = followsTranscript(transcript, true);
+      // The button goes away at the start.
+      const active = document.activeElement, first = transcript.querySelector<HTMLElement>('[data-message-id]');
+      if (!first || (active !== document.body && active !== trigger) || typing()) return;
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
     });
   }
 
@@ -277,14 +308,18 @@
       // A queued scroll from the previous location must not resume following during a jump. After a change of height,
       // the reader has not scrolled either. One can also arrive after the chat has closed.
       if (transcript && !owner.jump && transcript.clientHeight === transcriptHeight) owner.follow = followsTranscript(transcript);
+      atStart = transcript.scrollTop < 72;
     }}>
     {#if !selected && !preview}
       {@render children()}
     {:else}
       <div class="thread transcript-flow">
         {#if chat.before}
-          <button disabled={pagingDisabled} onclick={() => loadOlder()}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
-          {#if pageError?.source === 'earlier'}<p role="alert" class="error">{pageError.text}</p>{/if}
+          <div class="earlier">
+            <button disabled={pagingDisabled} onclick={() => loadOlder()}>{history?.source === 'earlier' ? 'Loading earlier messages…' : 'Load earlier messages'}</button>
+            <button disabled={pagingDisabled} onclick={goToStart}>{history?.source === 'start' ? 'Loading all messages…' : 'Go to first message'}</button>
+          </div>
+          {#if pageError?.source === 'earlier' || pageError?.source === 'start'}<p role="alert" class="error">{pageError.text}</p>{/if}
         {/if}
         <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet work(group)}
@@ -314,8 +349,11 @@
     {/if}
   </div>
   {#if ready && !owner.follow}
-    <button class="jump" title="Latest message" aria-label="Latest message" onclick={scrollToLatest}>
-      <Icon name="down"/><span>Latest message</span>
-    </button>
+    <div class="jump">
+      {#if !atStart}
+        <button title="First message" aria-label="First message" disabled={pagingDisabled} onclick={goToStart}><Icon name="send"/><span>First message</span></button>
+      {/if}
+      <button title="Latest message" aria-label="Latest message" onclick={scrollToLatest}><Icon name="down"/><span>Latest message</span></button>
+    </div>
   {/if}
 </div>

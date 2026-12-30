@@ -143,7 +143,8 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
     // The latest window no longer contains the card. Keep the gap around the earlier excerpt.
     const chat = await (await page.request.get(reads[0].slice(0, -'/files'.length))).json();
     const id = Number(/\/artifacts\/(\d+)/.exec(previewUrl)![1]);
-    await streamSnapshot(page, { ...chat, before: id + 100, messages: [{ id: id + 101 + '.0', role: 'assistant', text: 'Later reply' }] });
+    await streamSnapshot(page, { ...chat, before: id + 100, messages: [
+      { id: id + 101 + '.0', role: 'user', text: 'Thanks' }, { id: id + 102 + '.0', role: 'assistant', text: 'Later reply' }] });
     // The latest reply fits without scrolling. Opening the earlier page must leave the card in view.
     chat.messages.at(-1).text = 'Counter instructions.\n\n'.repeat(30);
     await page.route('**/history?before=' + (id + 100) + '&around=' + id, route =>

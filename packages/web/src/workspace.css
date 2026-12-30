@@ -165,13 +165,15 @@ h1,h2,p { margin:0; }
 .thread-area { position:relative; container-type:inline-size; display:grid; grid-template-rows:minmax(0,1fr) auto; min-height:0; }
 .transcript { position:relative; min-width:0; overflow:auto; overscroll-behavior:contain; }
 .new-conversation .transcript { display:flex; flex-direction:column-reverse; mask-image:linear-gradient(transparent,#000 1rem); }
-.jump {
-  justify-self:center; display:flex; align-items:center; justify-content:center; gap:.4rem;
-  margin-top:.5rem; min-height:var(--composer-control); font-size:.75rem; color:var(--muted); border-color:var(--control-line);
+.jump { justify-self:center; display:flex; gap:.5rem; margin-top:.5rem; }
+.jump button {
+  display:flex; align-items:center; justify-content:center; gap:.4rem;
+  min-height:var(--composer-control); font-size:.75rem; color:var(--muted); border-color:var(--control-line);
 }
 /* Use the margins only when both controls fit outside the reading column. */
 @container (min-width:calc(48rem + 152px)) {
-  .jump { position:absolute; inset-inline-start:calc(50% + var(--thread-width) / 2 + 14px); bottom:12px; width:var(--composer-control); padding:0; }
+  .jump { position:absolute; inset-inline-start:calc(50% + var(--thread-width) / 2 + 14px); bottom:12px; flex-direction:column; margin:0; }
+  .jump button { width:var(--composer-control); padding:0; }
   .jump span { display:none; }
   /* A name of the owner's choice stays in view. */
   [data-assistant-name=""] .thread > article > .assistant-name,
@@ -206,6 +208,7 @@ h1,h2,p { margin:0; }
 .transcript .workspace-change.failed { color:var(--danger); }
 .transcript .workspace-change time { color:var(--muted); white-space:nowrap; }
 .history-gap { overflow-anchor:none; }
+.earlier { display:flex; flex-wrap:wrap; gap:.5rem; }
 .transcript article { font-size:1rem; line-height:1.65; overflow-wrap:anywhere; }
 .transcript article :is(.actions,.code-bar) { -webkit-user-select:none; user-select:none; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }

@@ -368,7 +368,9 @@ export function createApp(options: {
   chat.get('/history', compress(), async c => {
     const { before, from, around } = c.req.query();
     return jsonBody(c, await runtime.history(c.req.param('id'), Number(before), {
-      from: from === undefined ? undefined : Number(from), around: around === undefined ? undefined : Number(around)
+      from: from === undefined ? undefined : Number(from), around: around === undefined ? undefined : Number(around),
+      // A link needs only what is around it. Whoever reads on wants to get through long stretches of steps.
+      ...(around === undefined && { size: 200 })
     }));
   });
   chat.get('/pictures/:messageId/:position', async c => {

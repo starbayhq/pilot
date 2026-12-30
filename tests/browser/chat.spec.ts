@@ -2268,7 +2268,7 @@ test('previews a lone source file as text and keeps binary downloads available',
   const source = '<script>throw new Error()</script>\r\n\tfn main() {} 👩‍💻 العربية עברית \u202e1234\u202c';
   const shown = '<script>throw new Error()</script>\n\tfn main() {} 👩‍💻 العربية עברית \\u202e1234\\u202c';
   chat.before = 13;
-  chat.messages = [{id:'13.0', role:'tool', name:'ls', text:'hello.blood'}];
+  chat.messages = [{id:'13.0', role:'tool', name:'ls', text:'hello.blood'}, {id:'14.0', role:'user', text:'Show me the file'}];
   await page.route('**/history?before=13', route => route.fulfill({json:{messages:[{id:'12.0', role:'tool', text:'', artifact:file}]}}));
   const listing = [{messageId:'12.0', artifact:file}];
   await page.route('**/conversations/*/files', route => route.fulfill({json:{files:listing}}));
@@ -2312,8 +2312,9 @@ test('offers source links and a permalink when a saved reply has only citations'
   const [snapshot] = await seedChats(page.request, harness, ['Saved sources']);
   const sources = [{url:'https://example.org/report'}, {url:'https://example.org/report#map', title:'Map\u202e\x01'},
     {url:'https://example.org/review', title:'<img> review'}, {url:'http://example.org/details', title:'x'.repeat(400)}];
-  snapshot.before = 9;
+  snapshot.before = 8;
   snapshot.messages = [
+    {id:'9.0', role:'user', text:'Find the report'},
     {id:'10.0', role:'assistant', text:'[Other link](https://example.org/other)', sources:[...sources].reverse()},
     {id:'11.0', role:'assistant', timestamp:10, text:'', sources}
   ];
@@ -2321,7 +2322,7 @@ test('offers source links and a permalink when a saved reply has only citations'
   await page.route('**/conversations/' + snapshot.id + '/files', route => route.fulfill({ json: { files: [], topics: [
     { url: sources[0].url, title: 'Already cited' }, { url: 'https://forum.example/t/42', title: 'Rye <b>bread</b>\u202e' }
   ] } }));
-  await page.route('**/files?sources=1&before=9.0', route => {
+  await page.route('**/files?sources=1&before=8.0', route => {
     reads++;
     return route.fulfill({json:{files:[], sources:[{url:'https://example.org/archive', messageId:'3.0', number:1}]}});
   });
@@ -2366,7 +2367,7 @@ test('offers source links and a permalink when a saved reply has only citations'
   if (isMobile) return;
   // A long run moves the loaded messages past the pages read so far.
   snapshot.before = 10;
-  snapshot.messages = [snapshot.messages[1], {id:'12.0', role:'assistant', text:'Latest answer'}];
+  snapshot.messages = [snapshot.messages[2], {id:'12.0', role:'user', text:'And today?'}, {id:'13.0', role:'assistant', text:'Latest answer'}];
   await streamSnapshot(page, snapshot);
   await refreshSnapshot(page);
   await expect(page.getByText('Latest answer', {exact:true})).toBeVisible();
@@ -2396,6 +2397,46 @@ test('keeps the reading position when scrolling during a history request', async
   release.resolve();
   await expect(page.locator('article.user')).toHaveCount(48);
   expect(Math.abs(await top() - before)).toBeLessThan(2);
+});
+
+test('shows the message that a long reply answers, and goes to the first message in one click', async ({page,harness}) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Long chat']);
+  const step = (id: number) => [
+    { id:id + '.0', role:'assistant' as const, text:'', calls:[{id:'call-' + id, name:'grep', arguments:'{"pattern":"step ' + id + '"}'}] },
+    { id:id + 1 + '.0', role:'tool' as const, name:'grep', callId:'call-' + id, text:'Found' }
+  ];
+  const message = (id: number) => ({ id:id + '.0', role:'user' as const, text:'Message ' + id });
+  const steps = (first: number, count: number) => Array.from({length:count}, (_, i) => step(first + i * 2)).flat();
+  snapshot.before = 199;
+  snapshot.messages = steps(201, 10);
+  const requests: string[] = [];
+  await page.route('**/history?before=*', route => {
+    const before = new URL(route.request().url()).searchParams.get('before')!;
+    requests.push(before);
+    return route.fulfill({json: before === '199' ? { messages:[...Array.from({length:30}, (_, i) => message(100 + i)), message(150), ...steps(151, 20)], before:99 }
+      : before === '99' ? { messages:Array.from({length:30}, (_, i) => message(50 + i)), before:49 }
+      : { messages:Array.from({length:30}, (_, i) => message(1 + i)) }});
+  });
+  await openSnapshot(page, harness, snapshot);
+  await expect(page.getByText('Message 150', {exact:true})).toBeInViewport();
+  await expect(page.locator('.activity-line')).toHaveText(/^\s*30 steps/);
+  await expect(page.getByRole('button', {name:'Latest message'})).toHaveCount(0);
+  expect(requests).toEqual(['199']);
+
+  // Scrolling up a little offers both ends of the chat.
+  const transcript = page.locator('.transcript');
+  await transcript.hover();
+  await page.mouse.wheel(0, -200);
+  const first = page.getByRole('button', {name:'First message', exact:true}), latest = page.getByRole('button', {name:'Latest message'});
+  await expect(latest).toBeVisible();
+  await first.click();
+  await expect(page.getByText('Message 1', {exact:true})).toBeInViewport();
+  await expect(page.locator('[data-message-id="1.0"]')).toBeFocused();
+  await expect(page.getByRole('button', {name:/^(Load earlier messages|Go to first message|First message)$/})).toHaveCount(0);
+  expect(requests).toEqual(['199', '99', '49']);
+  await latest.click();
+  await expect(page.locator('.activity-line')).toBeInViewport();
+  await expect(latest).toHaveCount(0);
 });
 
 test('preserves the full transcript when streaming advances during history loading', async ({page,harness,isMobile}) => {
@@ -2546,13 +2587,14 @@ test('opens message links across history pages and follows same-chat navigation'
 test('keeps history errors and retries inside Tasks when a reply spans pages', async ({ page, harness }) => {
   const [chat] = await seedChats(page.request, harness, ['Morning report']);
   const calls = Array.from({ length: 22 }, (_, i) => ({ id: 'read-' + i, name: 'read', arguments: '{}' }));
-  chat.before = 3;
-  chat.messages = [
-    { id: '4.0', role: 'assistant', text: '', calls },
-    ...calls.map(({ id, name }, i) => ({ id: (5 + i) + '.0', role: 'tool' as const, name, callId: id, text: 'Report ' + i })),
-    { id: '27.0', role: 'assistant', text: 'Here are the reports.' }
-  ];
+  chat.before = 26;
+  chat.messages = [{ id: '27.0', role: 'assistant', text: 'Here are the reports.' }];
   await streamSnapshot(page, chat);
+  // The chat reads one page itself, looking for the prompt.
+  await page.route('**/history?before=26', route => route.fulfill({ json: { before: 3, messages: [
+    { id: '4.0', role: 'assistant', text: '', calls },
+    ...calls.map(({ id, name }, i) => ({ id: (5 + i) + '.0', role: 'tool', name, callId: id, text: 'Report ' + i }))
+  ] } }));
   const release = Promise.withResolvers<void>();
   let requests = 0;
   await page.route('**/history?before=3', async route => {

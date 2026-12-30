@@ -689,7 +689,7 @@ Creation and submission commit separately. A rejected send can leave an empty ch
 
 Chat search returns up to 50 conversations. Title substring matches come first, followed by conversations ranked on their best matching message. After a host restart, the first search of recent or archived chats indexes their saved messages in memory using SQLite FTS5. Subsequent searches pick up new entries. Search includes user and assistant text, questions and attached text files. It skips model-only PDF inputs, other tool results and specialist transcripts.
 
-History returns `messages` in chronological order from up to 24 entries. Use the snapshot’s `before` cursor as the inclusive upper bound. A plain request reads backward. The optional response field `before` is the cursor for the next older page.
+History returns `messages` in chronological order from up to 200 entries, or 24 around a link. A page that would begin with a tool result goes on to its call. Use the snapshot’s `before` cursor as the inclusive upper bound. A plain request reads backward. The optional response field `before` is the cursor for the next older page.
 
 For a link such as `#message-45.2`, add `&around=45` to read the entries surrounding entry 45. Check for the full message ID in the response. To fill the interval toward the live transcript, pass `&from=<next>` with the same upper bound. Both modes return `next`, the first unread newer entry ID, or `null` when the interval is complete. Some entries have no visible messages, so follow the cursor even on an empty page. Supply at most one of `around` and `from`. Each bound must be a positive safe integer no greater than the upper bound.
 

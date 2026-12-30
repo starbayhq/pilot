@@ -13,7 +13,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
 import { measureContext } from './context-window.ts';
 import {
-  AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolTask, configure, createRegistry, defineDoc, defineDocFamily, section,
+  AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolResultEntry, ToolTask, configure, createRegistry, defineDoc, defineDocFamily, section,
   type InboxItem, type InputSubmissionDraft, type AgentChange, type AgentState, type Conversation, type ConversationHandle, type ConversationView, type ConversationId,
   type Cursor, type DocumentWatch, type EntryId, type EntryRecord, type Extension, type LiveState, type SubmissionId, type SubmissionRecord, type TaskId, type TaskInspection, type ToolSlot, type Tx,
   type ToolExecutionApi, type ToolRegistration, type ToolTaskCheckpoint, type WatchCall
@@ -1807,7 +1807,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   } catch (error) {
     await close(); throw error;
   }
-  async function history(id: string, before: number, { from, around }: { from?: number; around?: number } = {}) {
+  async function history(id: string, before: number, { from, around, size = transcriptPageSize }: { from?: number; around?: number; size?: number } = {}) {
     if (!Number.isSafeInteger(before) || before < 1) throw new RuntimeError(400, 'Invalid history cursor.');
     const start = from ?? around;
     if ((from !== undefined && around !== undefined) ||
@@ -1816,23 +1816,36 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }
     const conv = await find(id);
     // Around a link, read both sides of the target without walking the intervening entries.
-    let remaining = transcriptPageSize;
+    let remaining = size;
     const page: ChatMessage[] = [];
     let older: EntryId | undefined, next: EntryId | undefined;
+    // Entries can hold images. Read a large page in parts, so that only its messages stay in memory.
     if (from === undefined) {
-      const limit = around === undefined || around === before ? transcriptPageSize : transcriptPageSize / 2;
-      const { items } = await conv.entries({ maxEntryId: (around ?? before) as EntryId }, limit + 1, undefined, context);
-      const earlier = items.slice(0, limit);
-      page.push(...messages(earlier.reverse(), conv.id));
-      remaining -= earlier.length;
-      older = items[limit]?.id;
+      older = (around ?? before) as EntryId;
+      const rest = around === undefined || around === before ? 0 : size / 2;
+      let first: EntryRecord | undefined;
+      // Without its call, a result shows only the name of its tool. Go on to the start of the round.
+      while (older !== undefined && (remaining > rest || (around === undefined && ToolResultEntry.is(first)))) {
+        const limit = Math.min(remaining > rest ? remaining - rest : transcriptPageSize, transcriptPageSize);
+        const { items } = await conv.entries({ maxEntryId: older }, limit + 1, undefined, context);
+        const earlier = items.slice(0, limit);
+        first = earlier.at(-1);
+        page.unshift(...messages(earlier.reverse(), conv.id));
+        remaining -= earlier.length;
+        older = items[limit]?.id;
+      }
     }
     const forward = from ?? (around === undefined ? undefined : around + 1);
     if (forward !== undefined && forward <= before) {
-      const { items } = await conv.entries({ minEntryId: forward as EntryId, maxEntryId: before as EntryId, order: 'ascending' },
-        remaining + 1, undefined, context);
-      page.push(...messages(items.slice(0, remaining), conv.id));
-      next = items[remaining]?.id;
+      next = forward as EntryId;
+      while (next !== undefined && remaining > 0) {
+        const limit = Math.min(remaining, transcriptPageSize);
+        const { items } = await conv.entries({ minEntryId: next, maxEntryId: before as EntryId, order: 'ascending' },
+          limit + 1, undefined, context);
+        page.push(...messages(items.slice(0, limit), conv.id));
+        remaining -= limit;
+        next = items[limit]?.id;
+      }
     }
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }

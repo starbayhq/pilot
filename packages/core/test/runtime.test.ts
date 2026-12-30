@@ -2494,6 +2494,31 @@ it('checks tool permission again when Pi wakes an invocation parked before resta
   expect(state.messages.find(m => m.role === 'tool')).toMatchObject({ failed: true });
 });
 
+it('keeps each tool result on the page of its call, and reads a long reply in one page', async () => {
+  let rounds = 0;
+  const look = { name: 'look', description: 'Look', parameters: obj({}), execute: async () => ({ content: [{ type: 'text' as const, text: 'Seen' }], details: {} }) };
+  const runtime = await open({ extensions: [{ name: 'look', tools: [look] }], mockResponse: () => ++rounds > 20 ? fauxAssistantMessage('Done.')
+    : fauxAssistantMessage([1, 2, 3, 4].map(() => fauxToolCall('look', {})), { stopReason: 'toolUse' }) });
+  const { id } = await runtime.create();
+  await runtime.submit(id, 'Look around', 'look');
+  const last = await settled(runtime, id);
+  expect(last.messages.some(message => message.role === 'user')).toBe(false);
+  let before = last.before, pages = 0;
+  while (before !== undefined) {
+    const page = await runtime.history(id, before);
+    const calls = new Set(page.messages.flatMap(message => message.calls?.map(call => call.id) ?? []));
+    expect(page.messages.filter(message => message.role === 'tool' && !calls.has(message.callId!))).toEqual([]);
+    before = page.before;
+    pages++;
+  }
+  expect(pages).toBeGreaterThan(1);
+  const whole = await runtime.history(id, last.before!, { size: 200 });
+  expect(whole.before).toBeUndefined();
+  expect(whole.messages[0]).toMatchObject({ role: 'user', text: 'Look around' });
+  const forward = await runtime.history(id, last.before!, { from: 1, size: 200 });
+  expect(forward).toEqual({ messages: whole.messages, before: undefined, next: null });
+});
+
 it('pages a transcript larger than the live window in chronological order without gaps', async () => {
   const runtime = await open({ mockResponse: () => fauxAssistantMessage('ok') });
   const { id } = await runtime.create();
