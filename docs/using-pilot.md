@@ -38,7 +38,7 @@ When two chats share a title, a short date or time appears beside each one. Hove
 
 Drag the chat list’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
 
-**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. It first opens on the chat’s files or steps, if there are any. It stays open as you change chats and remembers its last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
+**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. **Tasks** and **Files** appear once the chat has something to show there. Until you choose a view, the sidebar opens on the chat’s steps, or else its files. It stays open as you change chats and remembers your last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
 
 Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
 

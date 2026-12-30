@@ -173,7 +173,8 @@ test('publishes, previews and downloads an isolated web artifact', async ({ page
         const aborted = page.waitForEvent('requestfailed', request => request === pending);
         await page.getByRole('button', { name: 'New chat', exact: true }).click();
         await aborted;
-        await expect(panel.getByText(/Attach a file to a message/)).toBeVisible();
+        await expect(panel.getByRole('tab', { selected: true })).toHaveText('Info');
+        await expect(panel.getByRole('tab', { name: 'Files' })).toHaveCount(0);
       } finally { release.resolve(); }
     }
   });

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { ConversationSnapshot, McpServerView } from '@starbayhq/pilot-core/contracts';
-import { openWorkspace, signIn, streamSnapshot } from './actions.ts';
+import { openWorkspace, send, signIn, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -258,7 +258,7 @@ test('connects Logbook without reloading and keeps Notes, also after its server 
   expect(sent).toEqual([{ method: 'POST', path: 'servers', body: { name: 'logbook', entry: {
     url: 'https://notes.example/mcp', headers: { Authorization: 'Bearer example-key' } } } }]);
   await settings.getByRole('button', { name: 'Close settings' }).click();
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
+  await send(page, '/files');
   await expect(page.getByRole('link', { name: 'Logbook' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close sidebar' }).click();

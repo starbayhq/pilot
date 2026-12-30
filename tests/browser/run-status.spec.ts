@@ -71,7 +71,7 @@ test('answers a side question while the response goes on, and keeps it out of th
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await cancelled;
       hold.resolve();
-      await page.getByRole('tab', { name: 'Files' }).click();
+      await page.getByRole('tab', { name: 'Info' }).click();
       await page.getByRole('tab', { name: 'Ask', exact: true }).click();
       await expect(question).toHaveValue('And next?');
       expect(requests).toBe(1);

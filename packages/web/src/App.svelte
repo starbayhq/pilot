@@ -103,6 +103,8 @@
     saved.width = Number(prefs.width ?? localStorage.getItem('pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.width')) || 420;
   } catch { /* Preferences are optional. */ }
   let shownPanel = $state<string | null>(null);
+  // An empty view stays open if the owner asked for it, or if it had something in it before. Another chat starts afresh.
+  let shownIn = $state.raw<object>(), keepShown = $state(false);
   let sideOpen = $state(desktop.current && saved.open), panelWidth = $state(saved.width);
   const keepChanges = $derived(shownPanel === '/changes' || focusedElement?.id === 'side-tab-/changes');
   // Check once per opening or workspace switch. A full read takes precedence over an outstanding probe.
@@ -115,6 +117,32 @@
       if (!signal.aborted) repositories.set(key, !data.noGit || data.omitted);
     }, error => {
       if (!signal.aborted && !handleUnauthorized(error)) repositories.delete(key);
+    });
+    return () => request.abort();
+  });
+  // Tasks and Files have a tab only once there is something in them. Undefined means that Pilot doesn't know yet.
+  const loadingChat = $derived(!!selected && !current);
+  const hasTasks = $derived(loadingChat ? undefined : running || !!current?.plan || !!delegations?.length || active.transcript.tailBefore !== undefined
+    || active.transcript.rows.some(row => row.role === 'tools' || row.role === 'search' || ('delegation' in row && !!row.delegation)));
+  const listsFiles = $derived(!!delegations?.some(task => task.artifacts?.length) || active.transcript.rows.some(row => 'text' in row
+    && !!(row.artifact || row.delegation?.artifacts?.length || row.attachments?.length || row.sources?.length)));
+  // Only the server can tell what is in earlier messages, or whether a tool read a topic or note that Files lists.
+  const lookup = $derived(active.transcript.rows.findLast(row => row.role === 'tools' && row.calls.some(call =>
+    /__discourse_read_topic$|^mcp__logbook__(write|edit|read)$/.test(call.name) && ['completed', 'result'].includes(call.status)))?.id);
+  const askFiles = $derived(!!current && !listsFiles && (active.transcript.tailBefore !== undefined || !!lookup));
+  let filesCheck = $state.raw<{ chat: string; found: boolean }>();
+  const checkedFiles = $derived(filesCheck?.chat === selected ? filesCheck.found : undefined);
+  const hasFiles = $derived(loadingChat ? undefined : listsFiles || checkedFiles || (askFiles ? checkedFiles : false));
+  $effect(() => {
+    const chat = selected;
+    void lookup;
+    if (!sideOpen || stage !== 'ready' || !askFiles || untrack(() => checkedFiles)) return;
+    const request = new AbortController(), { signal } = request;
+    void api<{ found: boolean }>(`conversations/${chat}/files?probe=1`, 'GET', undefined, signal).then(({ found }) => {
+      if (!signal.aborted) filesCheck = { chat, found };
+    }, error => {
+      // Files itself can show what went wrong.
+      if (!signal.aborted && !handleUnauthorized(error)) filesCheck = { chat, found: true };
     });
     return () => request.abort();
   });
@@ -178,7 +206,11 @@
     taskTarget = target;
     if (sideOpen !== (id !== null) && !active.jump) active.jump = active.place?.();
     sideOpen = id !== null;
-    if (id) shownPanel = saved.view = id;
+    if (id) {
+      shownPanel = saved.view = id;
+      shownIn = owner;
+      keepShown = true;
+    }
     rememberPanel();
     await tick();
     if (id === null) await removeSheetEntry();
@@ -215,20 +247,12 @@
     else if (workspace.question) document.querySelector<HTMLElement>('.questions input')?.focus();
     else thread?.scrollToLatest();
   }
-  // Inspect the loaded window once on opening. Arriving files or steps never switch the view.
+  // Without a remembered view, open on what the chat has. Arriving files or steps never switch the view.
   function togglePanel() {
     if (sideOpen) return showPanel(null);
     const remembered = waitingForPanel || sideView?.id === saved.view;
     if (current?.status === 'running' && (!desktop.current || !remembered)) return showPanel('/tasks');
-    if (!remembered && current) {
-      const { rows } = active.transcript;
-      if (delegations?.some(task => task.artifacts?.length) || rows.some(m => 'text' in m &&
-        (m.artifact || m.delegation?.artifacts?.length || m.attachments?.length || m.sources?.length)))
-        return showPanel('/files');
-      if (delegations?.length || rows.some(m => m.role === 'tools' || m.role === 'search' || m.role === 'tool'))
-        return showPanel('/tasks');
-    }
-    return showPanel(sideView?.id ?? '');
+    return showPanel('');
   }
   let currentTitle = $derived(current?.title);
   let origin = $derived(current?.branchedFrom);
@@ -315,7 +339,15 @@
   $effect(() => {
     if (panel === 'switcher' || shownPanel === '/info' || shownPanel === '/files' || workspace.mcpIssues?.length) extensions.ensureHost();
   });
-  $effect(() => { shownPanel = sideOpen && stage === 'ready' ? sideView?.id ?? null : null; });
+  $effect(() => {
+    const id = sideOpen && stage === 'ready' ? sideView?.id ?? null : null, chat = active;
+    if (untrack(() => shownPanel !== id || shownIn !== chat)) keepShown = false;
+    shownPanel = id;
+    shownIn = chat;
+    if ((id === '/tasks' && hasTasks) || (id === '/files' && hasFiles)) keepShown = true;
+  });
+  const wantedView = $derived((shownIn === active && shownPanel) || saved.view);
+  const showsTab = (id: string, useful?: boolean) => useful || (wantedView === id && (useful === undefined || (keepShown && shownPanel === id)));
   // Wait for the host before falling back from a remembered extension. The built-in tabs are always available otherwise.
   const waitingForPanel = $derived(!shownPanel && extensions.checkingHost && uiRegistry.panel.some(entry => entry.id === saved.view));
   const views: PanelView[] = $derived.by(() => {
@@ -323,12 +355,12 @@
     const views: PanelView[] = uiRegistry.panels(uiContext);
     views.unshift({ id: '/info', title: 'Info', content: info });
     if (selected && activeModel) views.unshift({ id: '/ask', title: 'Ask', content: ask });
-    if (selected) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
-    views.unshift({ id: '/files', title: 'Files', content: files });
+    if (showsTab('/files', hasFiles)) views.unshift({ id: '/files', title: 'Files', content: files });
+    if (selected && showsTab('/tasks', hasTasks)) views.unshift({ id: '/tasks', title: 'Tasks', content: tasks });
     if (changesUrl && (keepChanges || repositories.get(projectKey) !== false)) views.unshift({ id: '/changes', title: 'Changes', content: changes });
     return views;
   });
-  const sideView = $derived(views.find(view => view.id === (shownPanel ?? saved.view)) ?? views.find(view => view.id === '/files'));
+  const sideView = $derived([wantedView, '/tasks', '/files', '/info'].map(id => views.find(view => view.id === id)).find(view => view));
   const mcpEnabled = $derived(extensions.host?.includes('pilot.mcp') ?? true);
   let actions: Action[] = $derived([...builtInActions, ...uiRegistry.commands.map(entry => ({
     label: entry.label, command: entry.command, available: isUiCommandAvailable(entry, uiContext),
@@ -510,7 +542,7 @@
     if (history.state?.sheet) {
       if (moved()) workspace.restore();
       if (desktop.current) void removeSheetEntry();
-      else if (!sideOpen) await showPanel(saved.view);
+      else if (!sideOpen) await showPanel('');
       return;
     }
     const popover = document.querySelector<HTMLElement>(':popover-open');

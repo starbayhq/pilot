@@ -32,7 +32,7 @@ import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './mode
 import { apiProviders } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
-  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
+  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, hasChatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
@@ -1947,6 +1947,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false, logbook?: LogbookPaths) {
       const chat = await find(id);
       return chatFiles(chat, sourcesOnly ? undefined : (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal, sourcesOnly, logbook);
+    },
+    async hasFiles(id: string, signal: AbortSignal, logbook?: LogbookPaths) {
+      const chat = await find(id);
+      return hasChatFiles(chat, (await harness.snapshot(Chat, chat.id, context))?.delegations, signal, logbook);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {

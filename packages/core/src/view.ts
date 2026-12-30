@@ -265,6 +265,19 @@ export async function chatFiles(chat: Conversation, tasks: Metadata['delegations
     before: next ? entry(next) + '.' + ('index' in next ? next.index : 0) : older ? older + '.' + noteOffset : undefined };
 }
 
+/** Whether the chat has anything to list, however long ago. */
+export async function hasChatFiles(chat: Conversation, tasks: Metadata['delegations'], signal: AbortSignal, logbook?: LogbookPaths) {
+  for (const sourcesOnly of [false, true]) {
+    let before: string | undefined;
+    do {
+      const page = await chatFiles(chat, sourcesOnly ? undefined : tasks, before, signal, sourcesOnly, logbook);
+      if ([page.files, page.notes, page.sources, page.topics].some(list => list?.length)) return true;
+      before = page.before;
+    } while (before);
+  }
+  return false;
+}
+
 export const chatPageSize = 100;
 
 /** Top-level conversations, newest first. Delegated children have an owner. */

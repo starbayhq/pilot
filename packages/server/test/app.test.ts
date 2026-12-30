@@ -819,7 +819,12 @@ it('pages through just this chat’s files, including prior messages and its own
   expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
   expect((await request('GET', path + '?before=-1')).status).toBe(400);
   expect((await request('GET', '/conversations/999999/files')).status).toBe(404);
+  const found = async (chat = id) => (await (await request('GET', '/conversations/' + chat + '/files?probe=1')).json()).found;
+  await send('Hello');
+  expect(await found()).toBe(false);
   const before = await send('Start');
+  // Sources count too.
+  expect(await found()).toBe(true);
   const sources = async (cursor: string) => (await request('GET', path + '?sources=1&before=' + cursor)).json();
   const firstSources = await sources(before);
   expect(firstSources.sources).toHaveLength(200);
@@ -838,6 +843,7 @@ it('pages through just this chat’s files, including prior messages and its own
   expect(JSON.stringify(files)).not.toMatch(/Hidden|Private|Model input/);
   const other = await runtime.create(), early = await runtime.branch(id, before, crypto.randomUUID());
   expect((await list(other.id)).files).toEqual([]);
+  expect(await found(other.id)).toBe(false);
   expect((await list(early.id)).files).toEqual([]);
   const inherited = await runtime.branch(id, await send('After task'), crypto.randomUUID());
   expect((await list(inherited.id)).files).toEqual([files[0], files[1], files[3]]);

@@ -754,8 +754,10 @@ test('asks the reader to check the chat when retries end without a receipt', asy
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(message).toHaveValue('Read once');
   if (isMobile) {
-    await page.getByRole('button', { name: 'Show sidebar' }).click();
-    await page.getByRole('tab', { name: 'Tasks' }).click();
+    // Nothing has run, so Tasks has no tab until it is asked for.
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: /Search chats/ }).fill('/tasks');
+    await page.getByRole('option', { name: 'Show tasks /tasks' }).click();
     await page.getByRole('button', { name: 'Check message delivery in chat' }).click();
   }
   await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
@@ -2278,6 +2280,7 @@ test('previews a lone source file as text and keeps binary downloads available',
   await expect(page.getByRole('region', {name:'hello.blood'})).toBeVisible();
   const files = page.getByRole('tabpanel', {name:'Files'});
   await page.getByRole('button', {name:'Show sidebar'}).click();
+  await page.getByRole('tab', {name:'Files'}).click();
   await expect(files.locator('pre')).toHaveJSProperty('textContent', shown);
   await expect(files.locator('script,iframe')).toHaveCount(0);
   await expect(files.getByRole('link', {name:'Download'})).toHaveAccessibleDescription('hello.blood');

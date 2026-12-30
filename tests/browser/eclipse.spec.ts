@@ -111,7 +111,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
     const response = await route.fetch();
     await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
   });
-  await showSidebar.click();
+  await send(page, '/files');
   await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
@@ -481,8 +481,8 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
       : route.fulfill({ status: 201, json: { url: 'https://logbook.example/note/Logs/one.md' } });
   });
   await openWorkspace(page, harness);
-  await page.getByRole('button', { name: 'Show sidebar' }).click();
-  // A tab shows something in place. Logbook is a link in Files, and no note of this chat is listed yet.
+  // A tab shows something in place. Logbook is a link in Files, which has a tab here only because it was asked for.
+  await send(page, '/files');
   const files = page.getByRole('tabpanel', { name: 'Files' });
   const logbook = files.getByRole('link');
   await expect(logbook).toHaveText('Open Logbook');
@@ -534,7 +534,8 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   const chat = await (await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Brief' } })).json();
   const read = { path: 'Daily/Old brief.md', saved: false, timestamp: Date.now() - 120_000 };
   const notes = [read];
-  await page.route('**/conversations/' + chat.id + '/files*', route => route.fulfill({ json: {
+  chat.messages.push({ id: '41.0', role: 'tool', name: 'mcp__logbook__read', text: 'Old brief' });
+  await page.route('**/conversations/' + chat.id + '/files*', route => route.fulfill({ json: route.request().url().endsWith('?probe=1') ? { found: true } : {
     files: [], ...route.request().url().endsWith('?before=20.0')
       ? { notes: [{ ...read, saved: true, timestamp: read.timestamp - 480_000 }] } : { notes, before: '20.0' }
   } }));

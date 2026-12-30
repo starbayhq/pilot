@@ -238,7 +238,7 @@
   {/if}
 {/if}
 {#if !selected && (groups.length || sourceBefore)}
-  <h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>
+  {#if groups.length}<h2 id="sources" tabindex="-1">{answer ? 'Sources for this answer' : 'Sources'}</h2>{/if}
   {#each groups as { source, refs }, i}
     <div class="row citation">
       <a href={source.url} target="_blank" rel="noopener noreferrer" aria-describedby={newTab}>
