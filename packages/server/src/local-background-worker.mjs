@@ -44,7 +44,8 @@ async function supervise() {
   function killGroup() {
     if (killed || !child.pid) return;
     killed = true;
-    try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    // macOS answers EPERM while every process left in the group has ended but is not reaped yet.
+    try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (!['ESRCH', 'EPERM'].includes(error.code)) throw error; }
   }
   child.once('exit', () => {
     killGroup();

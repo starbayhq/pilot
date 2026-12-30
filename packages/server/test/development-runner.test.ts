@@ -11,7 +11,7 @@ const runner = fileURLToPath(new URL('../src/development-runner.mjs', import.met
 const worker = await readFile(new URL('../src/project-files.mjs', import.meta.url), 'utf8');
 
 async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | 'change', cwd: string,
-  race?: 'before-pin' | 'after-pin' | 'during-edit', path = 'marker', edits?: { oldText: string; newText: string }[]) {
+  race?: 'before-pin' | 'after-pin' | 'during-edit' | 'unreaped', path = 'marker', edits?: { oldText: string; newText: string }[], command = 'cat marker') {
   const info = await stat(directory, { bigint: true });
   const identity = ['test-machine', process.getuid!(), directory, String(info.dev), String(info.ino), String(info.birthtimeNs)].join(':');
   // Interpose only at the filesystem/child-process boundary to make replacement races deterministic.
@@ -41,6 +41,13 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
         writeFileSync(join(working, 'marker'), 'saved elsewhere');
         return chmod(...args);
       };
+    } else if (${JSON.stringify(race)} === 'unreaped') {
+      const kill = process.kill;
+      let calls = 0;
+      process.kill = (...args) => {
+        if (++calls === 1) return kill(...args);
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      };
     } else if (${JSON.stringify(race)} === 'after-pin') {
       if (${JSON.stringify(operation)} === 'read') {
         const lstat = fs.lstat;
@@ -61,7 +68,7 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
     child.once('close', code => done({ code, stdout, stderr }));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify({ directory, identity, operation, cwd, worker, file: { path, edits, content: operation === 'read' ? 'write' : undefined },
-      command: 'cat marker', user: userInfo().username, localMachineId: 'test-machine', timeout: 2 }) + '\n');
+      command, user: userInfo().username, localMachineId: 'test-machine', timeout: 2 }) + '\n');
   });
 }
 
@@ -106,6 +113,12 @@ test('leaves a concurrent save intact when it arrives while the edit is staged',
   const result = await invoke(directory, 'change', '.', 'during-edit', 'marker', [{ oldText: 'original', newText: 'edited' }]);
   expect(JSON.parse(result.stdout).error).toContain('changed during the edit');
   expect(await readFile(file, 'utf8')).toBe('saved elsewhere');
+});
+
+test('reports a timeout when macOS refuses to signal the processes that have just ended', async () => {
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
+  const result = await invoke(await realpath(temp.path), 'bash', '.', 'unreaped', undefined, undefined, 'sleep 30');
+  expect(result).toMatchObject({ code: 124, stderr: 'Development command timed out after 2 seconds.\n' });
 });
 
 test('rejects a working directory outside the selected project', async () => {
