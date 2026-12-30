@@ -123,16 +123,6 @@
   oncancel={event => { if (locked || !confirmDiscard(dirty)) event.preventDefault(); }}>
   <header>
     <h2 id="settings-title">Settings</h2>
-    <div class="build">
-      <span>Pilot v{build?.version ?? version}</span>
-      {#if build?.commit}
-        {const short = $derived(build.commit.slice(0, 8))}
-        <a href={'https://github.com/starbayhq/pilot/commit/' + build.commit} target="_blank" rel="noopener noreferrer"
-          aria-label={'View commit ' + short + ' on GitHub (opens in a new tab)'} title={build.commit}>
-          <code>{short}</code><Icon name="external"/>
-        </a>
-      {/if}
-    </div>
     <button class="dialog-close" aria-label="Close settings" disabled={locked}
       onclick={() => { if (confirmDiscard(dirty)) dialog.close(); }}><Icon name="close" /></button>
   </header>
@@ -172,6 +162,25 @@
             <button disabled={busy} onclick={signOut}><Icon name="exit" /> {signingOut ? 'Signing out…' : 'Sign out'}</button>
           </div>
           {#if signOutError}<p class="error" role="alert">{signOutError}</p>{/if}
+          <section class="setting-row about" aria-labelledby="settings-about">
+            <h3 id="settings-about">About</h3>
+            <div class="about-links">
+              <div>
+                <span>Pilot v{build?.version ?? version}</span>
+                {#if build?.commit}
+                  {const short = $derived(build.commit.slice(0, 8))}
+                  <a href={'https://github.com/starbayhq/pilot/commit/' + build.commit} target="_blank" rel="noopener noreferrer"
+                    aria-label={'View commit ' + short + ' on GitHub'} aria-describedby="settings-new-tab" title={build.commit}><code>{short}</code></a>
+                {/if}
+              </div>
+              <div>
+                <a href="https://pilot.starbayhq.com/" target="_blank" rel="noopener noreferrer" aria-describedby="settings-new-tab">Website</a>
+                <span aria-hidden="true">·</span>
+                <a href="https://github.com/starbayhq/pilot" target="_blank" rel="noopener noreferrer" aria-describedby="settings-new-tab">Source code</a>
+              </div>
+            </div>
+            <p hidden id="settings-new-tab">Opens in a new tab</p>
+          </section>
         {:else if section === 'Extensions'}
           <section class="extensions" aria-labelledby="extensions-title">
             <div class="extension-heading">
@@ -233,15 +242,10 @@
 
 <style>
   .settings { width:min(48rem,calc(100% - 2rem)); padding:0; overflow:hidden; }
-  .settings[open] { display:flex; flex-direction:column; height:min(30rem,85dvh); }
+  .settings[open] { display:flex; flex-direction:column; height:min(32rem,85dvh); }
   header,.setting-row { display:flex; align-items:center; justify-content:space-between; gap:.85rem; }
   header { padding:.7rem 1rem .7rem 1.2rem; border-bottom:1px solid var(--line); }
   h2 { font-size:1rem; font-weight:650; }
-  .build { margin-inline-start:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
-    gap:0 .7rem; min-width:0; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere; }
-  .build a { display:inline-flex; align-items:center; gap:.25rem; min-height:1.65rem; color:var(--accent-text); text-decoration:none; }
-  .build a:hover code,.build a:focus-visible code { text-decoration:underline; text-underline-offset:.2em; }
-  .build :global(svg) { width:.85rem; height:.85rem; }
   .layout { display:grid; grid-template-columns:9.5rem minmax(0,1fr); flex:1; min-height:0; min-inline-size:0; margin:0; padding:0; border:0; }
   [role="tablist"] { display:flex; flex-direction:column; gap:.2rem; padding:.65rem .5rem; background:var(--sidebar); border-inline-end:1px solid var(--line); }
   [role="tab"] { text-align:start; border:0; border-inline-start:2px solid transparent; background:transparent; color:var(--muted); font-size:.85rem; }
@@ -252,8 +256,14 @@
   .setting-row:not(:first-child) { border-top:1px solid var(--line); padding-top:var(--row-gap,1rem); }
   .setting-row:not(:last-child) { padding-bottom:var(--row-gap,1rem); }
   h3 { margin:0; font-size:.95rem; font-weight:600; }
-  .setting-row span { display:block; margin-top:.2rem; color:var(--muted); font-size:.78rem; }
+  .setting-row > div > span { display:block; margin-top:.2rem; color:var(--muted); font-size:.78rem; }
   .setting-row button { display:flex; align-items:center; gap:.4rem; font-size:.8rem; }
+  .about { display:block; container-type:inline-size; }
+  .about-links,.about-links div { display:flex; flex-wrap:wrap; align-items:center; gap:0 .5rem; }
+  .about-links { margin-top:.2rem; color:var(--muted); font-size:.84rem; }
+  .about-links div + div::before { content:'·'; }
+  .about-links a { display:inline-flex; align-items:center; min-height:1.6rem; color:var(--accent-text); text-underline-offset:.22em; }
+  .about-links a:hover { color:var(--pilot-foreground); }
   .extension-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:.2rem .5rem; }
   .extensions p,.extensions span { color:var(--muted); font-size:.78rem; line-height:1.45; text-wrap:pretty; }
   .extensions p { margin:.65rem 0 0; }
@@ -270,11 +280,17 @@
   @media (max-width:760px) {
     .setting-row { --row-gap:.5rem; }
     .settings { width:100%; }
-    .settings[open] { height:min(32rem,calc(100dvh - 2.5rem)); }
+    .settings[open] { height:min(38rem,calc(100dvh - 2.5rem)); }
+    .about-links { font-size:.8rem; }
+    .about-links a { min-height:44px; }
     .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
     [role="tablist"] { flex-flow:row wrap; gap:0; padding:0 .5rem; border:0; border-bottom:1px solid var(--line); }
     [role="tab"] { flex:1; min-height:44px; text-align:center; padding:.5rem .2rem; border:0; border-bottom:2px solid transparent; }
     [role="tabpanel"] { padding:1rem 1.1rem calc(1rem + var(--dialog-bottom,0px)); }
+  }
+  @container (max-width:19.5rem) {
+    .about-links { align-items:start; flex-direction:column; }
+    .about-links div + div::before { content:none; }
   }
   @media (max-width:375px) { .extensions label { gap:.6rem; padding-inline:.6rem; } }
 </style>

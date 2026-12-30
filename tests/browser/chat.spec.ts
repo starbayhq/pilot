@@ -200,7 +200,7 @@ test('docks the new-chat composer on narrow screens', async ({page,harness,isMob
   }
 });
 
-test('Settings links to the running server commit across tabs and upgrades', async ({page,harness,isMobile}) => {
+test('About links to Pilot, its source and the running server commit', async ({page,harness,isMobile}) => {
   await openWorkspace(page, harness);
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
   const commit = '0123456789abcdef0123456789abcdef01234567';
@@ -208,18 +208,24 @@ test('Settings links to the running server commit across tabs and upgrades', asy
   await page.route('**/api/v1/agent', route => route.fulfill({ json: { model: 'faux/faux-1', build } }));
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  const header = settings.locator('header').first();
-  const link = header.getByRole('link', { name: /commit 01234567 on GitHub/i });
-  await expect(header.getByText('Pilot v1.2.3')).toBeVisible();
-  await expect(link).toHaveAttribute('href', 'https://github.com/starbayhq/pilot/commit/' + commit);
-  await expect(link).toHaveAttribute('target', '_blank');
-  await expect(link).toHaveAttribute('rel', /noreferrer/);
+  const about = settings.getByRole('region', { name: 'About' });
+  await expect(about.getByText('Pilot v1.2.3')).toBeVisible();
+  for (const [name, url] of [
+    ['View commit 01234567 on GitHub', 'https://github.com/starbayhq/pilot/commit/' + commit],
+    ['Website', 'https://pilot.starbayhq.com/'],
+    ['Source code', 'https://github.com/starbayhq/pilot']
+  ]) {
+    const link = about.getByRole('link', { name, exact: true });
+    await expect(link).toHaveAttribute('href', url);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', /noreferrer/);
+  }
   await settings.getByRole('tab', { name: 'Extensions' }).click();
-  await expect(link).toBeVisible();
+  await expect(about).toBeHidden();
   build = { version: '1.2.4' };
   await settings.getByRole('tab', { name: 'Account' }).click();
-  await expect(header.getByText('Pilot v1.2.4')).toBeVisible();
-  await expect(header.getByRole('link')).toHaveCount(0);
+  await expect(about.getByText('Pilot v1.2.4')).toBeVisible();
+  await expect(about.getByRole('link')).toHaveText(['Website', 'Source code']);
 });
 
 test('defers dialogs and sidebar views on a fresh load', async ({page,harness,isMobile}) => {
