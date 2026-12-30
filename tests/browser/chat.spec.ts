@@ -1688,12 +1688,21 @@ test('keeps searches and commands together without empty replies or hidden error
       searches:[{id:'search-' + i, status:'completed', action:'open_page', url:'https://example.org/' + i}]
     }, {id:String(2*i + 3), role:'tool', name:call.name, callId:call.id, text:description + ' result'});
   }
+  const result = snapshot.messages.pop()!;
+  snapshot.liveTools = [{callId:result.callId, name:'bash', status:'running', output:''}];
   await openSnapshot(page, harness, snapshot);
   const speaker = page.locator('.thread .assistant-name .brand-mark');
   await expect(speaker).toHaveCount(1);
+  const steps = page.locator('.thread .activity-line');
+  await expect(steps.last()).toContainText('Running Compare dates');
+  await steps.last().focus();
+  snapshot.liveTools = [];
+  snapshot.messages.push(result);
+  await refreshSnapshot(page);
+  await expect(steps).toHaveCount(1);
+  await expect(steps).toBeFocused();
   const waiting = page.locator('.thread .waiting-response .brand-mark');
   expect((await waiting.boundingBox())!.x).toBeCloseTo((await speaker.boundingBox())!.x);
-  const steps = page.locator('.thread .activity-line');
   await expect(steps).toContainText('4 steps completed');
   await expect(steps).toContainText('Compare dates');
   await steps.press('Enter');

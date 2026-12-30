@@ -148,22 +148,26 @@ function purpose(call: Step) {
 
 export const pictureLabel = (count: number) => count === 1 ? '1 picture' : `${count} pictures`;
 
-/** The first row links to the latest step. Tasks keeps the full sequence. */
-export function completedSteps(rows: Row[]) {
+/** Keep the focused button when folding steps, even while Tasks is open. */
+export function completedSteps(rows: Row[], focused?: string) {
   const summaries = new Map<Activity, { count: number; last: Activity } | null>();
-  let first: Activity | undefined, count = 0;
+  let anchor: Activity | undefined, count = 0;
   for (const row of rows) {
     if (row.role === 'search' && row.searches.every(s => s.status === 'completed')) count += row.searches.length;
     else if (row.role === 'tools' && row.calls.every(c => c.status === 'completed' && !c.pictures)) count += row.calls.length;
     else {
-      first = undefined;
+      anchor = undefined;
       count = 0;
       continue;
     }
-    if (first) {
-      summaries.set(first, { count, last: row });
-      summaries.set(row, null);
-    } else first = row;
+    if (!anchor) anchor = row;
+    else {
+      if (row.id === focused) {
+        summaries.set(anchor, null);
+        anchor = row;
+      } else summaries.set(row, null);
+      summaries.set(anchor, { count, last: row });
+    }
   }
   return summaries;
 }

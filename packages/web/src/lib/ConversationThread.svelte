@@ -28,10 +28,11 @@
   // Keyed by selection, so late callbacks always refer to the old chat.
   const owner = untrack(() => workspace.active);
   const { transcript: chat, id: selected } = owner;
+  let focusedActivity: string | undefined;
   const summaries = $derived.by(() => {
     const rows = chat.rows;
     // Only saved results can be completed. Streaming output doesn't change these groups.
-    return untrack(() => completedSteps(rows));
+    return untrack(() => completedSteps(rows, focusedActivity));
   });
   setConversationResync(() => owner.watch?.resync());
   $effect(() => { if (onScreen) untrack(delayDecisions); });
@@ -269,6 +270,7 @@
             {#if summary !== null}
               {const line = $derived(activitySummary(summary?.last ?? group, !!summary))}
               <button class={['activity-line', { problem: line.problem, 'step-summary': summary }]}
+                onfocus={() => focusedActivity = group.id}
                 aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity({ key: line.key })}>
                 <Icon name={line.problem ? 'alert' : summary ? 'steps' : activityIcon(group)}/>
                 <span>
