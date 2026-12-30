@@ -76,6 +76,37 @@ test('answers a side question while the response goes on, and keeps it out of th
       await expect(question).toHaveValue('And next?');
       expect(requests).toBe(1);
       await expect(dialog.getByRole('status').locator('strong')).toHaveText('map.ts');
+      // The question goes on under another tab and in a closed sidebar. Its answer or error is there on return.
+      let reply = Promise.withResolvers<void>(), failed = true;
+      await page.unroute('**/side-questions');
+      await page.route('**/side-questions', async route => {
+        await reply.promise;
+        await (failed ? route.fulfill({ status: 503, json: { error: 'The model is busy.' } }) : route.continue());
+      });
+      await question.press('Enter');
+      await page.getByRole('tab', { name: 'Info' }).click();
+      reply.resolve();
+      await expect(question).toBeHidden();
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+      await expect(dialog.getByRole('alert')).toHaveText('The model is busy.');
+      await expect(question).toHaveValue('And next?');
+      reply = Promise.withResolvers<void>();
+      failed = false;
+      await question.press('Enter');
+      await dialog.getByRole('button', { name: 'Close sidebar' }).click();
+      await expect(dialog).toBeHidden();
+      await message.fill('/side');
+      await page.getByRole('option', { name: /\/side/ }).click();
+      await expect(dialog.getByRole('status')).toHaveText('Asking…');
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+      await page.getByRole('tab', { name: 'Info' }).click();
+      const answered = page.waitForResponse(response => response.url().endsWith('/side-questions'));
+      reply.resolve();
+      await answered;
+      await page.getByRole('tab', { name: 'Ask', exact: true }).click();
+      await expect(dialog.getByRole('heading', { name: 'And next?' })).toBeVisible();
+      await expect(question).toHaveValue('');
+      await expect(dialog.getByRole('alert')).toBeHidden();
       const use = dialog.getByRole('button', { name: 'Use in new chat' });
       if (isMobile) expect((await use.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await use.press('Enter');

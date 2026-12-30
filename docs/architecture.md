@@ -238,7 +238,7 @@ This design targets a trusted operator with private local storage. The host sets
 
 New web chats opt into automatic titles. Local echo and OpenCode Go skip them. After the first and fifth complete interactive replies, the host sends short excerpts of recent prompts and the final answer to the same model without tools. These best-effort requests run outside the agent’s transcript and usage ledger. A restart can skip a title update. Renaming clears `autoTitleTurns` in `pilot.chat`, so a pending result cannot overwrite the chosen title.
 
-A side question also runs outside the transcript and the usage ledger, and no run waits for it. Core excerpts the chat’s context as plain text, budgeting one character per two tokens of model capacity, up to about 100,000 characters. It shortens long tool results as for a summary. It sends the text and the question to the chat’s model with its lowest thinking level and no tools. Nothing is saved, and closing the dialog cancels the request.
+A side question also runs outside the transcript and the usage ledger, and no run waits for it. Core excerpts the chat’s context as plain text, budgeting one character per two tokens of model capacity, up to about 100,000 characters. It shortens long tool results as for a summary. It sends the text and the question to the chat’s model with its lowest thinking level and no tools. Nothing is saved. The request goes on while another sidebar tab is open or the sidebar is closed. Leaving the chat cancels it.
 
 ### Retrying a send
 

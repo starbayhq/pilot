@@ -54,7 +54,7 @@ function delegationNotice(child: Delegation) {
 class ActiveConversation {
   readonly id: string;
   readonly transcript = new Transcript();
-  readonly sideQuestion = $state({ question: '', expectedModel: '', asked: '', answer: '' });
+  readonly sideQuestion = $state({ question: '', expectedModel: '', asked: '', answer: '', error: '', asking: undefined as AbortController | undefined });
   watch?: ReturnType<typeof watchConversation>;
   connection = $state('Connecting');
   follow = $state(true);
@@ -94,6 +94,7 @@ class ActiveConversation {
 
   close() {
     this.watch?.();
+    this.sideQuestion.asking?.abort();
   }
 }
 

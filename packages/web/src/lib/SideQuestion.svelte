@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import type { ChatWorkspace } from './chat-workspace.svelte';
   import Markdown from './Markdown.svelte';
@@ -11,10 +11,9 @@
   const draft = untrack(() => chat.sideQuestion);
   // Another tab can choose a model of another provider meanwhile. The server then refuses the question once.
   draft.expectedModel ||= untrack(() => model);
-  let error = $state('');
-  let asking = $state<AbortController>();
+  // The chat keeps the request too, so another tab of the sidebar can open while the model answers.
+  const asking = $derived(draft.asking);
   let input: HTMLInputElement;
-  onDestroy(() => asking?.abort());
 
   function suggestHandover() {
     draft.question = 'Write a short handover for a new chat. Include the goal, decisions, open work and next step. Leave out secrets.';
@@ -24,9 +23,9 @@
   async function ask(event: SubmitEvent) {
     event.preventDefault();
     if (asking) return;
-    const { signal } = asking = new AbortController();
+    const { signal } = draft.asking = new AbortController();
     draft.expectedModel ||= model;
-    error = '';
+    draft.error = '';
     try {
       const { question, expectedModel } = draft;
       const { answer } = await api<{ answer: string }>('conversations/' + chat.id + '/side-questions', 'POST',
@@ -35,8 +34,8 @@
     } catch (e) {
       if (signal.aborted || handleUnauthorized(e)) return;
       if (e instanceof ApiError && e.status === 409) draft.expectedModel = '';
-      error = e instanceof Error ? e.message : 'Could not answer.';
-    } finally { asking = undefined; }
+      draft.error = e instanceof Error ? e.message : 'Could not answer.';
+    } finally { draft.asking = undefined; }
   }
 </script>
 
@@ -50,7 +49,7 @@
     <button class={{ primary: !asking }} type={asking ? 'button' : 'submit'}
       onclick={event => { if (asking) { event.preventDefault(); asking.abort(); } }}>{asking ? 'Cancel' : 'Ask'}</button>
   </form>
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
+  {#if draft.error}<p role="alert" class="error">{draft.error}</p>{/if}
   <div role="status">
     {#if asking}Asking…
     {:else if draft.answer}<h3 dir="auto">{draft.asked}</h3><Markdown text={draft.answer}/>{/if}
