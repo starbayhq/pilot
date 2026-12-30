@@ -123,7 +123,7 @@ Use `context.assistantName ?? 'Pilot'` for the name above replies. Call `context
 
 Set `usesHostExtensions: true` on the UI extension to request the shared list of enabled host extension IDs. Pilot fetches it after sign-in and updates `context.hostExtensions` when it arrives. Treat an absent list as unavailable. Call `context.refreshHostExtensions?.()` to refresh it after a workspace change. A failed refresh retains the last successful list.
 
-Unless `mcp.logbook` takes its place, Eclipse checks `context.hostExtensions?.includes('eclipse')` before [offering Notes](../packages/web/src/extensions/eclipse/index.ts), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
+Eclipse checks `context.hostExtensions?.includes('eclipse')` before [offering Notes](../packages/web/src/extensions/eclipse/index.ts), [offering its commands or searching titles](../packages/web/src/extensions/eclipse/notes/commands.ts). The browser can still show the welcome panel and palettes when the operator turns off the notebook. Server routes enforce access independently.
 
 ## Add a component
 

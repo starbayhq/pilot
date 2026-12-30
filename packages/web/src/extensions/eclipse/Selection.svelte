@@ -1,9 +1,9 @@
 <script>
   import { onMount } from 'svelte';
 
-  /** Quote and Save for the text selected in a chat. Without `onsaved`, a link to what was saved takes the place of Save. */
-  let { context, label, save, onsaved = undefined } = $props();
-  let clip = $state.raw(null), clipBusy = $state(false);
+  /** Quote and Save for the text selected in a chat. Without `onsaved`, a link to what was saved takes the place of that action. */
+  let { context, actions } = $props();
+  let clip = $state.raw(null), clipBusy = $state('');
   let clipTimer, tracking = false, disposed = false;
 
   const transcript = () => document.querySelector('[data-pilot-region="transcript"]');
@@ -44,9 +44,9 @@
     clip = null;
   }
 
-  async function clipSelection() {
+  async function clipSelection({ label, save, onsaved }) {
     if (!clip || clipBusy || clip.conversationId !== context.conversationId) return;
-    clipBusy = true;
+    clipBusy = label;
     const captured = clip;
     captured.id ??= crypto.randomUUID();
     try {
@@ -62,7 +62,7 @@
     } catch (cause) {
       if (clip === captured) clip = { ...captured, error:cause.message };
     } finally {
-      clipBusy = false;
+      clipBusy = '';
       if (!disposed) reposition();
     }
   }
@@ -84,19 +84,21 @@
 {#if clip && !clip.hidden && clip.conversationId === context.conversationId}
   <div {@attach portal} class="save-clip" style:--x={clip.left + 'px'} style:top={clip.top + 'px'}>
     {#if context.canEditDraft}
-      <button type="button" disabled={clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
+      <button type="button" disabled={!!clipBusy} title="Quote in reply" onmousedown={e => e.preventDefault()} onclick={quoteSelection}>Quote</button>
     {/if}
-    {#if clip.saved}
-      <a href={clip.saved} target="_blank" rel="noreferrer">Saved. Open in Logbook</a>
-    {:else}
-      <button type="button" disabled={clipBusy} onmousedown={e => e.preventDefault()} onclick={clipSelection}>{clipBusy ? 'Saving…' : label}</button>
-    {/if}
+    {#each actions as action (action.label)}
+      {#if clip.saved && !action.onsaved}
+        <a href={clip.saved} target="_blank" rel="noreferrer">Saved. Open in Logbook</a>
+      {:else}
+        <button type="button" disabled={!!clipBusy} onmousedown={e => e.preventDefault()} onclick={() => clipSelection(action)}>{clipBusy === action.label ? 'Saving…' : action.label}</button>
+      {/if}
+    {/each}
     {#if clip.error}<span role="alert">{clip.error}</span>{/if}
   </div>
 {/if}
 
 <style>
-  .save-clip { display:grid; grid-template-columns:auto auto; position:fixed; z-index:8; left:0; translate:clamp(8px,var(--x) - 50%,100vw - 100% - 8px);
+  .save-clip { display:grid; grid-template-columns:repeat(3,auto); position:fixed; z-index:8; left:0; translate:clamp(8px,var(--x) - 50%,100vw - 100% - 8px);
     background:var(--surface); border-radius:var(--radius-sm); color:var(--pilot-foreground); }
   .save-clip button { min-height:var(--eclipse-control,30px); font-size:var(--eclipse-ui,.8125rem); border-color:var(--control-border); }
   .save-clip button:has(+ button) { border-end-end-radius:0; border-start-end-radius:0; }

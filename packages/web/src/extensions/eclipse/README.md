@@ -31,7 +31,7 @@ Select text in a chat and choose **Quote** to put it above your draft as a Markd
 
 Choose **Save note** to keep the selection in your notebook. A selection containing messages links back to the first selected message. Tool output alone links to the chat. The quick switcher searches note titles, and the search field inside Notes also matches body text.
 
-If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), Logbook takes the place of this notebook. **Files** in the sidebar lists the notes that the chat saved or read, each opening in Logbook in a new tab, with **Open Logbook** below them. `/notes` opens Logbook too, `/new-note` starts a new entry there, and **Save note** becomes **Save to Logbook**, which shows a link to the new entry. Notes that are already in Eclipse are kept, and come back if you disconnect Logbook.
+If Pilot is [connected](../../../../../docs/server.md#connect-logbook) to [Logbook](https://logbook.starbayhq.com/), use this notebook for quick notes beside the chat and Logbook for those you want to keep. When you select text, **Save to Logbook** appears beside **Save note** and shows a link to the new entry. **Files** in the sidebar lists the Logbook notes that the chat saved or read, each opening in a new tab, with **Open Logbook** below them. You can also type `/logbook`. The two don’t sync. If the operator has turned off Notes, `/notes` opens Logbook and `/new-note` starts an entry there.
 
 All signed-in browsers and workspaces on the same Pilot instance share one notebook. Eclipse exposes no model tools. Pilot sends note text to the model only if you include it in a message or otherwise supply it as context.
 
@@ -55,7 +55,7 @@ Start with [Prompt Starters](../prompt-starters/index.ts) for a short example of
 | Contribute palettes and settings | [themes](themes), [Appearance.svelte](Appearance.svelte) and [preferences.ts](appearance/preferences.ts) |
 | Offer a panel, commands and search only when Notes is available | [index.ts](index.ts), [Notes.svelte](Notes.svelte) and [commands.ts](notes/commands.ts) |
 | Quote or save a selection | [Selection.svelte](Selection.svelte) |
-| Open Logbook and save to it | [Server route](../../../../server/src/logbook.ts) |
+| Open Logbook and save to it | [commands.ts](notes/commands.ts) and [server route](../../../../server/src/logbook.ts) |
 | Store notes through authenticated HTTP requests | [Browser client](notes/api.js) and [server module](../../../../server/src/extensions/eclipse/notes.mjs) |
 
 The [extension guide](../../../../../docs/customization.md) explains how to publish your own extension. Eclipse also uses Pilot’s internal transcript markup for [selection capture](notes/capture.js) and [workspace styles](appearance/workspace.css). Those selectors can change with Pilot. Prefer the documented slots and region attributes in standalone extensions.

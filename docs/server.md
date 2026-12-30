@@ -386,7 +386,7 @@ Pilot doesn’t support questions from servers during a call (elicitation) or mo
 2. In Pilot, turn on **Settings → Extensions → Logbook**. The extension is off by default in each browser.
 3. Choose **MCP → Logbook**. Enter the address where you open Logbook and the key. Check the address that will receive the key, then choose **Connect**. Pilot adds `/mcp` and names the server `logbook`. If a server already has that name, open its row instead.
 
-Turning off the extension only hides the button. To see your original Notes again, choose **Turn off** on the server you added in Settings. Pilot keeps those notes separate.
+Turning off the extension only hides the button. To disconnect, choose **Turn off** on the server you added in Settings. Eclipse’s Notes stay available either way, and Pilot keeps them separate.
 
 To [configure Logbook in a file](#configure-servers-in-a-file), set `LOGBOOK_KEY` in Pilot’s environment. In `config.toml`, set `config = "mcp.json"` under `[mcp]` and add `"mcp.logbook"` to `extensions.add`. Save `mcp.json` beside it and restart Pilot.
 
@@ -403,7 +403,7 @@ To [configure Logbook in a file](#configure-servers-in-a-file), set `LOGBOOK_KEY
 
 To disconnect a server from the file, remove `mcp.logbook` from the list, restart Pilot and reload the page.
 
-With Eclipse enabled, `/notes` opens Logbook and `/new-note` starts an entry. **Files** links to Logbook and the chat’s notes. **Save to Logbook** sends a selection, chat title and URL directly, without approval, even with [web access off](using-pilot.md#keep-a-chat-off-the-web). Saving the same passage again links to the existing entry. Pilot tags it `#pilot` and asks the agent to tag new notes too. The agent follows the [usual approval rules](#mcp-tools) and can read pictures and one PDF at a time. To let it use Logbook in chats without web access, choose **Keep in chats without web access** or set `"offline": true` in the file.
+With Eclipse enabled, `/logbook` opens Logbook. `/notes` and `/new-note` do so only if [Notes is turned off](#configuration). **Files** links to Logbook and the chat’s notes. **Save to Logbook** sends a selection, chat title and URL directly, without approval, even with [web access off](using-pilot.md#keep-a-chat-off-the-web). Saving the same passage again links to the existing entry. Pilot tags it `#pilot` and asks the agent to tag new notes too. The agent follows the [usual approval rules](#mcp-tools) and can read pictures and one PDF at a time. To let it use Logbook in chats without web access, choose **Keep in chats without web access** or set `"offline": true` in the file.
 
 To let a routine add notes without approval, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP → logbook → New notes without asking**. This works for file connections too. Any chat can add notes there and in subfolders. A web page could prompt unwanted additions. The same chat can replace a note it created, even after you edit it or put another note at its path. Other changes, moves, deletions and log entries without a path still ask.
 

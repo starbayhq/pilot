@@ -3,7 +3,7 @@ import Appearance from './Appearance.svelte';
 import Home from './Home.svelte';
 import HeaderActions from './HeaderActions.svelte';
 import { lazyDialog } from '../../lib/lazy-dialog';
-import { logbookAvailable, noteCommands, notesAvailable, searchNotes } from './notes/commands';
+import { noteCommands, notesAvailable, searchNotes } from './notes/commands';
 
 const loadNotes = lazyDialog(() => import('./Notes.svelte'));
 
@@ -13,7 +13,7 @@ export default {
   appearance: Appearance,
   newConversation: Home,
   headerActions: HeaderActions,
-  panel: context => !logbookAvailable(context) && notesAvailable(context) ? { title: 'Notes', load: loadNotes } : undefined,
+  panel: context => notesAvailable(context) ? { title: 'Notes', load: loadNotes } : undefined,
   commands: noteCommands,
   search: searchNotes
 } satisfies UiExtension;

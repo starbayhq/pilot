@@ -220,7 +220,7 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
   }
 });
 
-test('connects Logbook without reloading and returns to Notes when its server is turned off', async ({ page, harness }) => {
+test('connects Logbook without reloading and keeps Notes, also after its server is turned off', async ({ page, harness }) => {
   const { sent } = await standIn(page);
   await openWorkspace(page, harness);
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
@@ -260,6 +260,7 @@ test('connects Logbook without reloading and returns to Notes when its server is
   await settings.getByRole('button', { name: 'Close settings' }).click();
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(page.getByRole('link', { name: 'Logbook' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close sidebar' }).click();
   await open(page);
   await summary.click();
@@ -268,6 +269,7 @@ test('connects Logbook without reloading and returns to Notes when its server is
   await settings.getByRole('button', { name: 'Close settings' }).click();
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await expect(page.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Logbook' })).toHaveCount(0);
 });
 
 test('adds a pasted server, shows what works, and signs in to a Discourse forum', async ({ page, harness, isMobile }) => {

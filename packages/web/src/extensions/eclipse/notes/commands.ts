@@ -19,8 +19,8 @@ export function openNote(context: UiContext, target: Target) {
   context.showPanel('eclipse');
 }
 const run = (path: 'open' | 'new') => (context: UiContext) => {
-  if (logbookAvailable(context)) window.open(logbook + path, '_blank', 'noreferrer');
-  else openNote(context, { view: path === 'new' ? 'new' : 'resume' });
+  if (notesAvailable(context)) openNote(context, { view: path === 'new' ? 'new' : 'resume' });
+  else window.open(logbook + path, '_blank', 'noreferrer');
 };
 
 // Goes into the message box, so that the owner can change it before sending.
@@ -39,12 +39,13 @@ export const noteCommands: UiCommand[] = [
     run: context => context.setDraft([handoff + (logbookAvailable(context) ? ' Save it as a new note in Logbook and tell me its title. If you cannot save it, write it in your reply.' : ''),
       context.draft].filter(Boolean).join('\n\n')) },
   { command: '/notes', label: 'Open notes', available, run: run('open') },
-  { command: '/new-note', label: 'New note', available, run: run('new') }
+  { command: '/new-note', label: 'New note', available, run: run('new') },
+  { command: '/logbook', label: 'Open Logbook', available: logbookAvailable, run: () => { window.open(logbook + 'open', '_blank', 'noreferrer'); } }
 ];
 
 export async function searchNotes(query: string, context: UiContext): Promise<UiSearchResult[]> {
   const term = query.trim().toLocaleLowerCase();
-  if (logbookAvailable(context) || !notesAvailable(context) || !term || term.startsWith('/')) return [];
+  if (!notesAvailable(context) || !term || term.startsWith('/')) return [];
   const { notes }: { notes: { id: string; title: string }[] } =
     await request('?scope=title&q=' + encodeURIComponent(term) + '&limit=12');
   return notes.filter(note => note.title.toLocaleLowerCase().includes(term)).slice(0, 12).map(note => ({

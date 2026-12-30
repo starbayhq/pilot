@@ -6,15 +6,14 @@
   import { logbookAvailable, notesAvailable, openNote } from './notes/commands';
 
   let { context }: { context: UiContext } = $props();
-  const notes = $derived(notesAvailable(context) && !logbookAvailable(context));
+  const notes = $derived(notesAvailable(context));
+  const actions = $derived([
+    ...notes ? [{ label: 'Save note', save: saveNote, onsaved: (record: object) => openNote(context, { view:'note', record }) }] : [],
+    ...logbookAvailable(context) ? [{ label: 'Save to Logbook', save: saveToLogbook }] : []
+  ]);
   $effect(() => {
     if (notes && readUnsaved()) untrack(() => context.showPanel('eclipse'));
   });
 </script>
 
-{#if logbookAvailable(context)}
-  <Selection {context} label="Save to Logbook" save={saveToLogbook}/>
-{:else if notes}
-  <Selection {context} label="Save note" save={saveNote}
-    onsaved={(record: object) => openNote(context, { view:'note', record })}/>
-{/if}
+{#if actions.length}<Selection {context} {actions}/>{/if}

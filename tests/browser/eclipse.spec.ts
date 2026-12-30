@@ -469,7 +469,7 @@ test('saving a selection preserves tables, code and the link to the source messa
   await expect(notes).toBeVisible({ visible: !isMobile });
 });
 
-test('saves a selection to Logbook when Pilot is connected to it', async ({ page, harness, message }) => {
+test('saves a selection to Logbook or Notes when Pilot is connected to Logbook', async ({ page, harness, message }) => {
   await page.route(harness.url + '/api/v1/extensions', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
@@ -488,7 +488,7 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   await expect(logbook).toHaveText('Open Logbook');
   await expect(logbook).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
   await expect(logbook).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('tab')).toHaveText(['Files', 'Info']);
+  await expect(page.getByRole('tab')).toHaveText(['Files', 'Info', 'Notes']);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
   await send(page, 'Keep this');
   const reply = page.locator('.transcript [data-message-id] .markdown');
@@ -505,12 +505,30 @@ test('saves a selection to Logbook when Pilot is connected to it', async ({ page
   await expect(page.locator('.save-clip [role=alert]')).toHaveCount(0);
   expect(sent[1]).toEqual(sent[0]);
   expect(sent[0]).toMatchObject({ body: 'Local echo: Keep this', source: { url: expect.stringContaining('#message-') } });
-  await expect(page.getByRole('dialog', { name: 'Notes', exact: true })).toBeHidden();
+  const notebook = page.getByRole('dialog', { name: 'Notes', exact: true });
+  await expect(notebook).toBeHidden();
+  const own = () => page.request.get(harness.url + '/api/v1/extensions/eclipse/notes').then(async response => (await response.json()).total);
+  expect(await own()).toBe(0);
+  // The same selection can go to Notes too.
+  await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Save note', exact: true }).click();
+  await expect(notebook.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Local echo: Keep this');
+  expect(await own()).toBe(1);
+  expect(sent).toHaveLength(2);
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await message.fill('/notes');
+  await message.press('Enter');
+  await expect(notebook).toBeVisible();
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/open', route => route.fulfill({ body: 'Logbook' }));
+  const opened = page.context().waitForEvent('page');
+  await message.fill('/logbook');
+  await message.press('Enter');
+  await expect(await opened).toHaveURL(harness.url + '/api/v1/extensions/mcp.logbook/open');
+  await (await opened).close();
   await message.fill('/handoff');
   await message.press('Enter');
   await expect(message).toHaveValue(/^Write a handoff note[^]*Save it as a new note in Logbook[^]*write it in your reply\.$/);
-  const own = await page.request.get(harness.url + '/api/v1/extensions/eclipse/notes');
-  expect((await own.json()).total).toBe(0);
 
   // The file pages include notes outside the loaded chat. A saved note stays saved even after a later read.
   const chat = await (await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Brief' } })).json();
