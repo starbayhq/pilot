@@ -131,8 +131,11 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
 
 const command = (call: Step) => ['bash', 'bash_background', 'powershell'].includes(call.name);
 
+// The end of a long path says which file it is. The opened step shows all of it.
+const shortPath = (text: string) => text.replace(/^((?:Read|Edit|Write|List) )\/(?:[^/]+\/)+([^/]+\/[^/]+)$/, '$1…/$2');
+
 function purpose(call: Step) {
-  const label = toolLabel(call.name), detail = call.name === 'publish_file' ? '' : toolPurpose(call.name, call.arguments, mcpTitle(call));
+  const label = toolLabel(call.name), detail = call.name === 'publish_file' ? '' : shortPath(toolPurpose(call.name, call.arguments, mcpTitle(call)));
   if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
   if (call.name === publicWebSearchTool) return [call.status === 'running' ? 'Searching the web…' : 'Web search', detail].filter(Boolean).join(' · ');
   if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;

@@ -27,17 +27,25 @@
   import { chatTime } from './dates';
   import { linkTargetHint } from './link-target';
 
-  let { msg, anchor, branch, assistantName, userName }: {
+  let { msg, anchor, branch, assistantName, userName, continued = false, followed = false }: {
     msg: Omit<ChatMessage, 'id'> & { id?: string }; anchor: boolean; branch?: () => void; assistantName: string; userName: string;
+    /** The same reply has already said who is speaking. */
+    continued?: boolean;
+    /** The same reply goes on, or is still running. */
+    followed?: boolean;
   } = $props();
   const openSummary = getOpenSummary(), openFile = getOpenFile();
   let messageId = $derived(anchor ? msg.id : undefined);
+  // The controls of a note on the way wait for the pointer, a tap or the keyboard.
+  const interim = $derived(followed && !!msg.calls?.length);
 </script>
 
 {#if msg.artifact}
   <WebArtifact artifact={msg.artifact} {anchor}/>
 {:else}
-  <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user' }}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (A tap on a progress note shows its controls.) -->
+  <article id={messageId && 'message-' + messageId} data-message-id={messageId} class={{ user: msg.role === 'user', continued, interim }}
+    tabindex={interim ? -1 : undefined}
     aria-busy={msg.id === undefined}>
     {#if msg.role === 'user'}
       <SentMessage {messageId} {branch} text={msg.text} timestamp={msg.timestamp} attachments={msg.attachments}

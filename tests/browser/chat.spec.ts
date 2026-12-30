@@ -1776,8 +1776,10 @@ test('keeps searches and commands together without empty replies or hidden error
   await refreshSnapshot(page);
   await expect(steps).toHaveCount(1);
   await expect(steps).toBeFocused();
-  const waiting = page.locator('.thread .waiting-response .brand-mark');
-  expect((await waiting.boundingBox())!.x).toBeCloseTo((await speaker.boundingBox())!.x);
+  // The reply has shown its logo. The line that waits for more starts where the text does.
+  const waiting = page.locator('.thread .waiting-response');
+  await expect(waiting.locator('.brand-mark')).toHaveCount(0);
+  expect((await waiting.boundingBox())!.x).toBeCloseTo((await page.locator('.thread .markdown').boundingBox())!.x);
   await expect(steps).toContainText('4 steps · ');
   await expect(steps).toContainText('Compare dates');
   await openInTasks(steps);

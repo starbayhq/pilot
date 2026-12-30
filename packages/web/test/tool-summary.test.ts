@@ -137,3 +137,11 @@ it('keeps focused and open lines where the reader left them', () => {
 it('leaves out times below a second', () => {
   expect([undefined, 0, 999, 1000, 59_999, 61_000, 3_720_000].map(ms => elapsed(ms))).toEqual(['', '', '', '1s', '59s', '1m 1s', '1h 2m']);
 });
+
+it('ends a line with the name of a file outside the project', () => {
+  const line = (path: string) => activitySummary([{ role: 'tools', id: 'tools:2', calls: [
+    { key: '2:0', name: 'write', arguments: JSON.stringify({ path }), status: 'completed', output: '' }] }]).text;
+  expect(line('/home/user/Work/plugin/notes.tmp')).toBe('Write …/plugin/notes.tmp');
+  expect(line('/etc/hosts')).toBe('Write /etc/hosts');
+  expect(line('src/lib/deep/index.ts')).toBe('Write src/lib/deep/index.ts');
+});

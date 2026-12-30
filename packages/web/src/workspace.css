@@ -215,11 +215,26 @@ h1,h2,p { margin:0; }
 .transcript :is(.plain,.markdown) { font-family:var(--pilot-font-chat); }
 .assistant-name,.speaker { color:var(--accent-text); }
 .speaker { display:flex; align-items:center; gap:6px; margin-bottom:.45rem; font-size:.78rem; font-weight:650; }
+/* Screen readers still find each part of a reply by its heading. */
+.transcript-flow > article.continued > :is(.assistant-name,h2.speaker) { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
+/* With a mouse, the controls of a note on the way appear in the gap below it. A tap focuses the note and makes room for them. */
+@media (hover:hover) and (pointer:fine) {
+  .transcript-flow > article.interim > .actions { position:absolute; inset-block-start:100%; inset-inline-start:0; margin-block-start:-.15rem; }
+  .transcript-flow > article.interim > .actions > button { min-height:20px; }
+  .transcript-flow > article.interim:not(:hover,:focus-within) > .actions:not(:has(.copied,[role="status"]:not(.visually-hidden),:popover-open)) { opacity:0; }
+}
+@media (hover:none), (pointer:coarse) {
+  .transcript-flow > article.interim:not(:focus-within) > .actions:not(:has(.copied,[role="status"]:not(.visually-hidden),:popover-open)) {
+    position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
+}
 .plain { white-space:pre-wrap; }
 /* Each paragraph can read in a different direction without moving bullets or reordering columns. */
 .plain,.markdown :is(p,li,th,td) { unicode-bidi:plaintext; }
 .waiting-response { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:.78rem; overflow-wrap:anywhere; }
 .thread > .waiting-response { position:relative; min-height:1.65rem; color:var(--pilot-foreground); font-weight:550; }
+.thread > .waiting-response:has(> .pulse) { gap:.6rem; color:var(--muted); font-weight:inherit; }
+.pulse { flex:none; width:.5rem; height:.5rem; border-radius:50%; background:var(--pilot-accent); }
+@media (prefers-reduced-motion:no-preference) { .pulse { animation:pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { opacity:.3; } } }
 .sources { margin-top:.85rem; font-size:.78rem; }
 .sources strong { color:var(--muted); }
 .sources ul { margin:.15rem 0 0; padding-inline-start:1.35rem; }
@@ -272,7 +287,7 @@ details { padding:.55rem .8rem; font-size:.78rem; }
   text-align:start; padding:.2rem 0; font-size:.8125rem; line-height:1.5; color:var(--muted); border:0; background:none; overflow-wrap:anywhere; }
 .activity-line svg { flex:none; width:12px; height:12px; }
 .thread .activity-line:hover { color:var(--pilot-foreground); }
-.thread.transcript-flow { --activity-gap:.2rem; }
+.thread.transcript-flow { --activity-gap:.35rem; }
 .transcript-flow details { padding:0; }
 .transcript-flow summary { gap:.45rem; min-height:var(--activity-height,auto); align-content:center; padding:.45rem .7rem; color:var(--muted); }
 .transcript-flow details[open] summary { color:var(--pilot-foreground); }
@@ -396,8 +411,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 }
 .connection-status { margin:0 0 .5rem; color:var(--muted); font-size:.76rem; }
 .mcp-issues { max-height:20dvh; overflow:auto; overflow-wrap:anywhere; }
-.plan-line { display:flex; align-items:center; gap:.5rem; width:100%; min-height:var(--composer-control); margin:0 0 .35rem; padding:.2rem .35rem; border:0; background:none;
-  color:var(--muted); font-size:.8125rem; text-align:start; }
+.plan-line { display:flex; align-items:center; gap:.65rem; width:100%; min-height:var(--composer-control); margin:0 0 .35rem; padding:.35rem .75rem; border:1px solid var(--line);
+  background:color-mix(in srgb,var(--surface) 50%,var(--pilot-background)); color:var(--muted); font-size:.8125rem; text-align:start; }
 .plan-line > :is(svg,span) { flex:none; }
 .plan-line span { font-weight:600; }
 .plan-line bdi { flex:1; min-width:0; overflow:hidden; color:var(--pilot-foreground); white-space:nowrap; text-overflow:ellipsis; }

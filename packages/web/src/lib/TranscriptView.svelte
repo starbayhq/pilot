@@ -52,6 +52,20 @@
     if (!hasLiveWork) return transcript.partialKey ? [...withTasks, draft] : withTasks;
     return transcript.partialKey ? [...withTasks, live, draft] : [...withTasks, live];
   });
+  // One reply can hold many notes and steps. The first names the speaker, and the last is the answer.
+  let replying = $derived.by(() => {
+    const continued = new Set<unknown>(), followed = new Set<unknown>();
+    let last: unknown;
+    for (const row of rows) {
+      if (row.role === 'user' || row.role === 'gap' || row.role === 'system') last = undefined;
+      else if (row.role === 'assistant') {
+        if (last) { continued.add(row); followed.add(last); }
+        last = row;
+      }
+    }
+    if (last && snapshot?.status === 'running') followed.add(last);
+    return { continued, followed, speaking: !!last };
+  });
   let delegateIds = $derived(delegations && new Set(delegations.map(child => child.conversationId)));
   let waitingOnCompaction = $derived(snapshot?.compactions?.some(task => task.blocking));
   let scheduled = $derived(!!(snapshot?.retry || snapshot?.compactions?.some(task => task.retry)));
@@ -65,6 +79,8 @@
     return () => window.clearInterval(timer);
   });
 </script>
+
+{#snippet beacon()}{#if replying.speaking}<span class="pulse" aria-hidden="true"></span>{:else}<Mark size={20} />{/if}{/snippet}
 
 {#each rows as row (row.role === 'assistant' ? transcript.assistantKey(row) : row.id)}
   {#if row.role === 'live'}
@@ -84,21 +100,21 @@
       {@render delegateActivity(row.delegation, true)}
     {/if}
   {:else}
-    <ChatEntry msg={row} {assistantName} {userName} {anchor} branch={branch && row.id && row.branchable ? () => branch?.(row) : undefined}/>
+    <ChatEntry msg={row} continued={replying.continued.has(row)} followed={replying.followed.has(row)} {assistantName} {userName} {anchor} branch={branch && row.id && row.branchable ? () => branch?.(row) : undefined}/>
   {/if}
   {const end = $derived(transcript.ends.get(row))}
   {#if end}{@render seam?.(end)}{/if}
 {/each}
 {#if snapshot}
   {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
-    <div class="waiting-response" role="status"><Mark size={20} /> Waiting for {waitingFor}…</div>
+    <div class="waiting-response" role="status">{@render beacon()} Waiting for {waitingFor}…</div>
   {/if}
   {#if connected}
     {#if snapshot.retry}
-      <div class="waiting-response" role="timer"><Mark size={20} /> {describeRetry(snapshot.retry, snapshot.retry.attempt, 'Retrying the model request', now)}</div>
+      <div class="waiting-response" role="timer">{@render beacon()} {describeRetry(snapshot.retry, snapshot.retry.attempt, 'Retrying the model request', now)}</div>
     {/if}
     {#each snapshot.compactions ?? [] as task}
-      <div class="waiting-response" role={task.retry ? 'timer' : 'status'}><Mark size={20} /> {describeCompaction(task, now)}</div>
+      <div class="waiting-response" role={task.retry ? 'timer' : 'status'}>{@render beacon()} {describeCompaction(task, now)}</div>
     {/each}
   {/if}
   {#if anchor}

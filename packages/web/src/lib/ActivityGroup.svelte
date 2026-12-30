@@ -50,15 +50,15 @@
 </div>
 
 <style>
-  .activity { border:1px solid transparent; border-radius:var(--radius); }
-  .open { border-color:var(--line); background:var(--surface); }
+  /* The bar is as wide as the text and the message box. */
+  .activity { border:1px solid var(--line); border-radius:var(--radius); background:color-mix(in srgb,var(--surface) 50%,var(--pilot-background)); }
   .activity > .activity-line { width:100%; flex-wrap:wrap; column-gap:.65rem; row-gap:0; padding:.35rem .75rem; border-radius:inherit; }
   .activity > .activity-line:hover { background:var(--tint); }
   .open > .activity-line { border-end-start-radius:0; border-end-end-radius:0; }
   .caret { display:inline-flex; flex:none; }
   .open > .activity-line .caret { transform:rotate(90deg); }
   /* A basis of zero keeps a long text on the line of the count and the time. */
-  bdi { flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  bdi { flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; word-spacing:.05em; }
   .open bdi { color:var(--pilot-foreground); }
   .notes, .time { flex:none; }
   .time { font-size:.75rem; font-variant-numeric:tabular-nums; }
