@@ -6,7 +6,7 @@ import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError, controlTimeout, request as get } from './api';
 import { keepModel, keepWorkspace, messageDigest } from './drafts';
-import { locationOptions, preferredProject, projectAccess, rememberProject } from './workspace-choice';
+import { defaultProject, locationOptions, projectAccess } from './workspace-choice';
 
 // Existing chats follow the server's summary. A new chat keeps its own settings
 // so a refresh or a retry cannot silently change where the draft will run.
@@ -119,18 +119,15 @@ export class ChatRuntime {
     const thinkingLevel = this.#compatibleLevel(model, saved ? saved.thinkingLevel : this.agent?.thinkingLevel);
     // A draft from before location selection never opted into the new workspace.
     const location = workspace?.location ?? (pinned && this.managed ? 'none' : this.#defaultLocation);
-    const project = location === 'none' ? undefined : workspace?.project ?? preferredProject(this.agent, location);
+    const project = location === 'none' ? undefined : workspace?.project ?? defaultProject(this.agent, location);
     this.#settings = { ...workspace, model, thinkingLevel, location, project };
   }
 
   changeDraft(patch: ConversationPatch) {
     if (patch.location !== undefined) {
       if (patch.location === this.location) return;
-      if (this.location && this.#projects?.canCreateProjects && this.project && developmentProjectName.test(this.project)) {
-        rememberProject(this.project, this.location);
-      }
       this.#settings = { ...this.#settings, location: patch.location,
-        project: patch.project ?? preferredProject(this.agent, patch.location),
+        project: patch.project ?? defaultProject(this.agent, patch.location),
         yolo: this.#settings.yolo === false ? false : undefined, offline: this.#settings.offline || undefined };
     } else if (patch.model) {
       this.#settings.thinkingLevel = this.#compatibleLevel(patch.model, this.thinkingLevel);
@@ -140,7 +137,6 @@ export class ChatRuntime {
       this.#settings.project = patch.project;
       // Web access that was turned on for one project says nothing about another.
       this.#settings.offline ||= undefined;
-      if (this.#projects?.projects?.includes(patch.project)) rememberProject(patch.project, this.location);
     } else if (patch.yolo !== undefined) this.#settings.yolo = patch.yolo;
     else if (patch.offline !== undefined) {
       this.#settings.offline = patch.offline || (this.offlineByDefault || this.draft.creation?.offline ? false : undefined);
@@ -225,7 +221,7 @@ export class ChatRuntime {
     if (this.#id) return;
     const location = followDefault ? this.#defaultLocation : previous;
     const sameLocation = location === previous;
-    const project = (sameLocation ? this.#settings.project : undefined) ?? preferredProject(agent, location);
+    const project = (sameLocation ? this.#settings.project : undefined) ?? defaultProject(agent, location);
     const moved = !sameLocation || project !== this.#settings.project;
     const keep = keepModel(this.draft);
     const model = keep ? this.model : agent.model;
@@ -238,11 +234,9 @@ export class ChatRuntime {
     }
   }
 
-  rememberProject(project?: string, location?: WorkspaceChoice) {
-    if (!project) return;
-    rememberProject(project, location);
-    // Hosts without location selection share one project list. Managed locations refresh on opening a draft.
-    if (!location && this.agent?.canCreateProjects && this.agent.projects && !this.agent.projects.includes(project)) {
+  /** Lists a project that a chat just created. Managed locations refresh on opening a draft. */
+  addProject(project?: string, location?: WorkspaceChoice) {
+    if (project && !location && this.agent?.canCreateProjects && this.agent.projects && !this.agent.projects.includes(project)) {
       this.agent = { ...this.agent, projects: [...this.agent.projects, project] };
     }
   }

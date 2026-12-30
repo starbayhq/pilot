@@ -45,7 +45,7 @@ Default for new chats    [ This machine ▾ ]
 
 ### Starting a chat
 
-In a new chat, the composer shows the destination and project together, for example **This machine · pilot-scratch**. In an existing chat, the workspace appears beside the title. On narrow screens, local projects show just the project name. Click the workspace name to see the full destination and select an enabled location or **No workspace**. The browser remembers the last project separately for each location and suggests `pilot-scratch` on first use.
+In a new chat, the composer shows the destination and project together, for example **This machine · pilot-scratch**. In an existing chat, the workspace appears beside the title. On narrow screens, local projects show just the project name. Click the workspace name to see the full destination and select an enabled location or **No workspace**. Each new chat suggests `pilot-scratch`, whichever project the last one used.
 
 The first message pins the chat to the location and project shown in the composer. If that location was disabled in another browser, the composer asks the owner to pick an enabled one. Follow-up prompts and workers use the pinned location. **Settings → Workspace** sets the default approval mode for new chats. **Runtime → Workspace approvals** lets you choose the mode for each chat.
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { developmentProjectName, workspaceName, type AgentInfo, type ProjectFolder, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
-  import { dockerShellHint, localShellHint, preferredProject } from './workspace-choice';
+  import { defaultProject, dockerShellHint, localShellHint } from './workspace-choice';
   import FolderBrowser from './FolderBrowser.svelte';
   import Icon from './Icon.svelte';
 
@@ -45,7 +45,7 @@
 
   function choose(next: WorkspaceChoice) {
     destination = next;
-    name = next === location ? project : preferredProject(agent, next);
+    name = next === location ? project : defaultProject(agent, next);
   }
   async function open() {
     choose(location);

@@ -450,7 +450,7 @@ export class ChatWorkspace {
       this.remember(snapshot);
     };
     const bound = initial ?? this.byId.get(id);
-    this.runtime.rememberProject(bound?.project, bound?.location);
+    this.runtime.addProject(bound?.project, bound?.location);
     if (initial) apply(initial);
     chat.watch = watchConversation(id, next => {
       chat.connection = 'Connected';
@@ -523,7 +523,6 @@ export class ChatWorkspace {
         // A concurrent switch can change the returned summary after this selection.
         this.drafts.set(id, { ...draft, settings: { model, thinkingLevel: patch.model ? result.thinkingLevel : thinkingLevel, offline } });
       }
-      if (patch.location !== undefined) this.runtime.rememberProject(result.project, result.location);
       // Even if the chat already had these values here, an open search refreshes and a poll under way is out of date.
       this.rows = this.rows.map(row => row.id === id ? { ...row } : row);
       if (owner === this.active && id === owner.id && patch.archived !== undefined) {

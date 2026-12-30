@@ -1,4 +1,4 @@
-import { defaultDevelopmentProject, developmentProjectName, workspaceName, type AgentInfo, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import { defaultDevelopmentProject, workspaceName, type AgentInfo, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 
 export const workspaceSettingsKey = 'pilot.workspace:' + import.meta.env.BASE_URL;
 export const dockerShellHint = 'Shell commands run without network access.';
@@ -26,27 +26,8 @@ export function projectAccess(agent: AgentInfo | undefined, location?: Workspace
   return location ? undefined : agent;
 }
 
-function projectKey(location?: WorkspaceChoice) {
-  return 'pilot.project:' + import.meta.env.BASE_URL + (location ? ':' + location : '');
-}
-
-export function rememberProject(value: string, location?: WorkspaceChoice) {
-  try { localStorage.setItem(projectKey(location), value); } catch { /* Storage is optional. */ }
-}
-
-export function forgetProject(value: string, location?: WorkspaceChoice) {
-  try {
-    if (localStorage.getItem(projectKey(location)) === value) localStorage.removeItem(projectKey(location));
-  } catch { /* Storage is optional. */ }
-}
-
-export function preferredProject(agent: AgentInfo | undefined, location?: WorkspaceChoice) {
+/** The project a new chat starts in, whatever earlier chats used. */
+export function defaultProject(agent: AgentInfo | undefined, location?: WorkspaceChoice) {
   const access = projectAccess(agent, location);
-  if (!access?.projects) return;
-  try {
-    const saved = localStorage.getItem(projectKey(location));
-    if (saved && location && access.canCreateProjects && developmentProjectName.test(saved)) return saved;
-    if (saved && access.projects.includes(saved)) return saved;
-  } catch { /* Storage is optional. */ }
-  return access.canCreateProjects ? defaultDevelopmentProject : access.projects[0];
+  return access?.projects && (access.canCreateProjects ? defaultDevelopmentProject : access.projects[0]);
 }

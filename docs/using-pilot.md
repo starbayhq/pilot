@@ -192,7 +192,7 @@ To work locally, open **Settings → Workspace**, check **This machine** and cho
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
-In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
+In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Each new chat suggests `pilot-scratch`. To stay in the current project, choose **New chat in this project** in the quick switcher or type `/new-here`. Click **Use workspace** if you change the selection.
 
 ### Open an existing folder
 

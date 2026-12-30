@@ -643,7 +643,7 @@ test('offers the YOLO setting when the host comes back with project access', asy
   });
 });
 
-test('remembers the development project in a new chat and pins the original selection', async ({ page }) => {
+test('pins a chat to its project and starts the next one in the default project', async ({ page }) => {
   const { extension, agent, workspaceApproval } = workspaceTools();
   await withBrowserHost({ extensions: [extension], agent,
     workspaceApproval: { ...workspaceApproval, projects: [
@@ -658,7 +658,7 @@ test('remembers the development project in a new chat and pins the original sele
     await expect(project.getByRole('option', { name: 'pilot-scratch', exact: true })).toHaveCount(0);
     await project.selectOption('second');
     await page.getByRole('button', { name: 'Close runtime settings' }).click();
-    await send(page, 'Remember this project');
+    await send(page, 'Use the second project');
     await expect(page).toHaveURL(/chats\/\d+/);
     await expect(settings).toBeEnabled();
     await settings.click();
@@ -670,7 +670,7 @@ test('remembers the development project in a new chat and pins the original sele
     await expect(page).not.toHaveURL(/chats\/\d+/);
     await page.reload();
     await settings.click();
-    await expect(project).toHaveValue('second');
+    await expect(project).toHaveValue('source');
     await expect(project).toBeEnabled();
     await expect(page.getByLabel('Workspace approvals')).toHaveValue('ask');
   });
@@ -720,16 +720,20 @@ test('suggests scratch and lets a user name a project before sending the first m
     await expect(project).toBeDisabled();
     await close.click();
     await send(page, '/new');
+    await expect(page).toHaveURL(host.url + 'chats/new');
+    await settings.click();
+    await expect(project).toHaveValue('pilot-scratch');
+    await close.click();
     await page.reload();
     await settings.click();
-    await expect(project).toHaveValue('Discourse Dev');
+    await expect(project).toHaveValue('pilot-scratch');
     await project.fill('source');
     await expect(project).toHaveValue('source');
     expect(projects.map(p => p.id)).toEqual(['source', 'Discourse Dev']);
   });
 });
 
-test('offers scratch directly alongside a remembered project before its directory exists', async ({ page }) => {
+test('offers scratch directly alongside a chosen project before its directory exists', async ({ page }) => {
   const { options, projects, settings, close, project } = projectPicker(page);
   await withBrowserHost(options, async host => {
     await openWorkspace(page, host);
@@ -1247,12 +1251,12 @@ test('pins the displayed location and project and keeps stale drafts on their or
     const draft = await context.newPage();
     await draft.goto(host.url + 'chats/new');
     const text = draft.getByRole('textbox', { name: 'Message', exact: true });
-    await text.fill('Use the same checkout');
+    await text.fill('Use the default project');
     const destination = draft.getByRole('button', { name: /^Runtime settings/ });
-    await expect(draft.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
+    await expect(draft.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · pilot-scratch');
     const untouched = await context.newPage();
     await untouched.goto(host.url + 'chats/new');
-    await expect(untouched.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
+    await expect(untouched.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · pilot-scratch');
     await send(page, '/settings');
     await workspaceTab.click();
     await local.uncheck();
@@ -1270,8 +1274,8 @@ test('pins the displayed location and project and keeps stale drafts on their or
 
     await expect(draft.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(untouched.getByRole('button', { name: /^Workspace, / })).toContainText('SSH machine · pilot-scratch');
-    await expect(draft.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · Discourse');
-    await expect(text).toHaveValue('Use the same checkout');
+    await expect(draft.getByRole('button', { name: /^Workspace, / })).toContainText('This machine · pilot-scratch');
+    await expect(text).toHaveValue('Use the default project');
     await destination.click();
     await draft.getByRole('combobox', { name: 'Location', exact: true }).selectOption('ssh');
     await expect(draft.getByRole('combobox', { name: 'Project', exact: true })).toHaveValue('pilot-scratch');

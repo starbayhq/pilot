@@ -3,7 +3,7 @@
   import { sameWorkspaceSelection, workspaceLocationLabels, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
-  import { dockerShellHint, forgetProject, workspaceSettingsKey } from './workspace-choice';
+  import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
 
   let { changed, passkeyMode, dirty = $bindable(false) }: { changed: () => Promise<void>; passkeyMode: boolean; dirty?: boolean } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -83,7 +83,6 @@
     feedback = undefined;
     try {
       folders = (await api<WorkspaceSettings>('settings/workspace/folders/' + encodeURIComponent(name), 'DELETE')).folders ?? [];
-      forgetProject(name, 'local');
       feedback = { role: 'status', text: `Removed ${name} from Pilot. Its files are still on your disk.` };
       await changed();
     } catch (problem) { report(problem); }

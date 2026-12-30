@@ -1,16 +1,16 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { preferredProject, rememberProject } from '../src/lib/workspace-choice';
+import type { AgentInfo } from '@starbayhq/pilot-core/contracts';
+import { expect, it } from 'vitest';
+import { defaultProject } from '../src/lib/workspace-choice';
 
-afterEach(() => { vi.unstubAllGlobals(); });
-
-it('keeps project preferences for hosts without locations separate from SSH', () => {
-  const saved = new Map<string, string>();
-  vi.stubGlobal('localStorage', { getItem: saved.get.bind(saved), setItem: saved.set.bind(saved) });
+it('starts a new chat in the scratch project, or the first one where Pilot can’t create projects', () => {
   const projects = ['first', 'second'];
-  const ssh = { model: 'test', locations: [{ id: 'ssh' as const, projects }] };
-  rememberProject('second');
-  expect(preferredProject({ model: 'test', projects })).toBe('second');
-  expect(preferredProject(ssh, 'ssh')).toBe('first');
-  rememberProject('second', 'ssh');
-  expect(preferredProject(ssh, 'ssh')).toBe('second');
+  expect(defaultProject({ model: 'test', projects })).toBe('first');
+  expect(defaultProject({ model: 'test', projects, canCreateProjects: true })).toBe('pilot-scratch');
+  const managed: AgentInfo = { model: 'test', locations: [
+    { id: 'local', projects, canCreateProjects: true }, { id: 'ssh', projects }, { id: 'docker' }
+  ] };
+  expect(defaultProject(managed, 'local')).toBe('pilot-scratch');
+  expect(defaultProject(managed, 'ssh')).toBe('first');
+  expect(defaultProject(managed, 'docker')).toBeUndefined();
+  expect(defaultProject(managed, 'none')).toBeUndefined();
 });
