@@ -8,7 +8,7 @@
   import { onMissingUpdate } from './watch-conversation';
   import { addAttachment, readAttachment } from './attachments';
   import { slashCommands, slashPrefix, type Action } from './commands';
-  import { describeChatStatus, describeRunError, describeStoppedResponse } from './status-text';
+  import { describeChatStatus, describePlan, describeRunError, describeStoppedResponse } from './status-text';
   import { workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import ComposerInput from './ComposerInput.svelte';
@@ -18,10 +18,11 @@
   import RuntimePicker from './RuntimePicker.svelte';
   import TelegramOffer from './TelegramOffer.svelte';
 
-  let { workspace, actions, scrollToLatest, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
+  let { workspace, actions, scrollToLatest, openPlan, openPanel, openProvider, openTelegram, mcpEnabled, workspacePicker, children }: {
     workspace: ChatWorkspace;
     actions: Action[];
     scrollToLatest: () => void;
+    openPlan: () => void;
     openPanel: (name: 'session' | 'workspace-settings' | 'mcp') => void;
     openProvider: () => void;
     openTelegram: () => void;
@@ -56,6 +57,7 @@
   let usingChatGPTPlan = $derived(provider.connected && activeModel?.provider === 'openai');
   let steering = $derived(current?.steering);
   let undelivered = $derived(current?.undelivered);
+  const plan = $derived(current?.plan && describePlan(current.plan, running));
   let lastReply = $derived(current?.messages.findLast(m => m.role === 'assistant'));
   let answerDisabled = $derived(controlsDisabled || !activeModel || loadingFiles || runtime.unconfirmed);
   let commands = $derived(slashCommands(actions, executeCommand));
@@ -326,6 +328,11 @@
     {/if}
   {/if}
   {#if steering && attachments.length}<p role="status" class="connection-status">Files can be sent once this response finishes.</p>{/if}
+  {#if plan}
+    <button class="plan-line" title="Show the plan" aria-haspopup="dialog" aria-controls="side-panel" onclick={openPlan}>
+      <Icon name="steps"/><span>{plan.place}</span>{#if plan.step}<bdi>{plan.step}</bdi>{/if}
+    </button>
+  {/if}
   <div data-pilot-region="composer" class="composer">
     {#if question}
       {#key question}

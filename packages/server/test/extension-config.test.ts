@@ -41,7 +41,7 @@ it('allows private Telegram messages and routine posts to be enabled independent
 const docker = '\n[extensions.project_shell]\nimage="node:22-bookworm"\nvolume="pilot-project"';
 
 const defaults = [
-  'pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.clock',
+  'pilot.delegate', 'pilot.routines', 'pilot.questions', 'pilot.plan', 'pilot.system-diagnostics', 'pilot.web-artifacts', 'pilot.clock',
   'pilot.web-search', 'pilot.public-web', 'pilot.skills', 'pilot.other-chats', 'pilot.mcp', 'pilot.coding', 'pilot.bash', 'eclipse'
 ];
 const eclipse = { name: 'eclipse', file: resolve(import.meta.dirname, '../src/extensions/eclipse/notes.mjs') };

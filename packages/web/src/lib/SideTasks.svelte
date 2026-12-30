@@ -6,6 +6,7 @@
   import { ongoing, type Activity, type Row, type TaskTarget } from './transcript.svelte';
   import DelegateRow from './DelegateRow.svelte';
   import DelegateTranscript from './DelegateTranscript.svelte';
+  import PlanSteps from './PlanSteps.svelte';
   import ToolGroup from './ToolGroup.svelte';
 
   let { workspace, target = $bindable(), history, modal, back }: {
@@ -83,7 +84,7 @@
     if (request.error) button.parentElement?.scrollIntoView({ block: 'nearest' });
     else if (!detail) {
       const loaded = steps();
-      const fallback = button.isConnected ? button : loaded[loaded.length - 1] ?? body.querySelector('h2');
+      const fallback = button.isConnected ? button : loaded[loaded.length - 1] ?? body.querySelector('h2[tabindex]');
       (loaded[index] ?? fallback)?.focus();
     }
   }
@@ -141,6 +142,7 @@
       {/key}
     {:else}<p>This assignment is no longer available.</p>{/if}
   {:else}
+    {#if transcript.snapshot?.plan}<PlanSteps plan={transcript.snapshot.plan}/>{/if}
     {@render list(true)}
     <h2 tabindex="-1">Activity for this reply</h2>
     {#if reply?.more}{@render pageSteps('laterSteps', true)}{/if}

@@ -2,6 +2,12 @@
 export const hostedSearchExtensionName = 'pilot.web-search';
 export const questionExtensionName = 'pilot.questions';
 export const questionTool = 'ask_user';
+export const planExtensionName = 'pilot.plan';
+export const planTool = 'update_plan';
+export const planStatuses = ['pending', 'in_progress', 'completed'] as const;
+/** What the assistant said it would do, and how far it has got by its own account. */
+export type ChatPlan = { steps: { step: string; status: typeof planStatuses[number] }[]; explanation?: string };
+export const unfinishedPlan = (plan?: ChatPlan) => !!plan?.steps.some(({ status }) => status !== 'completed');
 export const publicWebSearchTool = 'search_public_web';
 export const messageLimit = 32_768;
 export const conversationHeartbeatMs = 8_000;
@@ -487,6 +493,7 @@ export interface ConversationSnapshot extends ConversationSummary {
    * another run has started since, or their workspace was switched off. */
   undelivered?: { id: string; text: string; earlier?: true }[];
   delegations?: (Delegation & { assignmentId: string })[];
+  plan?: ChatPlan;
   partial: string;
   liveSearches?: WebSearchActivity[];
   liveTools: {

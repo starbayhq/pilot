@@ -6,7 +6,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import {
   AgentDoc, GenerationTask, Harness, ToolTask, configure, createRegistry, defineDoc, defineExtension, defineTool, hook, section,
-  type AgentChange, type Conversation, type ConversationId, type TaskId
+  type Conversation, type ConversationId, type TaskId
 } from '@earendil-works/pi-durable';
 import { createToolSearchExtension } from '@earendil-works/pi-durable/tool-search';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
@@ -28,7 +28,7 @@ import * as routineSchedule from '../src/routine-schedule.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { WebArtifactEntry, webArtifactsExtension } from '../src/web-artifacts.ts';
-import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
+import { onceIn, runtimeFixture, settled, storeAgentChange } from './runtime-fixture.ts';
 
 const inputText = (message: { role: string } | undefined) => message?.role === 'user' ? contentText(withoutRequestTime(message as UserMessage)) : '';
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
@@ -118,19 +118,6 @@ const runScript: NonNullable<RuntimeOptions['mockResponse']> = ctx => {
   return fauxAssistantMessage(name ? fauxToolCall(name, path ? { path } : {}) : fauxToolCall('bash', { command: text }), { stopReason: 'toolUse' });
 };
 // Stores a chat's agent change as an earlier build did, outside Pilot.
-async function storeAgentChange(dataDir: string, id: string, change: AgentChange) {
-  const providers = modelRegistry({ dataDir });
-  const harness = await Harness.open(await openNodeSqliteStorage(join(dataDir, 'durable.sqlite')), {
-    models: providers.models, registry: createRegistry()
-  }, BACKGROUND_CONTEXT);
-  try {
-    await harness.commit(tx => configure(tx, Number(id) as ConversationId, change), BACKGROUND_CONTEXT);
-  } finally {
-    await harness.close(BACKGROUND_CONTEXT);
-    await providers.close();
-  }
-}
-
 it('reuses a conversation creation receipt concurrently and after reopening the store', async () => {
   let runtime = await open();
   const key = crypto.randomUUID();

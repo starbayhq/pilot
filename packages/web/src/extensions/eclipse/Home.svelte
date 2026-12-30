@@ -69,6 +69,7 @@
     ['pilot.delegate', 'Run delegated tasks in parallel'],
     ['pilot.routines', 'Schedule and manage routines'],
     ['pilot.questions', 'Ask you questions'],
+    ['pilot.plan', 'Plan longer work'],
     ['pilot.system-diagnostics', 'Inspect system health and services'],
     ['pilot.clock', 'Read the current time'],
     ['codemode', 'Combine tool calls in Code Mode'],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeChatStatus, describeCompaction, describeRoutineRun, describeRunError, describeStoppedResponse, describeToolStatus } from '../src/lib/status-text';
+import { describeChatStatus, describeCompaction, describePlan, describeRoutineRun, describeRunError, describeStoppedResponse, describeToolStatus } from '../src/lib/status-text';
 
 describe('status text', () => {
   it('summarizes only outstanding tasks after the response stops', () => {
@@ -52,4 +52,13 @@ describe('status text', () => {
     expect(describeChatStatus({ status: 'running', messages: [], compactions: [{ ...task, blocking: true, retry }] })).toBe('Trying again. The provider received too many requests.');
     expect(describeChatStatus({ status: 'running', messages: [], compactions: [{ ...task, retry }] })).toBe('Replying…');
   });
+});
+
+it('names the step a plan is at, and says when it has stopped there', () => {
+  const plan = (...statuses: ('pending' | 'in_progress' | 'completed')[]) => ({ steps: statuses.map((status, i) => ({ step: 'Step ' + (i + 1), status })) });
+  expect(describePlan(plan('completed', 'in_progress', 'pending'), true)).toEqual({ place: 'Step 2 of 3', step: 'Step 2' });
+  expect(describePlan(plan('completed', 'pending'), true)).toEqual({ place: 'Step 2 of 2', step: 'Step 2' });
+  expect(describePlan(plan('completed', 'in_progress'), false)).toEqual({ place: 'Stopped at step 2 of 2', step: 'Step 2' });
+  expect(describePlan(plan('completed', 'completed'), true)).toEqual({ place: 'All 2 steps done', step: '' });
+  expect(describePlan(plan('completed'), false)).toBeUndefined();
 });

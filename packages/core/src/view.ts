@@ -381,6 +381,7 @@ export function snapshot(
         ...(task.artifacts?.length && { artifacts: task.artifacts }), ...(approvals?.length && { approvals })
       };
     }) }),
+    ...(meta.plan && { plan: meta.plan }),
     partial: contentText(partial?.content ?? []),
     ...(searches?.length && { liveSearches: searches }),
     liveTools: live.tools?.map(tool => {

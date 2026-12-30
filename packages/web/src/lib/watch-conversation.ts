@@ -1,4 +1,4 @@
-import { conversationHeartbeatMs, modelFailureReasons, record, thinkingLevels, workspaceLocations, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { conversationHeartbeatMs, modelFailureReasons, planStatuses, record, thinkingLevels, workspaceLocations, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { createContext } from 'svelte';
 import { apiPath } from './api.ts';
 
@@ -111,6 +111,7 @@ const snapshotHeader = shape({
   ...summaryFields, branchedFrom: optional(shape({ id: string, messageId: string })), before: optional(index), error: optional(string),
   runId: optional(string), responseId: optional(string), pendingQuestionId: optional(string), pendingQuestion: optional(message), resumableRunId: optional(string), delegations: optional(list(assignment)),
   steering: optional(shape({ inputId: string, queued: steers })), undelivered: optional(list(shape({ id: string, text: string, earlier: optional(flag) }))), unanswered: optional(flag),
+  plan: optional(shape({ steps: list(shape({ step: string, status: oneOf(...planStatuses) })), explanation: optional(string) })),
   contextWindow: shape({ used: Number.isFinite, limit: nullable(Number.isFinite), source: oneOf('estimated', 'reported') }),
   partial: string, status: oneOf('idle', 'running', 'failed', 'stopped')
 });

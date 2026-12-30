@@ -47,3 +47,25 @@ it('gives every saved result its own row when the page starts inside its round',
   const keys = [...transcript.rows, ...transcript.live].map(row => row.id);
   expect(new Set(keys).size).toBe(keys.length);
 });
+
+it('leaves changes of the plan out of the steps', () => {
+  const transcript = new Transcript();
+  const plan = (id: string) => ({ id, name: 'update_plan', arguments: '{}' }), bash = (id: string) => ({ id, name: 'bash', arguments: '{}' });
+  const saved = (id: string, callId: string, name: string): ChatMessage => ({ id, role: 'tool', callId, name, text: 'ok' });
+  transcript.apply({ id: '1', status: 'running', runId: '9', messages: [
+    saved('1.0', 'z', 'update_plan'),
+    { id: '2.0', role: 'assistant', text: 'I’ll look.', calls: [plan('a')] }, saved('3.0', 'a', 'update_plan'),
+    { id: '4.0', role: 'assistant', text: '', calls: [bash('b'), plan('c'), bash('d')] },
+    saved('5.0', 'b', 'bash'), saved('6.0', 'c', 'update_plan'), saved('7.0', 'd', 'bash')
+  ], liveTools: [{ callId: 'e', name: 'update_plan', status: 'running', output: '' }] } as unknown as ConversationSnapshot);
+  expect(transcript.rows.map(row => row.role)).toEqual(['assistant', 'tools']);
+  expect(transcript.rows[1]).toMatchObject({ calls: [{ key: '4.0:0', status: 'completed' }, { key: '4.0:2', status: 'completed' }] });
+  expect(transcript.live).toEqual([]);
+  // A reply that ends with a change to the plan counts as read once its text has been on screen.
+  const ended = new Transcript();
+  ended.apply({ id: '1', status: 'idle', liveTools: [], messages: [
+    { id: '1.0', role: 'assistant', text: '', calls: [bash('a')] }, saved('2.0', 'a', 'bash'),
+    { id: '3.0', role: 'assistant', text: 'Done.', calls: [plan('b')] }, saved('4.0', 'b', 'update_plan')
+  ] } as unknown as ConversationSnapshot);
+  expect([...ended.ends].map(([row, id]) => [(row as { id: string }).id, id])).toEqual([['3.0', '4.0']]);
+});

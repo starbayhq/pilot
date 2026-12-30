@@ -3,7 +3,7 @@ import {
   CompactionEntry, defineDoc, defineDocFamily, defineEntry, type AgentState, type ConversationId, type EntryId, type EntryRecord, type SubmissionId, type TaskId,
   type ToolExecutionApi, type ToolRegistration, type Tx
 } from '@earendil-works/pi-durable';
-import type { ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
+import type { ChatPlan, ConversationSnapshot, Delegation, WebArtifactRef, WorkspaceChoice } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
 import type { Worker } from './workers.ts';
 
@@ -104,6 +104,8 @@ export type Metadata = WorkspacePin & {
   retrySummary?: TaskId;
   /** The newest message about a routine that could not start, and the last entry before it that is not one. */
   startFailure?: { entry: EntryId; after: EntryId | 0 };
+  /** The latest plan. An unfinished one stays for the reply that resumes the work. */
+  plan?: ChatPlan;
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since, or its workspace was switched off. */
   steers?: Steer[];
 };

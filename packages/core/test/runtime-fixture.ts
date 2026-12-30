@@ -2,7 +2,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, vi } from 'vitest';
+import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
+import { configure, createRegistry, Harness, type AgentChange, type ConversationId } from '@earendil-works/pi-durable';
+import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { createRuntime, type PilotRuntime, type RuntimeOptions } from '../src/index.ts';
+import { modelRegistry } from '../src/models.ts';
 import * as schedule from '../src/routine-schedule.ts';
 
 export function runtimeFixture(defaults: Partial<RuntimeOptions>) {
@@ -43,4 +47,18 @@ export function skipRetryWaits() {
     return wallClockTimer(() => { skipped += Math.max(0, due - Date.now()); callback(); }, 0, options);
   });
   return { [Symbol.dispose]() { clock.mockRestore(); timer.mockRestore(); } };
+}
+
+/** Changes the saved agent of a chat while its runtime is closed. */
+export async function storeAgentChange(dataDir: string, id: string, change: AgentChange) {
+  const providers = modelRegistry({ dataDir });
+  const harness = await Harness.open(await openNodeSqliteStorage(join(dataDir, 'durable.sqlite')), {
+    models: providers.models, registry: createRegistry()
+  }, BACKGROUND_CONTEXT);
+  try {
+    await harness.commit(tx => configure(tx, Number(id) as ConversationId, change), BACKGROUND_CONTEXT);
+  } finally {
+    await harness.close(BACKGROUND_CONTEXT);
+    await providers.close();
+  }
 }

@@ -136,6 +136,8 @@ Pilot selects the search backend for each model request. When the model and requ
 
 The model decides whether to call `read_url`. The default instructions reserve it for page content that existing results and the provider’s built-in tools cannot supply. Pilot sends a URL to Jina Reader only when the tool runs. To use Exa even on compatible models, disable `pilot.web-search`. To turn off both Exa and Jina Reader, disable `pilot.public-web`. Restart after changing the extension list.
 
+The default `pilot.plan` extension lets the model write a plan for longer work, which the chat shows above the message box. It stores the plan with the chat and runs nothing. Put it in `extensions.disabled` to turn it off.
+
 The default `pilot.clock` extension supplies current UTC time so Pilot can calculate date windows without relying on model knowledge.
 
 Exa’s keyless endpoint requires a direct IPv4 connection. IPv6 and proxies can receive HTTP 403. [Exa MCP troubleshooting](https://exa.ai/docs/get-started/exa-mcp#troubleshooting)

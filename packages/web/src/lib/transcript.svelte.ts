@@ -1,4 +1,4 @@
-import type { ChatMessage, ConversationSnapshot, Delegation } from '@starbayhq/pilot-core/contracts';
+import { planTool, type ChatMessage, type ConversationSnapshot, type Delegation } from '@starbayhq/pilot-core/contracts';
 import { request } from './api';
 
 type Page = Pick<ConversationSnapshot, 'messages' | 'before'>;
@@ -100,6 +100,8 @@ export class Transcript {
         shownIn = undefined;
         continue;
       }
+      // The plan has a place of its own, so a change to it is not a step.
+      if (message.role === 'tool' && message.name === planTool) continue;
       if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
         for (const [index, call] of (message.calls ?? []).entries()) {
@@ -126,8 +128,9 @@ export class Transcript {
         rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', ...result(message, 'result') }] });
       } else if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
-        const steps = calls.map((call, index) => this.#step(call, message.id + ':' + index));
+        const steps = calls.flatMap((call, index) => call.name === planTool ? [] : this.#step(call, message.id + ':' + index));
         const last = rows.at(-1);
+        if (!steps.length) { shownIn = last; continue; }
         if (last?.role === 'tools' && last.id.startsWith('tools:')) last.calls.push(...steps);
         else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: steps });
         group = rows.at(-1);
@@ -164,7 +167,7 @@ export class Transcript {
     if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#last, searches: this.#searches });
     this.#tools?.forEach((tool, index) => {
       // Pi keeps finished slots until the round ends, even if a reload starts at their saved results.
-      if (tool.status === 'done' || tool.approval || this.#liveCall(tool)) return;
+      if (tool.status === 'done' || tool.name === planTool || tool.approval || this.#liveCall(tool)) return;
       const key = 'live:' + this.#run + ':' + index;
       if (this.rows.some(row => row.id === key)) return;
       rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });

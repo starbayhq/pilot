@@ -26,7 +26,7 @@ import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   FolderListing, ProjectChanges, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
-import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
+import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
@@ -456,7 +456,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,
     { provider, offline }: { provider?: string; offline?: boolean }) {
     const selected: Extension[] = enabled.filter(ext => !(offline && ext.online) && (ext.available?.() ?? true)
-      && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name)));
+      && ((!locations && location !== 'none') || backend || !workspace?.extensions.includes(ext.name))
+      // Only the chat itself shows a plan.
+      && !(isChild && ext.name === planExtensionName));
     let instructions = agent.instructions;
     if (requiresInteractiveSession(provider)) {
       instructions += '\n\nWork directly in this chat. Scheduling and delegation are unavailable.';
@@ -1468,6 +1470,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (questionsEnabled && meta.interactive && meta.interactive.questionInputs) access.extensions.push(questions);
       await configure(tx, conv.id, access);
       delete meta.delegationWait;
+      if (!unfinishedPlan(meta.plan)) delete meta.plan;
       beginRun(meta);
       return id;
     }

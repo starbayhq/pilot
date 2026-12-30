@@ -765,7 +765,7 @@
         </ConversationThread>
       {/key}
       <Composer bind:this={composer} {workspace} {actions} {workspacePicker} {openProvider} {openTelegram} {mcpEnabled}
-        scrollToLatest={() => thread?.scrollToLatest()} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
+        scrollToLatest={() => thread?.scrollToLatest()} openPlan={() => showPanel('/tasks')} openPanel={name => name === 'session' ? openDetails('/info') : panel = name}>
         <ExtensionSlot extensions={uiRegistry.composerActions} context={uiContext} />
       </Composer>
     </main>

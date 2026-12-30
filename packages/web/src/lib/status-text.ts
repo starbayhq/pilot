@@ -1,4 +1,4 @@
-import { modelFailureReasons, routineStatus, timeLimitError, type ChatCompaction, type ConversationSnapshot, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
+import { modelFailureReasons, routineStatus, timeLimitError, type ChatCompaction, type ChatPlan, type ConversationSnapshot, type Delegation, type ModelFailureReason, type RetrySchedule, type RoutineRun } from '@starbayhq/pilot-core/contracts';
 
 function waitLabel(retry: RetrySchedule, now: number) {
   // A client clock behind the host still shows the scheduled window, not the skew.
@@ -50,6 +50,13 @@ export function describeRunError(error: string, reason?: ModelFailureReason) {
 const toolStates = new Map([['call', 'awaiting result'], ['pending', 'waiting'], ['sleeping', 'waiting']]);
 export function describeToolStatus(status: string) {
   return toolStates.get(status) ?? status;
+}
+
+/** Where a plan stands, for one line. A finished plan is news only while the reply goes on. */
+export function describePlan({ steps }: ChatPlan, running: boolean) {
+  const at = steps.findIndex(step => step.status === 'in_progress'), next = at < 0 ? steps.findIndex(step => step.status === 'pending') : at;
+  if (next < 0) return running ? { place: `All ${steps.length} steps done`, step: '' } : undefined;
+  return { place: `${running ? 'Step' : 'Stopped at step'} ${next + 1} of ${steps.length}`, step: steps[next].step };
 }
 
 /** What a screen reader hears when the open chat changes state. */
