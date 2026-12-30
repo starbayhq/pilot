@@ -4,7 +4,7 @@
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
-  import RoutineStatus, { routineRequest } from './RoutineStatus.svelte';
+  import RoutineStatus, { guardReportPress, routineRequest } from './RoutineStatus.svelte';
 
   let { chat, runtime, summary, visible, mcp, managing, waiting, manage, open }: {
     chat?: ConversationSnapshot; runtime: ChatRuntime; summary: string; visible: boolean; mcp: boolean; managing: boolean; waiting: boolean;
@@ -62,6 +62,9 @@
       const items = await request<Routine[]>('conversations/' + id + '/routines', init);
       if (signal.aborted) return;
       const target = !routines && document.activeElement;
+      const link = document.activeElement?.closest<HTMLElement>('.session [data-report]');
+      const report = link?.dataset.report;
+      const manage = link?.closest('.routine')?.querySelector('button');
       routines = items.filter(listedRoutine);
       serverNow = init.serverNow;
       firstRead ||= serverNow;
@@ -90,6 +93,14 @@
         }, step);
       }
       if (next < Infinity && serverNow !== previous) schedule(next - serverNow);
+      // Info shows no history. Keep focus with the routine if its selected report disappears.
+      if (link) {
+        await tick();
+        if (signal.aborted || (document.activeElement !== link && document.activeElement !== document.body)) return;
+        if (!link.isConnected || link.dataset.report !== report) {
+          (manage?.isConnected ? manage : document.getElementById('session-title'))?.focus();
+        }
+      }
       // A direct jump can arrive before the list above it.
       if (target && target.matches('#session-title, #summary-title') && routines.length) {
         await tick();
@@ -101,7 +112,7 @@
   });
 </script>
 
-<div class="session">
+<div class="session" {@attach guardReportPress}>
   {#if stale}<p class="error" role="alert">{routines ? 'Routines may be out of date.' : 'Could not load routines.'} {stale}</p>{/if}
   {#if routines?.length}
     <h2 class="title-row">Routines in this chat</h2>

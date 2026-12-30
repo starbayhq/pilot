@@ -9,7 +9,7 @@
   import Icon from './Icon.svelte';
   import RoutineEditor from './RoutineEditor.svelte';
   import { describeSchedule, formatRoutineTime } from './routine-schedule';
-  import RoutineStatus, { routineRequest } from './RoutineStatus.svelte';
+  import RoutineStatus, { guardReportPress, routineRequest } from './RoutineStatus.svelte';
 
   let { id, title, initialRoutine, responseId, model, activeModel, offline, archived, documentVisible, workspace, draft, drafts, serviceChecks, close, manageChat, openChat }: {
     id: string; title: string; initialRoutine?: string; responseId?: string; model: string; activeModel?: ModelInfo; offline: boolean; archived: boolean; documentVisible: boolean;
@@ -315,7 +315,7 @@
   }
 </script>
 
-<dialog class="workspace-dialog routines" closedby="any" bind:this={dialog} aria-labelledby="routines-title"
+<dialog class="workspace-dialog routines" closedby="any" bind:this={dialog} aria-labelledby="routines-title" {@attach guardReportPress}
   onkeydown={event => escapeDialog(event, !!editor && dirty)}
   oncancel={event => { if (!confirmDiscard(!!editor && dirty)) event.preventDefault(); }}
   onclose={event => { if (event.currentTarget.isConnected && !event.currentTarget.open) close(); }}>

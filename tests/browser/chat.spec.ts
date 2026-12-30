@@ -5258,11 +5258,26 @@ test('keeps focus on the selected routine report as new runs arrive', async ({ p
   const links = dialog.getByRole('button', { name: 'View in chat' });
   await previous.click();
   await links.nth(1).focus();
+  await links.nth(1).dispatchEvent('pointerdown');
   await run();
   await page.clock.fastForward(30_000);
   await expect(links.nth(2)).toBeFocused();
+  // A tap sends mousedown before click. Neither should select the replacement.
+  expect(await links.nth(1).evaluate(link =>
+    link.dispatchEvent(new MouseEvent('mousedown', { detail: 1, bubbles: true, cancelable: true })))).toBe(false);
+  await links.nth(1).dispatchEvent('click', { detail: 1 });
+  await expect(links.nth(2)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator(`article[data-message-id="${selected}"]`)).toBeFocused();
+
+  // Info only shows the latest report. Manage stays with its routine.
+  await message.fill('/session');
+  await message.press('Enter');
+  const info = page.getByRole('tabpanel', { name: 'Info' });
+  await info.getByRole('button', { name: 'View in chat' }).focus();
+  await run();
+  await expect(info.getByRole('button', { name: 'Manage' })).toBeFocused();
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
 
   await message.fill('/routines');
   await message.press('ControlOrMeta+Enter');
