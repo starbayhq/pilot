@@ -1712,7 +1712,7 @@ test('opens steps in the chat, keeps the reader there and counts failures quietl
     {id:String(id + 1), role:'tool', name:'bash', callId:'call-' + id, text, failed, durationMs:4000}
   ];
   snapshot.status = 'running';
-  snapshot.messages = [{id:'1', role:'user', text:'Fix the specs. ' + 'More detail. '.repeat(120)},
+  snapshot.messages = [{id:'1', role:'user', text:'Fix the specs.'}, {id:'1.1', role:'assistant', text:'More detail. '.repeat(120)},
     ...step(2, 'Run the specs', toolLines(1, 60) + 'Error: 2 failures', true), ...step(4, 'Correct the setup', 'Saved')];
   await openSnapshot(page, harness, snapshot);
   const line = page.locator('.activity-line');
@@ -2397,6 +2397,40 @@ test('keeps the reading position when scrolling during a history request', async
   release.resolve();
   await expect(page.locator('article.user')).toHaveCount(48);
   expect(Math.abs(await top() - before)).toBeLessThan(2);
+});
+
+test('folds a long pasted message and keeps the reader in place when it opens', async ({page,harness}) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Pasted log']);
+  const log = 'debug and fix:\n\n' + Array.from({length:60}, (_, i) => '# ./spec/support/helper.rb:' + (i + 1)).join('\n');
+  snapshot.messages = [
+    {id:'1.0', role:'user', text:Array.from({length:12}, (_, i) => 'Line ' + (i + 1)).join('\n')},
+    {id:'2.0', role:'user', text:log}, {id:'3.0', role:'assistant', text:'I found the cause.'}
+  ];
+  await openSnapshot(page, harness, snapshot);
+  const short = page.locator('[data-message-id="1.0"]'), sent = page.locator('[data-message-id="2.0"]'), text = sent.locator('.plain');
+  const show = sent.getByRole('button', {name:'Show full message'}), less = sent.getByRole('button', {name:'Show less'});
+  await expect(short.getByRole('button', {name:'Show full message'})).toHaveCount(0);
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  const height = async () => (await text.boundingBox())!.height;
+  const folded = await height();
+  expect(folded).toBeLessThan(260);
+  await expect(text).toHaveText(log, {useInnerText:false});
+  const copied = await captureClipboard(page);
+  await sent.getByRole('button', {name:'Copy message'}).click();
+  await expect.poll(copied).toBe(log);
+
+  await show.press('Enter');
+  await expect(less).toBeFocused();
+  expect(await height()).toBeGreaterThan(1000);
+  // An update must not pull the reader down to the reply.
+  await expect(page.getByText('debug and fix:')).toBeInViewport();
+  snapshot.messages = [...snapshot.messages, {id:'4.0', role:'assistant', text:'And fixed it.'}];
+  await refreshSnapshot(page);
+  await expect(page.getByText('And fixed it.')).toBeAttached();
+  await expect(page.getByText('debug and fix:')).toBeInViewport();
+  await less.click();
+  await expect(show).toBeInViewport();
+  expect(await height()).toBe(folded);
 });
 
 test('shows the message that a long reply answers, and goes to the first message in one click', async ({page,harness}) => {

@@ -303,7 +303,7 @@
 
 <div class="thread-area" data-assistant-name={workspace.runtime.agent?.assistantName ?? ''}>
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
-    ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity')) void keepPlace(); }}
+    ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity,.bubble')) void keepPlace(); }}
     bind:clientHeight={null, resizeTranscript} onscroll={() => {
       // A queued scroll from the previous location must not resume following during a jump. After a change of height,
       // the reader has not scrolled either. One can also arrive after the chat has closed.

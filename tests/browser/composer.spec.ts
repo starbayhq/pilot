@@ -117,8 +117,8 @@ async function openSnapshot(page: Page, harness: Harness, change: Partial<Conver
 
 test('a tap that takes focus from Message still reaches its button', { tag: '@mobile' }, async ({ page, harness, message }) => {
   // A chat longer than the screen follows its end, which moves as the composer collapses.
-  const text = 'A long request.\n'.repeat(60);
-  await openSnapshot(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',
+  const text = 'A long reply.\n\n'.repeat(60);
+  await openSnapshot(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text: 'Go on' }, { id: '2.0', role: 'assistant', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',
     approval: { taskId: '7', park: 1, arguments: '{\n  "command": "pwd"\n}' } }] });
   const decisions: unknown[] = [];
   await page.route('**/workspace-approvals/7', route => {

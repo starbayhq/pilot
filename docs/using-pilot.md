@@ -66,6 +66,8 @@ To leave a task running and hear about it on your phone, choose **Set up Telegra
 
 ## Replies
 
+A long message that you sent, such as a pasted log, shows its first lines. Choose **Show full message** to read the rest. The model always gets all of it.
+
 When the assistant needs a detail, choose an option or write your own answer above the message box. Use **Back** to review, then **Send answer**. **Skip** folds the questions without sending anything. They stay open when a routine or a Telegram message follows them, until you answer or send another message in the chat. Your message draft and files stay separate.
 
 To correct a reply in progress, type your message and press **Enter** or choose **Steer**. Pilot reads it after the current round of tools. If the final answer is already streaming, Pilot starts another reply.
