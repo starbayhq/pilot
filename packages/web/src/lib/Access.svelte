@@ -45,6 +45,7 @@
     } finally { busy = false; }
   }
 
+  const passkeyProgress = $derived(retryBoot ? 'Opening workspace…' : 'Waiting for passkey…');
   async function usePasskey(enrollment = false) {
     if (busy) return;
     busy = true;
@@ -106,7 +107,7 @@
             <label for="first-passkey-name">Passkey name</label>
             <input id="first-passkey-name" bind:value={name} placeholder="e.g. Personal laptop" maxlength="80" autocomplete="off" required disabled={busy} />
             <button class="primary" disabled={busy || !code.trim() || !name.trim()}>
-              {busy ? 'Waiting for passkey…' : 'Create passkey'} <span aria-hidden="true">→</span>
+              {busy ? passkeyProgress : 'Create passkey'} <span aria-hidden="true">→</span>
             </button>
           </form>
           {#if recovery}
@@ -114,7 +115,7 @@
           {/if}
         {:else}
           <button class="primary" disabled={busy} onclick={() => usePasskey()}>
-            {busy ? 'Waiting for passkey…' : 'Sign in with a passkey'} <span aria-hidden="true">→</span>
+            {busy ? passkeyProgress : 'Sign in with a passkey'} <span aria-hidden="true">→</span>
           </button>
           {#if access.recovery}
             <button disabled={busy} onclick={() => { recovery = true; problem = ''; }}>Recover with a code</button>

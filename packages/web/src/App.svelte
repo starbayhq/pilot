@@ -25,7 +25,7 @@
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
   import WorkspacePicker from './lib/WorkspacePicker.svelte';
   import Icon from './lib/Icon.svelte';
-  import { api, ApiError, apiPath, request, setUnauthorizedHandler } from './lib/api';
+  import { api, ApiError, apiPath, controlTimeout, request, setUnauthorizedHandler, Unreachable } from './lib/api';
   import { lazyDialog } from './lib/lazy-dialog';
   import './workspace.css';
 
@@ -59,12 +59,19 @@
   let passkeyMode = $state(false);
   let loginOptions = $state.raw<Promise<AccessMode>>();
   let expired = $state(false);
+  let signingOut: AbortController | undefined;
   function lock(options?: Promise<AccessMode>, sessionEnded = false) {
+    // A current chat can see the session end before the sign-out response arrives.
+    const logout = signingOut;
+    signingOut = undefined;
+    logout?.abort();
     loginOptions = options;
-    expired = sessionEnded;
+    expired = sessionEnded && !logout;
     if (!desktop.current) sideOpen = false;
     workspace.clear();
     stage = 'locked';
+    // Let open editors save as they close before discarding this session's drafts.
+    if (logout) void tick().then(() => workspace.forgetDrafts());
   }
   const handleUnauthorized = setUnauthorizedHandler(cause => {
     if (!(cause instanceof ApiError && cause.status === 401)) return false;
@@ -357,9 +364,9 @@
     else composer?.focus();
   }
   // The sign-in form that held focus is gone.
-  async function unlocked() {
+  async function unlocked(afterLogin = true) {
     await bootstrap();
-    if (stage === 'locked') error = 'Pilot couldn’t keep you signed in. Allow cookies for this site and try again.';
+    if (afterLogin && stage === 'locked') error = 'Pilot couldn’t keep you signed in. Allow cookies for this site and try again.';
     await tick();
     if (stage === 'ready' && !active.jump) focusChat(!!selectedRow?.archived);
   }
@@ -404,13 +411,24 @@
     catch (e) { error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
   }
   async function logout() {
-    await workspace.flush();
-    try { await api('session', 'DELETE'); }
-    catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw e; }
-    lock();
-    // An open editor keeps its unsaved text as it closes.
-    await tick();
-    workspace.forgetDrafts();
+    if (signingOut) return;
+    const attempt = signingOut = new AbortController();
+    const signal = () => AbortSignal.any([attempt.signal, controlTimeout()]);
+    try {
+      await workspace.flush();
+      if (attempt.signal.aborted) return;
+      await api('session', 'DELETE', undefined, signal());
+      if (!attempt.signal.aborted) lock();
+    } catch (e) {
+      // If the reply was lost, confirm the session ended before clearing unsent work.
+      if (e instanceof Unreachable && !attempt.signal.aborted) {
+        try { await request('agent', { cache: 'no-store', signal: signal() }); }
+        catch (probe) { if (!attempt.signal.aborted && handleUnauthorized(probe)) return; }
+      }
+      if (attempt.signal.aborted || handleUnauthorized(e)) return;
+      signingOut = undefined;
+      throw e;
+    }
   }
   onMount(() => {
     void bootstrap();
@@ -688,7 +706,7 @@
 {:else if stage === 'loading'}
   {@render opening()}
 {:else if stage === 'unavailable'}
-  <main class="waiting"><Mark /><p>{error}</p><button onclick={bootstrap}>Retry connection</button></main>
+  <main class="waiting"><Mark /><p>{error}</p><button onclick={() => unlocked(false)}>Retry connection</button></main>
 {:else}
   <div class="shell" bind:clientWidth={shellWidth} style:--panel-width={panelWidth + 'px'} style:--sidebar-width={sidebarWidth + 'px'}>
     {#if !drawer && !busy && !(current ?? selectedRow)?.archived}

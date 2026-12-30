@@ -3572,15 +3572,20 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   // Let two old launches answer even if the browser was asked to cancel them.
   const attempts = await page.evaluateHandle(() => {
     const stalled = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+    const signOut = Promise.withResolvers<void>();
     const count = { logins: 0, reads: 0 };
     const original = window.fetch;
     window.fetch = (...args) => {
       const url = String(args[0]);
+      // The active chat notices sign-out before the request that ended the session returns.
+      if (url.endsWith('/session') && args[1]?.method === 'DELETE') {
+        return original(...args).then(async response => { await signOut.promise; return response; });
+      }
       if (url.endsWith('/session')) count.logins++;
       if (url.endsWith('/conversations')) return stalled[count.reads++]?.promise ?? original(...args);
       return original(...args);
     };
-    return { count, stalled };
+    return { count, stalled, signOut };
   });
   await token.fill(harness.token);
   await activateTwice(page.getByRole('button', {name:'Open workspace'}));
@@ -3613,6 +3618,12 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('pilot.draft')))).toEqual([]);
   await signIn(page, harness.token);
   await expect(message).toHaveValue('');
+  await message.fill('A new session');
+  await attempts.evaluate(async ({signOut}) => {
+    signOut.resolve();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(message).toHaveValue('A new session');
 });
 
 test('Back returns to the reading position and a chat opened from the list starts at its end', async ({page,harness,isMobile}) => {
