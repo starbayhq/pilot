@@ -72,7 +72,8 @@ try {
   const { start } = useSource
     ? await import(new URL('../src/host.ts', import.meta.url).href)
     : await import('./host.ts');
-  await start(file);
+  // The bundled entry also starts unbundled hosts with custom modules.
+  await start(file, import.meta.env?.SSR ? __PILOT_BUILD__ : undefined);
 } catch (error) {
   if (!import.meta.env?.SSR && error instanceof SyntaxError) throw error;
   console.error(error instanceof Error ? error.message : 'Failed to start Pilot.');

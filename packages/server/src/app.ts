@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
-import { questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
+import { type AgentInfo, questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
 import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
@@ -112,6 +112,7 @@ function isDiskFull(error: unknown): boolean {
 }
 
 export function createApp(options: {
+  build?: AgentInfo['build'];
   enabledExtensions?: readonly string[];
   extensionRoutes?: ReadonlyMap<string, ExtensionFetch>;
   mcp?: McpServers;
@@ -269,7 +270,8 @@ export function createApp(options: {
     return c.newResponse(response.body, response);
   });
   api.get('/models', compress(), c => jsonBody(c, runtime.models));
-  api.get('/agent', c => c.json(runtime.agent));
+  const agentInfo = () => ({ ...runtime.agent, build: options.build });
+  api.get('/agent', c => c.json(agentInfo()));
   api.get('/settings/workspace', c => {
     const settings = runtime.workspaceSettings;
     if (!settings) throw new RuntimeError(404, 'Project workspace settings are unavailable.');
@@ -287,12 +289,12 @@ export function createApp(options: {
   });
   api.put('/settings/assistant-name', async c => {
     await runtime.setAssistantName((await body(c, assistantName)).assistantName);
-    return c.json(runtime.agent);
+    return c.json(agentInfo());
   });
   api.put('/settings/web-access', async c => {
     const { location, project, offline } = await body(c, offlineDefault);
     await runtime.setOfflineDefault(location, project, offline);
-    return c.json(runtime.agent);
+    return c.json(agentInfo());
   });
   api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
   api.get('/conversations/activity', compress(), async c => {

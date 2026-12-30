@@ -188,6 +188,7 @@ export interface ModelInfo {
 }
 export interface AgentInfo {
   model: string;
+  build?: { version: string; commit?: string };
   assistantName?: string;
   thinkingLevel?: ThinkingLevel;
   routineServiceChecks?: true;

@@ -8,9 +8,9 @@ import { getRequestListener } from '@hono/node-server';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { contains } from '@starbayhq/pilot-core/workspace';
-import pilot from '../../../package.json' with { type: 'json' };
 import { createApp } from './app.ts';
 import { loadAccessToken } from './auth.ts';
+import { sourceBuild } from './build.ts';
 import { builtins } from './builtins.ts';
 import { loadConfig } from './config.ts';
 import type { ConfigFile } from './config-file.ts';
@@ -26,7 +26,7 @@ import { telegramRoutineNotifier } from './telegram.ts';
 const drainMs = 15_000;
 const stopMs = 28_000;
 
-export async function start(file?: ConfigFile) {
+export async function start(file?: ConfigFile, build = sourceBuild()) {
   process.umask(0o077);
   const { mcpServers, mcpFile, configFiles, routineChannel, dmUserId, ...config } = await loadConfig(file);
   const routineNotifier = telegramRoutineNotifier(routineChannel);
@@ -97,7 +97,7 @@ export async function start(file?: ConfigFile) {
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.
     void mcp?.start(runtime.installExtension);
-    const options = { ...config, extensionRoutes, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
+    const options = { ...config, build, extensionRoutes, mcp, shutdown: shutdown.signal, runtime, telegram, dataDir: data, webRoot: web, basePath };
     app = createApp(passkeys ? { ...options, passkeys } : { ...options, token: token! });
     const server = createServer(getRequestListener(app.fetch));
     const listening = once(server, 'listening');
@@ -114,8 +114,8 @@ export async function start(file?: ConfigFile) {
     if (process.stdout.isTTY) {
       if (accessTokenFile) console.info(`Access token file: ${JSON.stringify(accessTokenFile)}`);
       if (passkeyCodeFile) console.info(`Passkey code file: ${JSON.stringify(passkeyCodeFile)}`);
-      console.info(`Open Pilot ${pilot.version} at ${url}`);
-    } else console.info(JSON.stringify({ event: 'ready', version: pilot.version, origin: config.origin, url, accessTokenFile, passkeyCodeFile }));
+      console.info(`Open Pilot ${build.version} at ${url}`);
+    } else console.info(JSON.stringify({ event: 'ready', version: build.version, origin: config.origin, url, accessTokenFile, passkeyCodeFile }));
     const closed = once(server, 'close');
     const stop = () => {
       if (shutdown.signal.aborted) return;

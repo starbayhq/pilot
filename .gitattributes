@@ -1,2 +1,4 @@
 # The website builds and deploys on its own. Leave it out of the app's release archives.
 /website export-ignore
+# Keep the source revision in release archives that have no .git directory.
+/packages/server/src/build.ts export-subst

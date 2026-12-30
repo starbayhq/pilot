@@ -26,7 +26,7 @@ The homepage and Pilot’s Handbook are in [website/](website/README.md). They h
 
 ## Versioning
 
-Pilot's core, server, and web client ship together. The root `package.json` holds their shared version. Read it with `pnpm pkg get version` from the repository root. **Settings → Account → Workspace session** shows the web build's version, and the server logs its version in the `ready` event at startup. For an untagged checkout, include the output of `git describe --tags --match 'v[0-9]*' --always --dirty` in bug reports to identify the revision.
+Pilot's core, server, and web client ship together. The root `package.json` holds their shared version. Read it with `pnpm pkg get version` from the repository root. **Settings** shows the running server's version and links to the commit recorded at build time when available. The server also logs its version in the `ready` event at startup. For an untagged checkout, include the output of `git describe --tags --match 'v[0-9]*' --always --dirty` in bug reports to identify local changes.
 
 Pilot uses semantic versioning. During `0.x`, bump the patch for compatible fixes and the minor for features or breaking changes. For example, renaming a configuration key or removing a documented extension hook requires a minor bump. Cut `1.0.0` when the documented interfaces are stable. From then on, breaking changes bump the major, compatible features bump the minor, and compatible fixes bump the patch. The HTTP API prefix (`/api/v1`) and the event stream's envelope version track protocol compatibility independently of the Pilot release.
 

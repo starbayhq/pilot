@@ -21,6 +21,7 @@ import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
 
 const origin = 'https://pilot.example';
 const token = 'test-only-login-key';
+const build = { version: '1.2.3', commit: 'a'.repeat(40) };
 const prefix = origin + '/api/v1';
 let dir: string, runtime: PilotRuntime, app: ReturnType<typeof createApp>, cookie: string;
 
@@ -46,7 +47,7 @@ async function signIn(host: ReturnType<typeof createApp>, api = prefix) {
 
 async function start(options: Omit<RuntimeOptions, 'dataDir'> = {}) {
   runtime = await createRuntime({ ...options, dataDir: dir });
-  app = createApp({ dataDir: dir, runtime, origin, token });
+  app = createApp({ dataDir: dir, runtime, origin, token, build });
   cookie = await signIn(app);
 }
 
@@ -82,7 +83,7 @@ it('applies the saved assistant name on the next turn and in side questions', as
   const original = await ask();
   expect(original).not.toContain('named you');
   const name = 'Ada "🌱"';
-  expect(await (await save('  ' + name + '  ')).json()).toMatchObject({ assistantName: name });
+  expect(await (await save('  ' + name + '  ')).json()).toMatchObject({ assistantName: name, build });
   await reopen();
   expect(await (await request('GET', '/agent')).json()).toMatchObject({ assistantName: name });
   expect(await ask()).toContain('The user named you ' + JSON.stringify(name));
@@ -287,7 +288,8 @@ it('requires authentication and the configured origin, filters fields and bounds
   expect((await request('GET', '/profiles')).status).toBe(404);
   expect((await request('POST', '/conversations', {}, { 'Content-Type': 'text/plain' })).status).toBe(415);
   expect((await request('POST', '/conversations', { title: 'x'.repeat(131073) })).status).toBe(413);
-  expect(await (await request('GET', '/agent')).json()).toEqual({ model: 'faux/faux-1' });
+  expect((await app.request(prefix + '/agent')).status).toBe(401);
+  expect(await (await request('GET', '/agent')).json()).toEqual({ model: 'faux/faux-1', build });
   expect(Object.keys((await (await request('GET', '/models')).json())[0]).sort()).toEqual(['id', 'name', 'provider', 'reasoning', 'supportsImages', 'thinkingLevels']);
   expect((await request('POST', '/conversations', { model: 'missing' })).status).toBe(400);
   expect((await request('POST', '/conversations', { thinkingLevel: 'unknown' })).status).toBe(400);

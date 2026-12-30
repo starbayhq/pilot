@@ -31,6 +31,7 @@
   } = $props();
 
   let { provider, grokConnected, telegram } = $derived(runtime);
+  let build = $derived(runtime.agent?.build);
   const handleUnauthorized = getUnauthorizedHandler();
   let grokAction = $state<'connect' | 'manage'>();
   let dialog: HTMLDialogElement;
@@ -122,6 +123,16 @@
   oncancel={event => { if (locked || !confirmDiscard(dirty)) event.preventDefault(); }}>
   <header>
     <h2 id="settings-title">Settings</h2>
+    <div class="build">
+      <span>Pilot v{build?.version ?? version}</span>
+      {#if build?.commit}
+        {const short = $derived(build.commit.slice(0, 8))}
+        <a href={'https://github.com/starbayhq/pilot/commit/' + build.commit} target="_blank" rel="noopener noreferrer"
+          aria-label={'View commit ' + short + ' on GitHub (opens in a new tab)'} title={build.commit}>
+          <code>{short}</code><Icon name="external"/>
+        </a>
+      {/if}
+    </div>
     <button class="dialog-close" aria-label="Close settings" disabled={locked}
       onclick={() => { if (confirmDiscard(dirty)) dialog.close(); }}><Icon name="close" /></button>
   </header>
@@ -157,7 +168,7 @@
           </div>
           {#if passkeyMode}<Passkeys />{/if}
           <div class="setting-row">
-            <div><h3>Workspace session</h3><span>Pilot v{version}</span></div>
+            <h3>Workspace session</h3>
             <button disabled={busy} onclick={signOut}><Icon name="exit" /> {signingOut ? 'Signing out…' : 'Sign out'}</button>
           </div>
           {#if signOutError}<p class="error" role="alert">{signOutError}</p>{/if}
@@ -226,6 +237,11 @@
   header,.setting-row { display:flex; align-items:center; justify-content:space-between; gap:.85rem; }
   header { padding:.7rem 1rem .7rem 1.2rem; border-bottom:1px solid var(--line); }
   h2 { font-size:1rem; font-weight:650; }
+  .build { margin-inline-start:auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end;
+    gap:0 .7rem; min-width:0; color:var(--muted); font-size:.8rem; overflow-wrap:anywhere; }
+  .build a { display:inline-flex; align-items:center; gap:.25rem; min-height:1.65rem; color:var(--accent-text); text-decoration:none; }
+  .build a:hover code,.build a:focus-visible code { text-decoration:underline; text-underline-offset:.2em; }
+  .build :global(svg) { width:.85rem; height:.85rem; }
   .layout { display:grid; grid-template-columns:9.5rem minmax(0,1fr); flex:1; min-height:0; min-inline-size:0; margin:0; padding:0; border:0; }
   [role="tablist"] { display:flex; flex-direction:column; gap:.2rem; padding:.65rem .5rem; background:var(--sidebar); border-inline-end:1px solid var(--line); }
   [role="tab"] { text-align:start; border:0; border-inline-start:2px solid transparent; background:transparent; color:var(--muted); font-size:.85rem; }

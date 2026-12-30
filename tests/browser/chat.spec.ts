@@ -200,6 +200,28 @@ test('docks the new-chat composer on narrow screens', async ({page,harness,isMob
   }
 });
 
+test('Settings links to the running server commit across tabs and upgrades', async ({page,harness,isMobile}) => {
+  await openWorkspace(page, harness);
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+  const commit = '0123456789abcdef0123456789abcdef01234567';
+  let build: { version: string; commit?: string } = { version: '1.2.3', commit };
+  await page.route('**/api/v1/agent', route => route.fulfill({ json: { model: 'faux/faux-1', build } }));
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  const header = settings.locator('header').first();
+  const link = header.getByRole('link', { name: /commit 01234567 on GitHub/i });
+  await expect(header.getByText('Pilot v1.2.3')).toBeVisible();
+  await expect(link).toHaveAttribute('href', 'https://github.com/starbayhq/pilot/commit/' + commit);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', /noreferrer/);
+  await settings.getByRole('tab', { name: 'Extensions' }).click();
+  await expect(link).toBeVisible();
+  build = { version: '1.2.4' };
+  await settings.getByRole('tab', { name: 'Account' }).click();
+  await expect(header.getByText('Pilot v1.2.4')).toBeVisible();
+  await expect(header.getByRole('link')).toHaveCount(0);
+});
+
 test('defers dialogs and sidebar views on a fresh load', async ({page,harness,isMobile}) => {
   const lazyAsset = /\/assets\/(Settings|Routines|SessionDetails|SideFiles|SideTasks|SideQuestion|Changes|Notes)-.*\.(js|css)$/;
   const deferred: string[] = [];

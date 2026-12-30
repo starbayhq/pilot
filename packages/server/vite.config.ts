@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
+import { sourceBuild } from './src/build.ts';
 
 export default defineConfig({
   envDir: false,
   publicDir: false,
+  define: { __PILOT_BUILD__: JSON.stringify(sourceBuild()) },
   ssr: { noExternal: true },
   build: {
     ssr: 'src/start.mjs',

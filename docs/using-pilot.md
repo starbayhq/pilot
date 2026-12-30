@@ -2,6 +2,8 @@
 
 The first start is in the [README](../README.md#try-it). This guide covers the workspace itself. Your browser needs to be at least Safari 17.4, Firefox 125 or Chrome 117.
 
+Open **Settings** to see which version of Pilot is running. If a short commit ID appears next to the version, select it to open that revision on GitHub.
+
 [Models](#models) · [Chats](#chats) · [Replies](#replies) · [Files and images](#files-and-images) · [Appearance and notes](#appearance-and-notes) · [Routines](#routines) · [Web artifacts](#web-artifacts) · [Web search](#web-search) · [MCP servers](#mcp-servers) · [Project access](#project-access) · [Skills](#skills) · [Instructions and tools](#instructions-and-tools)
 
 ## Models
