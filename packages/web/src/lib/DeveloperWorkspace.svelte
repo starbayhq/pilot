@@ -144,9 +144,9 @@
       {/if}
       {#if enabled.length > 1}
         <label class="default">Default for new chats
-          <select bind:value={defaultLocation} onchange={() => feedback = undefined}>
+          <span class="select-wrap"><select bind:value={defaultLocation} onchange={() => feedback = undefined}>
             {#each enabled as id (id)}<option value={id}>{workspaceLocationLabels[id]}</option>{/each}
-          </select>
+          </select></span>
         </label>
       {/if}
       <label class="option">
@@ -180,6 +180,6 @@
   .error { color:var(--danger); }
   .default { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin:.85rem 0 .6rem; }
   button, select { font-size:.8rem; }
-  select { padding:.35rem .5rem; font-family:inherit; color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); }
+  select { padding:.35rem .65rem; font-family:inherit; color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); }
   @media (pointer:coarse) { .option { min-height:44px; } select { font-size:1rem; } }
 </style>

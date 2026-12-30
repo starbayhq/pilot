@@ -14,6 +14,18 @@ button:where(:not(.scrim)):hover:not(:disabled,[aria-disabled=true]) { backgroun
 button:is(:disabled,[aria-disabled=true]) { cursor:default; }
 button:is(:disabled,[aria-disabled=true]):not(.primary) { opacity:.65; }
 :focus-visible { outline: 2px solid var(--pilot-accent); outline-offset: 3px; }
+/* Browsers put their own arrow against the edge of a select, whatever its padding. Every select goes in a .select-wrap. */
+.select-wrap { position:relative; display:grid; min-width:0; }
+:where(.select-wrap > select) { appearance:none; }
+.select-wrap > select { padding-inline-end:1.85rem !important; } /* Room for the arrow beside any component's own padding. */
+.select-wrap::after {
+  content:""; position:absolute; inset-inline-end:.75rem; top:50%; width:.36rem; height:.36rem; translate:0 -85%; rotate:45deg;
+  border:solid var(--muted); border-width:0 1.5px 1.5px 0; pointer-events:none;
+}
+@media (forced-colors:active) {
+  :where(.select-wrap > select) { appearance:auto; }
+  .select-wrap::after { display:none; }
+}
 @media (forced-colors:active) { [role=option][aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px; } }
 .primary { background: var(--pilot-accent); color: var(--palette-on); border:0; font-weight:600; }
 .primary:is(:disabled,[aria-disabled=true]) { background:color-mix(in srgb,var(--pilot-accent) 20%,var(--pilot-background)); color:var(--pilot-foreground); }

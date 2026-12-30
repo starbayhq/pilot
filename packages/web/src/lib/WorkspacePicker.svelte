@@ -118,7 +118,7 @@
               aria-invalid={!!invalid} onkeydown={event => { if (event.key === 'Enter' && !event.isComposing) event.preventDefault(); }}/>
             <datalist id={id + '-projects'}>{#each access.projects as option}<option value={option}></option>{/each}</datalist>
           {:else}
-            <select bind:value={name}>{#each access.projects as option}<option>{option}</option>{/each}</select>
+            <span class="select-wrap"><select bind:value={name}>{#each access.projects as option}<option>{option}</option>{/each}</select></span>
           {/if}
         </label>
         {#if access.canCreateProjects}

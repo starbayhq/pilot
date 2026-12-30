@@ -79,10 +79,10 @@
 
 <header class={{ empty: !result?.files.length }}>
   {#if chat.location === 'local' && !result?.noGit}
-    <select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
+    <span class="select-wrap"><select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
       <option value="commit">Since last commit</option>
       <option value="reply">Last reply</option>
-    </select>
+    </select></span>
   {/if}
   {#if error}<p role="status">{error}</p>
   {:else if !result}<p role="status">Checking for changes…</p>
@@ -144,8 +144,8 @@
   header { display:flex; align-items:center; gap:.5rem; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
   .empty { border:0; }
   header p { margin:1rem .5rem 1rem 0; overflow-wrap:anywhere; }
-  header button { font-size:.8125rem; min-height:32px; }
-  select { min-height:32px; padding:0 .4rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); cursor:pointer;
+  header button { font-size:.8125rem; min-height:34px; }
+  select { min-height:34px; padding:0 .65rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); cursor:pointer;
     color:var(--pilot-foreground); background:var(--pilot-background); font:400 .8125rem/1.4 var(--pilot-font); }
   .dialog-close { margin-left:auto; color:var(--muted); }
   .files { overflow:auto; overscroll-behavior:contain; }
