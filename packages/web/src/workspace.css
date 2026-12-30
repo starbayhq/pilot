@@ -141,7 +141,7 @@ h1,h2,p { margin:0; }
 }
 :where(.work) > header {
   height:var(--header-height); border-bottom:1px solid var(--line); display:flex; gap:.45rem; align-items:center;
-  padding-inline:clamp(1rem,2vw,2rem) 16px; container-type:inline-size;
+  padding-inline:16px; container-type:inline-size;
 }
 .chat-title { min-width:0; flex:1; }
 .chat-title :focus-visible { outline-offset:0; }

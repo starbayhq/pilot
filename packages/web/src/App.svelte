@@ -483,6 +483,7 @@
   function toggleList() {
     if (narrow.current) return setDrawer(!drawer);
     if (!saved.listHidden && document.getElementById('workspace-navigation')?.contains(document.activeElement)) menuButton?.focus();
+    if (!active.jump) active.jump = active.place?.();
     saved.listHidden = !saved.listHidden;
     rememberPanel();
   }
@@ -491,7 +492,7 @@
     if (event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.preventDefault();
     if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
     const key = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase();
-    const list = key === 'd' && !event.metaKey, side = key === '.' || (key === 'e' && !event.metaKey);
+    const list = key === 'b' && !event.metaKey, side = key === '.' || (key === 'e' && !event.metaKey);
     if ((list || side) && !panel && !event.defaultPrevented && (list ? !sideOpen || desktop.current : !drawer && !waitingForPanel)
       && !document.querySelector('dialog:modal:not(#side-panel), :popover-open')) {
       event.preventDefault();
@@ -770,7 +771,7 @@
       <header data-pilot-region="header">
         {const listName = $derived(narrow.current ? 'Open navigation' : saved.listHidden ? 'Show chat list' : 'Hide chat list')}
         {const waiting = $derived((narrow.current || saved.listHidden) && elsewhere)}
-        <button class="menu" title="{listName} ({control}D)" aria-label={listName} aria-controls="workspace-navigation" aria-keyshortcuts="Control+D"
+        <button class="menu" title="{listName} ({control}B)" aria-label={listName} aria-controls="workspace-navigation" aria-keyshortcuts="Control+B"
           aria-expanded={narrow.current ? drawer : !saved.listHidden} bind:this={menuButton}
           aria-describedby={waiting ? 'menu-attention' : undefined} onclick={toggleList}><Icon name={narrow.current ? 'menu' : 'panelLeft'} />
           {#if waiting}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 chat needs' : elsewhere + ' chats need'} attention</span></span>{/if}

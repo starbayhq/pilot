@@ -73,9 +73,9 @@ test('shows and hides both sidebars with buttons and shortcuts', async ({ page, 
   await expect(message).toBeVisible();
   const list = page.locator('#workspace-navigation'), panel = page.locator('#side-panel');
   if (isMobile) {
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Control+b');
     await expect(page.getByRole('dialog', { name: 'Workspace navigation' })).toBeVisible();
-    await page.keyboard.press('Control+d');
+    await page.keyboard.press('Control+b');
     await expect(list).toBeHidden();
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
     await page.keyboard.press('Control+e');
@@ -87,8 +87,14 @@ test('shows and hides both sidebars with buttons and shortcuts', async ({ page, 
   const hide = page.getByRole('button', { name: 'Hide chat list' }), show = page.getByRole('button', { name: 'Show chat list' });
   const work = page.locator('.work');
   await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  // Both buttons are as far from their side.
+  const inset = async () => {
+    const [left, right, area] = await Promise.all([page.locator('.work > header > .menu'), page.getByRole('button', { name: 'Show sidebar' }), work].map(async item => (await item.boundingBox())!));
+    return Math.abs((left.x - area.x) - (area.x + area.width - right.x - right.width));
+  };
+  expect(await inset()).toBeLessThan(1);
   await message.fill('A draft');
-  await message.press('Control+d');
+  await message.press('Control+b');
   await expect(list).toBeHidden();
   expect((await work.boundingBox())!.x).toBe(0);
   await expect(show).toHaveAttribute('aria-expanded', 'false');
@@ -111,8 +117,35 @@ test('shows and hides both sidebars with buttons and shortcuts', async ({ page, 
   const search = page.getByRole('searchbox', { name: 'Search chats' });
   await expect(search).toBeFocused();
   // The focus never stays in a hidden list.
-  await search.press('Control+d');
+  await search.press('Control+b');
   await expect(show).toBeFocused();
   await show.click();
   await expect(list).toBeVisible();
+});
+
+test('keeps the reader in place when a sidebar opens or closes', { tag: '@desktop' }, async ({ page, harness }) => {
+  // Both sidebars together leave a narrow column, so lines wrap again above the message being read.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await openWorkspace(page, harness);
+  const response = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Long' } });
+  const text = 'A line that wraps differently in a narrow column. '.repeat(12);
+  const chat: ConversationSnapshot = { ...await response.json(), messages: Array.from({ length: 24 }, (_, index) => ({ id: 10 + index + '.0', role: index % 2 ? 'assistant' : 'user', text })) };
+  await streamSnapshot(page, chat);
+  await page.goto(harness.url + '/chats/' + chat.id);
+  const reading = page.locator('[data-message-id="23.0"]');
+  await reading.waitFor();
+  await page.locator('.transcript').evaluate((transcript, id) => {
+    transcript.scrollTop += document.querySelector(`[data-message-id="${id}"]`)!.getBoundingClientRect().top - transcript.getBoundingClientRect().top + 20;
+  }, '23.0');
+  const top = async () => Math.round((await reading.boundingBox())!.y);
+  const width = async () => Math.round((await reading.boundingBox())!.width);
+  await expect(page.getByRole('button', { name: 'Latest message' })).toBeVisible();
+  const [place, wide] = [await top(), await width()];
+  for (const key of ['e', 'e', 'b', 'b']) {
+    const before = await width();
+    await page.keyboard.press('Control+' + key);
+    await expect.poll(width).not.toBe(before);
+    await expect.poll(async () => Math.abs(await top() - place)).toBeLessThan(3);
+  }
+  expect(await width()).toBe(wide);
 });
