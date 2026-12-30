@@ -4120,9 +4120,43 @@ it.each([true, false])('rearms an active weekly routine under revised timezone r
     .toEqual(later ? ['Once', 'News'] : ['News', 'Once']);
 });
 
-const storedRoutines = defineDoc<{ items: { activeSince?: number; lastSlot?: null; pausedRun?: { at: number; revision: number } }[] }>({
+type StoredTiming = {
+  activeSince?: { from: number; next: number; revision: number };
+  lastSlot?: null;
+  pausedRun?: { at: number; revision: number };
+};
+const storedRoutines = defineDoc<{ items: StoredTiming[] }>({
   kind: 'pilot.routines', version: 1, scope: 'conversation', history: 'latest', fork: 'initial',
   initial: () => ({ items: [] }), checkpointWhen: () => true
+});
+
+it.each(['resume', 'dispatch'])('keeps the pending time after an older host leaves stale timing data on %s', async mode => {
+  using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-04T08:00Z'));
+  using opened = vi.spyOn(Harness, 'open');
+  const routineServiceCheck = vi.fn(async () => 'active' as const);
+  let runtime = await open({ routineServiceCheck });
+  const { id } = await runtime.create();
+  const routine = await runtime.routines.create(id, { ...serviceRoutine, schedule: { ...serviceRoutine.schedule, expression: '0 9 * * *' } });
+  const chat = Number(id) as ConversationId;
+  const first: Harness = await opened.mock.results[0].value;
+  const saved = (await first.snapshot(storedRoutines, chat, BACKGROUND_CONTEXT))!.items[0];
+  if (mode === 'resume') await runtime.routines.setPaused(id, routine.id, true);
+  await runtime.close();
+  clock.mockReturnValue(Date.parse('2027-01-04T10:00Z'));
+  runtime = await open({ dataDir: roots[0], routineServiceCheck });
+  if (mode === 'resume') await runtime.routines.setPaused(id, routine.id, false);
+  else await vi.waitUntil(async () => (await runtime.routines.list(id))[0].lastCheck);
+  // An older host updates the alarm and nextRunAt but preserves fields it doesn't know.
+  const second: Harness = await opened.mock.results[1].value;
+  await second.commit(async tx => {
+    const { items } = await tx.doc(storedRoutines, chat);
+    items[0].activeSince = saved.activeSince!;
+    items[0].lastSlot = null;
+  }, BACKGROUND_CONTEXT);
+  await runtime.close();
+  runtime = await open({ dataDir: roots[0], routineServiceCheck });
+  expect((await runtime.routines.list(id))[0].nextRunAt).toBe(Date.parse('2027-01-05T09:00Z'));
+  expect(routineServiceCheck).toHaveBeenCalledTimes(mode === 'resume' ? 0 : 1);
 });
 
 async function storeLegacyRoutines(harness: Harness, id: string) {
@@ -4136,8 +4170,10 @@ it.each([
   ['30 1 * * *', false, '2027-11-08T06:30Z'],
   ['30 1 * * 7', false, '2027-11-14T06:30Z'],
   ['30 1 * * 7', true, '2027-11-07T06:30Z'],
-  ['30 * * * *', false, '2027-11-07T06:30Z']
-] as const)('resumes an older routine %s in the repeated hour (only manual: %s)', async (expression, manual, expected) => {
+  ['30 * * * *', false, '2027-11-07T06:30Z'],
+  ['30 1 * * *', false, '2027-11-08T06:30Z', 'old revision'],
+  ['30 1 * * *', false, '2027-11-08T06:30Z', 'old time']
+] as const)('resumes an older routine %s in the repeated hour (only manual: %s) %#', async (expression, manual, expected, stale?) => {
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-07T05:29Z'));
   using opened = vi.spyOn(Harness, 'open');
   let runtime = await open();
@@ -4153,7 +4189,15 @@ it.each([
   // Make the latest run manual in both cases, at the exact time of the first copy.
   await runtime.routines.run(id, routine.id);
   await settled(runtime, id);
-  await storeLegacyRoutines(await opened.mock.results[1].value, id);
+  const harness: Harness = await opened.mock.results[1].value;
+  if (!stale) await storeLegacyRoutines(harness, id);
+  else await harness.commit(async tx => {
+    const { items } = await tx.doc(storedRoutines, Number(id) as ConversationId);
+    // Either the pause or the run just before it happened on an older host.
+    const next = stale === 'old time' ? Date.now() : items[0].pausedRun!.at;
+    items[0].activeSince = { from: Date.now() - 60_000, next, revision: stale === 'old time' ? paused.revision : 1 };
+    items[0].lastSlot = null;
+  }, BACKGROUND_CONTEXT);
   await runtime.close();
   clock.mockReturnValue(Date.parse('2027-11-07T06:10Z'));
   runtime = await open({ dataDir: roots[0] });

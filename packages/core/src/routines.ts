@@ -25,8 +25,8 @@ import { waitingForUser, type GuardedTool } from './workspace-approval.ts';
 type StoredRun = { scheduledAt: number; submissionId?: SubmissionId; error?: string; entry?: EntryId };
 type StoredRoutine = Omit<Routine, 'lastRun' | 'previousRuns'> & {
   workspace?: WorkspacePin;
-  /** Start of the current active schedule, so new timezone rules can't revive a paused interval. */
-  activeSince?: number;
+  /** Only this revision and pending time can use the activation date to recover a changed timezone. */
+  activeSince?: { from: number; next: number; revision: number };
   /** Keep the next cron match across clock changes. Older hosts may edit the schedule without clearing it. */
   pausedRun?: { at: number; revision: number };
   /** Only scheduled runs and checks advance this. Null before the first slot, absent in old stores. */
@@ -111,6 +111,7 @@ function find(state: RoutineState, id: string, revision?: number) {
 }
 /** A change of a routine's definition or state, which an editor that loaded an earlier revision must not overwrite. */
 function revise(item: StoredRoutine) {
+  if (item.activeSince?.revision === item.revision) item.activeSince.revision++;
   if (item.pausedRun?.revision === item.revision) item.pausedRun.revision++;
   if (item.lastSlot?.revision === item.revision) item.lastSlot.revision++;
   item.revision++;
@@ -120,6 +121,7 @@ function advance(item: StoredRoutine, occurrence?: ReturnType<typeof dueOccurren
   if (occurrence && item.nextRunAt !== null) {
     const at = occurrence.scheduledAt;
     const offset = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(item.schedule.timezone).offsetNanoseconds;
+    item.activeSince = { from: at, next: item.nextRunAt, revision: item.revision };
     item.lastSlot = { at, wall: at + offset / 1e6, revision: item.revision };
   }
 }
@@ -131,6 +133,14 @@ function pause(item: StoredRoutine) {
     item.pausedRun = { at: item.nextRunAt, revision: item.revision };
   }
   item.nextRunAt = null;
+}
+// An older host can advance the alarm without editing the routine, or resume it at the same time.
+function discardStaleTiming(item: StoredRoutine) {
+  const saved = item.activeSince;
+  if (saved && (saved.revision !== item.revision || saved.next !== (item.nextRunAt ?? item.pausedRun?.at))) {
+    delete item.activeSince;
+    delete item.lastSlot;
+  }
 }
 function nextAfterPause({ schedule, pausedRun, revision, activeSince, lastSlot, lastRun, previous, lastCheck }: StoredRoutine, now: number) {
   if (schedule.kind !== 'cron' || pausedRun?.revision !== revision) return nextOccurrence(schedule, now);
@@ -263,7 +273,9 @@ export function routineReader(harness: Harness) {
       if (item.nextRunAt !== null) return { serverNow, nextRunAt: item.nextRunAt, stored: true };
       // Only a dispatched one-off can have no next occurrence. Resuming a past one-off throws.
       if (item.state === 'paused') {
-        const nextRunAt = await skipRepeatedRun(item, nextAfterPause(item, serverNow)!,
+        const paused = { ...item };
+        discardStaleTiming(paused);
+        const nextRunAt = await skipRepeatedRun(paused, nextAfterPause(paused, serverNow)!,
           key => harness.commit(tx => tx.submissionByRequest(id, key), context));
         return { serverNow, nextRunAt };
       }
@@ -445,7 +457,7 @@ export function createRoutines(options: {
       checkOffline(chat, expected.offline);
       if (item.nextRunAt !== null && item.schedule.kind === 'cron' && (before?.state !== 'active' || !sameSchedule(before.schedule, item.schedule))) {
         if (before?.state === 'paused') item.nextRunAt = await skipRepeatedRun(item, item.nextRunAt, key => tx.submissionByRequest(id, key));
-        find(state, item.id).activeSince = Math.min(Date.now(), item.nextRunAt - 1);
+        find(state, item.id).activeSince = { from: Math.min(Date.now(), item.nextRunAt - 1), next: item.nextRunAt, revision: item.revision };
       }
       if (item.state === 'active' && expected.expectedNextRunAt !== undefined && item.nextRunAt !== expected.expectedNextRunAt) {
         throw new RuntimeError(409, 'The next time changed. Check it before saving again.', 'routine_schedule_conflict');
@@ -512,6 +524,7 @@ export function createRoutines(options: {
         const at = nextOccurrence(definition.schedule, Date.now());
         if (item.state === 'paused' && definition.schedule.kind === 'cron') item.pausedRun = { at, revision: item.revision };
         else delete item.pausedRun;
+        delete item.activeSince;
         item.lastSlot = null;
         if (item.state !== 'paused') { checkActive(archived); item.state = 'active'; item.nextRunAt = at; }
       }
@@ -535,6 +548,7 @@ export function createRoutines(options: {
       else if (item.state === 'paused') {
         checkActive(archived);
         // A saved one-off names a valid time, so only its passing can stop it from resuming.
+        discardStaleTiming(item);
         try { item.nextRunAt = nextAfterPause(item, Date.now()); }
         catch (error) { throw item.schedule.kind === 'once' ? new RuntimeError(409, 'This one-off time has passed. Edit its time to schedule it again.') : error; }
         delete item.pausedRun;
@@ -682,8 +696,9 @@ export function createRoutines(options: {
             const at = item.nextRunAt;
             if (at === null || item.schedule.kind !== 'cron') continue;
             try {
+              discardStaleTiming(item);
               const saved = { ...item, pausedRun: { at, revision: item.revision } };
-              let since = item.activeSince;
+              let since = item.activeSince?.from;
               if (since === undefined) {
                 const following = nextAfterPause(saved, at - 1)!;
                 if (following === at) continue;
@@ -701,8 +716,11 @@ export function createRoutines(options: {
                 // A manual run after the revised time did not consume the pending slot.
                 saved.lastSlot ??= null;
               }
-              const next = nextAfterPause(saved, since);
-              if (next !== at) item.nextRunAt = next;
+              const next = nextAfterPause(saved, since)!;
+              if (next !== at) {
+                item.nextRunAt = next;
+                if (item.activeSince) item.activeSince.next = next;
+              }
             } catch { /* Dispatch handles broken calendars. */ }
           }
           if (earliest(state)?.nextRunAt !== alarm.at) await rearm(tx, record.conversationId, state);
