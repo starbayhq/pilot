@@ -54,7 +54,7 @@ node pilot/scripts/first-start.mjs
 
 1. Leave the terminal running. Open the address it prints, usually **http://127.0.0.1:1969/**. ([Why 1969?](docs/server.md#why-port-1969))
 2. Click **Choose token file** and select `pilot/data/access-token`. Keep this file private.
-3. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). For [Grok or OpenCode Go](docs/server.md#grok-and-opencode-go-in-chats), select the model in **Runtime** for each chat you start.
+3. Choose **Connect ChatGPT** below the message box, [connect a Grok subscription](docs/server.md#connect-grok) in **Settings → Account**, or [add an API key](docs/server.md#api-models). Select Grok or [OpenCode Go](docs/server.md#opencode-go-in-chats) in the chat’s **Runtime** menu.
 4. Ask “How does a passkey work?”
 5. For phone alerts, choose [**Set up Telegram**](docs/server.md#connect-telegram) in **Settings**.
 
@@ -105,7 +105,7 @@ search to a code change. To work on your projects, create the folder
 | You | Pilot |
 | --- | --- |
 | Close the tab in the middle of a reply | Carries on. The reply is there when you open the chat again. If you connected Telegram, your bot tells you when it is done. |
-| Restart the server | Resumes unfinished work from its database. For an interrupted Grok or OpenCode Go reply, sign in and resume it yourself. |
+| Restart the server | Resumes unfinished work from its database. For an interrupted OpenCode Go reply, sign in and resume it yourself. |
 | Think of something while it is working | Lets you **Steer** the current reply or **Send after this reply**. |
 | Stop a reply, or let it time out | Offers **Resume response** or **Try again**. |
 | Go to bed | Runs your routines and leaves the results in the chat. |

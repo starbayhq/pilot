@@ -8,9 +8,9 @@ The first start is in the [README](../README.md#try-it). This guide covers the w
 
 To use your ChatGPT plan, open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or enter `/login` in the composer. Follow the OpenAI sign-in link, choose your account and approve plan usage. In a new chat, Pilot uses the connected model automatically. For an existing conversation, select it in the composer. Setup happens in the browser. For an offline test, select **Local echo**. It repeats the text you send. [ChatGPT connection](server.md#connect-chatgpt)
 
-For a Grok subscription, open **Settings → Account → Connect Grok**. Follow the link, enter the code if asked and wait for **Connected**. Select a Grok model in **Runtime** for each chat you start. [Account access and reconnection](server.md#connect-grok)
+For a Grok subscription, open **Settings → Account → Connect Grok**. Follow the link, enter the code if asked and wait for **Connected**. Choose Grok in a chat’s **Runtime** menu to use it for replies, delegated tasks and scheduled runs. [Account access and reconnection](server.md#connect-grok)
 
-[Configure API models](server.md#api-models) for OpenAI, DeepSeek, Claude, Gemini, OpenRouter or OpenCode Go. [Grok and OpenCode Go](server.md#grok-and-opencode-go-in-chats) are for chat only. Pause active routines before switching to either one.
+[Configure API models](server.md#api-models) for OpenAI, DeepSeek, Claude, Gemini, OpenRouter or OpenCode Go. [OpenCode Go](server.md#opencode-go-in-chats) is for chat only. Pause active routines before switching to it.
 
 Click the model name in the composer to open **Runtime**, where you can change the conversation’s model. With ChatGPT connected, the list includes your account’s visible chat models supported by Pi. Reasoning models also have a **Thinking** control. **Auto** turns thinking off when the model offers **Off**, and otherwise uses the provider’s default effort. Changing these settings applies to the next message and preserves the transcript. The assistant sees the configured provider, model ID and thinking setting. The provider may resolve that ID to a different model.
 
@@ -24,7 +24,7 @@ Use **Search chats** in the sidebar to find a conversation by its title or by wo
 
 Pilot can also look something up in your other chats. Ask, for example, “What did we decide about the backup in the other chat?” Pilot shows you what it wants to search for and waits for your approval, each time and also in YOLO mode. It gets up to five chats, with the messages around the match, and their text goes to the model of the chat you are in. It searches archived chats when you ask for that. Chats with [web access off](#keep-a-chat-off-the-web) are never found this way.
 
-New web chats start with the first line of your message or an attachment name. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Rename a chat to keep your own title. Local echo, Grok and OpenCode Go skip title generation.
+New web chats start with the first line of your message or an attachment name. After the first and fifth successful replies, Pilot asks the chat’s model for a short title in the background. Rename a chat to keep your own title. Local echo and OpenCode Go skip title generation.
 
 Choose **Pin** from a chat’s options to keep it above recent chats. The most recently pinned chat comes first. Archiving hides a pin until you restore the chat.
 
@@ -70,7 +70,7 @@ To correct a reply in progress, type your message and press **Enter** or choose 
 
 For a separate request, type your message and choose **Send after this reply** beside **Steer**, or press **Alt+Enter**. Pilot finishes the current reply first. Follow-ups run one at a time, in order. A correction sent during the final answer can join the first follow-up. Wait until Pilot finishes to attach files.
 
-Both kinds of message appear above the message box while they wait. Use **Copy** to keep the full text or **×** to remove it. **Stop response** discards waiting messages. If the reply fails, times out or stops because a restart interrupted Grok or OpenCode Go, the messages stay above the box as **Not delivered**. Resuming includes them, except those marked **Not delivered earlier**.
+Both kinds of message appear above the message box while they wait. Use **Copy** to keep the full text or **×** to remove it. **Stop response** discards waiting messages. If the reply fails, times out or stops because a restart interrupted OpenCode Go, the messages stay above the box as **Not delivered**. Resuming includes them, except those marked **Not delivered earlier**.
 
 If a queued message is still in your draft after reconnecting, check the chat and **Not delivered** before sending it again. A resumed reply may already include it.
 

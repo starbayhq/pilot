@@ -72,7 +72,7 @@ Connect the workspace once from **Settings → Account → Connect ChatGPT**. Ap
 
 ### Connect Grok from your browser
 
-For a private, single-user workspace, leave `OPENAI_CUSTOM_HEADERS` unset and choose **Settings → Account → Connect Grok**. Approve the code with xAI, then select a Grok model in the chat’s **Runtime** menu. Grok sign-in needs no inbound callback port. Keep another model available for scheduled runs. [Connect Grok](server.md#connect-grok)
+For a private, single-user workspace, leave `OPENAI_CUSTOM_HEADERS` unset and choose **Settings → Account → Connect Grok**. Approve the code with xAI, then select a Grok model in the chat’s **Runtime** menu. Grok sign-in needs no inbound callback port. Scheduled runs use the model selected in that chat. [Connect Grok](server.md#connect-grok)
 
 ## Configure a developer workspace
 
