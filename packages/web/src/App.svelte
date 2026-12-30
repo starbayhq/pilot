@@ -43,7 +43,7 @@
   let showLogin = $state(false);
   let showTelegram = $state(false);
   let panel = $state<'settings' | 'workspace-settings' | 'mcp' | 'mcp-add' | 'switcher' | 'all-routines' | 'routines' | 'schedule' | null>(null);
-  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform), shortcut = mac ? '⌘K' : 'Ctrl K', control = mac ? '⌃' : 'Ctrl ';
   const touch = matchMedia('(hover: none) and (pointer: coarse)');
   let switcher = $state<ReturnType<typeof CommandSwitcher>>();
   let appearancePicker = $state<ReturnType<typeof AppearancePicker>>();
@@ -95,10 +95,12 @@
   let probe: AbortController | undefined;
   const panelKey = 'pilot.panel:' + import.meta.env.BASE_URL;
   const desktop = new MediaQuery('(min-width: 961px)');
-  const saved = $state({ open: false, view: '', width: 420 });
+  const narrow = new MediaQuery('(max-width: 760px)');
+  const saved = $state({ open: false, view: '', width: 420, listHidden: false });
   try {
     const prefs = JSON.parse(localStorage.getItem(panelKey) ?? '{}');
     saved.open = prefs.open === true;
+    saved.listHidden = prefs.listHidden === true;
     if (typeof prefs.view === 'string') saved.view = prefs.view;
     saved.width = Number(prefs.width ?? localStorage.getItem('pilot.eclipse.' + import.meta.env.BASE_URL + '.notes.width')) || 420;
   } catch { /* Preferences are optional. */ }
@@ -258,8 +260,8 @@
   let origin = $derived(current?.branchedFrom);
   let parent = $derived(origin && workspace.byId.get(origin.id));
   let hasConversation = $derived(!!current);
-  // Phones show the list only in the drawer, so its button points out the chats behind it. The open chat counts while it
-  // has results that were not on screen.
+  // A phone has the list in a drawer, and a wide screen can hide it. Its button then points out the chats behind it. The
+  // open chat counts while it has results that were not on screen.
   let elsewhere = $derived(workspace.attention.filter(row => row.id !== selected || workspace.unread(row.id)).length);
   let drawer = $state(false);
   let visibility = $state<DocumentVisibilityState>();
@@ -477,18 +479,27 @@
     if (open) sidebar?.focusClose();
     else menuButton?.focus();
   }
+  // The list is a drawer on a phone.
+  function toggleList() {
+    if (narrow.current) return setDrawer(!drawer);
+    if (!saved.listHidden && document.getElementById('workspace-navigation')?.contains(document.activeElement)) menuButton?.focus();
+    saved.listHidden = !saved.listHidden;
+    rememberPanel();
+  }
   function workspaceKeys(event: KeyboardEvent) {
     // A held Enter must not press the button that gets the focus next, such as Approve.
     if (event.repeat && event.key === 'Enter' && event.target instanceof HTMLButtonElement) event.preventDefault();
     if (stage !== 'ready' || showLogin || showTelegram || (panel && panel !== 'switcher') || event.isComposing || event.keyCode === 229) return;
-    if (!panel && !drawer && !waitingForPanel && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key === '.'
-      && !event.defaultPrevented && !document.querySelector('dialog:modal:not(#side-panel), :popover-open')) {
+    const key = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase();
+    const list = key === 'd' && !event.metaKey, side = key === '.' || (key === 'e' && !event.metaKey);
+    if ((list || side) && !panel && !event.defaultPrevented && (list ? !sideOpen || desktop.current : !drawer && !waitingForPanel)
+      && !document.querySelector('dialog:modal:not(#side-panel), :popover-open')) {
       event.preventDefault();
-      if (!event.repeat) void togglePanel();
+      if (!event.repeat) void (list ? toggleList() : togglePanel());
       return;
     }
     if (!panel && event.target instanceof Element && event.target.closest('dialog:modal')) return;
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+    if (key === 'k') {
       event.preventDefault();
       if (event.repeat) return;
       if (switcher) return switcher.dismiss();
@@ -572,10 +583,11 @@
       heading?.focus({ preventScroll: true });
     }
   }
-  function searchMessages(query: string) {
+  async function searchMessages(query: string) {
     workspace.search = query.slice(0, searchQueryLimit);
-    // Phones have the list in the drawer.
-    if (menuButton?.checkVisibility()) return setDrawer(true);
+    if (narrow.current) return setDrawer(true);
+    if (saved.listHidden) toggleList();
+    await tick();
     document.getElementById('chat-search')?.focus();
   }
   function newChat() {
@@ -694,7 +706,7 @@
 <svelte:window onfocus={() => { if (!active.watch?.refreshPending()) revisit(); }}
   onstorage={event => { if (event.key === workspaceSettingsKey) checkWorkspace(); extensions.readPreferences(); }}
   onpopstate={restoreHistory} onkeydown={workspaceKeys} onresize={() => {
-  if (drawer && !menuButton?.getClientRects().length) drawer = false;
+  if (drawer && !narrow.current) drawer = false;
 }} />
 <svelte:document bind:activeElement={focusedElement} bind:visibilityState={visibility} onvisibilitychange={() => {
   if (document.hidden) void workspace.flush();
@@ -742,12 +754,13 @@
 {:else if stage === 'unavailable'}
   <main class="waiting"><Mark /><p>{error}</p><button onclick={() => unlocked(false)}>Retry connection</button></main>
 {:else}
-  <div class="shell" bind:clientWidth={shellWidth} style:--panel-width={panelWidth + 'px'} style:--sidebar-width={sidebarWidth + 'px'}>
+  <div class={['shell', { 'list-hidden': saved.listHidden }]} bind:clientWidth={shellWidth}
+    style:--panel-width={panelWidth + 'px'} style:--sidebar-width={sidebarWidth + 'px'}>
     {#if !drawer && !busy && !(current ?? selectedRow)?.archived}
       <button class="skip-message" type="button" onclick={() => composer?.focus()}>Skip to message box</button>
     {/if}
     {#if drawer}<button class="scrim" aria-hidden="true" tabindex="-1" onclick={() => setDrawer(false)}></button>{/if}
-    <Sidebar bind:this={sidebar} {workspace} {drawer} {shortcut} {shellWidth} documentVisible={visibility === 'visible'}
+    <Sidebar bind:this={sidebar} {workspace} {drawer} hidden={saved.listHidden} {shortcut} {shellWidth} documentVisible={visibility === 'visible'}
       {newChat} {choose} {openChatRoutines}
       close={() => setDrawer(false)} resize={width => { sidebarWidth = width; }}
       openPanel={name => panel = name}>
@@ -755,9 +768,12 @@
     </Sidebar>
     <main class={['work', { untitled: !selected, 'new-conversation': !selected && !preview }]} inert={drawer}>
       <header data-pilot-region="header">
-        <button class="menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={drawer} bind:this={menuButton}
-          aria-describedby={elsewhere ? 'menu-attention' : undefined} onclick={() => setDrawer(true)}><Icon name="menu" />
-          {#if elsewhere}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 chat needs' : elsewhere + ' chats need'} attention</span></span>{/if}
+        {const listName = $derived(narrow.current ? 'Open navigation' : saved.listHidden ? 'Show chat list' : 'Hide chat list')}
+        {const waiting = $derived((narrow.current || saved.listHidden) && elsewhere)}
+        <button class="menu" title="{listName} ({control}D)" aria-label={listName} aria-controls="workspace-navigation" aria-keyshortcuts="Control+D"
+          aria-expanded={narrow.current ? drawer : !saved.listHidden} bind:this={menuButton}
+          aria-describedby={waiting ? 'menu-attention' : undefined} onclick={toggleList}><Icon name={narrow.current ? 'menu' : 'panelLeft'} />
+          {#if waiting}<span class="menu-mark"><span id="menu-attention" class="visually-hidden">{elsewhere === 1 ? '1 chat needs' : elsewhere + ' chats need'} attention</span></span>{/if}
         </button>
         {#if title !== undefined}
           <form class="rename" onsubmit={(e) => { e.preventDefault(); void finishRename(true); }}>
@@ -783,7 +799,7 @@
         <AppearancePicker bind:this={appearancePicker} extensions={uiRegistry.appearance} context={uiContext} />
         {#if !waitingForPanel}
           {const label = $derived(sideOpen ? 'Hide sidebar' : 'Show sidebar')}
-          <button bind:this={panelButton} title={label} aria-label={label} aria-expanded={sideOpen} aria-controls="side-panel"
+          <button bind:this={panelButton} title="{label} ({control}E)" aria-label={label} aria-keyshortcuts="Control+E Control+. Meta+." aria-expanded={sideOpen} aria-controls="side-panel"
             aria-haspopup="dialog" onclick={togglePanel}><Icon name="panel"/></button>
         {/if}
       </header>

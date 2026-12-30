@@ -19,6 +19,7 @@
     archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
     calendar: 'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M7 14h3m4 0h3',
     panel: 'M3 4h18v16H3z M3 4v16h11V4z',
+    panelLeft: 'M3 4h18v16H3z M10 4v16h11V4z',
     refresh: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
     terminal: 'M4 5l7 7-7 7m9-1h7',
     steps: 'M3 6l1.8 1.8L8 4.5M12 6h9M3 13l1.8 1.8L8 11.5M12 13h9M4 20h2M12 20h9',
@@ -44,7 +45,7 @@
 <script lang="ts">
   let { name }: { name: keyof typeof paths } = $props();
 </script>
-<svg width="16" height="16" viewBox="0 0 24 24" fill={name === 'stop' || name === 'panel' ? 'currentColor' : 'none'}
+<svg width="16" height="16" viewBox="0 0 24 24" fill={name === 'stop' || name === 'panel' || name === 'panelLeft' ? 'currentColor' : 'none'}
   stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d={paths[name]} />
 </svg>

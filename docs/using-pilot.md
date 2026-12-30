@@ -38,7 +38,9 @@ When two chats share a title, a short date or time appears beside each one. Hove
 
 Drag the chat list’s right edge to resize it on desktop. You can also focus the divider and use the left and right arrow keys. Pilot remembers the width in this browser. Double-click the divider to restore the default.
 
-**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. **Tasks** and **Files** appear once the chat has something to show there. Until you choose a view, the sidebar opens on the chat’s steps, or else its files. It stays open as you change chats and remembers your last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
+**Show sidebar** beside **Appearance** opens a panel on the right. Press **Ctrl+E**, **Ctrl+.** or **⌘.** to toggle it. Move between tabs with the arrow keys, then press Enter or Space to switch views. **Tasks** and **Files** appear once the chat has something to show there. Until you choose a view, the sidebar opens on the chat’s steps, or else its files. It stays open as you change chats and remembers your last view and width. On a desktop, you can drag its left edge to resize it. On a phone it fills the screen and starts closed. Use Back or swipe back to return to the chat where you left off. If you opened a file or task from a list, Back returns to that list first. The × closes the whole panel.
+
+**Hide chat list** at the left end of the header gives the chat the full width. Press **Ctrl+D** to hide or show the list, on a Mac too. A dot on the button means that another chat needs attention. In a text field, these shortcuts replace the ones a Mac has for deleting the next character and going to the end of the line.
 
 Older messages load on demand. On touchscreens, Return inserts a newline and **Send** submits the message.
 

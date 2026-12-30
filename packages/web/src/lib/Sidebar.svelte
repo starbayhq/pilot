@@ -12,9 +12,11 @@
   import SidebarChatActions from './SidebarChatActions.svelte';
   import SidebarResizer from './SidebarResizer.svelte';
 
-  let { workspace, drawer, documentVisible, shortcut, shellWidth, newChat, choose, openChatRoutines, openPanel, close, resize, children }: {
+  let { workspace, drawer, hidden, documentVisible, shortcut, shellWidth, newChat, choose, openChatRoutines, openPanel, close, resize, children }: {
     workspace: ChatWorkspace;
     drawer: boolean;
+    /** Hidden on a wide screen. Phones have the drawer. */
+    hidden: boolean;
     documentVisible: boolean;
     shortcut: string;
     shellWidth: number;
@@ -32,6 +34,7 @@
   const chatTimestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
   const dayAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  const listed = $derived(mobile.current ? drawer : !hidden);
   let sidebar: HTMLElement;
   let closeButton: HTMLButtonElement;
   let settingsButton: HTMLButtonElement;
@@ -76,7 +79,7 @@
     limit = Math.min(untrack(() => limit), batchSize);
   });
   $effect(() => {
-    if (mobile.current && !drawer) {
+    if (!listed) {
       // A menu hidden with the sidebar still keeps replies unread.
       const menu = sidebar.querySelector<HTMLElement>(':popover-open');
       if (menu) { menu.hidePopover(); close(); }
@@ -145,8 +148,7 @@
   // The page has just loaded the chats.
   let returning = false;
   $effect(() => {
-    const listed = !mobile.current || drawer;
-    // A closed drawer still points out chats that need the owner, and a hidden tab does so in its title.
+    // A hidden list still points out chats that need the owner, and a hidden tab does so in its title.
     if (!listed && !documentVisible) { polledAt = 0; return; }
     const interval = listed && documentVisible ? 15_000 : 60_000;
     const signal = getAbortSignal();

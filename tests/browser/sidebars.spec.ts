@@ -67,3 +67,52 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   await tab('Info').click();
   await expect(tab('Files')).toHaveCount(0);
 });
+
+test('shows and hides both sidebars with buttons and shortcuts', async ({ page, harness, message, isMobile }) => {
+  await openWorkspace(page, harness);
+  await expect(message).toBeVisible();
+  const list = page.locator('#workspace-navigation'), panel = page.locator('#side-panel');
+  if (isMobile) {
+    await page.keyboard.press('Control+d');
+    await expect(page.getByRole('dialog', { name: 'Workspace navigation' })).toBeVisible();
+    await page.keyboard.press('Control+d');
+    await expect(list).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+    await page.keyboard.press('Control+e');
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Control+e');
+    await expect(panel).toHaveCount(0);
+    return;
+  }
+  const hide = page.getByRole('button', { name: 'Hide chat list' }), show = page.getByRole('button', { name: 'Show chat list' });
+  const work = page.locator('.work');
+  await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  await message.fill('A draft');
+  await message.press('Control+d');
+  await expect(list).toBeHidden();
+  expect((await work.boundingBox())!.x).toBe(0);
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  // Typing goes on where it was.
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('A draft');
+  await message.press('Control+e');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Control+e');
+  await expect(panel).toHaveCount(0);
+  await expect(message).toBeFocused();
+  await message.fill('');
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(list).toBeHidden();
+  // A search for messages needs the list.
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: /Search chats/ }).fill('zebra');
+  await page.getByRole('option', { name: /Search messages for/ }).click();
+  const search = page.getByRole('searchbox', { name: 'Search chats' });
+  await expect(search).toBeFocused();
+  // The focus never stays in a hidden list.
+  await search.press('Control+d');
+  await expect(show).toBeFocused();
+  await show.click();
+  await expect(list).toBeVisible();
+});

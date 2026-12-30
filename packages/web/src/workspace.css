@@ -415,7 +415,10 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
 .workspace-dialog { width:min(440px,calc(100% - 2rem)); max-height:85dvh; overflow:auto; border:2px solid var(--control-border); border-radius:var(--radius); background:var(--surface); color:var(--pilot-foreground); }
 .workspace-dialog::backdrop { background:var(--overlay); }
 .dialog-close { display:grid; place-items:center; border:0; background:transparent; padding:.5rem; }
-.scrim,.menu { display:none; }
+.scrim,.menu.drawer-close { display:none; }
+.menu { display:inline-grid; place-items:center; position:relative; }
+.menu-mark { position:absolute; inset-block-start:.15rem; inset-inline-end:.1rem; width:.5rem; height:.5rem; border-radius:50%; background:var(--pilot-accent); }
+@media (min-width:761px) { .shell.list-hidden { grid-template-columns:minmax(0,1fr); } .list-hidden > aside { display:none; } }
 @media (max-width:760px) {
   .workspace-dialog { width:100%; max-width:100%; max-height:calc(100dvh - 2.5rem); inset:auto 0 0; margin:0; --dialog-bottom:env(safe-area-inset-bottom); }
   .workspace-dialog::before { content:""; position:absolute; inset:6px 0 auto; width:38px; height:3px; margin:auto; background:var(--control-border); pointer-events:none; }
@@ -424,8 +427,8 @@ pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:va
     padding-inline:12px; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
   .shell > aside.open { display:flex; }
   .scrim { display:block; position:fixed; inset:0; z-index:2; border:0; border-radius:0; background:var(--overlay); }
-  .menu { display:inline-grid; place-items:center; position:relative; }
-  .menu-mark { position:absolute; inset-block-start:.7rem; inset-inline-end:.6rem; width:.5rem; height:.5rem; border-radius:50%; background:var(--pilot-accent); }
+  .menu.drawer-close { display:inline-grid; }
+  .menu-mark { inset-block-start:.7rem; inset-inline-end:.6rem; }
   :where(.work) > header { padding:0 .35rem; gap:.25rem; }
   .drawer-close { padding:0; }
   .thread,.dock-inner,.welcome { width:calc(100% - 1.6rem); }
