@@ -215,7 +215,7 @@ In a project chat, choose **Show sidebar** at the right end of the chat header a
 
 On **This machine**, choose **Last reply** at the top of the tab to see only what changed during the latest reply, including changes made by commands and delegated tasks. Edits you make while Pilot replies show up too. Files that Git ignores don’t.
 
-**Ask for a review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
+**Review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 
 Tap a changed line number to add the file name and line number to your draft. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.
 

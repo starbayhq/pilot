@@ -15,6 +15,7 @@
   let result = $state.raw<ProjectChanges>(), error = $state('');
   let pending = $state(true), busy = $state(false), nextRead = 0;
   // Only this machine keeps the project from before a reply.
+  const choice = $derived(chat.location === 'local' && !result?.noGit);
   const lastReply = $derived(view === 'reply' && chat.location === 'local');
   const request = $derived(visible ? url + (lastReply ? '&view=reply' : '') : undefined);
   // Changing the view abandons a read of the other one.
@@ -77,24 +78,30 @@
   }
 </script>
 
-<header class={{ empty: !result?.files.length }}>
-  {#if chat.location === 'local' && !result?.noGit}
-    <span class="select-wrap"><select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
-      <option value="commit">Since last commit</option>
-      <option value="reply">Last reply</option>
-    </select></span>
-  {/if}
+{#snippet message()}
   {#if error}<p role="status">{error}</p>
   {:else if !result}<p role="status">Checking for changes…</p>
   {:else if result.noGit}<p>This project isn’t a Git repository.</p>
   {:else if result.unavailable}<p>Pilot has no copy of the project from before the last reply.</p>
   {:else if !result.files.length}<p>{result.omitted ? skipped : lastReply ? 'The last reply changed no files.' : 'Nothing changed since the last commit.'}</p>
-  {:else}
-    <button disabled={!review} onclick={() => review?.(`Review the changes ${lastReply ? 'from your last reply' : 'since the last commit'} for bugs and missing tests. Don’t edit any files.`)}>Ask for a review</button>
+  {/if}
+{/snippet}
+
+<header class={{ empty: !choice && !result?.files.length }}>
+  {#if choice}
+    <span class="select-wrap"><select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
+      <option value="commit">Since last commit</option>
+      <option value="reply">Last reply</option>
+    </select></span>
+  {/if}
+  {#if !choice}{@render message()}{/if}
+  {#if result?.files.length}
+    <button disabled={!review} aria-label="Ask for a review" title="Ask for a review" onclick={() => review?.(`Review the changes ${lastReply ? 'from your last reply' : 'since the last commit'} for bugs and missing tests. Don’t edit any files.`)}>Review</button>
   {/if}
   <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
+{#if choice}{@render message()}{/if}
 <div class="files">
   {#if result?.omitted && result.files.length}<p>{skipped}</p>{/if}
   {#each result?.files ?? [] as file (file.path)}
@@ -141,10 +148,12 @@
 </div>
 
 <style>
-  header { display:flex; align-items:center; gap:.5rem; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
+  header { display:flex; align-items:center; gap:.5rem; min-height:42px; padding:.25rem .5rem .25rem 1rem; border-bottom:1px solid var(--line); }
   .empty { border:0; }
   header p { margin:1rem .5rem 1rem 0; overflow-wrap:anywhere; }
-  header button { font-size:.8125rem; min-height:34px; }
+  /* The menu keeps its full label in the narrowest sidebar. */
+  .select-wrap { flex:none; max-width:100%; }
+  header button { flex:none; font-size:.8125rem; min-height:34px; }
   select { min-height:34px; padding:0 .65rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); cursor:pointer;
     color:var(--pilot-foreground); background:var(--pilot-background); font:400 .8125rem/1.4 var(--pilot-font); }
   .dialog-close { margin-left:auto; color:var(--muted); }

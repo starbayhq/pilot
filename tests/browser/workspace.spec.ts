@@ -1774,6 +1774,43 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
   });
 });
 
+test('keeps the menu, message and buttons of Changes apart in a narrow sidebar', async ({ page, isMobile }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
+  let answer: ProjectChanges = { files: [], omitted: false };
+  options.workspaceApproval.locations.binding('local')!.changes = async () => answer;
+  await page.addInitScript(() => localStorage.setItem('pilot.panel:/', JSON.stringify({ width: 320 })));
+  await withBrowserHost(options, async host => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    await openWorkspace(page, host);
+    await send(page, 'Hello');
+    await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
+    await send(page, '/changes');
+    const panel = page.getByRole('tabpanel', { name: 'Changes' });
+    const menu = panel.getByRole('combobox'), refresh = panel.getByRole('button', { name: 'Refresh changes' });
+    let width = 0;
+    const apart = async (other: Locator) => {
+      await expect(other).toBeVisible();
+      const [box, text, button, wrap] = await Promise.all([menu, other, refresh, panel.locator('.select-wrap')].map(async item => (await item.boundingBox())!));
+      expect(text.x >= box.x + box.width || text.y >= box.y + box.height).toBe(true);
+      expect(text.x + text.width <= button.x || text.y >= button.y + button.height).toBe(true);
+      // The arrow is placed from the wrap.
+      expect(Math.abs(box.width - wrap.width)).toBeLessThan(1);
+      // The menu never gives up space, so its label stays whole.
+      expect(box.width).toBeCloseTo(width ||= box.width);
+      expect(button.y).toBeLessThan(box.y + box.height);
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    };
+    await apart(panel.getByText('Nothing changed since the last commit.'));
+    answer = { files: [], omitted: true };
+    await refresh.click();
+    await apart(panel.getByText(/Some changes are missing/));
+    answer = { omitted: false, files: [{ path: 'index.ts', plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export {};']] }] };
+    await refresh.click();
+    await apart(panel.getByRole('button', { name: 'Ask for a review' }));
+  });
+});
+
 test('opens the published file first and checks for Git on opening without reading a diff', async ({ page }) => {
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
