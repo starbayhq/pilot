@@ -64,6 +64,7 @@
     // A current chat can see the session end before the sign-out response arrives.
     const logout = signingOut;
     signingOut = undefined;
+    // Late sign-out headers could clear the cookie from a subsequent sign-in.
     logout?.abort();
     loginOptions = options;
     expired = sessionEnded && !logout;

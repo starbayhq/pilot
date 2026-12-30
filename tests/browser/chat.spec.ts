@@ -3572,13 +3572,14 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   // Let two old launches answer even if the browser was asked to cancel them.
   const attempts = await page.evaluateHandle(() => {
     const stalled = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
-    const signOut = Promise.withResolvers<void>();
+    const signOut = { ...Promise.withResolvers<void>(), cancelled: false };
     const count = { logins: 0, reads: 0 };
     const original = window.fetch;
     window.fetch = (...args) => {
       const url = String(args[0]);
       // The active chat notices sign-out before the request that ended the session returns.
       if (url.endsWith('/session') && args[1]?.method === 'DELETE') {
+        args[1].signal?.addEventListener('abort', () => { signOut.cancelled = true; });
         return original(...args).then(async response => { await signOut.promise; return response; });
       }
       if (url.endsWith('/session')) count.logins++;
@@ -3615,6 +3616,7 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   await page.getByRole('button', {name:'Sign out', exact:true}).click();
   await expect(token).toBeFocused();
   await expect(ended).toHaveCount(0);
+  expect(await attempts.evaluate(a => a.signOut.cancelled)).toBe(true);
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('pilot.draft')))).toEqual([]);
   await signIn(page, harness.token);
   await expect(message).toHaveValue('');
