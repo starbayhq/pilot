@@ -17,7 +17,7 @@
     manageChat: (group: RoutineGroup) => void;
     openChat: (group: RoutineGroup, messageId?: string) => void;
   } = $props();
-  let interactiveOnly = $derived(requiresInteractiveSession(activeModel?.provider ?? model.split('/', 1)[0]));
+  let schedulingUnavailable = $derived(!activeModel || requiresInteractiveSession(activeModel.provider));
   const handleUnauthorized = getUnauthorizedHandler();
   let dialog: HTMLDialogElement;
   let heading: HTMLHeadingElement;
@@ -342,7 +342,7 @@
           editor = { ...editor!, offline: false };
           error = undefined;
         }}>Use web access</button>
-      {:else if conflict === 'submission_conflict' && editor && !editor.initial && activeModel && !interactiveOnly && editor.expectedModel !== activeModel.id}
+      {:else if conflict === 'submission_conflict' && editor && !editor.initial && activeModel && !schedulingUnavailable && editor.expectedModel !== activeModel.id}
         <button type="button" disabled={busy} onclick={() => {
           editor = { ...editor!, expectedModel: activeModel!.id };
           error = undefined;
@@ -411,7 +411,7 @@
                       <button class="edit" disabled={busy} aria-describedby={labelId} onclick={() => edit(item)}>Edit</button>
                       <!-- Releasing a held retry after confirmation must never start a fresh run. -->
                       {#key retry}
-                        <button disabled={busy || archived || interactiveOnly || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
+                        <button disabled={busy || archived || schedulingUnavailable || item.lastRun?.status === 'running' || item.lastRun?.status === 'waiting'}
                           aria-describedby={labelId} onpointerdown={event => pressedRun = event.currentTarget}
                           onclick={event => {
                             // Touch can retarget the click to the replacement button.
@@ -419,7 +419,7 @@
                           }}>{retry ? 'Retry run' : 'Run now'}</button>
                       {/key}
                       {#if item.state !== 'finished'}
-                        <button disabled={busy || ((archived || interactiveOnly) && item.state === 'paused')} aria-describedby={labelId}
+                        <button disabled={busy || ((archived || schedulingUnavailable) && item.state === 'paused')} aria-describedby={labelId}
                           onclick={() => mutate(item.id, () => api<Routine>(path + '/' + item.id, 'PATCH', {
                             paused: item.state === 'active', revision: item.revision, offline: offline && item.state !== 'active'
                           }, controlTimeout()))}>
@@ -441,7 +441,8 @@
     {/if}
     {#if id}<div class="foot">
       {#if archived}<p>Restore this chat to schedule a prompt.</p>
-      {:else if interactiveOnly}<p>Choose another model in Runtime to schedule prompts or resume a routine.</p>
+      {:else if !activeModel && model.startsWith('xai/')}<p>Reconnect Grok in Settings or choose another model in Runtime.</p>
+      {:else if schedulingUnavailable}<p>Choose another model in Runtime to schedule prompts or resume a routine.</p>
       {:else}<button class="primary" disabled={busy} onclick={() => edit()}><Icon name="plus"/> New routine</button>{/if}
     </div>{/if}
   {/if}

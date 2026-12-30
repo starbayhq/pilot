@@ -59,6 +59,7 @@
       case 'google': return 'Gemini API';
       case 'openrouter': return 'OpenRouter';
       case 'deepseek': return 'DeepSeek API';
+      case 'xai': return 'Grok';
       default: return interactivePlan(provider) ?? provider;
     }
   }
@@ -177,7 +178,6 @@
       <p id={panelId + '-hint'}>
         {interactivePlan(target.provider) ? 'Future replies' : 'Future replies and scheduled prompts'} can send earlier messages, files and tool results to {account(target.provider)}.
         {#if target.provider === 'opencode-go'}{@render goNotice()}{/if}
-        {#if target.provider === 'xai'}Choose another model for scheduled work.{/if}
       </p>
       <div>
         <button type="button" bind:this={cancel} onclick={() => finishReview()}>Cancel</button>
@@ -258,7 +258,7 @@
   {#if activeModel?.provider === 'openai' && chatGPT}
     <p class="plan-usage">Using ChatGPT plan · <ChatGPTUsage/></p>
   {:else if activeModel?.provider === 'xai'}
-    <p class="plan-usage">Grok subscription<br/>Choose another model for scheduled work.</p>
+    <p class="plan-usage">Grok subscription</p>
   {:else if activeModel?.provider === 'opencode-go'}
     <div class="plan-usage">
       {#await import('./OpenCodeUsage.svelte') then { default: OpenCodeUsage }}

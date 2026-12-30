@@ -125,7 +125,7 @@
   </div>
   {#if status?.problem}<p class="error" role="alert">{status.problem}</p>{/if}
   {#if status?.connected}
-    <p role="status"><strong>Connected</strong>{#if !status.problem}Choose Grok in Runtime for a chat you start.{/if} {notice}</p>
+    <p role="status"><strong>Connected</strong> {#if !status.problem}Choose Grok in Runtime for replies, tasks and routines.{/if} {notice}</p>
     <div class="actions">
       <button disabled={request.busy} onclick={() => update('disconnect')}>Disconnect from Pilot</button>
       <button class="primary" disabled={request.busy} onclick={dismiss} {@attach el => el.focus()}>Done</button>

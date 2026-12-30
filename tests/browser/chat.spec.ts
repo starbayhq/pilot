@@ -3799,7 +3799,7 @@ test('connects and manages Grok from Account without changing a draft', async ({
   await dialog.getByRole('button',{name:'Try again'}).click();
   await expect(copy).toBeVisible();
   connected = true;
-  await expect(dialog.getByRole('status')).toContainText('start. Anyone');
+  await expect(dialog.getByRole('status')).toContainText('Connected Choose Grok in Runtime for replies, tasks and routines. Anyone');
   await dialog.getByRole('button',{name:'Done'}).click();
   await expect(manage).toBeFocused();
   await manage.click();
@@ -3911,15 +3911,25 @@ test('checks a lost Grok disconnect reply without repeating the change', async (
   expect([reads,changes]).toEqual([3,3]);
 });
 
-test('keeps scheduling off in a disconnected Grok chat', async ({page,harness,message}) => {
+test('offers routines in Grok chats while connected and explains how to reconnect', async ({page,harness,message}) => {
+  let connected = true;
+  const { model } = await mockGrokCatalog(page,harness,() => connected);
   const [chat] = await seedChats(page.request,harness,['Draft']);
-  await openSnapshot(page,harness,{...chat,model:'xai/grok-4.7'});
-  await expect(page.getByText('xai/grok-4.7 is unavailable.',{exact:false})).toBeVisible();
+  await openSnapshot(page,harness,{...chat,model:model.id});
+  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
+  const dialog = page.getByRole('dialog',{name:'Routines'});
+  const create = dialog.getByRole('button',{name:'New routine'});
   await message.fill('/routines');
   await message.press('Enter');
-  const dialog = page.getByRole('dialog',{name:'Routines'});
-  await expect(dialog).toContainText('Choose another model');
-  await expect(dialog.getByRole('button',{name:'New routine'})).toHaveCount(0);
+  await expect(create).toBeEnabled();
+  await page.keyboard.press('Escape');
+  connected = false;
+  await page.reload();
+  await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
+  await message.fill('/routines');
+  await message.press('Enter');
+  await expect(dialog).toContainText('Reconnect Grok in Settings');
+  await expect(create).toHaveCount(0);
 });
 
 test('resumes only the current Grok attempt and cancels it on dismissal', async ({page,harness,message}) => {
