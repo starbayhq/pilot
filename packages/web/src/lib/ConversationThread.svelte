@@ -73,9 +73,10 @@
     if (!onScreen || owner.jump) return;
     const running = replying;
     // Each result gets a new observer, which first reports after layout.
+    // A rounded scroll offset can leave the end a fraction of a pixel below the transcript.
     const observer = new IntersectionObserver(entries => {
       if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen, running);
-    }, { root: end.closest('.transcript') });
+    }, { root: end.closest('.transcript'), rootMargin: '0px 0px 1px' });
     observer.observe(end);
     return () => observer.disconnect();
   };

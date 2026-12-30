@@ -394,7 +394,18 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     await expect(page.getByText('Line 1', { exact: true }).nth(1)).toBeInViewport();
     expect((await activity()).unread[0].replies).toHaveLength(2);
     if (isMobile) await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveAccessibleDescription('1 chat needs attention');
-    await page.getByText('Line 80').nth(1).scrollIntoViewIfNeeded();
+    // A fractional line height can leave the end just below the viewport after scrolling.
+    const remainder = await page.getByText('Line 80').nth(1).evaluate(line => {
+      const report = line.closest('article')!;
+      const transcript = report.closest('.transcript')!;
+      const gap = () => report.getBoundingClientRect().bottom - transcript.getBoundingClientRect().bottom;
+      const distance = gap();
+      report.style.paddingBottom = Math.ceil(distance) - distance + 0.25 + 'px';
+      report.scrollIntoView({ block: 'end' });
+      return gap();
+    });
+    expect(remainder).toBeGreaterThan(0);
+    expect(remainder).toBeLessThan(1);
     await expect.poll(async () => (await activity()).unread[0]?.replies?.length).toBe(1);
     await openList(page, isMobile);
     await expect(list(page).getByRole('link', { name: 'Trains New reply', exact: true })).toBeVisible();
