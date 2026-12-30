@@ -1203,6 +1203,24 @@ it.each([
   expect([stale.status, await stale.json()]).toMatchObject([409, { code: 'routine_revision_conflict' }]);
 });
 
+it('keeps a saved time visible when the host no longer knows its timezone', async () => {
+  const { id: conversationId } = await runtime.create();
+  const schedule = { kind: 'cron' as const, expression: '0 9 * * *', timezone: 'America/Bogota' };
+  const { id, revision, nextRunAt } = await runtime.routines.create(conversationId, { ...report, schedule });
+  cookie = await signIn(app);
+  const convert = Temporal.Instant.prototype.toZonedDateTimeISO;
+  using _zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, tz) {
+    if (tz === schedule.timezone) throw new RangeError('Unknown timezone');
+    return convert.call(this, tz);
+  });
+  const list = await request('GET', '/conversations/' + conversationId + '/routines');
+  const [saved] = await list.json();
+  expect(saved.nextRunAt).toBe(nextRunAt);
+  expect(saved).not.toHaveProperty('utcOffsets');
+  const preview = await request('POST', '/routines/preview', { schedule, routine: { conversationId, id, revision } });
+  expect(await preview.json()).toEqual({ serverNow: expect.any(Number), nextRunAt });
+});
+
 it('rejects malformed, unknown and conflicting routine requests with their documented statuses', async () => {
   const { id } = await runtime.create();
   const routes = '/conversations/' + id + '/routines';

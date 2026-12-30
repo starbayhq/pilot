@@ -35,17 +35,21 @@ function trimSchedule(input: RoutineSchedule): RoutineSchedule {
 /** The scheduler's UTC offset in minutes at each time. A browser's timezone data can be older or newer. */
 function utcOffsets(timezone: string, times: (number | undefined | null)[]) {
   const offsets: Record<number, number> = {};
-  for (const at of times) {
-    if (at != null) offsets[at] = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timezone).offsetNanoseconds / 60_000_000_000;
+  try {
+    for (const at of times) {
+      if (at != null) offsets[at] = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timezone).offsetNanoseconds / 60_000_000_000;
+    }
+  } catch (error) {
+    // Keep saved times available in both the list and the editor if this host lost the timezone.
+    if (error instanceof RangeError) return undefined;
+    throw error;
   }
   return offsets;
 }
 
 function withOffsets(item: Routine): Routine {
   const runs = [item.lastRun, ...(item.previousRuns ?? [])].map(run => run?.scheduledAt);
-  try { return { ...item, utcOffsets: utcOffsets(item.schedule.timezone, [item.nextRunAt, item.lastCheck?.checkedAt, ...runs]) }; }
-  // One saved timezone that this host no longer knows must not hide every routine.
-  catch (error) { if (error instanceof RangeError) return item; throw error; }
+  return { ...item, utcOffsets: utcOffsets(item.schedule.timezone, [item.nextRunAt, item.lastCheck?.checkedAt, ...runs]) };
 }
 
 function routineList(c: Context, items: object[]) {
