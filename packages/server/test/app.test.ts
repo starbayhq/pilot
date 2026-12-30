@@ -1048,14 +1048,16 @@ it('omits completed one-offs and empty chats only when asked for listed routines
     lastRun: { scheduledAt: 1, status: 'completed', messageId: '2.0' } } as const;
   const waiting = { ...done, id: '2', lastRun: { scheduledAt: 2, status: 'waiting' } } as const;
   const failed = { ...done, id: '3', lastRun: { scheduledAt: 3, status: 'failed', reason: 'Unavailable' } } as const;
-  const paused = { ...report, id: '4', revision: 2, state: 'paused', nextRunAt: null, lastRun: { ...done.lastRun, toolError: true } } as const;
+  const paused = { ...report, schedule: { ...report.schedule, timezone: 'Removed/Zone' }, id: '4', revision: 2, state: 'paused', nextRunAt: null, lastRun: { ...done.lastRun, toolError: true } } as const;
   const mixed = { conversationId: '3', title: 'Reports', archived: false, routines: [waiting, done, failed] };
   const archived = { conversationId: '2', title: 'Earlier', archived: true, routines: [paused] };
   const groups = [mixed, { conversationId: '1', title: 'Sent', archived: false, routines: [done] }, archived];
   using list = vi.spyOn(runtime.routines, 'listAll');
   list.mockImplementation(async () => structuredClone(groups));
-  expect(await (await request('GET', '/routines?listed=1')).json()).toEqual([{ ...mixed, routines: [waiting, failed] }, archived]);
-  expect(await (await request('GET', '/routines')).json()).toEqual(groups);
+  const sent = <T extends { lastRun: { scheduledAt: number } }>(item: T) => ({ ...item, utcOffsets: { [item.lastRun.scheduledAt]: 0 } });
+  expect(await (await request('GET', '/routines?listed=1')).json()).toEqual([{ ...mixed, routines: [waiting, failed].map(sent) }, archived]);
+  expect(await (await request('GET', '/routines')).json()).toEqual([
+    { ...mixed, routines: mixed.routines.map(sent) }, { ...groups[1], routines: [sent(done)] }, archived]);
 });
 
 it.each(['', '/ai'])('preserves routine request validation and guard ordering at base path %j', async basePath => {
@@ -1159,16 +1161,20 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
 
 it.each([
   // The shifted 02:00 runs at 03:00. Dispatch then skips the missing 02:30.
-  ['0,30 2 * * *', 'America/New_York', '2024-03-10T05:00Z', ['2024-03-10T07:00Z', '2024-03-11T06:00Z', '2024-03-11T06:30Z']],
-  ['30 1 * * *', 'America/New_York', '2024-11-02T04:00Z', ['2024-11-02T05:30Z', '2024-11-03T05:30Z', '2024-11-04T06:30Z']],
-  ['30 * * * *', 'America/New_York', '2024-11-03T04:40Z', ['2024-11-03T05:30Z', '2024-11-03T06:30Z', '2024-11-03T07:30Z']],
-  ['0 * * * *', 'Australia/Lord_Howe', '2024-04-06T12:59Z', ['2024-04-06T13:00Z', '2024-04-06T14:00Z', '2024-04-06T15:30Z']]
-] as const)('previews %s in %s from %s across a clock change', async (expression, timezone, from, expected) => {
+  ['0,30 2 * * *', 'America/New_York', '2024-03-10T05:00Z', ['2024-03-10T07:00Z', '2024-03-11T06:00Z', '2024-03-11T06:30Z'], [-240, -240, -240]],
+  ['30 1 * * *', 'America/New_York', '2024-11-02T04:00Z', ['2024-11-02T05:30Z', '2024-11-03T05:30Z', '2024-11-04T06:30Z'], [-240, -240, -300]],
+  ['30 * * * *', 'America/New_York', '2024-11-03T04:40Z', ['2024-11-03T05:30Z', '2024-11-03T06:30Z', '2024-11-03T07:30Z'], [-240, -300, -300]],
+  ['0 * * * *', 'Australia/Lord_Howe', '2024-04-06T12:59Z', ['2024-04-06T13:00Z', '2024-04-06T14:00Z', '2024-04-06T15:30Z'], [660, 660, 630]]
+] as const)('previews %s in %s from %s across a clock change', async (expression, timezone, from, expected, offsets) => {
   using clock = vi.spyOn(Date, 'now');
   clock.mockReturnValue(Date.parse(from));
-  const response = await request('POST', '/routines/preview', { kind: 'cron', expression, timezone });
+  const schedule = { kind: 'cron', expression, timezone };
+  const response = await request('POST', '/routines/preview', schedule);
   const [nextRunAt, ...following] = expected.map(Date.parse);
   expect(await response.json()).toEqual({ nextRunAt, following });
+  const preview = await request('POST', '/routines/preview', { schedule });
+  const utcOffsets = Object.fromEntries(expected.map((time, i) => [Date.parse(time), offsets[i]]));
+  expect(await preview.json()).toEqual({ serverNow: Date.now(), nextRunAt, following, utcOffsets });
 });
 
 it.each([
@@ -1185,10 +1191,14 @@ it.each([
   cookie = await signIn(app);
   const preview = (revision: number) => request('POST', '/routines/preview', { schedule, routine: { conversationId, id, revision } });
   const nextRunAt = Date.parse('2027-03-14T07:30Z');
-  expect(await (await preview(revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt, following: following.map(Date.parse) });
+  // Spring forward: this run and the later ones use daylight time.
+  const utcOffsets = (...times: number[]) => Object.fromEntries(times.map(at => [at, -240]));
+  expect(await (await preview(revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt, following: following.map(Date.parse),
+    utcOffsets: utcOffsets(nextRunAt, ...following.map(Date.parse)) });
   const resumed = await runtime.routines.setPaused(conversationId, id, false, revision);
   expect(resumed.nextRunAt).toBe(nextRunAt);
-  expect(await (await preview(resumed.revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt });
+  expect(await (await preview(resumed.revision)).json()).toEqual({ serverNow: Date.now(), nextRunAt, utcOffsets: utcOffsets(nextRunAt) });
+  expect(await (await request('GET', '/conversations/' + conversationId + '/routines')).json()).toMatchObject([{ utcOffsets: utcOffsets(nextRunAt) }]);
   const stale = await preview(revision);
   expect([stale.status, await stale.json()]).toMatchObject([409, { code: 'routine_revision_conflict' }]);
 });

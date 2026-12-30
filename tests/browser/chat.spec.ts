@@ -4505,6 +4505,48 @@ for (const opening of [false, true]) {
   });
 }
 
+// This browser has a wrong rule for Bogota and has never heard of Coyhaique. Neither changes its clocks.
+for (const [timezone, label] of [['America/Bogota', 'GMT-5'], ['America/Coyhaique', 'GMT-3']]) {
+  test.describe('a browser with outdated timezone data', () => {
+    test.use({ timezoneId: 'America/New_York', locale: 'en-US' });
+    test(`shows the host's local time for ${timezone}`, async ({ page, harness, message, isMobile }) => {
+      const [chat] = await seedChats(page.request, harness, ['Reports']);
+      await page.addInitScript(() => {
+        Intl.DateTimeFormat = new Proxy(Intl.DateTimeFormat, {
+          construct(target, [locale, options]) {
+            if (options?.timeZone === 'America/Coyhaique') throw new RangeError('Unknown timezone');
+            return new target(locale, options?.timeZone === 'America/Bogota' ? { ...options, timeZone: 'Etc/GMT+4' } : options);
+          }
+        });
+      });
+      await page.goto(harness.url + '/chats/' + chat.id);
+      await message.fill('/routines');
+      await message.press('Enter');
+      const form = page.getByRole('dialog');
+      await form.getByRole('button', { name: 'New routine' }).click();
+      await form.getByLabel('Name', { exact: true }).fill('Morning report');
+      await form.getByLabel('Prompt', { exact: true }).fill('Report');
+      await form.getByRole('combobox', { name: 'Schedule' }).selectOption('daily');
+      await form.getByLabel('Local time').fill('09:00');
+      await form.getByLabel('Timezone').fill(timezone);
+      const time = form.locator('time').first();
+      await expect(time).toContainText(`9:00 AM ${label}`);
+      await expect(time).toContainText(/Your time · .* E[SD]T/);
+      await form.getByRole('button', { name: 'Create routine' }).click();
+      await expect(form).toContainText('Daily at 09:00 · ' + timezone);
+      await expect(form).toContainText(new RegExp('Next run · .*, 9:00\\sAM ' + label));
+      await form.getByRole('button', { name: 'Edit', exact: true }).click();
+      await expect(time).toContainText(`9:00 AM ${label}`);
+      await form.getByRole('button', { name: 'Cancel' }).click();
+      await page.keyboard.press('Escape');
+      if (isMobile) return;
+      await message.fill('/session');
+      await message.press('Enter');
+      await expect(page.getByRole('tabpanel', { name: 'Info' })).toContainText(new RegExp('Next run · .*, 9:00\\sAM ' + label));
+    });
+  });
+}
+
 test('refreshes an open weekly edit on the host clock only after dispatch', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Reports']);
   const schedule = { kind: 'cron', expression: '0 9 * * 1', timezone: 'UTC' };

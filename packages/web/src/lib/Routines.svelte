@@ -392,7 +392,7 @@
                 {#if item.condition}
                   <p class="status">Watching {item.condition.name} · {item.condition.scope === 'user' ? 'User service' : 'System service'}</p>
                   {#if item.lastCheck}
-                    <p class="status">Last check · {formatRoutineTime(item.lastCheck.checkedAt, item.schedule.timezone)} ·
+                    <p class="status">Last check · {formatRoutineTime(item.lastCheck.checkedAt, item.schedule.timezone, item.utcOffsets?.[item.lastCheck.checkedAt])} ·
                       {item.lastCheck.status === 'active' ? 'Active' : item.lastCheck.status === 'inactive' ? 'Inactive' : 'Status unavailable'}</p>
                   {/if}
                 {/if}

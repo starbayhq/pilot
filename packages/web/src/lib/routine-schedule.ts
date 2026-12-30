@@ -4,19 +4,40 @@ export const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fr
 export const week = [1, 2, 3, 4, 5, 6, 0];
 // The local digits of a one-off, formatted as if they were UTC.
 const wallTime = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short' });
-const formats = new Map<string, Intl.DateTimeFormat>();
+export const timeOptions = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } as const;
+const formats = new Map<string, Intl.DateTimeFormat | undefined>();
 export type Frequency = 'once' | 'daily' | 'weekdays' | 'weekly' | 'cron';
 
-/** An instant in the routine's timezone, which can differ from the browser's, so the zone is named. */
-export function formatRoutineTime(at: number, timezone: string) {
-  let format = formats.get(timezone);
-  if (!format) {
-    format = new Intl.DateTimeFormat(undefined, {
-      timeZone: timezone, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
-    });
-    formats.set(timezone, format);
+function formatIn(timeZone: string, weekday?: 'short') {
+  const key = timeZone + ' ' + weekday;
+  if (!formats.has(key)) {
+    let format: Intl.DateTimeFormat | undefined;
+    // The host can know a timezone that this browser doesn't.
+    try { format = new Intl.DateTimeFormat(undefined, { ...timeOptions, weekday, timeZone }); } catch {}
+    formats.set(key, format);
   }
-  return format.format(at);
+  return formats.get(key);
+}
+// The device can use another name for the same timezone, such as Cuba for America/Havana.
+export function isDeviceZone(timezone: string, local: Intl.DateTimeFormat) {
+  try {
+    const here = local.resolvedOptions().timeZone;
+    return !!here && (here === timezone || here === formatIn(timezone, 'short')?.resolvedOptions().timeZone);
+  } catch { return false; }
+}
+/**
+ * An instant in the routine's timezone, which can differ from the browser's, so the zone is named.
+ * The host runs the schedule, so its UTC offset in minutes wins over the browser's timezone data.
+ */
+export function formatRoutineTime(at: number, timezone: string, offset?: number, weekday?: 'short') {
+  const format = formatIn(timezone, weekday), utc = formatIn('UTC', weekday)!;
+  if (offset === undefined) return (format ?? utc).format(at);
+  const size = Math.abs(offset), minutes = size % 60;
+  const zone = 'GMT' + (offset ? (offset < 0 ? '-' : '+') + Math.floor(size / 60) : '') + (minutes ? ':' + String(minutes).padStart(2, '0') : '');
+  const local = (format: Intl.DateTimeFormat, at: number) =>
+    format.formatToParts(at).map(part => part.type === 'timeZoneName' ? zone : part.value).join('');
+  const host = local(utc, at + offset * 60_000);
+  return format && local(format, at) === host ? format.format(at) : host;
 }
 export function frequencyOf(schedule?: RoutineSchedule): { frequency: Frequency; time: string; day: string } {
   const defaults = { time: '09:00', day: '1' };

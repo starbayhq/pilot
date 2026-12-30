@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { describeSchedule, frequencyOf } from '../src/lib/routine-schedule';
+import { describeSchedule, formatRoutineTime, frequencyOf } from '../src/lib/routine-schedule';
 
 const cron = (expression: string) => ({ kind: 'cron' as const, expression, timezone: 'Asia/Kolkata' });
 
@@ -19,4 +19,17 @@ it('keeps other cron expressions in the custom editor', () => {
     expect(frequencyOf(cron(expression)).frequency).toBe('cron');
     expect(describeSchedule(cron(expression))).toBe(expression + ' · Asia/Kolkata');
   }
+});
+
+it("shows the host's local time when its timezone data differs from the browser's", () => {
+  const at = Date.parse('2027-01-04T14:00Z');
+  const options = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' } as const;
+  const shown = (timeZone: string) => new Intl.DateTimeFormat(undefined, { ...options, timeZone }).format(at);
+  expect(formatRoutineTime(at, 'America/New_York', -300)).toBe(shown('America/New_York'));
+  expect(formatRoutineTime(at, 'America/New_York', -240)).toBe(shown('-04:00'));
+  expect(formatRoutineTime(at, 'Asia/Kolkata', 345)).toBe(shown('+05:45'));
+  expect(formatRoutineTime(at, 'Mars/Olympus', 660)).toBe(shown('+11:00'));
+  // Older hosts send no offset.
+  expect(formatRoutineTime(at, 'America/New_York')).toBe(shown('America/New_York'));
+  expect(formatRoutineTime(at, 'Mars/Olympus')).toBe(shown('UTC'));
 });

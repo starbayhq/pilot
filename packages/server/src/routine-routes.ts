@@ -1,8 +1,9 @@
+/// <reference lib="esnext.temporal" />
 import type { Context, Hono } from 'hono';
 import { every } from 'hono/combine';
 import { compress } from 'hono/compress';
 import { nextOccurrence, RuntimeError, type PilotRuntime } from '@starbayhq/pilot-core';
-import { listedRoutineGroups, messageLimit, serviceNamePattern, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
+import { listedRoutineGroups, messageLimit, serviceNamePattern, type Routine, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
 import { bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 
@@ -31,6 +32,22 @@ function trimSchedule(input: RoutineSchedule): RoutineSchedule {
   return input.kind === 'cron' ? { ...input, timezone, expression: input.expression.trim() } : { ...input, timezone };
 }
 
+/** The scheduler's UTC offset in minutes at each time. A browser's timezone data can be older or newer. */
+function utcOffsets(timezone: string, times: (number | undefined | null)[]) {
+  const offsets: Record<number, number> = {};
+  for (const at of times) {
+    if (at != null) offsets[at] = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timezone).offsetNanoseconds / 60_000_000_000;
+  }
+  return offsets;
+}
+
+function withOffsets(item: Routine): Routine {
+  const runs = [item.lastRun, ...(item.previousRuns ?? [])].map(run => run?.scheduledAt);
+  try { return { ...item, utcOffsets: utcOffsets(item.schedule.timezone, [item.nextRunAt, item.lastCheck?.checkedAt, ...runs]) }; }
+  // One saved timezone that this host no longer knows must not hide every routine.
+  catch (error) { if (error instanceof RangeError) return item; throw error; }
+}
+
 function routineList(c: Context, items: object[]) {
   // The scheduler's clock can differ from both the browser's and a proxy's Date header.
   c.header('X-Pilot-Now', String(Date.now()));
@@ -41,7 +58,8 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   // Keep onError outside compression. Its small JSON replies have no Content-Length.
   api.get('/routines', every(compress(), async (c: Context) => {
     const groups = await runtime.routines.listAll(c.req.raw.signal);
-    return routineList(c, c.req.query('listed') === '1' ? listedRoutineGroups(groups) : groups);
+    const shown = c.req.query('listed') === '1' ? listedRoutineGroups(groups) : groups;
+    return routineList(c, shown.map(group => ({ ...group, routines: group.routines.map(withOffsets) })));
   }));
   api.post('/routines/preview', async c => {
     const request = await body(c, preview);
@@ -51,30 +69,33 @@ export function mountRoutines(api: Hono, runtime: PilotRuntime) {
     const { nextRunAt, serverNow, stored } = ref
       ? await runtime.routines.preview(ref.conversationId, ref.id, ref.revision, input)
       : { nextRunAt: nextOccurrence(input, now), serverNow: now, stored: false };
-    const first = 'kind' in request ? { nextRunAt } : { nextRunAt, serverNow };
-    if (input.kind === 'once' || stored) return c.json(first);
-    const second = nextOccurrence(input, nextRunAt);
-    return c.json({ ...first, following: [second, nextOccurrence(input, second)] });
+    const following: number[] = [];
+    if (input.kind === 'cron' && !stored) {
+      following.push(nextOccurrence(input, nextRunAt));
+      following.push(nextOccurrence(input, following[0]));
+    }
+    return c.json({ nextRunAt, ...(following.length && { following }),
+      ...(!('kind' in request) && { serverNow, utcOffsets: utcOffsets(input.timezone, [nextRunAt, ...following]) }) });
   });
   const routines = api.basePath('/conversations/:id/routines');
-  routines.get('/', every(compress(), async (c: Context) => routineList(c, await runtime.routines.list(c.req.param('id')!))));
+  routines.get('/', every(compress(), async (c: Context) => routineList(c, (await runtime.routines.list(c.req.param('id')!)).map(withOffsets))));
   routines.post('/', async c => {
     const { id, schedule, workspaceRevision, expectedModel, offline, expectedNextRunAt, ...input } = await body(c, createRoutine);
-    return c.json(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision,
-      { expectedModel, offline, expectedNextRunAt }), 201);
+    return c.json(withOffsets(await runtime.routines.create(c.req.param('id'), { ...input, schedule: trimSchedule(schedule) }, id, workspaceRevision,
+      { expectedModel, offline, expectedNextRunAt })), 201);
   });
   routines.put('/:routine', async c => {
     const { revision, offline, schedule, expectedNextRunAt, ...input } = await body(c, replaceRoutine);
-    return c.json(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) },
-      revision, { offline, expectedNextRunAt }));
+    return c.json(withOffsets(await runtime.routines.edit(c.req.param('id'), c.req.param('routine'), { ...input, schedule: trimSchedule(schedule) },
+      revision, { offline, expectedNextRunAt })));
   });
   routines.patch('/:routine', async c => {
     const { paused, revision, offline } = await body(c, pause);
-    return c.json(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision, { offline }));
+    return c.json(withOffsets(await runtime.routines.setPaused(c.req.param('id'), c.req.param('routine'), paused, revision, { offline })));
   });
   routines.post('/:routine/run', async c => {
     const { revision, offline, requestId } = await body(c, runNow);
-    return c.json(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision, { offline, requestId }), 202);
+    return c.json(withOffsets(await runtime.routines.run(c.req.param('id'), c.req.param('routine'), revision, { offline, requestId })), 202);
   });
   routines.delete('/:routine', async c => {
     const value = c.req.query('revision');

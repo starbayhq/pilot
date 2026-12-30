@@ -38,13 +38,13 @@
 
 {#if item.nextRunAt !== null}
   {const due = $derived(item.nextRunAt <= serverNow)}
-  <p class="status">{item.condition ? (due ? 'Check due' : 'Next check') : (due ? 'Due' : 'Next run')} · {formatRoutineTime(item.nextRunAt, item.schedule.timezone)}{due ? ' · waiting to start' : ''}</p>
+  <p class="status">{item.condition ? (due ? 'Check due' : 'Next check') : (due ? 'Due' : 'Next run')} · {formatRoutineTime(item.nextRunAt, item.schedule.timezone, item.utcOffsets?.[item.nextRunAt])}{due ? ' · waiting to start' : ''}</p>
 {/if}
 <!-- A waiting run's workspace request shows in its chat, on the request's tool or a delegated task. -->
 {#snippet runStatus(run: NonNullable<Routine['lastRun']>, latest = false)}
   {const report = $derived(labelId + ':' + run.scheduledAt + ':' + (run.promptId ?? run.messageId ?? ''))}
   {const waiting = $derived(run.status === 'waiting')}
-  <p class="status">{latest ? 'Last run · ' : ''}{formatRoutineTime(run.scheduledAt, item.schedule.timezone)} ·
+  <p class="status">{latest ? 'Last run · ' : ''}{formatRoutineTime(run.scheduledAt, item.schedule.timezone, item.utcOffsets?.[run.scheduledAt])} ·
     {#if waiting}
       <strong class="waiting">{describeRoutineRun(run)}</strong>
     {:else}

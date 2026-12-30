@@ -117,6 +117,8 @@ export type Routine = RoutineInput & {
   lastRun: RoutineRun | null;
   /** Up to four runs before lastRun, newest first. */
   previousRuns?: RoutineRun[];
+  /** The host's UTC offset in minutes at each time above, by Unix milliseconds. Only the HTTP API sends it. */
+  utcOffsets?: Record<number, number>;
 };
 /** A routine as it would be saved, for the user to approve before a tool saves it. */
 export type RoutineReview = RoutineInput & Partial<Pick<Routine, 'workspaceName' | 'state'>>;

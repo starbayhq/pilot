@@ -7,7 +7,7 @@
   import { browserTimezone } from './dates';
   import Icon from './Icon.svelte';
   import PromptGuard from './PromptGuard.svelte';
-  import { days, week, frequencyOf, type Frequency } from './routine-schedule';
+  import { days, week, formatRoutineTime, frequencyOf, isDeviceZone, timeOptions, type Frequency } from './routine-schedule';
 
   const zones = ['UTC', ...Intl.supportedValuesOf('timeZone')];
   let nameInput: HTMLInputElement;
@@ -99,11 +99,8 @@
   let unchanged = $derived(!!original && !scheduleChanged);
   // A paused routine keeps its pause when saved, so its preview shows what resuming now would schedule.
   const paused = original?.state === 'paused';
-  const dateOptions = {
-    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
-  } as const;
-  let savedTime = original?.nextRunAt;
-  let preview = $state.raw<{ times: number[]; zone: string; waitingFor?: string } | null>(null);
+  let savedTime = original?.nextRunAt, savedOffsets = original?.utcOffsets;
+  let preview = $state.raw<{ times: number[]; offsets: Routine['utcOffsets']; zone: string; waitingFor?: string } | null>(null);
   let refresh = $state(0);
   let expanded = $state(false);
   let issue = $state<string | Error>('');
@@ -124,7 +121,7 @@
     preview = null;
     if (missingDays || outdated) return;
     if (unchanged && !paused) {
-      if (savedTime) preview = { times: [savedTime], zone: candidate.timezone };
+      if (savedTime) preview = { times: [savedTime], offsets: savedOffsets, zone: candidate.timezone };
       if (candidate.kind === 'once') return;
     }
     // Only repeating schedules roll forward. Keep a one-off available for an identical retry after a lost receipt.
@@ -140,7 +137,8 @@
       try {
         const requested = performance.now(), running = responseId;
         const routine = original && { conversationId, id: original.id, revision: original.revision };
-        const { nextRunAt, following = [], serverNow } = await api<{ nextRunAt: number; following?: number[]; serverNow: number }>(
+        const { nextRunAt, following = [], serverNow, utcOffsets } = await api<{
+          nextRunAt: number; following?: number[]; serverNow: number; utcOffsets?: Routine['utcOffsets'] }>(
           'routines/preview', 'POST', { schedule: candidate, routine }, AbortSignal.any([signal, controlTimeout()]));
         if (signal.aborted) return;
         let waitingFor: string | undefined;
@@ -156,8 +154,8 @@
             if (!waitingFor) timer = setTimeout(() => refresh++, 5000);
           }
         }
-        if (unchanged && !paused) savedTime = nextRunAt;
-        preview = { times: [nextRunAt, ...following], zone: candidate.timezone, waitingFor };
+        if (unchanged && !paused) { savedTime = nextRunAt; savedOffsets = utcOffsets; }
+        preview = { times: [nextRunAt, ...following], offsets: utcOffsets, zone: candidate.timezone, waitingFor };
       } catch (error) {
         if (signal.aborted) return;
         if (original && error instanceof ApiError && (error.code === 'routine_revision_conflict' || error.status === 404)) {
@@ -243,16 +241,15 @@
         {/if}
       </p>
     {:else if preview !== null}
-      {const scheduled = $derived(new Intl.DateTimeFormat(undefined, { ...dateOptions, timeZone: preview.zone }))}
-      {const local = $derived(new Intl.DateTimeFormat(undefined, dateOptions))}
+      {const local = $derived(new Intl.DateTimeFormat(undefined, { ...timeOptions, weekday: 'short' }))}
       <div class="preview">
         <div role="status">
           <span><Icon name="calendar"/>{paused ? 'If resumed now' : condition ? 'Next check' : 'Next run'}</span>
           <div>
             {#each expanded ? preview.times : preview.times.slice(0, 1) as at}
-              {const when = $derived(scheduled.format(at))}
+              {const when = $derived(formatRoutineTime(at, preview.zone, preview.offsets?.[at], 'short'))}
               {const here = $derived(local.format(at))}
-              <time datetime={new Date(at).toISOString()}>{when}{#if here !== when}<span>Your time · {here}</span>{/if}</time>
+              <time datetime={new Date(at).toISOString()}>{when}{#if here !== when && !isDeviceZone(preview.zone, local)}<span>Your time · {here}</span>{/if}</time>
             {/each}
           </div>
         </div>
