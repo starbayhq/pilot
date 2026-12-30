@@ -21,6 +21,8 @@
     showInTasks(key);
   }
   const line = $derived(activitySummary(rows));
+  // Only Pilot's own words can start a line like this. What the model wrote has a label before it.
+  const count = $derived(/^\d+ steps(?= · )/.exec(line.text)?.[0] ?? '');
   const single = $derived(rows.length === 1 && stepCount(rows[0]) === 1);
   let now = $state(Date.now());
   $effect(() => {
@@ -35,7 +37,7 @@
 <div class={['activity', { open }]}>
   <button bind:this={button} class="activity-line" aria-expanded={open} aria-controls={open ? id : undefined} {onfocus} onclick={toggle}>
     <span class="caret"><Icon name="chevron"/></span>
-    <bdi>{line.text}</bdi>
+    <bdi>{#if count}<b>{count}</b>{/if}{line.text.slice(count.length)}</bdi>
     {#if line.notes}<span class="notes">{line.notes}</span>{/if}
     <!-- A screen reader would read the ticking time again and again. -->
     {#if time}<span class="time" title={line.running ? 'Running time' : 'Time in tools'} aria-hidden={line.running}>{time}</span>{/if}
@@ -59,7 +61,7 @@
   .open > .activity-line .caret { transform:rotate(90deg); }
   /* A basis of zero keeps a long text on the line of the count and the time. */
   bdi { flex:1 1 0; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; word-spacing:.05em; }
-  .open bdi { color:var(--pilot-foreground); }
+  b { font-weight:600; color:var(--pilot-foreground); }
   .notes, .time { flex:none; }
   .time { font-size:.75rem; font-variant-numeric:tabular-nums; }
   .error { flex:0 0 100%; margin:0; padding-inline-start:calc(12px + .65rem); font-size:inherit; }
@@ -67,7 +69,7 @@
   .steps :global(:is(.tool-activity,.search-activity)) { margin:0; border:0; border-radius:0; background:none; }
   .steps.steps.steps :global(summary.activity-heading) { padding-inline:0; }
   .steps :global(details:is(.tool-activity,.search-activity) > :not(summary)) {
-    margin-inline:6px 0; padding-inline:calc(5px + .5rem) 0; border:0; border-inline-start:1px solid var(--line); border-radius:0; background:none;
+    margin-inline:6.5px 0; padding-inline:calc(6.5px + .5rem) 0; border:0; border-inline-start:1px solid var(--line); border-radius:0; background:none;
   }
   .steps :global(> button) { margin-block-start:.25rem; min-height:var(--activity-height,1.8rem); padding:.2rem 0; border:0; background:none; color:var(--muted); font-size:.75rem; }
   .steps :global(> button:hover) { color:var(--pilot-foreground); text-decoration:underline; }

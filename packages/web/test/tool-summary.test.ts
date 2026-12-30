@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activitySummary, elapsed, foldSteps, toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
+import { activitySummary, elapsed, foldSteps, toolLabel, toolOutcome, toolPurpose, toolTarget, toolText } from '../src/lib/tool-summary';
 
 it('keeps ordinary lines and Windows line endings separate from progress rewrites', () => {
   expect(toolText('abcdef\r1234\rXY')).toBe('XY34ef');
@@ -144,4 +144,27 @@ it('ends a line with the name of a file outside the project', () => {
   expect(line('/home/user/Work/plugin/notes.tmp')).toBe('Write …/plugin/notes.tmp');
   expect(line('/etc/hosts')).toBe('Write /etc/hosts');
   expect(line('src/lib/deep/index.ts')).toBe('Write src/lib/deep/index.ts');
+});
+
+const calls = (...steps: [name: string, args: object][]) => [{ role: 'tools' as const, id: 'tools:2', calls: steps.map(([name, args], index) => (
+  { key: '2:' + index, name, arguments: JSON.stringify(args), status: 'completed', output: '' })) }];
+
+it('counts many steps by what they did, and names the last one only if it did more than look', () => {
+  const look = calls(['ls', {}], ['grep', { pattern: 'import' }], ['read', { path: 'a' }], ['grep', { pattern: 'export' }], ['mcp__mail__send', {}]);
+  expect(activitySummary(look).text).toBe('5 steps · 2 searches, 1 folder listing, 1 file read, 1 other');
+  const change = calls(['write', { path: 'b' }], ['bash', { description: '9 edits' }]);
+  expect(activitySummary([...look, ...change]).text).toBe('7 steps · 2 searches, 1 folder listing, 1 file read, 1 edit, 1 command, 1 other · Command: 9 edits');
+  // One kind needs no count of its own.
+  expect(activitySummary(calls(...['a', 'b', 'c'].map((pattern): [string, object] => ['grep', { pattern }]))).text).toBe('3 steps · Find c');
+  look[0].calls[4].status = 'waiting for approval';
+  expect(activitySummary(look).text).toBe('1 waiting for approval · 5 steps · send on mail');
+});
+
+it('separates what a step did from the file, and says where it searched', () => {
+  const path = '/home/user/Work/' + 'deep/'.repeat(40) + 'lib/index.ts', args = JSON.stringify({ path, pattern: '/a/b/c/d' });
+  expect(toolTarget('read', args)).toEqual({ verb: 'Read', target: '…/lib/index.ts', place: '' });
+  expect(toolTarget('read', args, false)!.target).toMatch(/^\/home\/user\/Work\/deep/);
+  expect(toolTarget('grep', args)).toEqual({ verb: 'Find', target: '/a/b/c/d', place: '…/lib/index.ts' });
+  expect(toolTarget('ls', '{}')).toEqual({ verb: 'List', target: '.', place: '' });
+  expect([toolTarget('read', '{}'), toolTarget('read', '{"pa'), toolTarget('bash', args)]).toEqual([undefined, undefined, undefined]);
 });

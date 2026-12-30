@@ -297,6 +297,12 @@ summary.activity-heading:focus-visible { outline-offset:-2px; }
 .activity-heading > .caret, .delegation-head .disclosure { display:inline-flex; }
 .activity-heading > .caret svg, .delegation-head .disclosure svg { width:12px; height:12px; }
 details[open] > .activity-heading > .caret { transform:rotate(90deg); }
+/* A thin line joins the icons of steps that follow each other. An open step continues it beside its output. */
+:is(.tool-activity,.search-activity) > summary { position:relative; }
+:is(.tool-activity,.search-activity) > summary::before, :is(.tool-activity,.search-activity) > summary::after {
+  position:absolute; inset-inline-start:6.5px; height:calc(50% - 11px); border-inline-start:1px solid var(--line); }
+:is(.tool-activity,.search-activity) + :is(.tool-activity,.search-activity) > summary::before { content:""; inset-block-start:0; }
+:is(.tool-activity,.search-activity):is([open],:has(+ :is(.tool-activity,.search-activity))) > summary::after { content:""; inset-block-end:0; }
 .transcript-flow details pre { margin:0; border-width:1px 0 0; border-radius:0 0 var(--radius) var(--radius); }
 summary { cursor:pointer; }
 pre { padding:1rem; border:1px solid var(--line); font-size:.8rem; background:var(--sidebar); overflow:auto; border-radius:var(--radius); }

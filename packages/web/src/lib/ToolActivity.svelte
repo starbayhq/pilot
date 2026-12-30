@@ -9,7 +9,7 @@
   import { now, runningTime } from './MessageActions.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { elapsed, finished, mcpTitle, pictureLabel, splitDiagnostics, toolIcon, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
+  import { elapsed, finished, mcpTitle, pictureLabel, splitDiagnostics, toolIcon, toolLabel, toolOutcome, toolPurpose, toolTarget, toolText } from './tool-summary';
 
   let { call, followLive, bare }: { call: Step; followLive: boolean; bare: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
@@ -21,10 +21,13 @@
   const settled = $derived(finished(status)), failed = $derived(status === 'failed');
   // The icon and the purpose say it all. An open step has room for the name.
   const named = $derived(open || !purpose || !toolIcon(name));
+  const target = $derived(toolTarget(name, args, !open));
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
-  const redundant = $derived(!open && settled && !failed && !!purpose && ['write', 'edit', 'read', 'workspace_read', 'ls', 'workspace_list', 'publish_file'].includes(name));
+  const redundant = $derived(!open && settled && !failed && !!purpose && (['write', 'edit', 'read', 'workspace_read', 'ls', 'workspace_list', 'publish_file'].includes(name)
+    // The first of many matches is chance. That there are none is an answer.
+    || (['find', 'grep'].includes(name) && !body.startsWith('No matches'))));
   let preview = $derived(!open && !argsOnly && !redundant && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box = $state<HTMLPreElement>();
@@ -82,8 +85,7 @@
 {:else}
   <details class="tool-activity" data-step={call.key} bind:open>
     <summary class={['activity-heading', { compact: !open }]}>
-      <span class="caret"><Icon name="chevron"/></span>
-      <span class="kind" title={name}><Icon name={toolIcon(name) ?? 'action'}/></span>
+      <span class={['kind', { failed }]} title={name}><Icon name={toolIcon(name) ?? 'action'}/></span>
       <span class={['tool', { 'visually-hidden': !named && settled }]} title={name}>
         <span class={{ 'visually-hidden': !named }}>{open ? name : toolLabel(name)}</span>
         <span class={['status', { 'visually-hidden': settled, failed: status === 'outcome unknown',
@@ -93,7 +95,8 @@
       </span>
       {#if purpose || preview}
         <span class="milestone">
-          {#if purpose}<strong>{purpose}</strong>{/if}
+          {#if target}<strong>{target.verb}</strong> <bdi class="target">{target.target}</bdi>{#if target.place}{' in '}<bdi class="target">{target.place}</bdi>{/if}
+          {:else if purpose}<strong>{purpose}</strong>{/if}
           {#if preview}<span class="preview">{name.startsWith('mcp__') ? JSON.stringify(preview) : preview}</span>{/if}
         </span>
       {/if}
@@ -113,12 +116,15 @@
   .activity-heading { gap:.5rem; }
   summary:hover { background:var(--tint); }
   pre:focus-visible { outline-offset:-2px; }
-  .caret, .kind, .mark { flex:none; color:var(--muted); }
+  .caret, .kind { flex:none; color:var(--muted); }
+  .mark { color:var(--syntax-green); }
   .kind, .mark { display:inline-flex; }
   .kind :global(svg), .mark :global(svg) { width:14px; height:14px; }
   .milestone { flex:1; min-width:0; }
-  .milestone > * { font-weight:400; }
-  .milestone strong { color:var(--pilot-foreground); }
+  .milestone { color:var(--muted); }
+  .milestone strong { font-weight:550; color:var(--pilot-foreground); }
+  /* What Pilot did is in the font of the page. What it did it to, and what came back, are from the computer. */
+  .target, .preview { font-family:var(--pilot-font-mono); font-size:.75rem; font-variant-ligatures:none; }
   .preview, .tool, .count, .time { color:var(--muted); }
   /* The purpose comes first. The name of the tool, the time and the outcome line up at the end. */
   .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
@@ -128,13 +134,15 @@
   .time + .mark, .milestone ~ .mark { margin-inline-start:0; }
   .compact .tool, .compact .milestone { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
   .compact .tool:not(:has(+ .milestone > strong)) { flex:none; max-width:60%; color:var(--pilot-foreground); }
-  .tool-activity[open] .milestone strong { font-weight:550; }
-  strong + .preview::before { content:' · '; }
+  .target { margin-inline:.35rem; }
+  /* Space sets a result apart. Its font already says what it is. */
+  * + .preview { margin-inline-start:.65rem; }
+  * + .preview::before { content:' '; }
   .status.running { color:var(--accent-text); }
   .status.running, .status.waiting { font-weight:600; }
   .status { color:var(--muted); }
   .tool .status { display:inline-block; font-family:var(--pilot-font); font-size:.75rem; }
-  .failed, .status.failed { color:var(--danger); }
+  .failed, .kind.failed, .mark.failed, .status.failed { color:var(--danger); }
   .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding-block:.5rem; }
   p { padding-block:.45rem; white-space:pre-wrap; }
   .tool-activity pre { border:0; padding:.1rem 0 .4rem; background:none; max-height:min(24rem,50dvh); white-space:pre-wrap; }

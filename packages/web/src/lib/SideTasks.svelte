@@ -169,10 +169,10 @@
   .back { position:sticky; top:0; z-index:1; }
   .plain { padding-bottom:.8rem; line-height:1.6; white-space:pre-wrap; }
   .tasks :global(:is(.delegation-head,.tool-activity,.search-activity)) { margin:0; border:0; border-radius:0; background:none; }
-  /* Continue the chevron down the gutter. Every detail starts at its parent's text, even in a transcript. */
+  /* Continue the line of the icons. Every detail starts at its parent's text, even in a transcript. */
   .tasks :global(.transcript-flow summary.activity-heading) { padding-inline:0; }
   .tasks :global(:is(.tool-activity,.search-activity) > :not(summary)), .plain {
-    margin-inline:6px 0; padding-inline:calc(5px + .5rem) 0; border:0; border-inline-start:1px solid var(--line); border-radius:0; background:none;
+    margin-inline:6.5px 0; padding-inline:calc(6.5px + .5rem) 0; border:0; border-inline-start:1px solid var(--line); border-radius:0; background:none;
   }
   /* Where a long title leaves no room beside it, the status takes a line of its own. */
   .tasks :global(.delegation-head > button:first-child) { padding-inline:0; flex-wrap:wrap; gap:.5rem; }
