@@ -341,7 +341,9 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     if (openaiModel) return 'openai/' + openaiModel;
     if (deepseekModel) return 'deepseek/' + deepseekModel;
     const first = extra.find(provider => !requiresInteractiveSession(provider.id))?.getModels()[0];
-    return first ? `${first.provider}/${first.id}` : 'faux/faux-1';
+    if (first) return `${first.provider}/${first.id}`;
+    const { model, problem } = grok.status();
+    return model && !problem ? model : 'faux/faux-1';
   }
   return { models, catalog, defaultModel, recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

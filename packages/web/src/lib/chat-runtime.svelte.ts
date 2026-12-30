@@ -176,9 +176,11 @@ export class ChatRuntime {
   }
   async updateGrok(connected: boolean) {
     if (connected) return this.refreshCatalog();
-    // Grok is never the default. Drop its models immediately, even if an earlier catalog is still on the way.
+    // Drop its models immediately, even if an earlier catalog is still on the way.
     ++this.#catalogRequest;
     this.models = this.models.filter(model => model.provider !== 'xai');
+    // Grok can have been the default for new chats.
+    void this.refreshAgent();
   }
 
   async refreshCatalog(next?: ProviderStatus, knownAgent?: AgentInfo) {

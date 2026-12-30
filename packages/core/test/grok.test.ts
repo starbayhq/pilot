@@ -46,8 +46,8 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'device_code', userCode: 'EXAMPLE' }));
   expect(first.grok.status()).toEqual({ connected: true, model: 'xai/grok-4.7' });
   expect(first.chatgpt.status().connected).toBe(false);
-  expect(first.agent.model).toBe('faux/faux-1');
-  const daily = await first.create();
+  expect(first.agent.model).toBe('xai/grok-4.7');
+  const daily = await first.create({ model: 'faux/faux-1' });
   const report = { name: 'Morning', prompt: 'News', schedule: onceIn(60_000) };
   const morning = await first.routines.create(daily.id, report);
   const model = first.grok.status().model;
@@ -87,6 +87,33 @@ it('connects Grok through Pi, refreshes after restart and never falls back to a 
   await expect(next.routines.setPaused(chat.id, paused.id, false)).rejects.toThrow('Reconnect Grok');
   await expect(next.routines.create(chat.id, report)).rejects.toThrow('Reconnect Grok');
   expect(post).toHaveBeenCalledTimes(5);
+});
+
+it('starts new chats on Grok only when no other model is set up', async () => {
+  const claude = 'anthropic/claude-sonnet-4-6';
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test');
+  vi.stubEnv('OPENAI_CUSTOM_HEADERS', undefined);
+  using post = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+  const empty = await open();
+  const old = await empty.create();
+  await empty.close();
+  await writeFile(join(roots[0], 'grok-auth.json'), JSON.stringify({
+    type: 'oauth', access: 'token', refresh: 'renew', expires: Date.now() + 3_600_000
+  }), { mode: 0o600 });
+  const configured = await open({ dataDir: roots[0], apiModels: [claude] });
+  expect(configured.agent.model).toBe(claude);
+  await configured.close();
+
+  const runtime = await open({ dataDir: roots[0] });
+  expect(await runtime.create()).toMatchObject({ model: 'xai/grok-4.7' });
+  expect((await runtime.get(old.id)).model).toBe('faux/faux-1');
+  // Grok refuses every request while the host sets these headers.
+  vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Test: value');
+  expect(runtime.agent.model).toBe('faux/faux-1');
+  vi.stubEnv('OPENAI_CUSTOM_HEADERS', undefined);
+  await runtime.grok.logout();
+  expect(await runtime.create()).toMatchObject({ model: 'faux/faux-1' });
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('asks for Grok sign-in again when the provider rejects a refresh and keeps the details private', async () => {

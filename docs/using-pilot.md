@@ -10,7 +10,7 @@ Open **Settings → Account** and look under **About** for the running version a
 
 To use your ChatGPT plan, open **Settings** at the foot of the sidebar and choose **Connect ChatGPT**, or enter `/login` in the composer. Follow the OpenAI sign-in link, choose your account and approve plan usage. In a new chat, Pilot uses the connected model automatically. For an existing conversation, select it in the composer. Setup happens in the browser. For an offline test, select **Local echo**. It repeats the text you send. [ChatGPT connection](server.md#connect-chatgpt)
 
-For a Grok subscription, open **Settings → Account → Connect Grok**. Follow the link, enter the code if asked and wait for **Connected**. Choose Grok in a chat’s **Runtime** menu to use it for replies, delegated tasks and scheduled runs. [Account access and reconnection](server.md#connect-grok)
+For a Grok subscription, open **Settings → Account → Connect Grok**. Follow the link, enter the code if asked and wait for **Connected**. New chats use Grok if you have no ChatGPT connection or API model set up. Otherwise choose it in a chat’s **Runtime** menu. Grok then handles that chat’s replies, delegated tasks and scheduled runs. [Account access and reconnection](server.md#connect-grok)
 
 [Configure API models](server.md#api-models) for OpenAI, DeepSeek, Claude, Gemini, OpenRouter or OpenCode Go. [OpenCode Go](server.md#opencode-go-in-chats) is for chat only. Pause active routines before switching to it.
 

@@ -73,7 +73,7 @@ Use your own account on a private, single-user Pilot server. Anyone with workspa
 
 1. Open **Settings → Account → Connect Grok**. Leave the dialog open. Keep the link and code private.
 2. Follow the link to sign in to xAI. Enter the displayed code if asked and review the request. If the code expires or you decline, choose **Try again** in Pilot for a new code.
-3. When Pilot shows **Connected**, choose **Done**. Click the model name in the composer and select a Grok model in **Runtime**. Connecting leaves your default model unchanged.
+3. When Pilot shows **Connected**, choose **Done**. Click the model name in the composer and select a Grok model in **Runtime**. If you have no ChatGPT connection or API model that Pilot can use by default, [new chats start with Grok](#api-models). Otherwise your default stays the same. Existing chats and drafts keep their model.
 
 You can keep ChatGPT connected or use a configured OpenAI API model alongside Grok. Leave `OPENAI_CUSTOM_HEADERS` unset. Pilot never falls back to `XAI_API_KEY`. Keep `xai/` models out of `runtime.api_models`.
 
@@ -181,7 +181,7 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and supply `DEEPSEEK_API_KEY` in the host process environment. After restarting, select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-For new chats, Pilot prefers the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`. Without any of these, it uses Local echo. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to another remote provider, review the destination and confirm the switch. Choosing Local echo keeps subsequent replies on the host.
+For new chats, Pilot prefers the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, it uses Local echo. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to another remote provider, review the destination and confirm the switch. Choosing Local echo keeps subsequent replies on the host.
 
 ### Parallel delegation
 

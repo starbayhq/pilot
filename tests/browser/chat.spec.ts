@@ -3968,6 +3968,27 @@ test('checks Grok separately from ChatGPT and keeps Manage from starting a sign-
   await expect(page.getByText('xai/test is unavailable.',{exact:false})).toBeVisible();
 });
 
+test('starts a new chat on Grok by default and leaves it after a disconnect', async ({page,harness,message}) => {
+  let connected = true;
+  const { base, echo, model } = await mockGrokCatalog(page, harness, () => connected);
+  await page.route('**/api/v1/agent',async route => {
+    const response = await route.fetch();
+    return route.fulfill({response,json:{...await response.json(),model:(connected ? model : echo).id}});
+  });
+  await page.route(base+'status',route => route.fulfill({json:{connected}}));
+  await page.route(base+'connection',route => { connected = false; return route.fulfill({json:{connected}}); });
+  await openWorkspace(page,harness);
+  const hint = page.getByText('Local echo repeats your message for testing.');
+  await expect(page.getByRole('button',{name:/Runtime settings, Test Grok/})).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  const { dialog } = await openGrok(page,message,'Manage Grok');
+  await dialog.getByRole('button',{name:'Disconnect from Pilot'}).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button',{name:'Close settings'}).click();
+  await expect(page.getByRole('button',{name:/Runtime settings, Local echo/})).toBeVisible();
+  await expect(hint).toBeVisible();
+});
+
 test('checks a lost Grok disconnect reply without repeating the change', async ({page,harness,message}) => {
   let connected = true, reads = 0, changes = 0;
   const { base } = await mockGrokCatalog(page, harness, () => connected);
