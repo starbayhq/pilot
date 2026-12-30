@@ -345,6 +345,8 @@ export interface ProjectChanges {
   files: { path: string; plus: number; minus: number; binary: boolean; lines: [oldLine: number, newLine: number, prefixedText: string][] }[];
   noGit?: true;
   omitted: boolean;
+  /** Pilot has no snapshot from before the last reply. */
+  unavailable?: true;
 }
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */
 export interface WorkspaceApprovalRequest {

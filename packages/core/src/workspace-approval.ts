@@ -105,6 +105,8 @@ export const requestedFile = createContextKey<JsonValue>('pilot.requested-file')
 
 /** Tools that only look at a project. They ask for a hidden path, and otherwise run at once. */
 export const projectReaders = ['read', 'ls', 'find', 'grep'];
+/** Tools that can change project files. */
+export const projectWriters = ['edit', 'write', 'bash', 'bash_background'];
 /** Every project tool that works on the file or folder in its `path`. */
 export const fileTools = [...projectReaders, 'edit', 'write'];
 

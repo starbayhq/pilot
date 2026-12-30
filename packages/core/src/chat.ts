@@ -104,6 +104,8 @@ export type Metadata = WorkspacePin & {
   retrySummary?: TaskId;
   /** The newest message about a routine that could not start, and the last entry before it that is not one. */
   startFailure?: { entry: EntryId; after: EntryId | 0 };
+  /** The message that the latest reply answers. Steering, Resume and answers to its questions belong to the same reply. */
+  reply?: SubmissionId;
   /** The latest plan. An unfinished one stays for the reply that resumes the work. */
   plan?: ChatPlan;
   /** Accepted steering that no request has included yet. `lost`: its run failed first and another has started since, or its workspace was switched off. */

@@ -13,6 +13,7 @@ import type { Context } from '@earendil-works/chord/context';
 import { changesFile, projectCoding } from './project-coding.ts';
 import { searchTimeout, searchWorker } from './coding-search.ts';
 import { changesWorker, waitForWorker } from './project-worker.ts';
+import { replySnapshots } from './reply-snapshots.ts';
 import { localBackgroundJobTools } from './local-background-jobs.ts';
 
 export type DevelopmentConfig = { host: string; user: string; ssh_config?: string; projects_root?: string; projects?: Record<string, string> };
@@ -264,12 +265,21 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       return result;
     }
   });
-  async function changes(ctx: Context, probe = false) {
+  async function changesRequest(ctx: Context, file: object, timeout: number) {
+    const { directory, identity } = binding(ctx);
+    return { directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file, timeout };
+  }
+  async function changes(ctx: Context, probe = false, file = {}) {
     const { directory, identity } = binding(ctx);
     // Several open tabs must share just one of the four file workers.
     return locks.request(fileLock, { signal: ctx.abortSignal }, async () =>
-      invokeInTurn(probe ? { directory, identity, operation: 'probeGit', timeout: 6 } :
-        { directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal));
+      invokeInTurn(probe ? { directory, identity, operation: 'probeGit', timeout: 6 } : await changesRequest(ctx, file, 6), ctx.abortSignal));
   }
-  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes };
+  const replies = local && replySnapshots(posix.join(local.dataDir, 'changes'), {
+    scope: ctx => binding(ctx).scope,
+    // A reply waits for its snapshot, so this skips the queue of the file workers.
+    save: async (file, ctx) => invoke(await changesRequest(ctx, file, 12), ctx.abortSignal),
+    read: (file, ctx) => changes(ctx, !file, file)
+  });
+  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes, replies };
 }

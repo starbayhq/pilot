@@ -8,7 +8,7 @@ import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { obj, opt, str } from '@earendil-works/pi-schema';
 import { RuntimeError, type WorkspaceBinding, type WorkspaceLocations } from '@starbayhq/pilot-core';
-import type { ConversationSnapshot, WorkspaceLocation, WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+import type { ConversationSnapshot, ProjectChanges, WorkspaceLocation, WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { manualClock } from '../manual-clock.ts';
 
@@ -1722,6 +1722,51 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     await send(page, '/new');
     await expect(chip).toContainText('Docker');
     expect(prefs.defaultLocation).toBe('docker');
+  });
+});
+
+test('switches Changes to the last reply and back, and reviews what it shows', async ({ page, isMobile }) => {
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local', defaultYolo: true });
+  const change = (path: string): ProjectChanges => ({ omitted: false,
+    files: [{ path, plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export const name = 1;']] }] });
+  const slow = Promise.withResolvers<void>();
+  let answer: ProjectChanges = change('renamed.ts');
+  const local = options.workspaceApproval.locations.binding('local')!;
+  local.changes = async () => change('earlier.ts');
+  local.replies = { begin: async () => {}, end: async () => {}, changes: async () => answer };
+  await withBrowserHost({ ...options, mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    : fauxAssistantMessage(fauxToolCall('bash', { command: 'rename' }), { stopReason: 'toolUse' }) }, async host => {
+    await openWorkspace(page, host);
+    await send(page, 'Rename it.');
+    await expect(page.getByRole('article').getByText('Done.', { exact: true })).toBeVisible();
+    await send(page, '/changes');
+    const view = page.getByRole('combobox', { name: 'Changes to show' });
+    const files = page.locator('summary.activity-heading');
+    await expect(files).toHaveText([/earlier\.ts/]);
+    // A slow answer for the view that was left never replaces the new one.
+    await page.route('**/changes?*', async route => {
+      const response = await route.fetch();
+      if (route.request().url().includes('view=reply')) return route.fulfill({ response });
+      await slow.promise;
+      await route.fulfill({ response }).catch(() => {});
+    });
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await view.selectOption('Last reply');
+    await expect(files).toHaveText([/renamed\.ts/]);
+    slow.resolve();
+    await expect(files).toHaveText([/renamed\.ts/]);
+    await page.getByRole('button', { name: 'Ask for a review' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes from your last reply for/);
+    if (isMobile) await send(page, '/changes'); // The view stays as chosen.
+    answer = { files: [], omitted: false };
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await expect(page.getByText('The last reply changed no files.')).toBeVisible();
+    answer = { files: [], omitted: false, unavailable: true };
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await expect(page.getByText('Pilot has no copy of the project from before the last reply.')).toBeVisible();
+    await view.selectOption('Since last commit');
+    await expect(files).toHaveText([/earlier\.ts/]);
   });
 });
 

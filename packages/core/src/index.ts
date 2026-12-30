@@ -1,5 +1,5 @@
 import {
-  approvalDetails, approvalKey, approvalPark, awaitingApproval, fileTools, hiddenPath, outsideProject, projectReaders, requestedFile, waitingForUser, WorkspaceDecision,
+  approvalDetails, approvalKey, approvalPark, awaitingApproval, fileTools, hiddenPath, outsideProject, projectReaders, projectWriters, requestedFile, waitingForUser, WorkspaceDecision,
   type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
@@ -90,11 +90,19 @@ const PinClock = defineDoc<{ last: number }>({
   kind: 'pilot.pin-clock', scope: 'session', version: 1, initial: () => ({ last: 0 }), checkpointWhen: () => true
 });
 const defaultAgent: AgentConfig = { instructions: 'You are a helpful general-purpose assistant.' };
+/** One reply in a chat, including what its delegated tasks do. */
+export type ReplyKey = { chat: string; id: string };
 export interface WorkspaceBinding {
   scope: string;
   projects?: readonly { id: string; directory: string; scope: string }[];
   openProject?(name: string): Promise<void>;
   changes?(ctx: Context, probe?: boolean): Promise<ProjectChanges>;
+  /** What the latest reply changed, from snapshots taken before its first change and at its end. */
+  replies?: {
+    begin(reply: ReplyKey, ctx: Context): Promise<void>;
+    end(reply: ReplyKey, ctx: Context): Promise<void>;
+    changes(reply: ReplyKey, ctx: Context): Promise<ProjectChanges>;
+  };
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
   fileState?(path: string, ctx: Context): Promise<JsonValue>;
@@ -374,7 +382,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (online && chat?.offline) throw new Error('Web access is off in this chat.');
           const meta = chat && executionWorkspace(chat);
           // Read cancellation and the parent's current grant together before each execution.
-          const { location, backend, bound, autoScope } = await api.commit(async tx => {
+          const { location, backend, bound, autoScope, reply } = await api.commit(async tx => {
             const parent = await delegationParent(tx, api.conversationId);
             if (parent?.stopping) {
               throw new Error('This delegated task has been cancelled.');
@@ -394,7 +402,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             // A routine in an older workspace can never revive a child's pre-switch grant.
             const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && parent.meta.yoloScope === meta.yoloScope);
             const autoScope = inherited ? meta.yoloScope : undefined;
-            return { location, backend, bound, autoScope };
+            const reply = (parent?.meta ?? chat)?.reply;
+            return { location, backend, bound, autoScope, reply: reply && { chat: String(parent?.id ?? api.conversationId), id: String(reply) } };
           }, ctx);
           const { path = '.' } = args as { path?: string };
           const directory = backend?.projects?.find(project => project.scope === bound)?.directory;
@@ -424,6 +433,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               checkpoint: { workspaceScope: gate, parks: park, ...(file !== undefined && { file }) } };
           }
           if (approved?.file !== undefined && approved.workspaceScope === gate) toolContext = withContextValue(requestedFile, approved.file, toolContext);
+          if (reply && projectWriters.includes(tool.name)) await backend?.replies?.begin(reply, toolContext);
           ctx.abortSignal?.throwIfAborted();
           return tool.execute(args, api, withContextValue<ToolTime>(workspaceToolTime,
             (limitMs, operation) => runOnToolTime(api, ctx, limitMs, operation), toolContext));
@@ -1176,6 +1186,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const next = meta.steers?.find(item => item.followUp && run?.inputs.includes(item.id));
     if (!next) return;
     delete next.followUp;
+    meta.reply = next.id;
     beginRun(meta);
     if (meta.interactive) meta.interactive.inputs = []; // rememberInputs picks up this run, including any late steers.
   }
@@ -1336,6 +1347,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!current.inputs.size) {
         current.timer?.cancel();
         budgets.delete(conversationId);
+        if (!closed) void Promise.resolve().then(() => endReply(conversationId)).catch(() => { /* The view then compares with the current files. */ });
       }
       if (input.status === 'unanswered' && input.entry) void exclusive(() => discardStrandedInputs(conversationId));
       if (onAnswer && input.type === 'input' && input.status === 'done') {
@@ -1343,6 +1355,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           .catch(() => { /* Best-effort work after settlement. */ });
       }
     }
+  }
+  async function endReply(id: ConversationId) {
+    const meta = await harness.snapshot(Chat, id, context);
+    if (!meta?.reply) return;
+    const pin = executionWorkspace(meta), backend = boundWorkspace(pin), scope = projectScope(pin, backend);
+    if (scope) await backend?.replies?.end({ chat: String(id), id: String(meta.reply) }, withContextValue(developmentProject, scope, context));
   }
   function clearBudgets() {
     for (const budget of budgets.values()) budget.timer?.cancel();
@@ -1442,6 +1460,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const id = await conv.admit(tx, { type: 'input', whenBusy: 'reject', ...draft });
       // Telegram, which sends no request ID, delivers the reply there.
       if (draft.requestId) await expectResult(tx, conv.id, id);
+      if (!resume && !continued) meta.reply = id;
       if (continued) {
         continued.continuationId = id;
         if (!resume) continued.inputs = [...continued.inputs.slice(-7), id];
@@ -1920,7 +1939,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async sessionInfo(id: string, signal?: AbortSignal) {
       return readSessionInfo(await find(id), signal);
     },
-    async projectChanges(id: string, revision: number, signal: AbortSignal, probe = false): Promise<ProjectChanges> {
+    async projectChanges(id: string, revision: number, signal: AbortSignal, { probe = false, lastReply = false } = {}): Promise<ProjectChanges> {
       const conv = await writable(id);
       const current = async () => {
         const meta = (await harness.snapshot(Chat, conv.id, context))!;
@@ -1930,7 +1949,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const meta = await current(), backend = boundWorkspace(meta), scope = projectScope(meta, backend);
       if (!scope || !backend?.changes) throw new RuntimeError(409, 'This project is unavailable.');
       const ctx = withContextValue(developmentProject, scope, withAbortSignal(signal, context));
-      const result = await awaitWithContext(backend.changes(ctx, probe), ctx).catch(() => undefined);
+      if (lastReply && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of one reply only on This machine.');
+      const read = !lastReply ? backend.changes(ctx, probe)
+        : meta.reply ? backend.replies!.changes({ chat: String(conv.id), id: String(meta.reply) }, ctx)
+        // A chat from before Pilot took snapshots.
+        : backend.changes(ctx, true).then(result => ({ ...result, unavailable: true as const }));
+      const result = await awaitWithContext(read, ctx).catch(() => undefined);
       if (boundWorkspace(await current()) !== backend) throw new RuntimeError(409, 'The workspace changed.');
       if (!result || signal.aborted) throw new RuntimeError(503, 'Could not read changes. Check that the project has a .git directory and a commit, or try again.');
       return result;

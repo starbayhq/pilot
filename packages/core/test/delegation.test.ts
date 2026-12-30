@@ -5,7 +5,7 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { obj, str } from '@earendil-works/pi-schema';
-import type { RuntimeOptions } from '../src/index.ts';
+import type { ReplyKey, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { publishProjectFile, webArtifactsExtension } from '../src/web-artifacts.ts';
 import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
@@ -341,4 +341,60 @@ it.each([
   expect(parent.delegations?.[0].status).toBe('failed');
   expect(parent.messages.findLast(m => m.name === 'wait_delegate')?.delegation?.status).toBe('failed');
   expect((await runtime.get(child)).messages.some(m => m.role === 'tool')).toBe(kind === 'turn-limited');
+});
+
+it('counts delegated work, steering and Resume as one reply, and a follow-up as the next', async () => {
+  const log: string[] = [];
+  const record = (event: string) => async ({ chat, id }: ReplyKey) => { log.push([event, chat, id].join(' ')); };
+  const releases: (() => void)[] = [];
+  const extension = defineExtension({ name: 'test.workspace', tools: [defineTool({
+    name: 'write', description: 'Write a workspace file.', parameters: obj({}), replay: 'unsafe',
+    async execute(_args, _api, ctx) {
+      log.push('write');
+      if (!ctx.abortSignal?.aborted) await new Promise<void>(resolve => {
+        releases.push(resolve);
+        ctx.abortSignal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return {};
+    }
+  })] });
+  const runtime = await open({ extensions: [extension], workspaceApproval: { scope: 'same', extensions: [extension.name],
+    replies: { begin: record('begin'), end: record('end'), changes: async () => ({ files: [], omitted: false }) } }, mockResponse: ctx => {
+    const last = lastMessage(ctx);
+    if (text(ctx) === 'delegate') {
+      if (last?.role !== 'toolResult') return tool('delegate', { task: 'write' });
+      if (last.toolName === 'delegate') return tool('wait_delegate', { id: contentText(last.content).match(/Task (\d+)/)![1] });
+    }
+    return last?.role === 'toolResult' ? done() : tool('write', {});
+  } });
+  const { id } = await runtime.create({ yolo: true });
+  const writes = (count: number) => vi.waitFor(() => expect(releases).toHaveLength(count), { timeout: 5000 });
+  const events = async (count: number) => {
+    await vi.waitFor(() => expect(log.filter(line => line.startsWith('end'))).toHaveLength(count));
+    return log.splice(0);
+  };
+
+  const first = await runtime.submit(id, 'delegate', 'one');
+  await writes(1);
+  releases[0]();
+  await settled(runtime, id);
+  expect(await events(1)).toEqual([`begin ${id} ${first.id}`, 'write', `end ${id} ${first.id}`]);
+
+  const second = await runtime.submit(id, 'write', 'two');
+  await writes(2);
+  await runtime.submit(id, 'also this', 'three', { steerId: second.id });
+  const third = await runtime.submit(id, 'then this', 'four', { steerId: second.id, followUp: true });
+  releases[1]();
+  await writes(3);
+  releases[2]();
+  await writes(4);
+  await runtime.stop(id);
+  const { resumableRunId } = await settled(runtime, id);
+  const write = (reply: string) => [`begin ${id} ${reply}`, 'write'];
+  expect(await events(1)).toEqual([...write(second.id), ...write(second.id), ...write(third.id), `end ${id} ${third.id}`]);
+  await runtime.resume(id, resumableRunId!);
+  await writes(5);
+  releases[4]();
+  await settled(runtime, id);
+  expect(await events(1)).toEqual([...write(third.id), `end ${id} ${third.id}`]);
 });

@@ -349,7 +349,8 @@ export function createApp(options: {
   });
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
   chat.get('/changes', async c => c.json(await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
-    AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]), c.req.query('probe') === '1')));
+    AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]),
+    { probe: c.req.query('probe') === '1', lastReply: c.req.query('view') === 'reply' })));
   chat.post('/branches', async c => {
     const { messageId, requestId, ...expected } = await body(c, branch);
     return c.json(await runtime.branch(c.req.param('id'), messageId, requestId, expected), 201);

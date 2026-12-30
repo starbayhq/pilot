@@ -1,14 +1,17 @@
 // Runs in the pinned project, never in Pilot's server process.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
 const root = process.cwd(), files = [];
+const maxFile = 2 ** 21;
 let omitted = false;
 
-function changes(dir) {
+/** Git with only the metadata it needs. `store` is Pilot's own folder for the objects of a snapshot, so the checkout gets none. */
+function repository(dir, { store, keep, limitMs = 4000 } = {}) {
   // Never load the checkout's config (including filters, includes, fsmonitor and lazy fetch).
   // Give read-only Git plumbing only the metadata it needs. Don't override safe.directory.
   const head = stat('.git/HEAD');
@@ -16,35 +19,50 @@ function changes(dir) {
       stat('.git/commondir') || stat('.git/objects/info/alternates') || stat('.git/index')?.size > 32 * 1024 * 1024) throw Error();
   copyFileSync('.git/HEAD', join(dir, 'HEAD'));
   for (const name of ['refs', 'packed-refs', 'objects', 'index']) {
-    const path = join(root, '.git', name);
-    if (stat(path)?.isSymbolicLink()) throw Error();
-    symlinkSync(path, join(dir, name));
+    const path = join(root, '.git', name), info = stat(path);
+    if (info?.isSymbolicLink()) throw Error();
+    if (store && name === 'index') { if (info) copyFileSync(path, join(dir, name)); }
+    else if (!store || name !== 'objects') symlinkSync(path, join(dir, name));
+  }
+  if (store) {
+    const saved = join(store, 'objects'), objects = keep ? saved : join(dir, 'objects');
+    // The saved objects name the checkout as their own alternate.
+    const source = keep ? join(root, '.git/objects') : saved;
+    if (source.includes('\n')) throw Error();
+    mkdirSync(join(objects, 'info'), { recursive: true, mode: 0o700 });
+    writeFileSync(join(objects, 'info/alternates'), source + '\n');
+    if (keep) symlinkSync(saved, join(dir, 'objects'));
   }
   const env = { PATH: '/usr/local/bin:/usr/bin:/bin', GIT_DIR: dir, GIT_WORK_TREE: '.', GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_ALLOW_PROTOCOL: '', GIT_ALLOC_LIMIT: '128m' };
-  const end = Date.now() + 4000;
-  function git(...args) {
+  const end = Date.now() + limitMs;
+  function git(args, { input, maxBuffer = 256 * 1024 } = {}) {
     const { error, status, stdout } = spawnSync('git', ['--no-pager', '--literal-pathspecs', '-c', 'core.bigFileThreshold=2m', ...args], {
-      env, timeout: Math.max(1, end - Date.now()), killSignal: 'SIGKILL', maxBuffer: 256 * 1024
+      env, input, timeout: Math.max(1, end - Date.now()), killSignal: 'SIGKILL', maxBuffer
     });
     if (error || (status !== 0 && !(args[0] === 'diff' && status === 1))) throw Error();
     return new TextDecoder('utf8', { fatal: !args.includes('-z'), ignoreBOM: true }).decode(stdout);
   }
-  const tracked = ['diff-index', '--ignore-submodules=all', '--no-renames'];
-  const paths = new Set(git(...tracked, '--name-only', '-z', 'HEAD', '--').split('\0').slice(0, -1));
+  const list = (args, options) => new Set(git(args, options).split('\0').slice(0, -1));
   const exclude = stat('.git/info/exclude')?.isFile() ? ['--exclude-from=.git/info/exclude'] : [];
-  const added = new Set(git('ls-files', '--others', '--exclude-standard', ...exclude, '-z').split('\0').slice(0, -1));
+  return { git, list, late: () => Date.now() >= end,
+    untracked: options => list(['ls-files', '--others', '--exclude-standard', ...exclude, '-z'], options) };
+}
+
+const unlisted = path => path.includes('\uFFFD') || path.split('/').some(part => !part || part.startsWith('.'));
+function readable(path) {
+  const info = stat(path);
+  return !info || (info.isFile() && info.nlink === 1 && info.size <= maxFile && realpathSync(path) === join(root, path));
+}
+
+/** Read each patch until a limit cuts the list short. */
+function collect(paths, late, patchOf) {
   let remaining = 128 * 1024, checked = 0;
-  for (const path of new Set([...paths, ...added])) {
-    if (path.includes('\uFFFD') || path.split('/').some(part => !part || part.startsWith('.'))) { omitted = true; continue; }
-    if (++checked > 80 || files.length === 40 || Date.now() >= end || remaining <= 0) { omitted = true; break; }
+  for (const path of paths) {
+    if (unlisted(path)) { omitted = true; continue; }
+    if (++checked > 80 || files.length === 40 || late() || remaining <= 0) { omitted = true; break; }
     try {
-      if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
-      const info = stat(path);
-      if (info && (!info.isFile() || info.nlink !== 1 || info.size > 2 ** 21 || realpathSync(path) !== join(root, path))) throw Error();
-      const flags = ['-U3', '--no-ext-diff', '--no-textconv'];
-      const patch = added.has(path) ? git('diff', '--no-index', ...flags, '--', '/dev/null', './' + path)
-        : git(...tracked, ...flags, 'HEAD', '--', path);
+      const patch = patchOf(path);
       if (!patch) continue; // A timestamp alone can put a file on the list.
       if (!patch.startsWith('diff --git ') || patch.includes('\ndiff --git ')) throw Error();
       const lines = [];
@@ -68,12 +86,60 @@ function changes(dir) {
     } catch { omitted = true; }
   }
 }
+const patchFlags = ['-U3', '--no-ext-diff', '--no-textconv'];
+const treeFlags = ['--ignore-submodules=all', '--no-renames'];
 
+function sinceCommit(dir) {
+  const { git, list, late, untracked } = repository(dir);
+  const tracked = ['diff-index', ...treeFlags];
+  const paths = list([...tracked, '--name-only', '-z', 'HEAD', '--']), added = untracked();
+  collect(new Set([...paths, ...added]), late, path => {
+    if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
+    if (!readable(path)) throw Error();
+    return added.has(path) ? git(['diff', '--no-index', ...patchFlags, '--', '/dev/null', './' + path])
+      : git([...tracked, ...patchFlags, 'HEAD', '--', path]);
+  });
+}
+
+/** Write the working files as a tree. Files that the panel never shows are left out, but a change to one still counts as omitted. */
+function snapshot({ git, list, untracked }) {
+  const large = { maxBuffer: 16 * 1024 * 1024 };
+  const paths = new Set([...list(['diff-files', '--ignore-submodules=all', '--name-only', '-z'], large), ...untracked(large)]);
+  if (paths.size > 5000) throw Error();
+  const saved = [], skipped = [];
+  let size = 0;
+  for (const path of paths) {
+    const info = stat(path);
+    if (unlisted(path) || !readable(path)) skipped.push([path, info?.ctimeMs, info?.size]);
+    else {
+      size += info?.size ?? 0;
+      saved.push(path);
+    }
+  }
+  if (size > 64 * 1024 * 1024) throw Error();
+  if (saved.length) git(['update-index', '--add', '--remove', '--replace', '-z', '--stdin'], { input: saved.join('\0') + '\0' });
+  return { tree: git(['write-tree', '--missing-ok']).trim(), skipped: createHash('sha256').update(JSON.stringify(skipped.sort())).digest('hex') };
+}
+
+function sinceSnapshot(dir, { store, before, after }) {
+  const repo = repository(dir, { store });
+  const { git, list, late } = repo;
+  after ??= snapshot(repo);
+  if (before.skipped !== after.skipped) omitted = true;
+  const trees = [before.tree, after.tree], diff = ['diff-tree', '-r', ...treeFlags];
+  collect(list([...diff, '--name-only', '-z', ...trees, '--']), late, path => git([...diff, '-p', ...patchFlags, ...trees, '--', path]));
+}
+
+const request = JSON.parse(readFileSync(0, 'utf8'));
 const repo = stat('.git');
-if (repo && !JSON.parse(readFileSync(0, 'utf8')).probe) {
+let saved;
+if (repo && !request.probe) {
   if (!repo.isDirectory()) throw Error();
   const dir = mkdtempSync(join(tmpdir(), 'pilot-changes-'));
-  try { changes(dir); }
-  finally { rmSync(dir, { recursive: true, force: true }); }
+  try {
+    if (request.snapshot) saved = snapshot(repository(dir, { store: request.store, keep: true, limitMs: 10_000 }));
+    else if (request.before) sinceSnapshot(dir, request);
+    else sinceCommit(dir);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log(JSON.stringify({ files, omitted, noGit: repo ? undefined : true }));
+console.log(JSON.stringify(saved ?? { files, omitted, noGit: repo ? undefined : true }));

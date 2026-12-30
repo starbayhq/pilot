@@ -171,7 +171,7 @@ it.skipIf(!existsSync('/bin/bash'))('keeps Docker bound after failure and stop, 
   onTestFinished(() => runtime.close());
   await runtime.setWorkspaceSettings({ revision: 0, enabled: ['docker'], defaultLocation: 'docker' });
   const chat = await runtime.create({ location: 'docker', yolo: true });
-  const probe = () => runtime.projectChanges(chat.id, 0, AbortSignal.timeout(5000), true);
+  const probe = () => runtime.projectChanges(chat.id, 0, AbortSignal.timeout(5000), { probe: true });
   expect(await probe()).toEqual({ files: [], omitted: false, noGit: true });
   await mkdir(join(root, '.git'));
   expect(await probe()).toEqual({ files: [], omitted: false });

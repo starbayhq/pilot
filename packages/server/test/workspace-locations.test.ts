@@ -95,7 +95,7 @@ esac`, { mode: 0o700 });
   await open({ developmentWorkspace: { host: 'build', user: 'dev', projects: { app: '/app' } } });
   expect((await save(['ssh'], 'ssh')).status).toBe(200);
   const { id } = await runtime.create({ project: 'app', yolo: true });
-  expect(await runtime.projectChanges(id, 0, AbortSignal.timeout(5000), true)).toMatchObject({ noGit: true });
+  expect(await runtime.projectChanges(id, 0, AbortSignal.timeout(5000), { probe: true })).toMatchObject({ noGit: true });
   const result = await run(id, 'bash', { command: 'deploy' }, { failed: true });
   expect(result).toContain('before retrying');
   expect(result).not.toContain('Project command exited');

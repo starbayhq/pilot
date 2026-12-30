@@ -16,6 +16,16 @@
 
 - [x] **Measure whole tasks before trimming prompts.** Across three tasks on GPT-6.2-Sol, hinted discovery used 41% more input with a 2.2 kB GitHub catalog and 64% less with a 32.1 kB catalog. Both modes answered correctly in both passes. These results informed the 24 KiB cutoff. [Mote prompt experiment](https://github.com/slavingia/mote/blob/eb8f5b2399134e1bdfd3b8a02b5799c88bb6a76f/mote/home.py#L185)
 
+## ideas from term-llm
+
+- [x] **Show what the last reply changed.** **Last reply** in **Changes** compares two private snapshots of the project, taken before the reply first changes it and at the end. They cover changes made by commands and leave the project’s Git data alone. This works on **This machine**. [How it works](docs/server.md#project-tools-and-shells) · [term-llm’s last-turn changes](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L159)
+
+- [ ] **Undo the last reply’s changes.** Restore files from the snapshots of the **Last reply** view. Leave alone any file that changed after the reply, and name it.
+
+- [ ] **Keep working on a goal.** Let the user set a goal and a budget. Start the next reply by itself until the goal is done and checked. Stop when the user presses Stop, when Pilot needs an answer or approval, when it keeps failing, and when the budget runs out. The saved plan and **Resume** are the base for this. Build it once real tasks run into the limit of 200 turns or 40 minutes. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
+
+- [ ] **Work in Git worktrees.** Show the diff of a linked worktree in **Changes**, then create a worktree and branch from a new chat. Leave merging to Git. This helps when several chats work in one repository. A new worktree starts without ignored files such as `node_modules`, and a plugin that another app loads through a link still runs from its main folder. [term-llm’s worktrees](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L108)
+
 ## Waiting on upstream
 
 - [ ] **Delete chats permanently.** Add a confirmed **Delete chat…** action in both Recent and Archived. Keep **Archive** for chats the user may want to restore. Deletion should remove the conversation, its specialist transcripts, artifacts, and routines while preserving project files and uploads shared with other chats.

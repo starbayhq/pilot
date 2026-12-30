@@ -6,20 +6,26 @@
   import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
 
-  let { url, chat, visible, review, onRead }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; review?: (text: string) => void;
+  let { url, chat, visible, review, onRead, view = $bindable() }: {
+    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply'; review?: (text: string) => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
   const skipped = 'Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.';
   const expanded = new SvelteSet<string>();
   let result = $state.raw<ProjectChanges>(), error = $state('');
   let pending = $state(true), busy = $state(false), nextRead = 0;
-  const signal = $derived(visible ? getAbortSignal() : undefined);
+  // Only this machine keeps the project from before a reply.
+  const lastReply = $derived(view === 'reply' && chat.location === 'local');
+  const request = $derived(visible ? url + (lastReply ? '&view=reply' : '') : undefined);
+  // Changing the view abandons a read of the other one.
+  const signal = $derived(request ? getAbortSignal() : undefined);
   const { messages, status } = $derived(chat);
   const step = $derived(messages.findLast(m => m.role === 'tool' && /^(edit|write|bash|bash_background|powershell|git_clone)$/.test(m.name ?? ''))?.id);
   const ended = $derived(status !== 'running' && messages.at(-1)?.id);
   $effect(() => { void step; if (visible) pending = true; });
   $effect(() => { if (ended) pending = true; });
+  // The next message starts a reply of its own.
+  $effect(() => { if (lastReply && status) pending = true; });
   $effect(() => {
     const active = signal;
     if (!active || busy || !pending) return;
@@ -32,7 +38,7 @@
     busy = true;
     nextRead = Date.now() + 2000;
     try {
-      const data = await api<ProjectChanges>(url, 'GET', undefined, signal);
+      const data = await api<ProjectChanges>(request!, 'GET', undefined, signal);
       if (signal.aborted) return;
       if (!result?.files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
       result = data;
@@ -41,6 +47,14 @@
     } catch (cause) {
       if (!signal.aborted && !unauthorized(cause)) { result = undefined; error = (cause as Error).message; }
     } finally { busy = false; }
+  }
+
+  function show(next: string) {
+    view = next === 'reply' ? 'reply' : 'commit';
+    result = undefined;
+    error = '';
+    nextRead = 0;
+    pending = true;
   }
 
   function highlight(lines: ProjectChanges['files'][number]['lines']) {
@@ -64,12 +78,19 @@
 </script>
 
 <header class={{ empty: !result?.files.length }}>
+  {#if chat.location === 'local' && !result?.noGit}
+    <select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
+      <option value="commit">Since last commit</option>
+      <option value="reply">Last reply</option>
+    </select>
+  {/if}
   {#if error}<p role="status">{error}</p>
   {:else if !result}<p role="status">Checking for changes…</p>
   {:else if result.noGit}<p>This project isn’t a Git repository.</p>
-  {:else if !result.files.length}<p>{result.omitted ? skipped : 'Nothing changed since the last commit.'}</p>
+  {:else if result.unavailable}<p>Pilot has no copy of the project from before the last reply.</p>
+  {:else if !result.files.length}<p>{result.omitted ? skipped : lastReply ? 'The last reply changed no files.' : 'Nothing changed since the last commit.'}</p>
   {:else}
-    <button disabled={!review} onclick={() => review?.('Review the changes since the last commit for bugs and missing tests. Don’t edit any files.')}>Ask for a review</button>
+    <button disabled={!review} onclick={() => review?.(`Review the changes ${lastReply ? 'from your last reply' : 'since the last commit'} for bugs and missing tests. Don’t edit any files.`)}>Ask for a review</button>
   {/if}
   <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
@@ -120,14 +141,16 @@
 </div>
 
 <style>
-  header { display:flex; align-items:center; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
+  header { display:flex; align-items:center; gap:.5rem; min-height:42px; padding:0 .5rem 0 1rem; border-bottom:1px solid var(--line); }
   .empty { border:0; }
   header p { margin:1rem .5rem 1rem 0; overflow-wrap:anywhere; }
   header button { font-size:.8125rem; min-height:32px; }
+  select { min-height:32px; padding:0 .4rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); cursor:pointer;
+    color:var(--pilot-foreground); background:var(--pilot-background); font:400 .8125rem/1.4 var(--pilot-font); }
   .dialog-close { margin-left:auto; color:var(--muted); }
   .files { overflow:auto; overscroll-behavior:contain; }
   @media (pointer:coarse), (max-width:760px) {
-    header button { min-width:44px; min-height:44px; }
+    header :is(button,select) { min-width:44px; min-height:44px; }
     td button { min-height:28px; }
   }
   p { margin:1rem; font-size:.85rem; color:var(--muted); }

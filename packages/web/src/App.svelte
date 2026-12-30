@@ -89,6 +89,7 @@
   const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
     ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
   const repositories = new SvelteMap<string, boolean>();
+  let changesView = $state<'commit' | 'reply'>('commit');
   const projectKey = $derived(workspaceKey(workspaceChoice ?? 'none', project));
   let focusedElement = $state<Element | null>();
   let probe: AbortController | undefined;
@@ -637,7 +638,7 @@
   {#if changesUrl && current}
     {#key changesUrl}
       {#await loadChanges() then Changes}
-        <Changes url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
+        <Changes bind:view={changesView} url={changesUrl} chat={current} visible={visibility === 'visible'} onRead={missing => { probe?.abort(); repositories.set(projectKey, !missing); }}
           review={uiContext.canEditDraft ? text => uiContext.setDraft((draft.text ? draft.text + '\n\n' : '') + text) : undefined}/>
       {:catch}{@render sidebarLoadError('changes')}{/await}
     {/key}
