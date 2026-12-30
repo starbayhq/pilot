@@ -4172,7 +4172,8 @@ it.each([
   ['30 1 * * 7', true, '2027-11-07T06:30Z'],
   ['30 * * * *', false, '2027-11-07T06:30Z'],
   ['30 1 * * *', false, '2027-11-08T06:30Z', 'old revision'],
-  ['30 1 * * *', false, '2027-11-08T06:30Z', 'old time']
+  ['30 1 * * *', false, '2027-11-08T06:30Z', 'old time'],
+  ['30 1 * * 7', false, '2027-11-14T06:30Z', 'paused edit']
 ] as const)('resumes an older routine %s in the repeated hour (only manual: %s) %#', async (expression, manual, expected, stale?) => {
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-11-07T05:29Z'));
   using opened = vi.spyOn(Harness, 'open');
@@ -4193,9 +4194,14 @@ it.each([
   if (!stale) await storeLegacyRoutines(harness, id);
   else await harness.commit(async tx => {
     const { items } = await tx.doc(storedRoutines, Number(id) as ConversationId);
-    // Either the pause or the run just before it happened on an older host.
-    const next = stale === 'old time' ? Date.now() : items[0].pausedRun!.at;
-    items[0].activeSince = { from: Date.now() - 60_000, next, revision: stale === 'old time' ? paused.revision : 1 };
+    // An older host may resume, run or pause the routine without updating these fields.
+    if (stale === 'paused edit') {
+      delete items[0].activeSince;
+      items[0].pausedRun = { at: Date.now(), revision: 1 };
+    } else {
+      const next = stale === 'old time' ? Date.now() : items[0].pausedRun!.at;
+      items[0].activeSince = { from: Date.now() - 60_000, next, revision: stale === 'old time' ? paused.revision : 1 };
+    }
     items[0].lastSlot = null;
   }, BACKGROUND_CONTEXT);
   await runtime.close();

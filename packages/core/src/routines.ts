@@ -127,6 +127,7 @@ function advance(item: StoredRoutine, occurrence?: ReturnType<typeof dueOccurren
 }
 function pause(item: StoredRoutine) {
   if (item.state !== 'active') return;
+  discardStaleTiming(item);
   item.state = 'paused';
   revise(item);
   if (item.schedule.kind === 'cron' && item.nextRunAt !== null) {
@@ -137,7 +138,9 @@ function pause(item: StoredRoutine) {
 // An older host can advance the alarm without editing the routine, or resume it at the same time.
 function discardStaleTiming(item: StoredRoutine) {
   const saved = item.activeSince;
-  if (saved && (saved.revision !== item.revision || saved.next !== (item.nextRunAt ?? item.pausedRun?.at))) {
+  // An edit while paused records only the pending time. An older host may have since run it.
+  const timing = saved ?? item.pausedRun;
+  if ((timing && timing.revision !== item.revision) || (saved && saved.next !== (item.nextRunAt ?? item.pausedRun?.at))) {
     delete item.activeSince;
     delete item.lastSlot;
   }
