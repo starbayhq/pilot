@@ -78,13 +78,13 @@ If a queued message is still in your draft after reconnecting, check the chat an
 
 Use delegation for small independent tasks: Pilot can start several child agents, continue its own work, and collect their results. Children receive an explicit assignment and inherit the parent’s model, thinking level and workspace. Their status and approval requests appear in the parent chat. **Stop response** ends the parent reply and shows how many delegated tasks remain active. When a task ends after the reply, the chat says so and appears under **Needs attention**. Open **Tasks** in the sidebar or enter `/tasks` to see each task and its result. Select a task to read its transcript. Approval requests stay in the parent chat. Choose **Cancel** on a task to stop its current assignment. If it stays at **stopping**, you can choose **Cancel** again. This leaves background jobs running and preserves completed actions.
 
-Pilot can group successful searches and commands into one line, such as **4 steps completed**. Select the summary to open the latest step in **Tasks**, or select an individual activity line to inspect that step. Failures and approval requests stay visible in chat.
+Pilot groups the searches and commands between two messages into one line, such as **4 steps · Run the tests**, with the time they took. While a step runs, the line names it and counts the seconds. Select the line to see the steps right in the chat, then select a step to read its output. Failed steps have a red cross, and the closed line counts them, as in **1 failed**. Pilot often tries another way, so a failed step doesn’t mean the reply failed. If Pilot can’t tell whether an action took effect, the line says **Outcome unknown. Check before retrying.** Approval requests always stay visible in chat.
 
-For a long reply, choose **Load earlier messages** in **Tasks** to see older steps. **Load messages in between** fills a gap in the history. If either request fails, choose **Retry** beside the error.
+To read long output beside the chat, choose **Open in Tasks** below the steps. For a long reply, choose **Load earlier messages** in **Tasks** to see older steps. **Load messages in between** fills a gap in the history. If either request fails, choose **Retry** beside the error.
 
 In **Tasks**, expand a step to read its output, inspect **Arguments** or compare an edit. Opening **Tasks** directly shows the running reply or the latest loaded reply with activity, newest step first. After a minute, running steps and delegated tasks show how long they’ve been running. A delegated task’s time includes its waits for approval. On a phone, **Show sidebar** opens **Tasks** while Pilot works. Choose **Load earlier messages** if the beginning is missing.
 
-If a tool returned pictures, expand its step in **Tasks** to see them below the text. Select a picture to open the saved copy at full size in a new tab.
+If a tool returned pictures, expand its step to see them below the text. Select a picture to open the saved copy at full size in a new tab.
 
 In a code block, **Wrap long lines** changes how the code fits on screen. **Copy** keeps the original line breaks.
 
@@ -114,7 +114,7 @@ Pilot uses Instrument Sans for the interface and 16px chat text, with JetBrains 
 
 Eclipse shows a terminal-style summary in new chats. To hide just the summary, open **Appearance → Eclipse preferences** and uncheck **Show Eclipse home panel**.
 
-Select text in the chat or in tool output in **Tasks** and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), **Open Logbook** in **Files** replaces the **Notes** tab and opens Logbook in a new browser tab. Note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
+Select text in the chat or in tool output and choose **Quote** to put it above your draft, or **Save note** to keep it in Notes. Choose **Show sidebar** beside **Appearance**, then **Notes**, or type `/new-note` to start a note. The quick switcher finds notes by title in the shared notebook. If you [connect](server.md#connect-logbook) [Logbook](https://logbook.starbayhq.com/), **Open Logbook** in **Files** replaces the **Notes** tab and opens Logbook in a new browser tab. Note search disappears from the switcher. Operators can [disable Notes on the server](server.md#configuration) while keeping Eclipse’s appearance options.
 
 To keep a handoff note in the current chat, type `/handoff` and edit the request before sending it. If Logbook is connected, the request asks Pilot to save the note there so you can refer to it by title in another chat.
 

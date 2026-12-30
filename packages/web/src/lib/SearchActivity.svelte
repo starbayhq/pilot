@@ -4,7 +4,9 @@
   import { now, runningTime } from './MessageActions.svelte';
   import { excerpt } from './tool-summary';
 
-  let { searches, step, live }: { step: string; searches: WebSearchActivity[]; live: boolean } = $props();
+  let { searches, step, live, oldestFirst, bare }: {
+    step: string; searches: WebSearchActivity[]; live: boolean; oldestFirst: boolean; bare: boolean;
+  } = $props();
 
   function pageAction({ action }: WebSearchActivity) {
     if (action === 'open_page') return 'Open page';
@@ -21,21 +23,9 @@
   const complete = $derived(!running && !failed.length && !interrupted.length);
 </script>
 
-<details bind:open data-step={step} class="search-activity">
-  <summary class="activity-heading">
-    <span class="caret"><Icon name="chevron" /></span>
-    <span class="label">{(single && pageAction(sample)) || 'Web search'}</span>
-    {#if !open && hint}<bdi class="preview">“{hint}”</bdi>{/if}
-    <span class="group-status">
-      <span class={{ 'visually-hidden': single || !complete }}>{searches.length} {single ? 'step' : 'steps'}</span>
-      {#if failed.length}<span class="failed">{failed.length} failed</span>{/if}
-      {#if interrupted.length}<span class="failed">{interrupted.length} interrupted</span>{/if}
-      {#if running}<span class="running">{runningTime(running.startedAt, $now)}</span>{/if}
-      {#if complete}<span class="visually-hidden">Completed</span>{/if}
-    </span>
-  </summary>
-  {#if open}<ol>
-    {#each live ? searches : searches.toReversed() as search (search.id)}
+{#snippet list()}
+  <ol>
+    {#each oldestFirst ? searches : searches.toReversed() as search (search.id)}
       {const inputs = $derived(new Set([search.query, ...(search.queries ?? []), search.pattern, search.url]
         .filter((input): input is string => !!input)))}
       <li>
@@ -46,18 +36,41 @@
         {#each inputs as input}<bdi>“{visibleArguments(input).arguments}”</bdi>{/each}
       </li>
     {/each}
-  </ol>{/if}
-</details>
+  </ol>
+{/snippet}
+
+{#if bare}<div class="search-activity" data-step={step}>{@render list()}</div>
+{:else}
+  <details bind:open data-step={step} class="search-activity">
+    <summary class="activity-heading">
+      <span class="caret"><Icon name="chevron" /></span>
+      <span class="kind"><Icon name="search"/></span>
+      <span class="label">{(single && pageAction(sample)) || 'Web search'}</span>
+      {#if !open && hint}<bdi class="preview">“{hint}”</bdi>{/if}
+      <span class="group-status">
+        <span class={{ 'visually-hidden': single || !complete }}>{searches.length} {single ? 'step' : 'steps'}</span>
+        {#if failed.length}<span>{failed.length} failed</span>{/if}
+        {#if interrupted.length}<span>{interrupted.length} interrupted</span>{/if}
+        {#if running}<span class="running">{runningTime(running.startedAt, $now)}</span>
+        {:else if complete}<span class="mark"><Icon name="check"/></span><span class="visually-hidden">Completed</span>
+        {:else}<span class="mark failed"><Icon name="close"/></span>{/if}
+      </span>
+    </summary>
+    {#if open}{@render list()}{/if}
+  </details>
+{/if}
 
 <style>
+  .kind :global(svg), .mark :global(svg) { width:14px; height:14px; }
   .search-activity { margin:0 0 .75rem; line-height:1.5; overflow-wrap:anywhere; }
   .activity-heading { gap:.5rem; }
   summary:hover { background:var(--tint); }
   .label { color:var(--pilot-foreground); }
   details[open] .label { font-weight:550; }
   .label, .group-status { flex:none; max-width:40%; }
-  .group-status { display:flex; flex-wrap:wrap; justify-content:end; gap:.4rem; margin-inline-start:auto; font-size:.75rem; }
-  .caret, .group-status, .preview, li bdi { color:var(--muted); }
+  .group-status { display:flex; align-items:center; flex-wrap:wrap; justify-content:end; gap:.4rem; margin-inline-start:auto; font-size:.75rem; }
+  .kind, .mark { display:inline-flex; flex:none; }
+  .kind, .caret, .group-status, .preview, li bdi { color:var(--muted); }
   .preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .running { color:var(--accent-text); font-weight:600; }
   .failed { color:var(--danger); }

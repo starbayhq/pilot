@@ -9,20 +9,22 @@
   import { now, runningTime } from './MessageActions.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { mcpTitle, pictureLabel, splitDiagnostics, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
+  import { elapsed, finished, mcpTitle, pictureLabel, splitDiagnostics, toolIcon, toolLabel, toolOutcome, toolPurpose, toolText } from './tool-summary';
 
-  let { call, followLive }: { call: Step; followLive: boolean } = $props();
+  let { call, followLive, bare }: { call: Step; followLive: boolean; bare: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
   // Saving a step rebuilds every call. Only parse a large result when its own fields change.
   let purpose = $derived(toolPurpose(name, args, mcpTitle({ name, status, output })));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
-  let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
-  let compact = $derived(!open && (status === 'completed' || status === 'done' || status === 'result'));
+  let open = $derived(bare || (followLive && (name === 'bash' || name === 'powershell') && fromEnd));
+  const settled = $derived(finished(status)), failed = $derived(status === 'failed');
+  // The icon and the purpose say it all. An open step has room for the name.
+  const named = $derived(open || !purpose || !toolIcon(name));
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
-  const redundant = $derived(compact && !!purpose && ['write', 'edit', 'read', 'workspace_read', 'ls', 'workspace_list', 'publish_file'].includes(name));
+  const redundant = $derived(!open && settled && !failed && !!purpose && ['write', 'edit', 'read', 'workspace_read', 'ls', 'workspace_list', 'publish_file'].includes(name));
   let preview = $derived(!open && !argsOnly && !redundant && body ? toolOutcome(name, body, status === 'failed') : '');
   let shown = '';
   let box = $state<HTMLPreElement>();
@@ -50,39 +52,21 @@
   });
 </script>
 
-<details class="tool-activity" data-step={call.key} bind:open>
-  <summary class={['activity-heading', { compact }]}>
-    <span class="caret"><Icon name="chevron"/></span>
-    <span class={['tool', { 'visually-hidden': redundant }]} title={name}>{open ? name : toolLabel(name)}
-      <span class={['status', { 'visually-hidden': compact, failed: status === 'failed' || status === 'outcome unknown',
-        running: status === 'running', waiting: status === 'waiting for approval' }]}>
-        {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
-      </span>
-    </span>
-    {#if purpose || preview}
-      <span class="milestone">
-        {#if purpose}<strong>{purpose}</strong>{/if}
-        {#if preview}<span class="preview">{name.startsWith('mcp__') ? JSON.stringify(preview) : preview}</span>{/if}
-      </span>
-    {/if}
-    {#if !open && pictures}<span class="count">{pictureLabel(pictures.count)}</span>{/if}
-  </summary>
-  {#if open}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
-    <pre hidden={!text && (notes.length > 0 || !!pictures)} bind:this={box} tabindex="0" onscroll={(event) => {
-      if (open && fromEnd) follow = trackScroll(event.currentTarget);
-    }}></pre>
-    {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
-    {#if pictures}
-      <div class="pictures">
-        {#each { length: pictures.count } as _, i}
-          <FileLink url={apiPath(pictures.path + i)} alt={`Picture ${i + 1} of ${pictures.count} from ${toolLabel(name)}`}/>
-        {/each}
-      </div>
-    {/if}
+{#snippet contents()}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable output needs keyboard focus.) -->
+  <pre hidden={!text && (notes.length > 0 || !!pictures)} bind:this={box} tabindex="0" onscroll={(event) => {
+    if (open && fromEnd) follow = trackScroll(event.currentTarget);
+  }}></pre>
+  {#if notes.length}<p class="failed">{notes.join('\n').replace(/^\[\w+\] /gm, '')}</p>{/if}
+  {#if pictures}
+    <div class="pictures">
+      {#each { length: pictures.count } as _, i}
+        <FileLink url={apiPath(pictures.path + i)} alt={`Picture ${i + 1} of ${pictures.count} from ${toolLabel(name)}`}/>
+      {/each}
+    </div>
   {/if}
-  {#if open && args && !argsOnly}
-    {#if name === 'edit' && (status === 'completed' || status === 'failed')}
+  {#if args && !argsOnly}
+    {#if name === 'edit' && (status === 'completed' || failed)}
       {const edit = $derived(requestedEdit(args))}
       {#if edit}<EditReview {edit}/>{/if}
     {/if}
@@ -92,31 +76,65 @@
       <pre class="exact" tabindex="0">{visibleArguments(args).arguments}</pre>
     </details>
   {/if}
-</details>
+{/snippet}
+
+{#if bare}<div class="tool-activity" data-step={call.key}>{@render contents()}</div>
+{:else}
+  <details class="tool-activity" data-step={call.key} bind:open>
+    <summary class={['activity-heading', { compact: !open }]}>
+      <span class="caret"><Icon name="chevron"/></span>
+      <span class="kind" title={name}><Icon name={toolIcon(name) ?? 'action'}/></span>
+      <span class={['tool', { 'visually-hidden': !named && settled }]} title={name}>
+        <span class={{ 'visually-hidden': !named }}>{open ? name : toolLabel(name)}</span>
+        <span class={['status', { 'visually-hidden': settled, failed: status === 'outcome unknown',
+          running: status === 'running', waiting: status === 'waiting for approval' }]}>
+          {status === 'running' ? runningTime(call.startedAt, $now) : describeToolStatus(status)}
+        </span>
+      </span>
+      {#if purpose || preview}
+        <span class="milestone">
+          {#if purpose}<strong>{purpose}</strong>{/if}
+          {#if preview}<span class="preview">{name.startsWith('mcp__') ? JSON.stringify(preview) : preview}</span>{/if}
+        </span>
+      {/if}
+      {#if !open && pictures}<span class="count">{pictureLabel(pictures.count)}</span>{/if}
+      {#if settled}
+        {const time = $derived(elapsed(call.durationMs))}
+        {#if time}<span class="time">{time}</span>{/if}
+        <span class={['mark', { failed }]}><Icon name={failed ? 'close' : 'check'}/></span>
+      {/if}
+    </summary>
+    {#if open}{@render contents()}{/if}
+  </details>
+{/if}
 
 <style>
   .tool-activity { line-height:1.5; overflow-wrap:anywhere; }
   .activity-heading { gap:.5rem; }
   summary:hover { background:var(--tint); }
   pre:focus-visible { outline-offset:-2px; }
-  .caret { flex:none; color:var(--muted); }
-  .milestone { flex:1; display:grid; gap:.12rem; min-width:0; }
-  .milestone > * { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-  .tool-activity[open] .milestone > * { display:block; }
-  .milestone strong { color:var(--pilot-foreground); font-weight:550; }
-  .preview, .tool { color:var(--muted); }
-  summary:not(.compact) .tool:has(+ .milestone), .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
-  .compact .tool, .compact .milestone { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .compact .tool:has(+ .milestone) { max-width:40%; font-family:var(--pilot-font); }
-  .compact .tool:not(:has(+ .milestone > strong)) { color:var(--pilot-foreground); }
-  .compact .milestone > * { display:inline; font-weight:400; }
-  .compact strong + .preview::before { content:' · '; }
+  .caret, .kind, .mark { flex:none; color:var(--muted); }
+  .kind, .mark { display:inline-flex; }
+  .kind :global(svg), .mark :global(svg) { width:14px; height:14px; }
+  .milestone { flex:1; min-width:0; }
+  .milestone > * { font-weight:400; }
+  .milestone strong { color:var(--pilot-foreground); }
+  .preview, .tool, .count, .time { color:var(--muted); }
+  /* The purpose comes first. The name of the tool, the time and the outcome line up at the end. */
+  .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
+  .count, .time, .mark { order:2; flex:none; }
+  .time { font-size:.72rem; font-variant-numeric:tabular-nums; }
+  .mark { margin-inline-start:auto; }
+  .time + .mark, .milestone ~ .mark { margin-inline-start:0; }
+  .compact .tool, .compact .milestone { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .compact .tool:not(:has(+ .milestone > strong)) { flex:none; max-width:60%; color:var(--pilot-foreground); }
+  .tool-activity[open] .milestone strong { font-weight:550; }
+  strong + .preview::before { content:' · '; }
   .status.running { color:var(--accent-text); }
   .status.running, .status.waiting { font-weight:600; }
-  .status, .count { color:var(--muted); }
+  .status { color:var(--muted); }
   .tool .status { display:inline-block; font-family:var(--pilot-font); font-size:.75rem; }
-  .count { flex:none; }
-  .failed { color:var(--danger); }
+  .failed, .status.failed { color:var(--danger); }
   .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding-block:.5rem; }
   p { padding-block:.45rem; white-space:pre-wrap; }
   .tool-activity pre { border:0; padding:.1rem 0 .4rem; background:none; max-height:min(24rem,50dvh); white-space:pre-wrap; }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activitySummary, toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
+import { activitySummary, elapsed, foldSteps, toolLabel, toolOutcome, toolPurpose, toolText } from '../src/lib/tool-summary';
 
 it('keeps ordinary lines and Windows line endings separate from progress rewrites', () => {
   expect(toolText('abcdef\r1234\rXY')).toBe('XY34ef');
@@ -23,11 +23,11 @@ it('keeps harness diagnostics out of successful previews and prioritizes actiona
   expect(toolOutcome('bash', output + 'warning\n</harness>\n', false)).toBe('last');
   expect(toolOutcome('bash', output + 'Timed out.\n</harness>', true)).toBe('Timed out.');
   expect(toolOutcome('bash', output + 'Project command exited with code 1.\n</harness>', true)).toBe('fatal: unavailable');
-  const line = activitySummary({ id: 'tools:2', role: 'tools', calls: [
+  const line = activitySummary([{ id: 'tools:2', role: 'tools', calls: [
     { key: '2:0', name: 'bash', status: 'failed', output: 'fatal: unavailable' },
     { key: '2:1', name: 'mcp__forum__reply', status: 'failed', output: 'The tool was interrupted by a restart and may have partially run' }
-  ] });
-  expect(line.problem).toBe('2 failed · fatal: unavailable · Outcome unknown. Check before retrying.');
+  ] }]);
+  expect(line).toMatchObject({ notes: '2 failed', problem: 'Outcome unknown. Check before retrying.' });
 });
 
 it('keeps diagnostic markers and error matches on their own lines', () => {
@@ -43,17 +43,17 @@ it('counts file reads without treating ranges of one file as distinct files', ()
     key: '2:' + index, name: 'read', arguments: JSON.stringify({ path, offset: index }), status: 'completed', output: ''
   }));
   const group = { role: 'tools' as const, id: 'tools:2', calls };
-  expect(activitySummary(group).text).toBe('3 file reads');
+  expect(activitySummary([group]).text).toBe('3 file reads');
   calls.shift();
   calls.push({ key: '2:3', name: 'bash', arguments: '{"description":"Run tests"}', status: 'completed', output: '' });
-  expect(activitySummary(group).text).toBe('Read 2 files · Command: Run tests');
+  expect(activitySummary([group]).text).toBe('Read 2 files · Command: Run tests');
 });
 
 it('puts waiting calls and the count before text the model chose, and marks every command as one', () => {
   const calls = [['bash_background', 'Read 3 files'], ['bash', 'Check']].map(([name, description], index) => ({
     key: '2:' + index, name, arguments: JSON.stringify({ description }), status: 'completed', output: ''
   }));
-  const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls }).text;
+  const line = () => activitySummary([{ role: 'tools', id: 'tools:2', calls }]).text;
   expect(line()).toBe('2 steps · Command: Read 3 files · Command: Check');
   calls[1].status = 'waiting for approval';
   expect(line()).toBe('1 waiting for approval · 2 steps · Command: Check');
@@ -86,7 +86,7 @@ it('names an MCP tool before its server and shows what a search looks for', () =
   expect(toolOutcome(call.name, unread, false)).toBe(unread);
   for (const failed of [true, false]) expect(toolOutcome(call.name, '{"error":"Access denied"}', failed)).toBe('{"error":"Access denied"}');
   expect(toolOutcome(call.name, '{"error":null,"id":42}', false)).toBe('');
-  const line = () => activitySummary({ role: 'tools', id: 'tools:2', calls: [call] }).text;
+  const line = () => activitySummary([{ role: 'tools', id: 'tools:2', calls: [call] }]).text;
   expect(line()).toBe('read on docs · ' + JSON.stringify('<b>Guide</b> " · failed\\u202e' + 'x'.repeat(110) + '…'));
   Object.assign(call, { name: 'mcp__discourse__discourse_read_topic', arguments: '{"topic_id":42,"start_post_number":21}',
     output: '{"title":"Rye bread"}' });
@@ -105,4 +105,35 @@ it('truncates after folding whitespace and escaping hidden characters on long li
   expect(toolOutcome('read', 'start' + ' '.repeat(500) + 'end', false)).toBe('start end');
   const text = '\u001b[32m' + 'x'.repeat(132) + '\u200b' + 'y'.repeat(500);
   expect(toolOutcome('bash', text, false)).toBe('x'.repeat(132) + '\\u200by…');
+});
+
+const step = (id: string, status = 'completed', output = '') => ({ role: 'tools' as const, id, calls: [
+  { key: id + ':0', name: 'bash', arguments: JSON.stringify({ description: 'Step ' + id }), status, output, durationMs: 2000 }
+] });
+const say = (id: string) => ({ role: 'assistant', id, text: '' }) as never;
+
+it('folds finished and failed steps, but keeps running and uncertain ones on their own line', () => {
+  const rows = [step('1'), step('2', 'failed'), step('3'), step('4', 'running'), step('5'), step('6', 'outcome unknown'), step('7'), say('8'), step('9')];
+  const lines = foldSteps(rows);
+  // A row without an entry has a line of its own.
+  expect(rows.map(row => lines.get(row as never)?.map(r => r.id).join() ?? lines.get(row as never)))
+    .toEqual(['1,2,3', null, null, undefined, '5', undefined, '7', undefined, '9']);
+  expect(activitySummary(lines.get(rows[0])!)).toMatchObject({ key: '2:0', text: '3 steps · Command: Step 3', notes: '1 failed', problem: '', durationMs: 6000 });
+  expect(activitySummary([rows[5]])).toMatchObject({ problem: 'Outcome unknown. Check before retrying.' });
+});
+
+it('keeps focused and open lines where the reader left them', () => {
+  const rows = [step('1'), step('2'), step('3'), step('4')];
+  const shown = (focused?: string, open: string[] = []) => {
+    const lines = foldSteps(rows, focused, new Set(open));
+    return rows.flatMap(row => { const line = lines.get(row); return line ? [row.id + ':' + line.map(r => r.id).join()] : []; });
+  };
+  expect(shown()).toEqual(['1:1,2,3,4']);
+  expect(shown('3')).toEqual(['3:1,2,3,4']);
+  expect(shown(undefined, ['3'])).toEqual(['1:1,2', '3:3,4']);
+  expect(shown('3', ['1'])).toEqual(['1:1,2', '3:3,4']);
+});
+
+it('leaves out times below a second', () => {
+  expect([undefined, 0, 999, 1000, 59_999, 61_000, 3_720_000].map(ms => elapsed(ms))).toEqual(['', '', '', '1s', '59s', '1m 1s', '1h 2m']);
 });

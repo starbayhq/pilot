@@ -1121,7 +1121,7 @@ it('keeps a mixed round sequential and gives the model parallel results in call 
     const prior = first.messages.find(message => message.calls?.length);
     expect(prior).toBeDefined();
     expect(replacement.messages.find(message => message.id === prior!.id)).toBe(prior);
-    expect(replacement.messages.find(message => message.role === 'tool')).toMatchObject({ text: 'Views', pictureCount: 2 });
+    expect(replacement.messages.find(message => message.role === 'tool')).toMatchObject({ text: 'Views', pictureCount: 2, durationMs: expect.any(Number) });
     expect(JSON.stringify(replacement)).not.toContain(image.data);
     expect(replacement.messages.flatMap(message => message.calls?.map(call => call.id) ?? []))
       .toEqual(['reused', 'second', 'reused', 'last']);

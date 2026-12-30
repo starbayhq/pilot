@@ -463,6 +463,7 @@ Pi draws conversation, entry, task, submission, and document IDs from one counte
 | `failed` | Assistant, tool and system messages | `stopReason` `error` or `aborted` for an assistant, `isError` for a tool, and `true` for routine failures and failed reports |
 | `searches`, `sources` | Assistant messages with search metadata | `readSearchMetadata()`, with a saved `running` search reported as `interrupted` |
 | `name`, `callId` | Tool results | The tool name and provider call ID |
+| `durationMs` | Tool results | How long the call took. It is absent after an approval, because Pi’s measure includes the wait, unless the tool saved `details` of its own. |
 | `delegation` | Delegation, follow-up, status and wait results, and completion notices | `{conversationId, title, status, artifacts?}` from the result’s `details` or the notice, where `artifacts` lists the cards for the artifacts that the specialist published |
 | `artifact` | Artifact cards, with role `tool`, empty `text` and ID `<entryId>.0` | `{id, conversationId, title, revises?}` plus `kind: 'file'` for project files |
 

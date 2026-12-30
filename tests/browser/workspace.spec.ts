@@ -1,4 +1,4 @@
-import { openWorkspace, refreshSnapshot, send, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { openInTasks, openWorkspace, refreshSnapshot, send, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -70,8 +70,8 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
       await expect(approval.locator('.request pre')).toHaveText('node --version');
       await decide(approve);
       await expect(group).toHaveCount(0);
-      await expect(toggle).toContainText('Running Check Node version');
-      await toggle.click();
+      await expect(toggle).toContainText('Running: Check Node version');
+      await openInTasks(toggle);
       await expect(first).toContainText('Check Node version');
       await expect(first).toContainText('bash running');
       await expect(rows.last().locator(':scope > pre')).toContainText(process.version);
@@ -84,8 +84,8 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
     await decide(approve);
     await expect(page.getByText('Checks finished.', { exact: true })).toBeVisible();
     await page.reload();
-    await expect(toggle).toContainText('1 failed · Missing fixture dependency');
-    await toggle.click();
+    await expect(toggle).toContainText('1 failed');
+    await openInTasks(toggle);
     await expect(rows).toHaveCount(2);
     await expect(first).toContainText('Check Node version');
     await expect(first).toContainText(process.version);

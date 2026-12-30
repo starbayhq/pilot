@@ -251,26 +251,12 @@ details,.delegation { margin:.45rem 0; background:var(--surface); border:1px sol
 details { padding:.55rem .8rem; font-size:.78rem; }
 .transcript .transcript-flow > * { margin-block:0; }
 .transcript .transcript-flow > :where(:not(:first-child)) { margin-block-start:var(--entry-gap); }
-.transcript .transcript-flow > :is(.activity-line,.delegation) + :is(.activity-line,.delegation) { margin-block-start:var(--activity-gap); }
+.transcript .transcript-flow > :is(.activity,.delegation) + :is(.activity,.delegation) { margin-block-start:var(--activity-gap); }
 .thread .activity-line { display:flex; align-items:center; gap:.35rem; max-width:100%; min-height:var(--activity-height,1.8rem);
   text-align:start; padding:.2rem 0; font-size:.8125rem; line-height:1.5; color:var(--muted); border:0; background:none; overflow-wrap:anywhere; }
-.activity-line > span:not(:has(.error)) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .activity-line svg { flex:none; width:12px; height:12px; }
 .thread .activity-line:hover { color:var(--pilot-foreground); }
 .thread.transcript-flow { --activity-gap:.2rem; }
-.thread > .activity-line { width:100%; gap:.65rem; padding:.35rem .75rem; border:1px solid transparent; }
-.thread > .activity-line > svg:first-child { width:18px; height:18px; }
-.thread > .activity-line > svg:last-child { margin-inline-start:auto; }
-.thread > .activity-line.problem > svg:first-child { color:var(--danger); }
-.thread > .activity-line .error { display:block; margin:0; font-size:inherit; }
-.thread > .step-summary { padding-block:.6rem; background:var(--surface); border-color:var(--line); border-radius:var(--radius); }
-.thread > .step-summary > svg:first-child { color:var(--accent-text); }
-.thread > .step-summary span { flex:1; white-space:normal; }
-.thread > .step-summary b { display:block; font-size:.875rem; font-weight:600; color:var(--pilot-foreground); }
-.thread > .step-summary bdi { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
-.thread > .step-summary strong { margin-inline-end:-.35rem; font-weight:550; white-space:nowrap; }
-@container (max-width:32rem) { .thread > .step-summary strong { display:none; } }
-.thread > .activity-line:hover { background:var(--tint); border-color:var(--control-line); }
 .transcript-flow details { padding:0; }
 .transcript-flow summary { gap:.45rem; min-height:var(--activity-height,auto); align-content:center; padding:.45rem .7rem; color:var(--muted); }
 .transcript-flow details[open] summary { color:var(--pilot-foreground); }

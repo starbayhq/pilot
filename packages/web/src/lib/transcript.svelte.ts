@@ -6,7 +6,7 @@ type ToolCall = NonNullable<ChatMessage['calls']>[number];
 type LiveTool = ConversationSnapshot['liveTools'][number];
 export type TaskTarget = { key?: string; child?: Delegation; direct?: boolean };
 export const ongoing = ({ status }: Delegation) => status === 'running' || status === 'waiting' || status === 'stopping';
-type ToolOutput = { status: string; output: string; startedAt?: number; pictures?: { path: string; count: number } };
+type ToolOutput = { status: string; output: string; startedAt?: number; durationMs?: number; pictures?: { path: string; count: number } };
 export type Step = ToolOutput & { key: string; name: string; arguments?: string };
 export type Activity =
   | { role: 'tools'; id: string; calls: Step[] }
@@ -75,7 +75,7 @@ export class Transcript {
     const paired = new Map<string, string>();
     const results = new Map<ToolCall, ToolOutput>();
     const result = (message: ChatMessage, status: string): ToolOutput => ({
-      status: message.failed ? 'failed' : status, output: message.text,
+      status: message.failed ? 'failed' : status, output: message.text, durationMs: message.durationMs,
       ...(message.pictureCount && { pictures: { path: `conversations/${this.#id}/pictures/${message.id}/`, count: message.pictureCount } })
     });
     const rows: Row[] = [];
@@ -148,6 +148,7 @@ export class Transcript {
     const pending = () => this.#running && this.#toolHistory.round.get(call.id)?.call === call;
     return { ...call, key,
       get startedAt() { return current()?.startedAt; },
+      get durationMs() { return current()?.durationMs; },
       get pictures() { return current()?.pictures; },
       get output() { return current()?.output ?? ''; },
       get status() {

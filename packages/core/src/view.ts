@@ -81,6 +81,11 @@ export function messageId(entry: EntryRecord, index: number) {
   return `${entry.id}.${index}`;
 }
 
+/** A decision on a call leaves its details empty. Pi measures the whole call, the wait for that decision included. */
+function decided(details: unknown) {
+  return !!details && typeof details === 'object' && !Object.keys(details).length;
+}
+
 export function chatMessage(entry: EntryRecord, message: Message, index: number): ChatMessage {
   const id = messageId(entry, index);
   if (message.role === 'user' && (AttachmentMessage.is(entry) || QuestionAnswer.is(entry))) {
@@ -97,6 +102,7 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
     const pictureCount = message.content.filter(part => part.type === 'image').length;
     return { ...base, role: 'tool', callId: message.toolCallId, name: message.toolName, failed: message.isError,
       ...(pictureCount && { pictureCount }),
+      ...(message.durationMs !== undefined && !decided(message.details) && { durationMs: message.durationMs }),
       ...(message.toolName === readArtifactTool && !message.isError && { text: 'Read saved artifact source.' }),
       ...((message.toolName === publishArtifactTool || message.toolName === questionTool) && message.isError && { text: withoutReceivedArguments(base.text) }),
       ...delegateDetails(message.toolName, message.details) };

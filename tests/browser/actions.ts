@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 
 export async function signIn(page: Page, token: string) {
@@ -42,6 +42,12 @@ export function streamSnapshot(page: Page, snapshot: ConversationSnapshot, times
 // The fixture closes the stream after each snapshot. Reconnect when the next one is ready.
 export function refreshSnapshot(page: Page) {
   return page.evaluate(() => window.dispatchEvent(new Event('online')));
+}
+
+/** Opens the steps of a line in the chat, then moves them to the sidebar. */
+export async function openInTasks(line: Locator) {
+  await line.click();
+  await line.locator('..').getByRole('button', { name: 'Open in Tasks' }).click();
 }
 
 export async function captureClipboard(page: Page) {

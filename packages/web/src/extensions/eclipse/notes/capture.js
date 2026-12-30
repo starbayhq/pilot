@@ -1,6 +1,6 @@
 const region = '[data-pilot-region="transcript"]';
-const skip = '.speaker,.actions,.code-bar,.visually-hidden,[aria-hidden="true"],.delegate-transcript,.sent-files img,.sent-files small';
-const rows = 'article[data-message-id], details.tool-activity, details.tool-group';
+const skip = '.speaker,.actions,.code-bar,.visually-hidden,[aria-hidden="true"],.delegate-transcript,.sent-files img,.sent-files small,.activity-line,.in-tasks';
+const rows = 'article[data-message-id], details.tool-activity, details.tool-group, .activity.open';
 
 function closedDetailsBody(node) {
   const parent = node.parentElement;

@@ -70,6 +70,22 @@ test('captures real tool-only and mixed ranges with visible content in order', a
   });
 });
 
+test('quotes output from steps that are open in the chat', async ({ page }) => {
+  await fixture(page, `
+    <article id="message-1" data-message-id="1"><p id="from">Earlier</p></article>
+    <div class="activity"><button class="activity-line">2 steps</button></div>
+    <div class="activity open"><button class="activity-line">1 step</button>
+      <div class="steps transcript-flow">
+        <details class="tool-activity" open><summary>Run tests</summary><pre id="output">first\nsecond</pre></details>
+        <button class="in-tasks">Open in Tasks</button>
+      </div>
+    </div>
+    <article id="message-2" data-message-id="2"><p id="to">Later</p></article>`, '#message-1');
+  expect((await clip(page, 'output', 0, 'output', 5))?.body).toBe('```\nfirst\n```');
+  expect((await clip(page, 'from', 0, 'to', 5))?.body).toBe(
+    '**Message:**\nEarlier\n\n**Tool:**\nRun tests\n\n```\nfirst\nsecond\n```\n\n**Message:**\nLater');
+});
+
 test('marks an unloaded interval when a note spans a message link and the latest reply', async ({ page }) => {
   await fixture(page, `
     <article data-message-id="5.0"><p id="from">Earlier</p></article>

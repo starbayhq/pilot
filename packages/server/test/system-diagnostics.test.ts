@@ -234,6 +234,8 @@ it.each([
       expect(messages.findLast(message => message.role === 'tool')).toMatchObject(allow
         ? { failed: false, text: expect.stringContaining('TOKEN=secret') }
         : { failed: true, text: expect.stringContaining('The user denied this action.') });
+      // The time would include the wait for the owner.
+      expect(messages.findLast(message => message.role === 'tool')).not.toHaveProperty('durationMs');
     }
     expect(runDiagnosticCommand).toHaveBeenCalledOnce();
     if (os === 'darwin') {

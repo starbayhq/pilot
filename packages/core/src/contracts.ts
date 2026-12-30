@@ -422,6 +422,8 @@ export interface ChatMessage extends HostedSearchMetadata {
   /** Provider call ID on a tool result. Match within the assistant's tool round. */
   callId?: string;
   pictureCount?: number;
+  /** How long a tool call took. Absent after an approval, since Pi counts the wait too, unless the tool saved details of its own. */
+  durationMs?: number;
   delegation?: Delegation;
   artifact?: WebArtifactRef;
   calls?: { id: string; name: string; arguments: string }[];

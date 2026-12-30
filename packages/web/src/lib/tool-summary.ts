@@ -139,7 +139,8 @@ function purpose(call: Step) {
   if (call.name.startsWith('mcp__')) return [label, detail, call.status === 'running' && 'running'].filter(Boolean).join(' · ');
   if (call.status === 'running') {
     if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
-    return 'Running ' + (detail || label) + '…';
+    // The model words a command as an instruction, which does not follow on from “Running”.
+    return (command(call) && detail ? 'Running: ' + detail : 'Running ' + (detail || label)) + '…';
   }
   if (call.status === 'completed' && call.name === 'edit' && detail) return detail.replace(/^Edit /, 'Edited ');
   if (command(call)) return detail ? 'Command: ' + detail : label;
@@ -148,77 +149,119 @@ function purpose(call: Step) {
 
 export const pictureLabel = (count: number) => count === 1 ? '1 picture' : `${count} pictures`;
 
-/** Keep the focused button when folding steps, even while Tasks is open. */
-export function completedSteps(rows: Row[], focused?: string) {
-  const summaries = new Map<Activity, { count: number; last: Activity } | null>();
-  let anchor: Activity | undefined, count = 0;
+/** The icon of a tool whose purpose already says what it does. Other tools show their name. */
+export function toolIcon(name: string) {
+  switch (name) {
+    case 'bash':
+    case 'bash_background':
+    case 'powershell':
+    case 'background_jobs':
+    case 'stop_background_job': return 'terminal';
+    case 'read':
+    case 'workspace_read':
+    case 'read_skill':
+    case 'publish_file': return 'page';
+    case 'ls':
+    case 'workspace_list': return 'folder';
+    case 'grep':
+    case 'find':
+    case 'search_chats':
+    case publicWebSearchTool: return 'search';
+    case 'edit':
+    case 'write': return 'pencil';
+    case 'read_url': return 'external';
+  }
+}
+
+/** Time under a second says nothing about where a reply spent its time. */
+export function elapsed(ms = 0) {
+  const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60);
+  if (seconds < 1) return '';
+  if (minutes < 1) return seconds + 's';
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+export const finished = (status: string) => ['completed', 'done', 'result', 'failed'].includes(status);
+// Repeating such a call could do its work twice, so it stands out from ordinary failures.
+const uncertain = (call: Step) => call.status === 'outcome unknown'
+  || (call.status === 'failed' && /outcome is unknown|may already have happened|may have partially run/i.test(call.output));
+
+function settled(row: Activity) {
+  if (row.role === 'search') return row.searches.every(s => s.status === 'completed' || s.status === 'failed');
+  return row.calls.every(c => (c.status === 'completed' || c.status === 'failed') && !c.pictures && !uncertain(c));
+}
+
+/**
+ * Finished steps in a row share the line of the first one. The others map to null. A focused line stays and takes in the
+ * steps above it. An open one stays too, and only takes in those that follow, so that nothing moves under the reader.
+ */
+export function foldSteps(rows: Row[], focused?: string, open: ReadonlySet<string> = new Set()) {
+  const lines = new Map<Activity, Activity[] | null>();
+  let line: Activity[] = [], shown: Activity | undefined;
   for (const row of rows) {
-    if (row.role === 'search' && row.searches.every(s => s.status === 'completed')) count += row.searches.length;
-    else if (row.role === 'tools' && row.calls.every(c => c.status === 'completed' && !c.pictures)) count += row.calls.length;
-    else {
-      anchor = undefined;
-      count = 0;
-      continue;
-    }
-    if (!anchor) anchor = row;
-    else {
-      if (row.id === focused) {
-        summaries.set(anchor, null);
-        anchor = row;
-      } else summaries.set(row, null);
-      summaries.set(anchor, { count, last: row });
-    }
+    if ((row.role !== 'tools' && row.role !== 'search') || !settled(row)) { shown = undefined; continue; }
+    const focus = row.id === focused;
+    if (shown && !open.has(row.id) && !(focus && open.has(shown.id))) {
+      line.push(row);
+      lines.set(row, null);
+      if (!focus) continue;
+      lines.set(shown, null);
+    } else line = [row];
+    lines.set(shown = row, line);
   }
-  return summaries;
+  return lines;
 }
 
-export function activityIcon(group: Activity) {
-  if (group.role === 'search') return 'search';
-  return group.calls.length > 1 ? 'steps' : command(group.calls[0]) ? 'terminal' : 'action';
+export const stepCount = (row: Activity) => row.role === 'search' ? row.searches.length : row.calls.length;
+
+function searchLine({ id, searches }: Activity & { role: 'search' }) {
+  const active = searches.find(s => s.status === 'running');
+  const failed = searches.filter(s => s.status === 'failed').length, cut = searches.filter(s => s.status === 'interrupted').length;
+  const hint = (s: typeof active) => s && excerpt(s.query || s.queries?.[0] || URL.parse(s.url ?? '')?.host || s.pattern || '');
+  const pages = searches.filter(s => s.action === 'open_page' && s.status === 'completed').length;
+  const label = active ? 'Searching the web…' : failed || cut ? 'Web search' : 'Searched the web';
+  return { key: id, text: [label, active ? hint(active) : pages ? pages + (pages === 1 ? ' page' : ' pages') : hint(searches[0])].filter(Boolean).join(' · '),
+    notes: [failed && failed + ' failed', cut && cut + ' interrupted'].filter(Boolean).join(' · '), problem: '',
+    running: !!active, startedAt: active?.startedAt, durationMs: 0 };
 }
 
-export function activitySummary(group: Activity, latest = false) {
-  if (group.role === 'search') {
-    const searches = group.searches, active = searches.find(s => s.status === 'running');
-    const failed = searches.filter(s => s.status === 'failed'), cut = searches.filter(s => s.status === 'interrupted');
-    const hint = (s: typeof active) => s && excerpt(s.query || s.queries?.[0] || URL.parse(s.url ?? '')?.host || s.pattern || '');
-    const pages = searches.filter(s => s.action === 'open_page' && s.status === 'completed').length;
-    const label = active ? 'Searching the web…' : failed.length || cut.length ? 'Web search' : 'Searched the web';
-    return { key: group.id, text: [label, active ? hint(active) : pages ? pages + (pages === 1 ? ' page' : ' pages') : hint(searches[0])].filter(Boolean).join(' · '),
-      problem: [failed.length && failed.length + ' failed', cut.length && cut.length + ' interrupted', hint(failed[0] ?? cut[0])].filter(Boolean).join(' · ') };
-  }
-  const calls = latest ? group.calls.slice(-1) : group.calls;
+function toolLine({ calls }: Activity & { role: 'tools' }, latest: boolean) {
   const states = Map.groupBy(calls, call => describeToolStatus(call.status));
-  const failed = states.get('failed')?.[0], live = states.get('running')?.[0];
-  const first = live ?? failed ?? states.get('waiting for approval')?.[0] ?? calls[0];
-  const problems: string[] = [], waiting: string[] = [];
-  for (const [state, steps] of states) {
-    if (['completed', 'done', 'result', 'running'].includes(state)) continue;
-    if (state === 'result not loaded') waiting.push(steps.length + (steps.length === 1 ? ' result' : ' results') + ' not loaded');
-    else (state.startsWith('waiting') || state === 'awaiting result' ? waiting : problems).push(steps.length + ' ' + state);
+  const live = states.get('running')?.[0], failed = states.get('failed')?.[0], last = calls.at(-1)!;
+  const current = live ?? states.get('waiting for approval')?.[0];
+  const waiting: string[] = [], notes: string[] = [];
+  for (const [state, { length }] of states) {
+    if (state === 'failed' || state === 'not run' || state === 'interrupted') notes.push(length + ' ' + state);
+    else if (state === 'result not loaded') waiting.push(length + (length === 1 ? ' result' : ' results') + ' not loaded');
+    else if (!finished(state) && state !== 'running' && state !== 'outcome unknown') waiting.push(length + ' ' + state);
   }
-  if (failed) {
-    const reason = toolOutcome(failed.name, toolText(failed.output), true);
-    if (reason) problems.push(reason);
-    const uncertain = /outcome is unknown|may already have happened|may have partially run/i;
-    if (!uncertain.test(reason) && states.get('failed')?.some(step => uncertain.test(step.output)))
-      problems.push('Outcome unknown. Check before retrying.');
-  }
-  let text = purpose(first);
-  if (calls.length > 1) {
-    const done = states.get('completed')?.length === calls.length;
+  const unknown = calls.find(uncertain);
+  let text = purpose(current ?? last);
+  if (calls.length > 1 && !latest) {
+    const done = calls.every(call => call.status === 'completed');
     const read = (call: Step) => call.name === 'read' || call.name === 'workspace_read';
-    const last = calls.at(-1)!;
     const reads = done && !read(last) ? calls.slice(0, -1) : calls;
     if (done && calls.every(c => c.name === 'delegate')) text = 'Requested ' + calls.length + ' tasks';
     else if (done && reads.length > 1 && reads.every(read)) {
       const files = new Set(reads.map(c => toolPurpose(c.name, c.arguments)));
       text = files.size === reads.length && !files.has('') ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
       if (reads !== calls) text += ' · ' + purpose(last);
-    } else text = calls.length + ' steps · ' + text + (done && calls.length === 2 ? ' · ' + purpose(last) : '');
+    } else text = calls.length + ' steps · ' + (!current && calls.length === 2 ? purpose(calls[0]) + ' · ' : '') + text;
   }
   const pictures = calls.reduce((count, call) => count + (call.pictures?.count ?? 0), 0);
   if (pictures) text += ' · ' + pictureLabel(pictures);
-  return { key: (failed ?? states.get('outcome unknown')?.[0] ?? live ?? states.get('result not loaded')?.[0] ?? first).key,
-    text: [...waiting, text].join(' · '), problem: problems.join(' · ') };
+  return { key: (unknown ?? live ?? failed ?? states.get('result not loaded')?.[0] ?? current ?? last).key,
+    text: [...waiting, text].join(' · '), notes: notes.join(' · '), problem: unknown ? 'Outcome unknown. Check before retrying.' : '',
+    running: !!live, startedAt: live?.startedAt, durationMs: calls.reduce((sum, call) => sum + (call.durationMs ?? 0), 0) };
+}
+
+/** One line for the steps of one or more rows, oldest first. Its key names the step to look at first. */
+export function activitySummary(rows: Activity[]) {
+  const lines = rows.map(row => row.role === 'search' ? searchLine(row) : toolLine(row, rows.length > 1));
+  const last = lines.at(-1)!;
+  if (lines.length === 1) return last;
+  const failed = rows.reduce((count, row) => count + (row.role === 'search' ? row.searches : row.calls).filter(step => step.status === 'failed').length, 0);
+  return { ...last, key: lines.find(line => line.notes)?.key ?? last.key,
+    text: rows.reduce((count, row) => count + stepCount(row), 0) + ' steps · ' + last.text,
+    notes: failed ? failed + ' failed' : '', durationMs: lines.reduce((sum, line) => sum + line.durationMs, 0) };
 }

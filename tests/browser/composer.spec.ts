@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openWorkspace, refreshSnapshot, streamSnapshot } from './actions.ts';
+import { openInTasks, openWorkspace, refreshSnapshot, streamSnapshot } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -212,7 +212,7 @@ test('names the Stop button in full and describes waiting tools in words', async
   await expect(page.locator('main footer .connection-status')).toHaveText('Replying…');
   const group = page.locator('.activity-line');
   await expect(group).toContainText('1 waiting for approval · 2 waiting');
-  await group.click();
+  await openInTasks(group);
   await expect(page.locator('.tool-activity .status')).toHaveText(['waiting', 'waiting', 'waiting for approval']);
 });
 

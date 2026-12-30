@@ -8,7 +8,9 @@
   import { createScrollFollower } from './scroll-follow';
   import { entryOf, type ChatWorkspace, type MessageTarget } from './chat-workspace.svelte';
   import type { TaskTarget } from './transcript.svelte';
-  import { activityIcon, activitySummary, completedSteps } from './tool-summary';
+  import { SvelteSet } from 'svelte/reactivity';
+  import ActivityGroup from './ActivityGroup.svelte';
+  import { foldSteps } from './tool-summary';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
   import SentMessage from './SentMessage.svelte';
@@ -29,11 +31,21 @@
   const owner = untrack(() => workspace.active);
   const { transcript: chat, id: selected } = owner;
   let focusedActivity: string | undefined;
-  const summaries = $derived.by(() => {
+  const openActivity = new SvelteSet<string>();
+  const lines = $derived.by(() => {
     const rows = chat.rows;
-    // Only saved results can be completed. Streaming output doesn't change these groups.
-    return untrack(() => completedSteps(rows, focusedActivity));
+    // Only saved results can be finished. Streaming output doesn't change these groups.
+    return untrack(() => foldSteps(rows, focusedActivity, openActivity));
   });
+  function toggleActivity(id: string) {
+    if (!openActivity.delete(id)) openActivity.add(id);
+    void keepPlace();
+  }
+  /** Opening steps moves the end of the chat away from a reader who has not scrolled. The next update must not pull them there. */
+  async function keepPlace() {
+    await tick();
+    if (!lifetime.signal.aborted && !owner.jump) owner.follow = followsTranscript(transcript, true);
+  }
   setConversationResync(() => owner.watch?.resync());
   $effect(() => { if (onScreen) untrack(delayDecisions); });
   const lifetime = new AbortController();
@@ -260,6 +272,7 @@
 
 <div class="thread-area" data-assistant-name={workspace.runtime.agent?.assistantName ?? ''}>
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
+    ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity')) void keepPlace(); }}
     bind:clientHeight={null, resizeTranscript} onscroll={() => {
       // A queued scroll from the previous location must not resume following during a jump. After a change of height,
       // the reader has not scrolled either. One can also arrive after the chat has closed.
@@ -275,21 +288,10 @@
         {/if}
         <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet work(group)}
-            {const summary = $derived(summaries.get(group))}
-            {#if summary !== null}
-              {const line = $derived(activitySummary(summary?.last ?? group, !!summary))}
-              <button class={['activity-line', { problem: line.problem, 'step-summary': summary }]}
-                onfocus={() => focusedActivity = group.id}
-                aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity({ key: line.key })}>
-                <Icon name={line.problem ? 'alert' : summary ? 'steps' : activityIcon(group)}/>
-                <span>
-                  {#if summary}<b>{summary.count} steps completed</b>{/if}
-                  <bdi>{line.text}</bdi>
-                  {#if line.problem}<span class="error">{line.problem}</span>{/if}
-                </span>
-                {#if summary}<strong>View tasks</strong>{/if}
-                <Icon name="chevron"/>
-              </button>
+            {const rows = $derived(lines.get(group))}
+            {#if rows !== null}
+              <ActivityGroup rows={rows ?? [group]} open={openActivity.has(group.id)} toggle={() => toggleActivity(group.id)}
+                onfocus={() => focusedActivity = group.id} showInTasks={key => showActivity({ key })}/>
             {/if}
           {/snippet}
           {#snippet seam(seen: string)}

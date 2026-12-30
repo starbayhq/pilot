@@ -1,4 +1,4 @@
-import { captureClipboard, openWorkspace, refreshSnapshot, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { captureClipboard, openInTasks, openWorkspace, refreshSnapshot, send as sendMessage, signIn, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test';
 import { formatMessageText, messageLimit, type ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf as makePdf } from '../../packages/server/test/pdf-fixture.ts';
@@ -1683,7 +1683,7 @@ test('keeps successful commands on one line with their output and arguments avai
   } else {
     expect(await name.evaluate(el => el.getBoundingClientRect().right)).toBeLessThan((await response.boundingBox())!.x);
   }
-  await line.press('Enter');
+  await openInTasks(line);
   const row = page.locator('.tool-activity');
   const summary = row.locator(':scope > summary');
   await expect(summary).toBeFocused();
@@ -1691,7 +1691,7 @@ test('keeps successful commands on one line with their output and arguments avai
   await expect(row.locator(':scope > pre')).toHaveText('First result\nLast result\n});');
   await row.locator('.arguments summary').click();
   await expect(row.locator('.arguments pre')).toContainText(command);
-  const left = (await row.locator('.milestone').boundingBox())!.x;
+  const left = (await row.locator(':scope > summary .kind').boundingBox())!.x;
   for (const part of [':scope > pre', '.arguments summary', '.arguments pre']) {
     expect(await row.locator(part).evaluate(el => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)
       + parseFloat(getComputedStyle(el).borderLeftWidth))).toBeCloseTo(left);
@@ -1701,6 +1701,51 @@ test('keeps successful commands on one line with their output and arguments avai
   await expect(summary).toHaveAccessibleName(/bash completed/);
   await expect(summary.locator('.preview')).toHaveText('Last result');
   await expect(row.locator('pre')).toHaveCount(0);
+  await page.getByRole('button', {name:'Close sidebar'}).click();
+  await expect(line).toBeFocused();
+});
+
+test('opens steps in the chat, keeps the reader there and counts failures quietly', async ({page,harness}) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Fix the specs']);
+  const step = (id: number, description: string, text: string, failed?: boolean): ConversationSnapshot['messages'] => [
+    {id:String(id), role:'assistant', text:'', calls:[{id:'call-' + id, name:'bash', arguments:JSON.stringify({description})}]},
+    {id:String(id + 1), role:'tool', name:'bash', callId:'call-' + id, text, failed, durationMs:4000}
+  ];
+  snapshot.status = 'running';
+  snapshot.messages = [{id:'1', role:'user', text:'Fix the specs. ' + 'More detail. '.repeat(120)},
+    ...step(2, 'Run the specs', toolLines(1, 60) + 'Error: 2 failures', true), ...step(4, 'Correct the setup', 'Saved')];
+  await openSnapshot(page, harness, snapshot);
+  const line = page.locator('.activity-line');
+  await expect(line).toHaveText(/^\s*2 steps · Command: Run the specs · Command: Correct the setup\s*1 failed\s*8s\s*$/);
+  await expect(line.locator('.error')).toHaveCount(0);
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  await line.press('Enter');
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+  await expect(line).toBeFocused();
+  await expect(page.getByRole('tabpanel', {name:'Tasks'})).toHaveCount(0);
+  const steps = page.locator('.activity .tool-activity');
+  await expect(steps.locator('summary .tool')).toHaveText(['bash failed', 'bash completed']);
+  await expect(steps.locator('.mark.failed')).toHaveCount(1);
+
+  // Reading a step holds the chat in place, although the page has not been scrolled.
+  await steps.first().locator('summary').click();
+  await expect(steps.first().locator(':scope > pre')).toContainText('Error: 2 failures');
+  const transcript = page.locator('.transcript');
+  await expect(page.getByRole('button', {name:'Latest message'})).toBeVisible();
+  const top = await scrollTop(transcript);
+  snapshot.messages.push(...step(6, 'Run the specs again', 'All pass'));
+  snapshot.partial = 'A long answer. '.repeat(200);
+  await refreshSnapshot(page);
+  await expect(steps).toHaveCount(3);
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText('3 steps · Command: Run the specs again');
+  expect(await scrollTop(transcript)).toBe(top);
+  await expect(steps.first()).toHaveAttribute('open');
+
+  await page.getByRole('button', {name:'Open in Tasks'}).click();
+  const tasks = page.getByRole('tabpanel', {name:'Tasks'});
+  await expect(tasks.locator('.tool-activity[open] > pre')).toContainText('Error: 2 failures');
+  await expect(steps).toHaveCount(0);
   await page.getByRole('button', {name:'Close sidebar'}).click();
   await expect(line).toBeFocused();
 });
@@ -1722,7 +1767,7 @@ test('keeps searches and commands together without empty replies or hidden error
   const speaker = page.locator('.thread .assistant-name .brand-mark');
   await expect(speaker).toHaveCount(1);
   const steps = page.locator('.thread .activity-line');
-  await expect(steps.last()).toContainText('Running Compare dates');
+  await expect(steps.last()).toContainText('Running: Compare dates');
   await steps.last().focus();
   snapshot.liveTools = [];
   snapshot.messages.push(result);
@@ -1731,9 +1776,9 @@ test('keeps searches and commands together without empty replies or hidden error
   await expect(steps).toBeFocused();
   const waiting = page.locator('.thread .waiting-response .brand-mark');
   expect((await waiting.boundingBox())!.x).toBeCloseTo((await speaker.boundingBox())!.x);
-  await expect(steps).toContainText('4 steps completed');
+  await expect(steps).toContainText('4 steps · ');
   await expect(steps).toContainText('Compare dates');
-  await steps.press('Enter');
+  await openInTasks(steps);
   await expect(page.locator('.search-activity')).toHaveCount(2);
   await expect(page.locator('.tool-activity[open] > pre')).toHaveText('Compare dates result');
   await page.getByRole('button', {name:'Close sidebar'}).click();
@@ -1741,8 +1786,8 @@ test('keeps searches and commands together without empty replies or hidden error
   snapshot.messages.push({id:'6', role:'assistant', text:'', searches:[{id:'search-2', status:'failed', query:'local news'}],
     calls:[{id:'call-2', name:'read', arguments:'{}'}]});
   await refreshSnapshot(page);
-  await expect(steps).toHaveCount(3);
-  await expect(steps.nth(1)).toContainText('1 failed · local news');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.first()).toHaveText(/^\s*5 steps · Web search · local news\s*1 failed\s*$/);
   await expect(steps.last()).toContainText('awaiting result');
 });
 
@@ -1775,20 +1820,21 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
 
   const toggle = page.locator('.activity-line').first();
   await expect(toggle).toContainText('3 steps · Running top_processes… · 2 pictures');
-  await expect(toggle.locator('.error')).toHaveText('1 failed · Process lookup timed out');
+  await expect(toggle.locator('.notes')).toHaveText('1 failed');
   snapshot.messages.splice(5, 1, ...saved);
   snapshot.status = 'idle';
   snapshot.liveTools = [];
   await refreshSnapshot(page);
   await expect(toggle).toContainText('2 steps');
-  await expect(toggle).toContainText('1 failed · Process lookup timed out');
+  await expect(toggle.locator('.notes')).toHaveText('1 failed');
+  await expect(toggle.locator('.error')).toHaveCount(0);
   await expect(page.locator('.tool-activity')).toHaveCount(0);
   const speakers = page.locator('.thread .speaker').filter({hasText:'Pilot'});
   await expect(speakers).toHaveCount(1);
   await expect(page.getByText('I’ll retry the process lookup.', {exact:true})).toBeVisible();
   await expect(page.locator('.activity-line')).toHaveCount(2);
 
-  await toggle.click();
+  await openInTasks(toggle);
   const group = page.getByRole('tabpanel', {name:'Tasks'});
   const rows = group.locator('.tool-activity');
   await expect(rows.locator('summary .tool')).toHaveText(['top_processes completed', 'top_processes failed', 'system_overview completed']);
@@ -1860,7 +1906,7 @@ test('wraps long tool output and replaces progress updates in place', async ({pa
   }];
   await openSnapshot(page, harness, snapshot);
   const running = page.locator('.tool-activity').filter({hasText:'git_clone running'});
-  await page.locator('.activity-line').filter({hasText:'Running git_clone'}).click();
+  await openInTasks(page.locator('.activity-line').filter({hasText:'Running git_clone'}));
   const output = running.locator('pre');
   await expect.poll(() => output.textContent()).toBe("Cloning into '/workspace'...\nReceiving objects:  50% (5/9)");
 
@@ -1882,7 +1928,7 @@ test('caps long Bash output, pauses following on scroll-up and preserves the out
   }];
   await openSnapshot(page, harness, snapshot);
 
-  await page.locator('.activity-line').filter({hasText:'Running bash'}).click();
+  await openInTasks(page.locator('.activity-line').filter({hasText:'Running bash'}));
   const activity = page.locator('.tool-activity').filter({hasText:'bash running'});
   const running = activity.locator('pre');
   await expect(running).toBeVisible();
@@ -1945,7 +1991,7 @@ test('opens long call arguments and successful results at the start and failed r
   ];
   await openSnapshot(page, harness, snapshot);
 
-  await page.locator('.activity-line').last().click();
+  await openInTasks(page.locator('.activity-line').last());
   for (const status of ['outcome unknown', 'result']) {
     const activity = page.locator('.tool-activity').filter({hasText:`read ${status}`});
     await activity.evaluate(details => new Promise<void>(resolve => {
@@ -1974,7 +2020,7 @@ test('holds trimmed output and progress rewrites until the reader returns to the
   snapshot.liveTools = [tool];
   snapshot.messages = [{id:'1', role:'user', text:'Run a long command.'}];
   await openSnapshot(page, harness, snapshot);
-  await page.locator('.activity-line').click();
+  await openInTasks(page.locator('.activity-line'));
   const running = page.locator('.tool-activity').filter({hasText:'bash running'}).locator('pre');
   await expect(running).toContainText('line 150');
   await expect.poll(() => fromEnd(running)).toBeLessThan(2);
@@ -2028,7 +2074,7 @@ for (const location of ['chat', 'delegated transcript']) {
     }
     await page.goto(harness.url + '/chats/' + parent.id);
     if (snapshot !== parent) await page.getByRole('button', {name:/Review the patch transcript/}).click();
-    else await page.locator('.activity-line').click();
+    else await openInTasks(page.locator('.activity-line'));
 
     const running = page.locator('.tool-activity').filter({hasText:'bash running'}).locator(':scope > pre');
     await expect(running).toContainText('First call only.');
@@ -2152,7 +2198,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   const search = page.locator('.activity-line').filter({hasText:/web/i});
   await expect(search).toContainText('pi-durable documentation');
   await expect(page.locator('.activity-line').last()).toContainText('Running read_file');
-  await search.click();
+  await openInTasks(search);
   const activity = page.locator('.search-activity');
   await expect(activity.locator('li').getByText(/pi-durable documentation/)).toBeVisible();
   await expect(activity.getByText('running · 2 min', {exact:true})).toBeVisible();
@@ -2181,8 +2227,8 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect(page.getByText('Here are the docs.')).toBeVisible();
   await expect(activity.locator('li')).toHaveCount(2);
   await page.reload();
-  await expect(search).toContainText('1 failed · example.org');
-  await search.click();
+  await expect(search).toHaveText(/^\s*Web search · pi-durable documentation\s*1 failed\s*$/);
+  await openInTasks(search);
   await expect(activity).toHaveCount(1);
   await expect(activity.locator('li')).toHaveCount(2);
   await expect(page.locator('.tool-activity .tool')).toHaveText('read_file outcome unknown');
@@ -2190,7 +2236,7 @@ test('shows live search actions and restores the saved steps and sources on relo
   await expect(activity.locator('li').first()).toContainText('https://example.org/pi');
   await expect(activity.locator('li').last()).toContainText('pi-durable examples');
   const heading = activity.locator('summary');
-  expect((await activity.locator('li').first().boundingBox())!.x).toBeCloseTo((await heading.locator('.label').boundingBox())!.x);
+  expect((await activity.locator('li').first().boundingBox())!.x).toBeCloseTo((await heading.locator('.kind').boundingBox())!.x);
   await heading.press('Space');
   await expect(heading).toHaveAccessibleName(/Web search.*example.org.*2 steps.*1 failed/);
   await expect(heading.getByText('1 failed')).toBeVisible();
@@ -2384,7 +2430,7 @@ test('preserves the full transcript when streaming advances during history loadi
   await page.getByRole('button', {name:'Show sidebar'}).click();
   await expect(page.getByRole('tabpanel', {name:'Tasks'})).toBeVisible();
   await page.getByRole('button', {name:'Close sidebar'}).click();
-  await milestone.click();
+  await openInTasks(milestone);
   await expect(page.locator('.tool-activity > pre')).toContainText('Cloned into /workspace/discourse');
   await expect(page.locator('.tool-activity summary .tool')).toHaveText('git_clone completed');
   await page.getByRole('button', {name:'Close sidebar'}).click();
@@ -2523,7 +2569,7 @@ test('keeps history errors and retries inside Tasks when a reply spans pages', a
     { id: '1.0', role: 'user', text: 'Compare the reports' }
   ] } }));
   await page.goto(harness.url + '/chats/' + chat.id);
-  await page.locator('.activity-line').click();
+  await openInTasks(page.locator('.activity-line'));
   const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
   try {
     await tasks.getByRole('button', { name: 'Load earlier messages' }).press('Enter');
@@ -2619,7 +2665,7 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   // The page ended between a call and its result. Read on from Tasks.
   const activity = page.locator('.activity-line');
   await expect(activity).toContainText('1 result not loaded');
-  await activity.click();
+  await openInTasks(activity);
   const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
   await expect(tasks.locator('.tool-activity')).toContainText('read result not loaded');
   await tasks.getByRole('button', { name: 'Load messages in between' }).press('Enter');
@@ -5721,7 +5767,7 @@ test('shows requested replacements on demand alongside the actual result of succ
     {id:'3', role:'tool', name:'edit', callId:'two', text:'No match.', failed:true}
   ];
   await openSnapshot(page, harness, snapshot);
-  await page.locator('.activity-line').click();
+  await openInTasks(page.locator('.activity-line'));
   await expect(page.locator('.tool-activity[open] > pre')).toHaveText('No match.');
   await page.locator('.tool-activity[open] > summary').click();
   for (const [i, result] of ['No match.', 'Replaced one block.'].entries()) {

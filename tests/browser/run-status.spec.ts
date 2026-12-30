@@ -1,4 +1,4 @@
-import { captureClipboard, openWorkspace, send, silenceFirstStream } from './actions.ts';
+import { captureClipboard, openInTasks, openWorkspace, send, silenceFirstStream } from './actions.ts';
 import { expect, test } from '@playwright/test';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
@@ -307,7 +307,7 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
     await expect.poll(() => started.length).toBe(3);
     const line = page.locator('.activity-line');
     await expect(line).toContainText('5 steps');
-    await line.click();
+    await openInTasks(line);
     const rows = page.getByRole('tabpanel', { name: 'Tasks' }).locator('.tool-activity');
     await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running'));
     await page.clock.setSystemTime(Date.now() + 120_000);
@@ -344,7 +344,7 @@ test('labels calls skipped at the model output limit after a reload', { tag: '@d
     await expect(notice).toBeVisible();
     const group = page.locator('.activity-line').last();
     await expect(group).toContainText('2 not run');
-    await group.click();
+    await openInTasks(group);
     await expect(page.locator('.tool-activity .status')).toHaveText(['not run', 'not run', 'not run', 'not run']);
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await expect(page.getByText(/reached its turn limit/)).toHaveCount(0);
