@@ -78,6 +78,8 @@ Use delegation for small independent tasks: Pilot can start several child agents
 
 Pilot can group successful searches and commands into one line, such as **4 steps completed**. Select the summary to open the latest step in **Tasks**, or select an individual activity line to inspect that step. Failures and approval requests stay visible in chat.
 
+For a long reply, choose **Load earlier messages** in **Tasks** to see older steps. **Load messages in between** fills a gap in the history. If either request fails, choose **Retry** beside the error.
+
 In **Tasks**, expand a step to read its output, inspect **Arguments** or compare an edit. Opening **Tasks** directly shows the running reply or the latest loaded reply with activity, newest step first. After a minute, running steps and delegated tasks show how long they’ve been running. A delegated task’s time includes its waits for approval. On a phone, **Show sidebar** opens **Tasks** while Pilot works. Choose **Load earlier messages** if the beginning is missing.
 
 If a tool returned pictures, expand its step in **Tasks** to see them below the text. Select a picture to open the saved copy at full size in a new tab.

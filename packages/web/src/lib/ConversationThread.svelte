@@ -114,7 +114,7 @@
     if (!typing() && !focusRequest(transcript)) onmissing();
   }
 
-  type HistorySource = 'earlier' | 'gap' | 'link';
+  type HistorySource = 'earlier' | 'gap' | 'link' | 'olderSteps' | 'laterSteps';
   const unauthorized = getUnauthorizedHandler();
   let pageError = $state.raw<{ source: HistorySource; text: string }>();
   let history = $state.raw<{ source: HistorySource; done: Promise<void> }>();
@@ -135,9 +135,17 @@
     return done;
   }
 
-  export function loadOlder(gap = false) {
-    if (gap) return loadHistory('gap', signal => chat.readExcerpt(selected, signal));
-    return loadHistory('earlier', async signal => {
+  // Tasks shares the chat's history request. Only the control that started it reports an error.
+  export const activityHistory = {
+    get disabled() { return pagingDisabled; },
+    get loading() { return history?.source; },
+    get error() { return pageError; },
+    load: loadOlder
+  };
+
+  function loadOlder(source: 'earlier' | 'olderSteps' | 'laterSteps' = 'earlier', gap = false) {
+    if (gap) return loadHistory(source, signal => chat.readExcerpt(selected, signal));
+    return loadHistory(source, async signal => {
       const cursor = chat.before;
       if (!cursor) return;
       const page = await chat.fetchEarlier(selected, cursor, signal);

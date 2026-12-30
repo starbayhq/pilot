@@ -2469,6 +2469,49 @@ test('opens message links across history pages and follows same-chat navigation'
   await expect(linked).toBeFocused();
 });
 
+test('keeps history errors and retries inside Tasks when a reply spans pages', async ({ page, harness }) => {
+  const [chat] = await seedChats(page.request, harness, ['Morning report']);
+  chat.before = 3;
+  chat.messages = [
+    { id: '4.0', role: 'assistant', text: '', calls: [{ id: 'b', name: 'read', arguments: '{}' }] },
+    { id: '5.0', role: 'tool', name: 'read', callId: 'b', text: 'Second report' },
+    { id: '6.0', role: 'assistant', text: 'Here are both reports.' }
+  ];
+  await streamSnapshot(page, chat);
+  const release = Promise.withResolvers<void>();
+  let requests = 0;
+  await page.route('**/history?before=3', async route => {
+    if (++requests === 1) {
+      await release.promise;
+      return route.fulfill({ status: 503, json: { error: 'Could not load earlier messages.' } });
+    }
+    return route.fulfill({ json: { before: null, messages: [
+      { id: '1.0', role: 'user', text: 'Compare the reports' },
+      { id: '2.0', role: 'assistant', text: '', calls: [{ id: 'a', name: 'list', arguments: '{}' }] },
+      { id: '3.0', role: 'tool', name: 'list', callId: 'a', text: 'First report' }
+    ] } });
+  });
+  await page.goto(harness.url + '/chats/' + chat.id);
+  await page.locator('.activity-line').click();
+  const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
+  try {
+    await tasks.getByRole('button', { name: 'Load earlier messages' }).press('Enter');
+    const loading = tasks.getByRole('button', { name: 'Loading earlier messages…' });
+    await expect(loading).toBeDisabled();
+    await expect(loading).toBeFocused();
+    await page.keyboard.press('Enter');
+  } finally { release.resolve(); }
+  await expect(tasks.getByRole('alert')).toHaveText('Could not load earlier messages.');
+  await expect(tasks.getByRole('button', { name: 'Retry' })).toBeFocused();
+  expect(requests).toBe(1);
+  await page.keyboard.press('Enter');
+  const first = tasks.locator('.tool-activity > summary').filter({ hasText: 'list' });
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
+  await expect(tasks.getByRole('alert')).toHaveCount(0);
+  expect(requests).toBe(2);
+});
+
 test('opens a distant link in one page and fills the gap up to a wider live window', async ({ page, harness, message }) => {
   const [chat] = await seedChats(page.request, harness, ['Long transcript']);
   const rows = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) =>
@@ -2542,8 +2585,9 @@ test('opens a distant link in one page and fills the gap up to a wider live wind
   await activity.click();
   const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
   await expect(tasks.locator('.tool-activity')).toContainText('read result not loaded');
-  await tasks.getByRole('button', { name: 'Load messages in between' }).click();
+  await tasks.getByRole('button', { name: 'Load messages in between' }).press('Enter');
   await expect(tasks.locator('.tool-activity')).toContainText('read completed');
+  await expect(tasks.locator('.tool-activity > summary')).toBeFocused();
   await expect(tasks).toContainText('Saved output');
   await expect(page.locator('.history-gap')).toHaveCount(0); // its button has another name while it loads
   const ids = await page.locator('.transcript article').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));

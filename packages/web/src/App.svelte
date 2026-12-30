@@ -629,7 +629,7 @@
 {#snippet tasks()}
   {#await loadTasks() then Tasks}
     <Tasks bind:this={taskView} {workspace} bind:target={taskTarget} modal={!desktop.current}
-      earlier={gap => thread?.loadOlder(gap)} back={() => showPanel(null, true)}/>
+      history={thread?.activityHistory} back={() => showPanel(null, true)}/>
   {:catch}{@render sidebarLoadError('tasks')}{/await}
 {/snippet}
 

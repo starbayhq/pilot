@@ -2,13 +2,14 @@
   import { tick } from 'svelte';
   import type { Delegation } from '@starbayhq/pilot-core/contracts';
   import type { ChatWorkspace } from './chat-workspace.svelte';
+  import type ConversationThread from './ConversationThread.svelte';
   import { ongoing, type Activity, type Row, type TaskTarget } from './transcript.svelte';
   import DelegateRow from './DelegateRow.svelte';
   import DelegateTranscript from './DelegateTranscript.svelte';
   import ToolGroup from './ToolGroup.svelte';
 
-  let { workspace, target = $bindable(), earlier, modal, back }: {
-    workspace: ChatWorkspace; target?: TaskTarget; earlier: (gap: boolean) => void;
+  let { workspace, target = $bindable(), history, modal, back }: {
+    workspace: ChatWorkspace; target?: TaskTarget; history?: ReturnType<typeof ConversationThread>['activityHistory'];
     modal: boolean; back: () => void;
   } = $props();
   const transcript = $derived(workspace.active.transcript);
@@ -61,6 +62,27 @@
     return false;
   }
 
+  async function loadSteps({ currentTarget: button, detail }: MouseEvent & { currentTarget: HTMLButtonElement },
+    source: 'olderSteps' | 'laterSteps', gap: boolean) {
+    const request = history;
+    if (!request || request.disabled) return;
+    const top = body.scrollTop;
+    // Newest first. Earlier steps appear after the existing ones, later steps before them.
+    const steps = () => body.querySelectorAll<HTMLElement>('[data-step] > summary');
+    const index = source === 'olderSteps' ? steps().length : 0;
+    await request.load(source, gap);
+    await tick();
+    if (history !== request || !body?.isConnected || target?.child || body.scrollTop !== top) return;
+    const active = document.activeElement;
+    if (active !== button && (button.isConnected || active !== document.body)) return;
+    if (request.error) button.parentElement?.scrollIntoView({ block: 'nearest' });
+    else if (!detail) {
+      const loaded = steps();
+      const fallback = button.isConnected ? button : loaded[loaded.length - 1] ?? body.querySelector('h2');
+      (loaded[index] ?? fallback)?.focus();
+    }
+  }
+
   const requested = $derived(target?.key && transcript.stepKey(target.key));
   // Follow a deliberate jump once. A tool update must never move focus or reopen a closed row.
   $effect(() => {
@@ -83,6 +105,18 @@
   });
 </script>
 
+{#snippet pageSteps(source: 'olderSteps' | 'laterSteps', gap: boolean)}
+  {const error = $derived(history?.error?.source === source ? history.error.text : undefined)}
+  <div class="history">
+    {#if error}<span class="error" role="alert">{error}</span>{/if}
+    <button aria-disabled={!history || history.disabled} onclick={event => loadSteps(event, source, gap)}>
+      {#if history?.loading === source}{source === 'olderSteps' ? 'Loading earlier messages…' : 'Loading messages…'}
+      {:else if error}Retry
+      {:else}{source === 'olderSteps' ? 'Load earlier messages' : 'Load messages in between'}{/if}
+    </button>
+  </div>
+{/snippet}
+
 {#snippet list(live: boolean)}
   {#each tasks.groups.get(live) ?? [] as child (child.conversationId)}
     <DelegateRow {child} {workspace} open={() => target = { child, key: pinned }}/>
@@ -103,8 +137,8 @@
     {:else}<p>This assignment is no longer available.</p>{/if}
   {:else}
     {@render list(true)}
-    <h2>Activity for this reply</h2>
-    {#if reply?.more}<button onclick={() => earlier(true)}>Load messages in between</button>{/if}
+    <h2 tabindex="-1">Activity for this reply</h2>
+    {#if reply?.more}{@render pageSteps('laterSteps', true)}{/if}
     <div class="transcript-flow" onfocusin={event => {
       const step = (event.target as HTMLElement).closest<HTMLElement>('[data-step]')?.dataset.step;
       if (step && !pinned) pinned = step;
@@ -116,7 +150,7 @@
       {/each}
     </div>
     {#if reply?.gap || reply?.partial || (!reply && transcript.before)}
-      <button onclick={() => earlier(!!reply?.gap)}>Load earlier messages</button>
+      {@render pageSteps('olderSteps', !!reply?.gap)}
     {/if}
     {#if tasks.groups.has(false)}<h2>Finished tasks</h2>{/if}
     {@render list(false)}
@@ -138,6 +172,8 @@
   .tasks :global(.delegate-title) { flex:1 1 50%; max-width:max-content; white-space:normal; }
   .tasks :global(.delegate-status) { max-width:none; }
   .tasks > .transcript-flow { border-top:1px solid var(--line); }
+  .history { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; scroll-margin-block:.5rem; }
+  .history .error { flex:1 1 12rem; margin:0; }
   h2 { font-size:.9375rem; font-weight:600; margin:0 0 .6rem; }
   h2:not(:first-child) { margin-top:1.25rem; }
   p { color:var(--muted); }
