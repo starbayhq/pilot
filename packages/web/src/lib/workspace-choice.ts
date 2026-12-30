@@ -6,6 +6,10 @@ export const localShellHint = 'Local commands run as the Pilot service user and 
 
 export const workspaceLabel = workspaceName;
 
+export function shortPath(path: string, home: string) {
+  return path === home || path.startsWith(home + '/') ? '~' + path.slice(home.length) : path;
+}
+
 export function locationOptions(locations: AgentInfo['locations'] = [], current?: WorkspaceChoice) {
   const hasAlternative = locations.length ? locations.some(item => !item.unavailable && item.id !== current) : current !== 'none';
   if (!current || !hasAlternative) return [];
@@ -28,6 +32,12 @@ function projectKey(location?: WorkspaceChoice) {
 
 export function rememberProject(value: string, location?: WorkspaceChoice) {
   try { localStorage.setItem(projectKey(location), value); } catch { /* Storage is optional. */ }
+}
+
+export function forgetProject(value: string, location?: WorkspaceChoice) {
+  try {
+    if (localStorage.getItem(projectKey(location)) === value) localStorage.removeItem(projectKey(location));
+  } catch { /* Storage is optional. */ }
 }
 
 export function preferredProject(agent: AgentInfo | undefined, location?: WorkspaceChoice) {

@@ -1,16 +1,18 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { developmentProjectName, workspaceName, type AgentInfo, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+  import { developmentProjectName, workspaceName, type AgentInfo, type ProjectFolder, type WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
   import { dockerShellHint, localShellHint, preferredProject } from './workspace-choice';
+  import FolderBrowser from './FolderBrowser.svelte';
   import Icon from './Icon.svelte';
 
-  let { agent, location, project, existing, disabled, tasksRunning, apply, manage, refresh }: {
+  let { agent, location, project, existing, disabled, tasksRunning, passkeyMode, apply, manage, refresh }: {
     agent: AgentInfo;
     location: WorkspaceChoice;
     project?: string;
     existing: boolean;
     disabled: boolean;
     tasksRunning: boolean;
+    passkeyMode: boolean;
     apply: (location: WorkspaceChoice, project?: string) => void;
     manage: () => void;
     refresh: () => void;
@@ -27,9 +29,15 @@
   let visible = $state(false);
   let destination = $state<WorkspaceChoice>('none');
   let name = $state<string>();
+  let browsing = $state(false);
+  let added = $state.raw<ProjectFolder>();
+  let use = $state<HTMLButtonElement>();
+  let browseButton = $state<HTMLButtonElement>();
   let current = $derived(workspaceName(location, project));
   let access = $derived(agent.locations?.find(item => item.id === destination));
   let choices = $derived([...(agent.locations ?? []), { id: 'none' as const, unavailable: false }]);
+  // The project list can still be on its way after a folder opens.
+  let folder = $derived(destination !== 'local' ? undefined : access?.folders?.find(item => item.name === name) ?? (added?.name === name ? added : undefined));
   let changed = $derived(location !== destination);
   let invalid = $derived(destination !== 'none' && (!access || access.unavailable ||
     (access.canCreateProjects ? !developmentProjectName.test(name ?? '') : access.projects && !access.projects.includes(name ?? ''))));
@@ -41,11 +49,23 @@
   }
   async function open() {
     choose(location);
+    browsing = false;
+    added = undefined;
     visible = true;
     await tick();
     if (!dialog?.isConnected) return;
     dialog.showModal();
     refresh();
+  }
+  async function closeBrowser(opened?: ProjectFolder) {
+    if (opened) {
+      added = opened;
+      name = opened.name;
+      refresh();
+    }
+    browsing = false;
+    await tick();
+    (opened && !blocked ? use : browseButton)?.focus();
   }
   function confirm() {
     if (blocked) return;
@@ -72,52 +92,60 @@
 <dialog class="workspace-dialog" closedby="any" bind:this={dialog} aria-labelledby={id} onclose={() => visible = false}>
   {#if visible}
     <header>
-      <h2 id={id}>Workspace</h2>
+      <h2 id={id}>{browsing ? 'Open folder' : 'Workspace'}</h2>
       <button type="button" class="close" aria-label="Close workspace" onclick={() => dialog.close()}><Icon name="close"/></button>
     </header>
-    <p>Current · {current}</p>
-    <div class="choices">
-      {#each choices as item (item.id)}
-        <label class={{ chosen: destination === item.id }}>
-          <input type="radio" name={id} value={item.id} checked={destination === item.id} disabled={item.unavailable || tasksRunning}
-            onchange={() => choose(item.id)} aria-label={workspaceName(item.id)} aria-describedby={id + item.id}/>
-          <span>{workspaceName(item.id)}
-            <small id={id + item.id}>{item.unavailable ? 'Unavailable. Check workspace settings.' : descriptions[item.id]}</small>
-          </span>
-        </label>
-      {/each}
-    </div>
-    {#if access?.projects && (!existing || changed)}
-      <label class="project-field">
-        Project
-        {#if access.canCreateProjects}
-          <input form="workspace-project-form" list={id + '-projects'} maxlength="64" spellcheck="false" bind:value={name}
-            aria-invalid={!!invalid} onkeydown={event => { if (event.key === 'Enter' && !event.isComposing) event.preventDefault(); }}/>
-          <datalist id={id + '-projects'}>{#each access.projects as option}<option value={option}></option>{/each}</datalist>
-        {:else}
-          <select bind:value={name}>{#each access.projects as option}<option>{option}</option>{/each}</select>
-        {/if}
-      </label>
-      {#if access.canCreateProjects}
-        <p>{invalid ? 'Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.' :
-          'Select an existing project or enter a new name to create one.'}</p>
-      {/if}
-    {/if}
-    {#if existing && !changed && access?.projects}
-      <p>This chat keeps its project. Start a new chat for another one here.</p>
-    {/if}
-    {#if tasksRunning}
-      <p role="status">Finish or cancel delegated tasks before switching workspaces.</p>
-    {:else if existing && changed}
-      <p class="notice" role="status">Switch to {workspaceName(destination, name)}? Chat history stays here. Files and routines stay in their original workspace. Edits and commands will require approval.</p>
-    {/if}
-    <footer>
-      <button type="button" class="manage" onclick={() => { dialog.close(); manage(); }}>Manage workspaces</button>
-      <div>
-        <button type="button" onclick={() => dialog.close()}>Cancel</button>
-        <button type="button" class="primary" disabled={blocked} onclick={confirm}>{existing ? 'Switch workspace' : 'Use workspace'}</button>
+    {#if browsing}
+      <FolderBrowser {passkeyMode} opened={closeBrowser} cancel={() => closeBrowser()}/>
+    {:else}
+      <p>Current · {current}</p>
+      <div class="choices">
+        {#each choices as item (item.id)}
+          <label class={{ chosen: destination === item.id }}>
+            <input type="radio" name={id} value={item.id} checked={destination === item.id} disabled={item.unavailable || tasksRunning}
+              onchange={() => choose(item.id)} aria-label={workspaceName(item.id)} aria-describedby={id + item.id}/>
+            <span>{workspaceName(item.id)}
+              <small id={id + item.id}>{item.unavailable ? 'Unavailable. Check workspace settings.' : descriptions[item.id]}</small>
+            </span>
+          </label>
+        {/each}
       </div>
-    </footer>
+      {#if access?.projects && (!existing || changed)}
+        <label class="project-field">
+          Project
+          {#if access.canCreateProjects}
+            <input form="workspace-project-form" list={id + '-projects'} maxlength="64" spellcheck="false" bind:value={name}
+              aria-invalid={!!invalid} onkeydown={event => { if (event.key === 'Enter' && !event.isComposing) event.preventDefault(); }}/>
+            <datalist id={id + '-projects'}>{#each access.projects as option}<option value={option}></option>{/each}</datalist>
+          {:else}
+            <select bind:value={name}>{#each access.projects as option}<option>{option}</option>{/each}</select>
+          {/if}
+        </label>
+        {#if access.canCreateProjects}
+          <p>{invalid ? 'Use A–Z, a–z, 0–9, spaces, hyphens or underscores. Start with a letter or digit and end without a space.' :
+            folder ? 'Pilot works on the original files in this folder.' : 'Select an existing project or enter a new name to create one.'}</p>
+          {#if folder}<p><code>{folder.directory}</code></p>{/if}
+        {/if}
+        {#if access.folders}
+          <button type="button" class="browse" bind:this={browseButton} disabled={tasksRunning} onclick={() => browsing = true}><Icon name="folder"/>Open folder…</button>
+        {/if}
+      {/if}
+      {#if existing && !changed && access?.projects}
+        <p>This chat keeps its project. Start a new chat for another one here.</p>
+      {/if}
+      {#if tasksRunning}
+        <p role="status">Finish or cancel delegated tasks before switching workspaces.</p>
+      {:else if existing && changed}
+        <p class="notice" role="status">Switch to {workspaceName(destination, name)}? Chat history stays here. Files and routines stay in their original workspace. Edits and commands will require approval.</p>
+      {/if}
+      <footer>
+        <button type="button" class="manage" onclick={() => { dialog.close(); manage(); }}>Manage workspaces</button>
+        <div>
+          <button type="button" onclick={() => dialog.close()}>Cancel</button>
+          <button type="button" class="primary" bind:this={use} disabled={blocked} onclick={confirm}>{existing ? 'Switch workspace' : 'Use workspace'}</button>
+        </div>
+      </footer>
+    {/if}
   {/if}
 </dialog>
 
@@ -159,6 +187,7 @@
   .choices .chosen { border-color:var(--pilot-accent); background:var(--tint); }
   .project-field { display:grid; gap:.25rem; font-weight:600; }
   .project-field input, select { width:100%; min-height:var(--composer-control); padding:.5rem; color:inherit; background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); font-size:1rem; }
+  .browse { display:inline-flex; align-items:center; gap:.4rem; margin-top:.6rem; font-size:.8rem; }
   .notice { margin-top:.8rem; color:var(--pilot-foreground); }
   footer { margin-top:1rem; }
   footer,footer div { flex-wrap:wrap; justify-content:flex-end; }

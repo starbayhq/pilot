@@ -783,6 +783,88 @@ function locationFixture() {
   return { agent, extensions: [extension], workspaceApproval: { ...workspaceApproval, locations } };
 }
 
+test('opens an existing folder from the workspace picker and removes it in Settings', async ({ page }) => {
+  const options = locationFixture();
+  const { locations } = options.workspaceApproval;
+  const home = '/home/dev', code = home + '/Code', app = code + '/my.app';
+  const settings = locations.settings();
+  const opened: string[] = [];
+  Object.assign(settings, { enabled: ['local'], defaultLocation: 'local', folders: [] });
+  locations.folders = {
+    async browse(path = home) {
+      path = path.replace('~', home);
+      if (path === home) return { path, home, folders: [{ name: 'Code', path: code }] };
+      if (path !== code) throw new RuntimeError(400, 'Pilot can’t open ' + path + '. It doesn’t exist.');
+      return { path, home, parent: home, folders: [{ name: 'my.app', path: app, git: true as const }, { name: 'notes', path: code + '/notes' }] };
+    },
+    async open(path) {
+      opened.push(path);
+      if (path.endsWith('/pilot')) throw new RuntimeError(400, 'This folder contains Pilot’s own data.');
+      const folder = { name: 'my-app', directory: app };
+      settings.folders = [folder];
+      await locations.binding('local')!.openProject!(folder.name);
+      return folder;
+    },
+    async remove(name) { settings.folders = settings.folders!.filter(folder => folder.name !== name); }
+  };
+  await withBrowserHost(options, async host => {
+    await openWorkspace(page, host);
+    const message = page.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('Fix the header');
+    const workspace = page.getByRole('button', { name: /^Workspace, / });
+    await workspace.click();
+    const picker = page.getByRole('dialog', { name: 'Workspace', exact: true });
+    await picker.getByRole('button', { name: 'Open folder…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open folder', exact: true });
+    const path = dialog.getByLabel('Folder', { exact: true });
+    await expect(path).toBeFocused();
+    await expect(path).toHaveValue('~');
+    await dialog.getByRole('button', { name: 'Code' }).click();
+    await expect(path).toHaveValue('~/Code');
+    await expect(dialog.getByRole('listitem')).toHaveText([/my\.app\s*Git/, 'notes']);
+    await expect(dialog.getByRole('button', { name: /my\.app/ })).toBeFocused();
+
+    // Enter looks inside a typed path. It must neither open the folder nor send the draft.
+    await path.fill('~/missing');
+    await path.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('doesn’t exist');
+    expect(opened).toEqual([]);
+    await path.fill('~/pilot');
+    await dialog.getByRole('button', { name: 'Open folder' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('This folder contains Pilot’s own data.');
+    await expect(path).toHaveValue('~/pilot');
+    await path.fill('~/Code/my.app');
+    await dialog.getByRole('button', { name: 'Open folder' }).click();
+    expect(opened).toEqual(['~/pilot', '~/Code/my.app']);
+
+    await expect(picker.getByLabel('Project', { exact: true })).toHaveValue('my-app');
+    await expect(picker.getByText(app, { exact: true })).toBeVisible();
+    const use = picker.getByRole('button', { name: 'Use workspace' });
+    await expect(use).toBeFocused();
+    await use.click();
+    await expect(workspace).toHaveAccessibleName('Workspace, This machine · my-app');
+    await expect(message).toHaveValue('Fix the header');
+    await expect(page).toHaveURL(host.url + 'chats/new');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page).toHaveURL(/chats\/\d+/);
+    expect((await (await page.request.get(page.url().replace('/chats/', '/api/v1/conversations/'))).json()).project).toBe('my-app');
+
+    await send(page, '/settings');
+    await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Workspace' });
+    const yolo = panel.getByLabel('Start new chats in YOLO mode');
+    await yolo.check();
+    await panel.getByRole('button', { name: 'Remove my-app' }).click();
+    await expect(panel.getByRole('status')).toContainText('Its files are still on your disk.');
+    await expect(panel.getByRole('list', { name: 'Opened folders' })).toHaveCount(0);
+    await expect(yolo).toBeChecked();
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('button', { name: 'Close settings' }).click();
+    await send(page, '/new');
+    await expect(workspace).toHaveAccessibleName('Workspace, This machine · pilot-scratch');
+  });
+});
+
 test('keeps No workspace when /settings changes the default approval mode', async ({ page }) => {
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });

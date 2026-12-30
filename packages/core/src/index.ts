@@ -24,7 +24,7 @@ import { attachmentInstruction, createTurnContext, followUpInput, questionInput,
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
-  ProjectChanges, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
+  FolderListing, ProjectChanges, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations } from './contracts.ts';
 import { createWorkers } from './workers.ts';
@@ -106,6 +106,12 @@ export interface WorkspaceLocations {
   settings(): WorkspaceSettings;
   save(input: WorkspacePreferences): Promise<WorkspaceSettings>;
   binding(id: WorkspaceLocation): WorkspaceBinding | undefined;
+  /** Folders on this machine that the owner opens in place. */
+  folders?: {
+    browse(path?: string): Promise<FolderListing>;
+    open(path: string): Promise<ProjectFolder>;
+    remove(name: string): Promise<void>;
+  };
   /** Report binding changes discovered outside a settings save, such as a lost connection. */
   subscribe?(notify: () => void): () => void;
 }
@@ -1722,6 +1728,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     changingLocations = write.then(() => {}, () => {});
     return write;
   }
+  function projectFolders(locations?: WorkspaceLocations) {
+    if (!locations?.folders) throw new RuntimeError(404, 'This server can’t open existing folders.');
+    return locations.folders;
+  }
   function setWorkspaceSettings(input: WorkspacePreferences) {
     // An SSH probe can take several seconds. Other chats can still submit messages or approve work.
     return changeLocations(async locations => {
@@ -1811,6 +1821,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return locations && !locations.settings().enabled.some(id => locations.binding(id)) ? workspace!.extensions : [];
     },
     setWorkspaceSettings,
+    browseFolders: (path?: string) => projectFolders(locations).browse(path),
+    openFolder: (path: string) => changeLocations(locations => projectFolders(locations).open(path)),
+    removeFolder: (name: string) => changeLocations(async locations => {
+      await projectFolders(locations).remove(name);
+      return locations.settings();
+    }),
     setAssistantName(name: string) {
       return changeLocations(locations => {
         if (!locations.setAssistantName) throw new RuntimeError(404, 'Assistant naming is unavailable.');
@@ -1835,7 +1851,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       });
       const choices = prefs?.enabled.map(id => {
         const item = at(id);
-        return { id, ...projectOptions(item), ...(!item && { unavailable: true as const }) };
+        return { id, ...projectOptions(item), ...(id === 'local' && prefs.folders && { folders: prefs.folders }), ...(!item && { unavailable: true as const }) };
       });
       return { model: agent.model ?? providers.defaultModel(), thinkingLevel: agent.thinkingLevel, assistantName: locations?.assistantName,
         ...(options.routineServiceCheck && { routineServiceChecks: true as const }),

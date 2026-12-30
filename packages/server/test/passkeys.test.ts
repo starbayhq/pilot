@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -201,6 +201,21 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.()
   expect([403, 409]).toContain(on);
   expect(workspace.workspaceSettings!.enabled).toEqual([]);
   expect(await save(true, confirmed)).toBe(403);
+});
+
+it.skipIf(!['linux', 'darwin'].includes(process.platform) || !process.getuid?.())('requires a fresh passkey for each folder it opens', async () => {
+  const workspace = await workspaceTools().open(join(dir, 'data'));
+  await workspace.setWorkspaceSettings({ revision: 0, enabled: ['local'], defaultLocation: 'local' });
+  const { post, session, confirm } = await signedIn({ workspace });
+  const path = join(dir, 'app');
+  await mkdir(path);
+  const add = async (cookies: string) => (await post('/settings/workspace/folders', { path }, cookies)).status;
+  expect(await add(session)).toBe(403);
+  expect(await add(await confirm('mcp'))).toBe(403);
+  expect(workspace.workspaceSettings!.folders).toEqual([]);
+  const confirmed = await confirm('workspace');
+  expect(await add(confirmed)).toBe(201);
+  expect(await add(confirmed)).toBe(403);
 });
 
 it('accepts one MCP change per passkey confirmation, separate from Telegram', async () => {

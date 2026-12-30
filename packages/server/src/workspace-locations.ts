@@ -1,22 +1,24 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { join, posix } from 'node:path';
+import { isAbsolute, join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withAbortSignal } from '@earendil-works/chord/context';
 import type { Extension, ToolRegistration } from '@earendil-works/pi-durable';
 import { developmentProject, executionLocation, RuntimeError, type WorkspaceBinding, type WorkspaceLocations } from '@starbayhq/pilot-core';
-import { sameWorkspaceSelection, workspaceLocations, type WorkspaceLocation, type WorkspacePreferences, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
+import { developmentProjectName, sameWorkspaceSelection, workspaceLocations, type WorkspaceLocation, type WorkspacePreferences, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
 import { createDevelopmentTools, createLocalTools, localWorkspaceAccount, type DevelopmentConfig } from './development-workspace.ts';
 import { projectCodingName, projectReadExtensionName, projectShellName } from './extension-names.ts';
 import { replacePrivateFile } from './private-file.ts';
+import { browseFolders, folderName, overlaps, resolveFolder, type SavedFolder } from './project-folders.ts';
 import { projectFileTools } from './project-coding.ts';
 import type { ProjectShellConfig } from './project-shell.ts';
 import { backgroundJobsDefinition, bashBackgroundDefinition, bashDefinition, cloneDefinition, stopBackgroundJobDefinition } from './project-tool-definitions.ts';
 
 type Config = { dataDir: string; enabledExtensions: readonly string[]; developmentWorkspace?: DevelopmentConfig; projectShell?: ProjectShellConfig };
-type OpenLocation = { binding: WorkspaceBinding; tools: Map<string, ToolRegistration>; lifetime: AbortController };
+type LocalBackend = Awaited<ReturnType<typeof createLocalTools>>;
+type OpenLocation = { binding: WorkspaceBinding; local?: LocalBackend; tools: Map<string, ToolRegistration>; lifetime: AbortController };
 
-type Preferences = WorkspacePreferences & { assistantName?: string };
+type Preferences = WorkspacePreferences & { assistantName?: string; folders?: SavedFolder[] };
 function validName(name: string) {
   return typeof name === 'string' && name.trim().length <= 40 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(name);
 }
@@ -27,7 +29,9 @@ function valid(input: Preferences) {
     && (input.defaultLocation === null ? input.enabled.length === 0 : input.enabled.includes(input.defaultLocation))
     && (input.defaultYolo === undefined || typeof input.defaultYolo === 'boolean')
     && (input.assistantName === undefined || validName(input.assistantName))
-    && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')));
+    && (input.offline === undefined || (Array.isArray(input.offline) && input.offline.every(key => typeof key === 'string')))
+    && (input.folders === undefined || (Array.isArray(input.folders) && input.folders.every(folder =>
+      typeof folder?.directory === 'string' && isAbsolute(folder.directory) && developmentProjectName.test(folder.name))));
 }
 
 export async function loadWorkspaceLocations(config: Config) {
@@ -56,6 +60,7 @@ export async function loadWorkspaceLocations(config: Config) {
 
   const open = new Map<WorkspaceLocation, OpenLocation>();
   const failures = new Map<WorkspaceLocation, string>();
+  const usable = (folder: SavedFolder) => !folder.removed && !overlaps(folder.directory, data);
   const listeners = new Set<() => void>();
   function notify() { for (const listener of listeners) listener(); }
 
@@ -74,6 +79,15 @@ export async function loadWorkspaceLocations(config: Config) {
     return detail;
   }
 
+  function openLocalProject(local: LocalBackend) {
+    return async (name: string) => {
+      const folder = prefs.folders?.find(item => item.name === name);
+      if (folder && !usable(folder)) {
+        throw new RuntimeError(409, `“${folder.name}” is no longer open in Pilot. Choose Open folder to use ${folder.directory} again, or pick another project.`);
+      }
+      return local.openProject(name);
+    };
+  }
   async function probe(id: WorkspaceLocation): Promise<OpenLocation> {
     const setup = info(id).setup;
     if (setup) throw new RuntimeError(400, setup);
@@ -90,7 +104,9 @@ export async function loadWorkspaceLocations(config: Config) {
       projectsChanged() { if (open.get(id)?.lifetime === lifetime) notify(); }
     };
     try {
-      const backend = id === 'local' ? await createLocalTools(directory, join(data, 'workspace-jobs'), lifecycle)
+      const local = id === 'local' ? await createLocalTools(directory, join(data, 'workspace-jobs'), lifecycle,
+        Object.fromEntries((prefs.folders ?? []).filter(usable).map(folder => [folder.name, folder.directory]))) : undefined;
+      const backend = local ? { ...local, openProject: openLocalProject(local) }
         : id === 'ssh' ? await createDevelopmentTools(ssh!, lifecycle)
         : await (await import('./project-shell.ts')).createProjectTools(docker!, lifecycle);
       const { coding, shell, ...binding } = backend;
@@ -101,7 +117,7 @@ export async function loadWorkspaceLocations(config: Config) {
       return { binding: { ...binding, toolNames: [...tools.keys()],
         ...(tools.has('read') && { projectRules: ctx => coding.projectRules(withAbortSignal(lifetime.signal, ctx)) }),
         changes: async (ctx, probe) => JSON.parse((await backend.changes(withAbortSignal(lifetime.signal, ctx), probe)).stdout),
-        fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime };
+        fileState: (path, ctx) => coding.fileState(path, withAbortSignal(lifetime.signal, ctx)) }, tools, lifetime, local };
     } catch (error) {
       lifetime.abort();
       const message = error instanceof Error ? error.message : String(error);
@@ -116,10 +132,15 @@ export async function loadWorkspaceLocations(config: Config) {
     catch (error) { console.warn(`Workspace ${id} unavailable: ${(error as Error).message}`); }
   }));
 
+  function projectFolders() {
+    const local = open.get('local')?.local;
+    return (prefs.folders ?? []).filter(folder => !folder.removed).map(({ name, directory }) => ({ name, directory,
+      ...(local && !local.projects.some(project => project.id === name) && { unavailable: true as const }) }));
+  }
   function settings(): WorkspaceSettings {
     const ids = workspaceLocations.filter(id => id !== 'docker' || docker || prefs.enabled.includes(id));
     return { revision: prefs.revision, defaultLocation: prefs.defaultLocation, enabled: [...prefs.enabled],
-      defaultYolo: prefs.defaultYolo ?? false, offline: [...prefs.offline ?? []], locations: ids.map(info) };
+      defaultYolo: prefs.defaultYolo ?? false, offline: [...prefs.offline ?? []], locations: ids.map(info), folders: projectFolders() };
   }
   async function save(input: WorkspacePreferences) {
     if (!valid(input)) throw new RuntimeError(400, 'Select enabled workspace locations and their default.');
@@ -158,6 +179,34 @@ export async function loadWorkspaceLocations(config: Config) {
       const next = { ...prefs, assistantName: name.trim() || undefined };
       await persist(next);
       prefs = next;
+    },
+    folders: {
+      browse: path => browseFolders(path, prefs.folders ?? []),
+      async open(path) {
+        const local = open.get('local')?.local;
+        if (!local) throw new RuntimeError(409, 'Enable This machine in Settings → Workspace first.');
+        const folder = await resolveFolder(path, data);
+        const saved = prefs.folders?.find(item => item.directory === folder);
+        // The same name brings back earlier chats in this folder.
+        const name = saved?.name ?? folderName(folder, prefs.folders ?? [], directory);
+        await local.addProject(name, folder);
+        if (!saved || saved.removed) try {
+          const next = { ...prefs, folders: [...(prefs.folders ?? []).filter(item => item !== saved), { name, directory: folder }] };
+          await persist(next);
+          prefs = next;
+        } catch (error) {
+          local.removeProject(name);
+          throw error;
+        }
+        return { name, directory: folder };
+      },
+      async remove(name) {
+        if (!prefs.folders?.some(folder => folder.name === name && !folder.removed)) return;
+        const next = { ...prefs, folders: prefs.folders.map(folder => folder.name === name ? { ...folder, removed: true as const } : folder) };
+        await persist(next);
+        prefs = next;
+        open.get('local')?.local?.removeProject(name);
+      }
     },
     settings, save, binding: id => open.get(id)?.binding,
     subscribe(listener) {

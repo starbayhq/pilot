@@ -58,11 +58,27 @@ export function sameWorkspaceSelection(saved: WorkspacePreferences, next: Omit<W
 }
 export interface WorkspaceSettings extends WorkspacePreferences {
   locations: { id: WorkspaceLocation; account?: string; host?: string; directory?: string; setup?: string; error?: string }[];
+  /** Folders on this machine that the owner opened in place. */
+  folders?: ProjectFolder[];
+}
+export interface ProjectFolder {
+  name: string;
+  directory: string;
+  unavailable?: true;
+}
+export interface FolderListing {
+  path: string;
+  home: string;
+  parent?: string;
+  folders: { name: string; path: string; git?: true; opened?: true }[];
+  truncated?: true;
 }
 export interface WorkspaceLocationInfo {
   id: WorkspaceLocation;
   projects?: string[];
   canCreateProjects?: true;
+  /** Present if the owner can open existing folders here. */
+  folders?: ProjectFolder[];
   unavailable?: true;
 }
 export const developmentProjectName = /^[a-zA-Z0-9](?:[a-zA-Z0-9 _-]{0,62}[a-zA-Z0-9_-])?$/;

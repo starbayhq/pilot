@@ -33,7 +33,7 @@ export function localWorkspaceAccount() {
   return { account };
 }
 
-export async function createLocalTools(directory: string, jobsDirectory: string, lifecycle: Lifecycle = {}) {
+export async function createLocalTools(directory: string, jobsDirectory: string, lifecycle: Lifecycle = {}, folders: Record<string, string> = {}) {
   const { account, setup } = localWorkspaceAccount();
   if (setup) throw new Error(setup);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -44,7 +44,7 @@ export async function createLocalTools(directory: string, jobsDirectory: string,
     machine = /"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i.exec(stdout)?.[1];
     if (!machine) throw new Error('Could not identify this Mac for the local workspace.');
   }
-  return persistentTools({ host: 'local', user: account, projects_root: directory }, lifecycle, { jobsDirectory, machine });
+  return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { jobsDirectory, machine });
 }
 
 // The runner starts both foreground commands and detached jobs. MCP credentials can
@@ -157,9 +157,15 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
   const configured = new Map(Object.entries(config.projects ?? {}));
   const aliasByDirectory = new Map<string, string>();
   for (const [id, directory] of configured) aliasByDirectory.set(directory, id);
-  const bindings = await Promise.all(Array.from(configured, async ([id, directory]) =>
-    scoped({ id, directory, identity: await inspect(directory) })
-  ));
+  const bindings = (await Promise.all(Array.from(configured, async ([id, directory]) => {
+    try { return [scoped({ id, directory, identity: await inspect(directory) })]; }
+    catch (error) {
+      if (!local) throw error;
+      // One folder the owner moved or deleted must not take the others down.
+      console.warn(`Project ${id} unavailable: ${(error as Error).message}`);
+      return [];
+    }
+  }))).flat();
   const directory = config.projects_root ?? bindings[0]?.directory;
   if (!directory) throw new Error('Configure a directory for development projects.');
   const nested = !config.projects_root;
@@ -195,6 +201,22 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     else bindings[index] = scoped(project);
     lifecycle.projectsChanged?.();
   }
+  async function addProject(name: string, directory: string) {
+    const known = configured.has(name);
+    configured.set(name, directory);
+    try { await openProject(name); }
+    catch (error) {
+      if (!known) configured.delete(name);
+      throw error;
+    }
+  }
+  function removeProject(name: string) {
+    configured.delete(name);
+    const index = bindings.findIndex(project => project.id === name);
+    if (index === -1) return;
+    bindings.splice(index, 1);
+    lifecycle.projectsChanged?.();
+  }
   function binding(ctx: Context) {
     const scope = ctx.value(developmentProject);
     const bound = bindings.find(item => item.scope === scope);
@@ -219,7 +241,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       const { directory, identity, scope } = binding(ctx);
       const target = posix.resolve(directory, path);
       const mode = local ? { operation: change ? 'change' : 'read' } : { operation: 'file', worker: fileWorker };
-      // Named SSH projects can nest. Serialize access by absolute path across those roots.
+      // Named SSH projects and opened folders can nest. Serialize access by absolute path across those roots.
       const key = configured.size ? target : scope;
       const result = await locks.request(fileLock + ':' + key, { signal: ctx.abortSignal }, () =>
         invokeInTurn({ directory, identity, ...mode, timeout: 20,
@@ -242,5 +264,5 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       invokeInTurn(probe ? { directory, identity, operation: 'probeGit', timeout: 6 } :
         { directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file: {}, timeout: 6 }, ctx.abortSignal));
   }
-  return { shell, coding, scope: 'development', projects: bindings, openProject, changes };
+  return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes };
 }

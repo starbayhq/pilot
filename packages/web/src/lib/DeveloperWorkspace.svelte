@@ -3,7 +3,7 @@
   import { sameWorkspaceSelection, workspaceLocationLabels, type WorkspaceLocation, type WorkspaceSettings } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, getUnauthorizedHandler } from './api';
   import { confirmPasskey, passkeyError } from './passkey';
-  import { dockerShellHint, workspaceSettingsKey } from './workspace-choice';
+  import { dockerShellHint, forgetProject, workspaceSettingsKey } from './workspace-choice';
 
   let { changed, passkeyMode, dirty = $bindable(false) }: { changed: () => Promise<void>; passkeyMode: boolean; dirty?: boolean } = $props();
   const handleUnauthorized = getUnauthorizedHandler();
@@ -12,6 +12,8 @@
   let enabled = $derived(saved?.enabled ?? []);
   let defaultLocation = $derived(saved?.defaultLocation ?? null);
   let defaultYolo = $derived(saved?.defaultYolo ?? false);
+  // Kept apart from the form, so that removing a folder leaves unsaved choices alone.
+  let folders = $derived(saved?.folders ?? []);
   let busy = $state(false);
   let heading: HTMLHeadingElement;
   let feedback = $state<{ role: 'status' | 'alert'; text: string }>();
@@ -75,6 +77,22 @@
       }
     }
   }
+  async function removeFolder(name: string) {
+    if (busy) return;
+    busy = true;
+    feedback = undefined;
+    try {
+      folders = (await api<WorkspaceSettings>('settings/workspace/folders/' + encodeURIComponent(name), 'DELETE')).folders ?? [];
+      forgetProject(name, 'local');
+      feedback = { role: 'status', text: `Removed ${name} from Pilot. Its files are still on your disk.` };
+      await changed();
+    } catch (problem) { report(problem); }
+    finally {
+      busy = false;
+      await tick();
+      if (heading?.isConnected && document.activeElement === document.body) heading.focus();
+    }
+  }
   onMount(() => { void sync(); });
 </script>
 
@@ -98,6 +116,19 @@
           {#if item.directory}<p>Projects · <code>{item.directory}</code></p>{/if}
           {#if item.id === 'local'}
             <p>Commands run as {item.account || 'the Pilot service user'} and can read this account’s files, including chats, the saved model login, API keys and tokens.</p>
+            {#if folders.length}
+              <ul aria-label="Opened folders">
+                {#each folders as folder (folder.name)}
+                  <li>
+                    <span>{folder.name} · <code>{folder.directory}</code>{#if folder.unavailable}<span class="error"> · Unavailable</span>{/if}</span>
+                    <button type="button" aria-label={'Remove ' + folder.name} onclick={() => removeFolder(folder.name)}>Remove</button>
+                  </li>
+                {/each}
+              </ul>
+              <p>Removing a folder keeps its files. Chats in it lose project access until you open it again.</p>
+            {:else if saved.folders && enabled.includes('local')}
+              <p>To work on an existing folder, start a new chat, click the workspace name and choose <strong>Open folder</strong>.</p>
+            {/if}
           {:else if item.id === 'docker'}
             <p>{dockerShellHint}</p>
           {/if}
@@ -143,6 +174,9 @@
   p, details { color:var(--muted); font-size:.78rem; margin:.2rem 0 0; overflow-wrap:anywhere; }
   details { margin:.7rem 0; }
   summary { cursor:pointer; color:var(--accent-text); }
+  ul { list-style:none; margin:.4rem 0 0; padding:0; font-size:.78rem; overflow-wrap:anywhere; }
+  li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.2rem 0; }
+  li button { flex:none; }
   .error { color:var(--danger); }
   .default { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin:.85rem 0 .6rem; }
   button, select { font-size:.8rem; }

@@ -186,11 +186,24 @@ Expand a **Ready** server to see which tools ask first. For servers added here, 
 
 ## Project access
 
-To work locally, open **Settings → Workspace**, check **This machine** and choose **Save changes**. In passkey mode, confirm with your passkey. New chats can use folders directly under `<storage.data_dir>/projects/`. Pilot lists names of up to 64 ASCII letters, digits, internal spaces, hyphens or underscores, starting with a letter or digit. Rename folders such as `my.site` to `my-site` before adding them. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
+To work locally, open **Settings → Workspace**, check **This machine** and choose **Save changes**. In passkey mode, confirm with your passkey. New chats can [open a folder you already have](#open-an-existing-folder) or use folders directly under `<storage.data_dir>/projects/`. Pilot lists names of up to 64 ASCII letters, digits, internal spaces, hyphens or underscores, starting with a letter or digit. Rename folders such as `my.site` to `my-site` before adding them. Commands run as the Pilot service user and can read that account’s files, including chats, the saved model login, API keys and tokens. Foreground commands and background jobs inherit only [selected environment variables](deployment.md#run-projects-on-the-pilot-host).
 
 To build under another account or on another machine, open **Advanced** in the Workspace tab for SSH setup instructions. A configured **SSH machine** appears alongside **This machine**. Choose the default for new chats in **Settings → Workspace**. [Compare the two locations](development-workspace-comparison.md)
 
 In a new chat, click the workspace name beside the model in the composer. Choose an enabled location or **No workspace** to chat without project tools. Separately enabled host tools remain available, unless [web access](#keep-a-chat-off-the-web) is off for those that need it. For **This machine** and **SSH machine**, choose a project or enter a new name. Pilot suggests `pilot-scratch` on first use. Click **Use workspace** if you change the selection.
+
+### Open an existing folder
+
+Pilot can work on a repository where it is, without a copy. In a new chat, click the workspace name, select **This machine** and choose **Open folder…**. Browse your home folder or type a full path such as `~/Code/my-app`, then choose **Open folder** and **Use workspace**. In passkey mode, confirm each folder with your passkey.
+
+- If the folder is inside a Git checkout, Pilot opens the whole checkout. A linked worktree opens as its own project. Its files and commands work, but **Changes** needs a `.git` directory and can’t show its diff.
+- Pilot names the project after the folder, so `my.site` becomes `my-site`. A second folder with the same name gets a number.
+- Pilot refuses your whole home folder and any folder that contains its data directory. To work on the checkout that Pilot runs from, first [move `storage.data_dir`](deployment.md#run-projects-on-the-pilot-host) out of it.
+- Your editor and other tools see the same files. Pilot doesn’t coordinate with them, so avoid changing one checkout from two agents at once.
+
+**Settings → Workspace** lists the folders you opened. **Remove** takes a folder off the list and leaves its files alone. Its chats lose project access until you open the folder again. A folder that you move, rename or delete becomes unavailable without affecting the others.
+
+### Work in a project
 
 Choose **New chat in this project** in the quick switcher or type `/new-here` to start a blank chat with the same workspace, project, model and reasoning effort. YOLO starts off and web access stays off if the chat or project has it turned off.
 

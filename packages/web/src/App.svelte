@@ -648,7 +648,7 @@
   {#if agent?.locations && workspaceChoice}
     {#key [selected, workspaceChoice, selectedRow?.workspaceRevision].join('-')}
       <WorkspacePicker {agent} location={workspaceChoice} {project} existing={!!selected}
-        disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(ongoing)}
+        disabled={controlsDisabled || chatArchived} tasksRunning={!!delegations?.some(ongoing)} {passkeyMode}
         apply={(location, project) => {
           // Switching workspaces replaces the button that opened the dialog.
           heading?.focus({ preventScroll: true });

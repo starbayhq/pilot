@@ -82,6 +82,7 @@ const conversationFields = {
   title: opt(name), project: opt(name), location: opt(oneOf([...workspaceLocations, 'none'] as const)),
   model: opt(name), thinkingLevel: opt(nullable(oneOf(thinkingLevels))), yolo: opt(bool()), offline
 };
+const projectFolder = compileRequest(obj({ path: boundedText(1, 4096) }));
 const offlineDefault = compileRequest(obj({ location: oneOf([...workspaceLocations, 'none'] as const), project: opt(name), offline: bool() }));
 const assistantName = compileRequest(obj({ assistantName: str() }));
 const conversation = compileRequest(obj({
@@ -287,6 +288,13 @@ export function createApp(options: {
     }
     return c.json(await runtime.setWorkspaceSettings(next));
   });
+  api.get('/settings/workspace/browse', async c => c.json(await runtime.browseFolders(c.req.query('path'))));
+  api.post('/settings/workspace/folders', async c => {
+    const { path } = await body(c, projectFolder);
+    confirm?.(c, 'workspace');
+    return c.json(await runtime.openFolder(path), 201);
+  });
+  api.delete('/settings/workspace/folders/:name', async c => c.json(await runtime.removeFolder(c.req.param('name'))));
   api.put('/settings/assistant-name', async c => {
     await runtime.setAssistantName((await body(c, assistantName)).assistantName);
     return c.json(agentInfo());
