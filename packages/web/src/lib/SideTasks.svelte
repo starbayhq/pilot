@@ -66,13 +66,18 @@
     source: 'olderSteps' | 'laterSteps', gap: boolean) {
     const request = history;
     if (!request || request.disabled) return;
-    const top = body.scrollTop;
     // Newest first. Earlier steps appear after the existing ones, later steps before them.
     const steps = () => body.querySelectorAll<HTMLElement>('[data-step] > summary');
     const index = source === 'olderSteps' ? steps().length : 0;
-    await request.load(source, gap);
+    const done = request.load(source, gap);
+    await tick(); // The previous error may have wrapped above Retry.
+    const top = body?.scrollTop ?? 0;
+    await done;
     await tick();
-    if (history !== request || !body?.isConnected || target?.child || body.scrollTop !== top) return;
+    if (history !== request || !body?.isConnected || target?.child) return;
+    // Removing the button can shorten the list and clamp the scroll position.
+    const limit = body.scrollHeight - body.clientHeight;
+    if (Math.abs(body.scrollTop - Math.min(top, limit)) > 1) return;
     const active = document.activeElement;
     if (active !== button && (button.isConnected || active !== document.body)) return;
     if (request.error) button.parentElement?.scrollIntoView({ block: 'nearest' });

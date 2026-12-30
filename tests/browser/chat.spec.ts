@@ -2471,11 +2471,12 @@ test('opens message links across history pages and follows same-chat navigation'
 
 test('keeps history errors and retries inside Tasks when a reply spans pages', async ({ page, harness }) => {
   const [chat] = await seedChats(page.request, harness, ['Morning report']);
+  const calls = Array.from({ length: 22 }, (_, i) => ({ id: 'read-' + i, name: 'read', arguments: '{}' }));
   chat.before = 3;
   chat.messages = [
-    { id: '4.0', role: 'assistant', text: '', calls: [{ id: 'b', name: 'read', arguments: '{}' }] },
-    { id: '5.0', role: 'tool', name: 'read', callId: 'b', text: 'Second report' },
-    { id: '6.0', role: 'assistant', text: 'Here are both reports.' }
+    { id: '4.0', role: 'assistant', text: '', calls },
+    ...calls.map(({ id, name }, i) => ({ id: (5 + i) + '.0', role: 'tool' as const, name, callId: id, text: 'Report ' + i })),
+    { id: '27.0', role: 'assistant', text: 'Here are the reports.' }
   ];
   await streamSnapshot(page, chat);
   const release = Promise.withResolvers<void>();
@@ -2485,12 +2486,14 @@ test('keeps history errors and retries inside Tasks when a reply spans pages', a
       await release.promise;
       return route.fulfill({ status: 503, json: { error: 'Could not load earlier messages.' } });
     }
-    return route.fulfill({ json: { before: null, messages: [
-      { id: '1.0', role: 'user', text: 'Compare the reports' },
+    return route.fulfill({ json: { before: 1, messages: [
       { id: '2.0', role: 'assistant', text: '', calls: [{ id: 'a', name: 'list', arguments: '{}' }] },
       { id: '3.0', role: 'tool', name: 'list', callId: 'a', text: 'First report' }
     ] } });
   });
+  await page.route('**/history?before=1', route => route.fulfill({ json: { before: null, messages: [
+    { id: '1.0', role: 'user', text: 'Compare the reports' }
+  ] } }));
   await page.goto(harness.url + '/chats/' + chat.id);
   await page.locator('.activity-line').click();
   const tasks = page.getByRole('tabpanel', { name: 'Tasks' });
@@ -2510,6 +2513,12 @@ test('keeps history errors and retries inside Tasks when a reply spans pages', a
   await expect(first).toBeInViewport();
   await expect(tasks.getByRole('alert')).toHaveCount(0);
   expect(requests).toBe(2);
+  // The final page only contains the prompt. Removing the button shortens the list.
+  const earlier = tasks.getByRole('button', { name: 'Load earlier messages' });
+  await earlier.press('Enter');
+  await expect(earlier).toHaveCount(0);
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport();
 });
 
 test('opens a distant link in one page and fills the gap up to a wider live window', async ({ page, harness, message }) => {
