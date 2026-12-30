@@ -345,7 +345,7 @@ export interface ProjectChanges {
   files: { path: string; plus: number; minus: number; binary: boolean; lines: [oldLine: number, newLine: number, prefixedText: string][] }[];
   noGit?: true;
   omitted: boolean;
-  /** Pilot has no snapshot from before the last reply. */
+  /** Pilot has no snapshot from before the last reply, or from before the first change of the chat. */
   unavailable?: true;
 }
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */

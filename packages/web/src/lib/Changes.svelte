@@ -7,17 +7,23 @@
   import Icon from './Icon.svelte';
 
   let { url, chat, visible, review, onRead, view = $bindable() }: {
-    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply'; review?: (text: string) => void;
+    url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat'; review?: (text: string) => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
   const skipped = 'Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.';
   const expanded = new SvelteSet<string>();
   let result = $state.raw<ProjectChanges>(), error = $state('');
   let pending = $state(true), busy = $state(false), nextRead = 0;
-  // Only this machine keeps the project from before a reply.
+  // Only this machine keeps the project from before a reply or the chat.
   const choice = $derived(chat.location === 'local' && !result?.noGit);
-  const lastReply = $derived(view === 'reply' && chat.location === 'local');
-  const request = $derived(visible ? url + (lastReply ? '&view=reply' : '') : undefined);
+  const from = $derived(chat.location === 'local' ? view : 'commit');
+  const texts = {
+    commit: { review: 'since the last commit', none: 'Nothing changed since the last commit.', missing: '' },
+    chat: { review: 'made since this chat first changed a file', none: 'Every file is as it was before this chat changed anything.',
+      missing: 'Pilot has no copy of the project from the start of this chat. It saves one before its first change.' },
+    reply: { review: 'from your last reply', none: 'The last reply changed no files.', missing: 'Pilot has no copy of the project from before the last reply.' }
+  };
+  const request = $derived(visible ? url + (from === 'commit' ? '' : '&view=' + from) : undefined);
   // Changing the view abandons a read of the other one.
   const signal = $derived(request ? getAbortSignal() : undefined);
   const { messages, status } = $derived(chat);
@@ -26,7 +32,7 @@
   $effect(() => { void step; if (visible) pending = true; });
   $effect(() => { if (ended) pending = true; });
   // The next message starts a reply of its own.
-  $effect(() => { if (lastReply && status) pending = true; });
+  $effect(() => { if (from === 'reply' && status) pending = true; });
   $effect(() => {
     const active = signal;
     if (!active || busy || !pending) return;
@@ -50,8 +56,8 @@
     } finally { busy = false; }
   }
 
-  function show(next: string) {
-    view = next === 'reply' ? 'reply' : 'commit';
+  function show(next: typeof view) {
+    view = next;
     result = undefined;
     error = '';
     nextRead = 0;
@@ -82,21 +88,22 @@
   {#if error}<p role="status">{error}</p>
   {:else if !result}<p role="status">Checking for changes…</p>
   {:else if result.noGit}<p>This project isn’t a Git repository.</p>
-  {:else if result.unavailable}<p>Pilot has no copy of the project from before the last reply.</p>
-  {:else if !result.files.length}<p>{result.omitted ? skipped : lastReply ? 'The last reply changed no files.' : 'Nothing changed since the last commit.'}</p>
+  {:else if result.unavailable}<p>{texts[from].missing}</p>
+  {:else if !result.files.length}<p>{result.omitted ? skipped : texts[from].none}</p>
   {/if}
 {/snippet}
 
 <header class={{ empty: !choice && !result?.files.length }}>
   {#if choice}
-    <span class="select-wrap"><select aria-label="Changes to show" value={lastReply ? 'reply' : 'commit'} onchange={event => show(event.currentTarget.value)}>
+    <span class="select-wrap"><select aria-label="Changes to show" value={from} onchange={event => show(event.currentTarget.value as typeof view)}>
       <option value="commit">Since last commit</option>
+      <option value="chat">In this chat</option>
       <option value="reply">Last reply</option>
     </select></span>
   {/if}
   {#if !choice}{@render message()}{/if}
   {#if result?.files.length}
-    <button disabled={!review} aria-label="Ask for a review" title="Ask for a review" onclick={() => review?.(`Review the changes ${lastReply ? 'from your last reply' : 'since the last commit'} for bugs and missing tests. Don’t edit any files.`)}>Review</button>
+    <button disabled={!review} aria-label="Ask for a review" title="Ask for a review" onclick={() => review?.(`Review the changes ${texts[from].review} for bugs and missing tests. Don’t edit any files.`)}>Review</button>
   {/if}
   <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>

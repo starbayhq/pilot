@@ -89,7 +89,7 @@
   const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
     ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
   const repositories = new SvelteMap<string, boolean>();
-  let changesView = $state<'commit' | 'reply'>('commit');
+  let changesView = $state<'commit' | 'reply' | 'chat'>('commit');
   const projectKey = $derived(workspaceKey(workspaceChoice ?? 'none', project));
   let focusedElement = $state<Element | null>();
   let probe: AbortController | undefined;

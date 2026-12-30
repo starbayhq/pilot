@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { locks } from 'node:worker_threads';
@@ -18,12 +18,15 @@ type Project = {
   read(request: { store: string; before: Snapshot; after?: Snapshot } | undefined, ctx: Context): Promise<{ code: number; stdout: string }>;
 };
 
-/** Keeps the project as it was before the latest reply of each chat first changed it, in a folder of Pilot's own. */
+/** Keeps the project as it was before the latest reply of each chat first changed it, and before the first reply that did,
+ * in folders of Pilot's own. */
 export function replySnapshots(directory: string, project: Project) {
   const lock = randomUUID();
   const inTurn = <T>(chat: string, ctx: Context, operation: () => Promise<T>) =>
     locks.request(lock + ':' + chat, { signal: ctx.abortSignal }, operation);
   const store = (chat: string) => join(directory, chat);
+  /** The folder of the first reply, once another reply has one. */
+  const first = (chat: string) => chat + '.first';
   const stateFile = (chat: string) => join(store(chat), 'reply.json');
   const load = (chat: string): Promise<Saved | undefined> => readFile(stateFile(chat), 'utf8').then(JSON.parse, () => undefined);
   const write = (chat: string, saved: Saved) => replacePrivateFile(stateFile(chat), JSON.stringify(saved) + '\n');
@@ -44,6 +47,10 @@ export function replySnapshots(directory: string, project: Project) {
           return;
         }
         try {
+          if (saved?.before && saved.scope === scope && (await load(first(chat)))?.scope !== scope) {
+            await rm(store(first(chat)), { recursive: true, force: true });
+            await rename(store(chat), store(first(chat)));
+          }
           await rm(store(chat), { recursive: true, force: true });
           await mkdir(store(chat), { recursive: true, mode: 0o700 });
           // Written first, so that a crash cannot lead to a snapshot from the middle of the reply.
@@ -65,9 +72,17 @@ export function replySnapshots(directory: string, project: Project) {
         if (after) await write(chat, { ...saved, after });
       });
     },
-    changes({ chat, id }: ReplyKey, ctx: Context): Promise<ProjectChanges> {
+    /** Without the ID of a reply, compares the project from before the chat first changed it with the current files. */
+    changes({ chat, id }: { chat: string; id?: string }, ctx: Context): Promise<ProjectChanges> {
       return inTurn(chat, ctx, async () => {
         const saved = await load(chat);
+        if (id === undefined) {
+          const scope = project.scope(ctx);
+          const earliest = await load(first(chat)), kept = earliest?.scope === scope;
+          const before = kept ? earliest.before : saved?.scope === scope ? saved.before : undefined;
+          const result = JSON.parse((await project.read(before && { store: store(kept ? first(chat) : chat), before }, ctx)).stdout);
+          return { ...result, ...(!before && { unavailable: true }) };
+        }
         const current = saved?.reply === id && saved.scope === project.scope(ctx) ? saved : undefined;
         const { before, after } = current ?? {};
         const result = JSON.parse((await project.read(before && { store: store(chat), before, after }, ctx)).stdout);

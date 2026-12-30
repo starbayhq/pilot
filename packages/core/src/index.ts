@@ -97,11 +97,12 @@ export interface WorkspaceBinding {
   projects?: readonly { id: string; directory: string; scope: string }[];
   openProject?(name: string): Promise<void>;
   changes?(ctx: Context, probe?: boolean): Promise<ProjectChanges>;
-  /** What the latest reply changed, from snapshots taken before its first change and at its end. */
+  /** What the latest reply changed, from snapshots taken before its first change and at its end. Without a reply, `changes`
+   * tells how the project differs from before the first change of the whole chat. */
   replies?: {
     begin(reply: ReplyKey, ctx: Context): Promise<void>;
     end(reply: ReplyKey, ctx: Context): Promise<void>;
-    changes(reply: ReplyKey, ctx: Context): Promise<ProjectChanges>;
+    changes(reply: { chat: string; id?: string }, ctx: Context): Promise<ProjectChanges>;
   };
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
@@ -1956,7 +1957,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     async sessionInfo(id: string, signal?: AbortSignal) {
       return readSessionInfo(await find(id), signal);
     },
-    async projectChanges(id: string, revision: number, signal: AbortSignal, { probe = false, lastReply = false } = {}): Promise<ProjectChanges> {
+    async projectChanges(id: string, revision: number, signal: AbortSignal, { probe = false, view }: { probe?: boolean; view?: 'reply' | 'chat' } = {}): Promise<ProjectChanges> {
       const conv = await writable(id);
       const current = async () => {
         const meta = (await harness.snapshot(Chat, conv.id, context))!;
@@ -1966,9 +1967,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const meta = await current(), backend = boundWorkspace(meta), scope = projectScope(meta, backend);
       if (!scope || !backend?.changes) throw new RuntimeError(409, 'This project is unavailable.');
       const ctx = withContextValue(developmentProject, scope, withAbortSignal(signal, context));
-      if (lastReply && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of one reply only on This machine.');
-      const read = !lastReply ? backend.changes(ctx, probe)
-        : meta.reply ? backend.replies!.changes({ chat: String(conv.id), id: String(meta.reply) }, ctx)
+      if (view && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of a reply or a chat only on This machine.');
+      const chat = String(conv.id);
+      const read = !view ? backend.changes(ctx, probe)
+        : view === 'chat' ? backend.replies!.changes({ chat }, ctx)
+        : meta.reply ? backend.replies!.changes({ chat, id: String(meta.reply) }, ctx)
         // A chat from before Pilot took snapshots.
         : backend.changes(ctx, true).then(result => ({ ...result, unavailable: true as const }));
       const result = await awaitWithContext(read, ctx).catch(() => undefined);

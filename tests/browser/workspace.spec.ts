@@ -1735,10 +1735,10 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
   const change = (path: string): ProjectChanges => ({ omitted: false,
     files: [{ path, plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export const name = 1;']] }] });
   const slow = Promise.withResolvers<void>();
-  let answer: ProjectChanges = change('renamed.ts');
+  let answer: ProjectChanges = change('renamed.ts'), whole: ProjectChanges = change('started.ts');
   const local = options.workspaceApproval.locations.binding('local')!;
   local.changes = async () => change('earlier.ts');
-  local.replies = { begin: async () => {}, end: async () => {}, changes: async () => answer };
+  local.replies = { begin: async () => {}, end: async () => {}, changes: async ({ id }) => id === undefined ? whole : answer };
   await withBrowserHost({ ...options, mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
     : fauxAssistantMessage(fauxToolCall('bash', { command: 'rename' }), { stopReason: 'toolUse' }) }, async host => {
     await openWorkspace(page, host);
@@ -1769,6 +1769,18 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
     answer = { files: [], omitted: false, unavailable: true };
     await page.getByRole('button', { name: 'Refresh changes' }).click();
     await expect(page.getByText('Pilot has no copy of the project from before the last reply.')).toBeVisible();
+    await view.selectOption('In this chat');
+    await expect(files).toHaveText([/started\.ts/]);
+    await page.getByRole('textbox', { name: 'Message' }).fill('');
+    await page.getByRole('button', { name: 'Ask for a review' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes made since this chat first changed a file for/);
+    if (isMobile) await send(page, '/changes');
+    whole = { files: [], omitted: false };
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await expect(page.getByText('Every file is as it was before this chat changed anything.')).toBeVisible();
+    whole = { files: [], omitted: false, unavailable: true };
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await expect(page.getByText(/no copy of the project from the start of this chat/)).toBeVisible();
     await view.selectOption('Since last commit');
     await expect(files).toHaveText([/earlier\.ts/]);
   });
