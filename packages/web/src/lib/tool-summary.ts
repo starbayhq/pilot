@@ -1,6 +1,6 @@
 import { graphemeSlice, isCitationUrl, publicWebSearchTool, visibleArguments } from '@starbayhq/pilot-core/contracts';
 import { describeToolStatus } from './status-text';
-import type { Activity, Step } from './transcript.svelte';
+import type { Activity, Row, Step } from './transcript.svelte';
 
 function singleLine(value: string) {
   return visibleArguments(value).arguments.replace(/\s+/gu, ' ').trim();
@@ -129,6 +129,8 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
   return excerpt(text.slice(text.lastIndexOf('\n', at) + 1, end < 0 ? undefined : end));
 }
 
+const command = (call: Step) => ['bash', 'bash_background', 'powershell'].includes(call.name);
+
 function purpose(call: Step) {
   const label = toolLabel(call.name), detail = call.name === 'publish_file' ? '' : toolPurpose(call.name, call.arguments, mcpTitle(call));
   if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
@@ -140,13 +142,38 @@ function purpose(call: Step) {
     return 'Running ' + (detail || label) + '…';
   }
   if (call.status === 'completed' && call.name === 'edit' && detail) return detail.replace(/^Edit /, 'Edited ');
-  if (['bash', 'bash_background', 'powershell'].includes(call.name)) return detail ? 'Command: ' + detail : label;
+  if (command(call)) return detail ? 'Command: ' + detail : label;
   return detail || label;
 }
 
 export const pictureLabel = (count: number) => count === 1 ? '1 picture' : `${count} pictures`;
 
-export function activitySummary(group: Activity) {
+/** The first row links to the latest step. Tasks keeps the full sequence. */
+export function completedSteps(rows: Row[]) {
+  const summaries = new Map<Activity, { count: number; last: Activity } | null>();
+  let first: Activity | undefined, count = 0;
+  for (const row of rows) {
+    if (row.role === 'search' && row.searches.every(s => s.status === 'completed')) count += row.searches.length;
+    else if (row.role === 'tools' && row.calls.every(c => c.status === 'completed' && !c.pictures)) count += row.calls.length;
+    else {
+      first = undefined;
+      count = 0;
+      continue;
+    }
+    if (first) {
+      summaries.set(first, { count, last: row });
+      summaries.set(row, null);
+    } else first = row;
+  }
+  return summaries;
+}
+
+export function activityIcon(group: Activity) {
+  if (group.role === 'search') return 'search';
+  return group.calls.length > 1 ? 'steps' : command(group.calls[0]) ? 'terminal' : 'action';
+}
+
+export function activitySummary(group: Activity, latest = false) {
   if (group.role === 'search') {
     const searches = group.searches, active = searches.find(s => s.status === 'running');
     const failed = searches.filter(s => s.status === 'failed'), cut = searches.filter(s => s.status === 'interrupted');
@@ -156,7 +183,7 @@ export function activitySummary(group: Activity) {
     return { key: group.id, text: [label, active ? hint(active) : pages ? pages + (pages === 1 ? ' page' : ' pages') : hint(searches[0])].filter(Boolean).join(' · '),
       problem: [failed.length && failed.length + ' failed', cut.length && cut.length + ' interrupted', hint(failed[0] ?? cut[0])].filter(Boolean).join(' · ') };
   }
-  const calls = group.calls;
+  const calls = latest ? group.calls.slice(-1) : group.calls;
   const states = Map.groupBy(calls, call => describeToolStatus(call.status));
   const failed = states.get('failed')?.[0], live = states.get('running')?.[0];
   const first = live ?? failed ?? states.get('waiting for approval')?.[0] ?? calls[0];

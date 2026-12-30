@@ -31,7 +31,8 @@ function earliest(a?: number, b?: number) {
 }
 
 function hasContent(message: ChatMessage) {
-  return message.outputLimited || !message.calls?.length || message.text.trim() || message.searches?.length || message.sources?.length;
+  // Searches have their own row. An otherwise empty tool call needs no speaker heading.
+  return message.outputLimited || message.failed || !message.calls?.length || message.text.trim() || message.sources?.length;
 }
 
 // A failed attempt or an empty reply says nothing once the next attempt or Pilot's request to finish follows it.

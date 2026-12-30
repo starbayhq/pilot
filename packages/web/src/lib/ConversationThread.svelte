@@ -8,7 +8,7 @@
   import { createScrollFollower } from './scroll-follow';
   import { entryOf, type ChatWorkspace, type MessageTarget } from './chat-workspace.svelte';
   import type { TaskTarget } from './transcript.svelte';
-  import { activitySummary } from './tool-summary';
+  import { activityIcon, activitySummary, completedSteps } from './tool-summary';
   import { loadMarkdown, markdownReady } from './ChatEntry.svelte';
   import Icon from './Icon.svelte';
   import SentMessage from './SentMessage.svelte';
@@ -28,6 +28,11 @@
   // Keyed by selection, so late callbacks always refer to the old chat.
   const owner = untrack(() => workspace.active);
   const { transcript: chat, id: selected } = owner;
+  const summaries = $derived.by(() => {
+    const rows = chat.rows;
+    // Only saved results can be completed. Streaming output doesn't change these groups.
+    return untrack(() => completedSteps(rows));
+  });
   setConversationResync(() => owner.watch?.resync());
   $effect(() => { if (onScreen) untrack(delayDecisions); });
   const lifetime = new AbortController();
@@ -260,10 +265,21 @@
         {/if}
         <TranscriptView transcript={chat} branch={workspace.controlsDisabled ? undefined : branch} assistantName={workspace.runtime.agent?.assistantName || 'Pilot'} {delegateActivity} connected={owner.connection === 'Connected'} anchor>
           {#snippet work(group)}
-            {const line = $derived(activitySummary(group))}
-            <button class="activity-line" aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity({ key: line.key })}>
-              <Icon name="chevron"/><span><bdi>{line.text}</bdi>{#if line.problem}<span class="error">{" · "}{line.problem}</span>{/if}</span>
-            </button>
+            {const summary = $derived(summaries.get(group))}
+            {#if summary !== null}
+              {const line = $derived(activitySummary(summary?.last ?? group, !!summary))}
+              <button class={['activity-line', { problem: line.problem, 'step-summary': summary }]}
+                aria-haspopup="dialog" aria-controls="side-panel" onclick={() => showActivity({ key: line.key })}>
+                <Icon name={line.problem ? 'alert' : summary ? 'steps' : activityIcon(group)}/>
+                <span>
+                  {#if summary}<b>{summary.count} steps completed</b>{/if}
+                  <bdi>{line.text}</bdi>
+                  {#if line.problem}<span class="error">{line.problem}</span>{/if}
+                </span>
+                {#if summary}<strong>View tasks</strong>{/if}
+                <Icon name="chevron"/>
+              </button>
+            {/if}
           {/snippet}
           {#snippet seam(seen: string)}
             <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>

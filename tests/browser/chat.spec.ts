@@ -1677,6 +1677,38 @@ test('keeps successful commands on one line with their output and arguments avai
   await expect(line).toBeFocused();
 });
 
+test('keeps searches and commands together without empty replies or hidden errors', async ({page,harness}) => {
+  const [snapshot] = await seedChats(page.request, harness, ['Daily digest']);
+  snapshot.status = 'running';
+  snapshot.messages = [{id:'1', role:'assistant', text:'I’ll check the articles.'}];
+  for (const [i, description] of ['Find sources', 'Compare dates'].entries()) {
+    const call = {id:'call-' + i, name:'bash', arguments:JSON.stringify({description})};
+    snapshot.messages.push({
+      id:String(2*i + 2), role:'assistant', text:'', calls:[call],
+      searches:[{id:'search-' + i, status:'completed', action:'open_page', url:'https://example.org/' + i}]
+    }, {id:String(2*i + 3), role:'tool', name:call.name, callId:call.id, text:description + ' result'});
+  }
+  await openSnapshot(page, harness, snapshot);
+  const speaker = page.locator('.thread .assistant-name .brand-mark');
+  await expect(speaker).toHaveCount(1);
+  const waiting = page.locator('.thread .waiting-response .brand-mark');
+  expect((await waiting.boundingBox())!.x).toBeCloseTo((await speaker.boundingBox())!.x);
+  const steps = page.locator('.thread .activity-line');
+  await expect(steps).toContainText('4 steps completed');
+  await expect(steps).toContainText('Compare dates');
+  await steps.press('Enter');
+  await expect(page.locator('.search-activity')).toHaveCount(2);
+  await expect(page.locator('.tool-activity[open] > pre')).toHaveText('Compare dates result');
+  await page.getByRole('button', {name:'Close sidebar'}).click();
+  await expect(steps).toBeFocused();
+  snapshot.messages.push({id:'6', role:'assistant', text:'', searches:[{id:'search-2', status:'failed', query:'local news'}],
+    calls:[{id:'call-2', name:'read', arguments:'{}'}]});
+  await refreshSnapshot(page);
+  await expect(steps).toHaveCount(3);
+  await expect(steps.nth(1)).toContainText('1 failed · local news');
+  await expect(steps.last()).toContainText('awaiting result');
+});
+
 test('groups consecutive tool rounds and starts a new row after assistant prose', async ({page,harness,isMobile}) => {
   const [snapshot] = await seedChats(page.request, harness, ['System health']);
   const calls = ['system_overview', 'top_processes', 'top_processes'].map((name, index) => ({
@@ -1705,7 +1737,8 @@ test('groups consecutive tool rounds and starts a new row after assistant prose'
   await openSnapshot(page, harness, snapshot);
 
   const toggle = page.locator('.activity-line').first();
-  await expect(toggle).toContainText('3 steps · Running top_processes… · 2 pictures · 1 failed · Process lookup timed out');
+  await expect(toggle).toContainText('3 steps · Running top_processes… · 2 pictures');
+  await expect(toggle.locator('.error')).toHaveText('1 failed · Process lookup timed out');
   snapshot.messages.splice(5, 1, ...saved);
   snapshot.status = 'idle';
   snapshot.liveTools = [];
