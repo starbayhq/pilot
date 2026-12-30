@@ -111,6 +111,66 @@ localTest('works on an existing checkout in place and keeps its chats through a 
   expect((await runtime.get(chat.id)).workspaceUnavailable).toBeUndefined();
 }, 60_000);
 
+localTest('uses files outside the project after approval or in YOLO mode, but never Pilot’s own data', async () => {
+  const other = join(home, 'discourse'), notes = join(other, 'lib', 'notes.txt');
+  await mkdir(join(other, '.git'), { recursive: true });
+  await mkdir(join(other, 'lib'));
+  await writeFile(notes, 'needle one');
+  await writeFile(join(other, 'lib', 'skipped.log'), 'needle');
+  await writeFile(join(other, '.gitignore'), '*.log\n');
+  // A home folder that ignores everything, as some dotfile repositories do, has no say in another repository.
+  await writeFile(join(home, '.gitignore'), '*\n');
+  await mkdir(join(home, '.git'));
+  await symlink(other, join(home, 'link'));
+  await symlink(notes, join(home, 'link.txt'));
+  await open();
+  await add(site);
+
+  const asking = await runtime.create({ project: 'my-site', yolo: false });
+  await start(asking.id, 'read', { path: notes });
+  const pending = await approval(asking.id);
+  expect(pending.outsideProject).toBe(true);
+  await runtime.approveWorkspace(asking.id, pending.taskId, true, pending.park);
+  expect((await settled(asking.id)).messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: false, text: 'needle one' });
+
+  const { id } = await runtime.create({ project: 'my-site', yolo: true });
+  expect(await run(id, 'read', { path: '../../discourse/lib/notes.txt' })).toBe('needle one');
+  await run(id, 'edit', { path: notes, edits: [{ oldText: 'one', newText: 'two' }] });
+  await run(id, 'write', { path: join(other, 'new', 'file.txt'), content: 'needle three' });
+  expect(await readFile(notes, 'utf8')).toBe('needle two');
+  expect((await run(id, 'grep', { pattern: 'needle', path: other })).trim().split('\n'))
+    .toEqual([`${notes}:1:needle two`, `${join(other, 'new', 'file.txt')}:1:needle three`]);
+  expect((await run(id, 'find', { pattern: '*.txt', path: join(other, 'lib') })).trim()).toBe(notes);
+  expect((await run(id, 'grep', { pattern: 'two', path: notes })).trim()).toBe(`${notes}:1:needle two`);
+  expect((await run(id, 'ls', { path: other })).trim().split('\n')).toEqual(['.gitignore', 'lib/', 'new/']);
+
+  expect(await run(id, 'bash', { command: 'pwd; cat lib/notes.txt', working_dir: other })).toContain(other + '\nneedle two');
+  await run(id, 'bash_background', { command: 'pwd > job.log', working_dir: other });
+  await vi.waitFor(async () => expect(await readFile(join(other, 'job.log'), 'utf8')).toBe(other + '\n'), 10_000);
+  // The folder that the command ran in must not pass for the project.
+  expect(await run(id, 'bash', { command: 'pwd' })).toContain(site);
+
+  const failed = { failed: true };
+  expect(await run(id, 'read', { path: '~/discourse/lib/notes.txt' }, failed)).toContain('instead of ~: ' + notes);
+  expect(await run(id, 'ls', { path: '~/discourse' }, failed)).toContain('instead of ~: ' + other);
+  expect(await run(id, 'read', { path: join(home, 'link', 'lib', 'notes.txt') }, failed)).toContain('Use the real path instead: ' + notes);
+  expect(await run(id, 'read', { path: join(home, 'link.txt') }, failed)).toContain('Use the real path instead: ' + notes);
+  expect(await run(id, 'ls', { path: join(home, 'link', 'lib') }, failed)).toContain('Use the real path instead: ' + join(other, 'lib'));
+  expect(await run(id, 'read', { path: join(other, '.git', 'config') }, failed)).toContain('outside .git');
+
+  const secret = join(dataDir, 'secret.txt');
+  await writeFile(secret, 'needle secret');
+  for (const [name, args] of [['read', { path: secret }], ['write', { path: secret, content: 'changed' }],
+    ['ls', { path: dataDir }], ['grep', { path: secret, pattern: 'needle' }]] as const) {
+    expect(await run(id, name, args, failed), name).toContain('Pilot’s own data');
+  }
+  // A search from above walks past the folder.
+  await writeFile(join(home, 'pilot', 'readme.txt'), 'needle');
+  await mkdir(join(home, 'pilot', '.git'));
+  expect((await run(id, 'grep', { pattern: 'needle', path: join(home, 'pilot') })).trim()).toBe(join(home, 'pilot', 'readme.txt') + ':1:needle');
+  expect(await readFile(secret, 'utf8')).toBe('needle secret');
+}, 60_000);
+
 localTest('refuses folders that would expose Pilot’s data or the whole home folder', async () => {
   await open();
   expect(await refused(join(dataDir, 'projects'))).toContain('outside Pilot’s data');

@@ -1,9 +1,11 @@
 // Searches a project for the find, grep and ls tools. It runs on the machine that has the files, which needs only Node.
 // Its parent enforces the final deadline, because a costly pattern can block this process.
-import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import { posix, relative, resolve, sep } from 'node:path';
 
-const root = process.cwd();
+let root = process.cwd();
+/** Folders that hold Pilot's own data. A search neither enters nor reads them. */
+let blocked = [];
 // Pi cuts a result at 50 KiB, which must not cost it a notice at its end.
 const maxLines = 200, perFile = 50, maxBytes = 48 * 1024;
 const maxFile = 2 * 1024 * 1024, maxNamedFile = 16 * 1024 * 1024, maxRules = 10_000;
@@ -130,17 +132,25 @@ function ignored(stack, path, name, isDirectory) {
 const same = (a, b) => a.dev === b.dev && a.ino === b.ino;
 /**
  * Moves into a directory of the current one. The search opens only names in the current directory, so it stays in the project
- * even if another process replaces a parent with a link meanwhile. Returns false for something else than a directory.
+ * even if another process replaces a parent with a link meanwhile. Returns false for something else than a directory, and
+ * for a blocked one.
  */
 function enter(name) {
   const info = lstatSync(name);
-  if (!info.isDirectory()) return false;
+  if (!info.isDirectory() || blocked.some(folder => same(folder, info))) return false;
   process.chdir(name);
   if (!same(lstatSync('.'), info)) throw new Error('The project changed during the search. Try again.');
   return true;
 }
 function enterAll(names) {
   if (!names.every(enter)) throw new Error('Use a regular project path without symbolic or hard links.');
+}
+/** Why a search outside the project cannot enter `name`. A link can lead anywhere, so the caller has to name that place. */
+function refusal(name, rest) {
+  const info = lstatSync(name);
+  if (info.isSymbolicLink()) return new Error('This path contains a symbolic link. Use the real path instead: ' + posix.join(realpathSync(name), ...rest));
+  if (blocked.some(folder => same(folder, info))) return new Error('This folder holds Pilot’s own data. File tools cannot use it.');
+  return new Error('Use a regular file or directory without hard links.');
 }
 
 /** Whether something that is in the project could not be read. It may also be gone, or a link by now. */
@@ -177,26 +187,39 @@ function excerpt(line, at) {
   return Buffer.from((start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '')).toString();
 }
 
-function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, context = 0, skip, visibleOnly, seconds = 10 }) {
+function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOnly, context = 0, skip, visibleOnly, seconds = 10, outside = false, blocked: folders = [] }) {
+  blocked = folders.map(folder => statSync(folder));
+  // The path of a call outside the project is absolute. Follow it from the top of the file system.
+  if (outside) process.chdir(root = '/');
+  const label = file => shown(outside ? '/' + file : file);
   const target = resolve(root, path);
   const base = relative(root, target).split(sep).join('/');
   const parts = base ? base.split('/') : [];
   if (parts[0] === '..' || parts.some(part => part.toLowerCase() === '.git') || path.includes('\0')) {
-    throw new Error('Choose a path inside the project, outside .git.');
+    throw new Error(outside ? 'Choose a path outside .git.' : 'Choose a path inside the project, outside .git.');
   }
   // A search below the project root still follows the rules above it.
   const above = [];
   let named = false, stopped = false, unread = 0;
   const failed = () => { unread++; };
+  // Outside the project, only the rules of the innermost repository apply, not those of a home folder around it.
+  let repository = !outside;
+  function checkRepository() {
+    if (!outside || !lstatSync('.git', { throwIfNoEntry: false })) return;
+    above.length = 0;
+    repository = true;
+  }
   for (const [depth, part] of parts.entries()) {
+    checkRepository();
     if (depth === parts.length - 1) {
       const info = lstatSync(part);
       named = info.isFile() && info.nlink === 1;
       if (named) break;
     }
-    if (mode !== 'ls') above.push(ignoreRules(parts.slice(0, depth).join('/'), undefined, failed));
-    enterAll([part]);
+    if (mode !== 'ls' && repository) above.push(ignoreRules(parts.slice(0, depth).join('/'), undefined, failed));
+    if (!enter(part)) throw outside ? refusal(part, parts.slice(depth + 1)) : new Error('Use a regular project path without symbolic or hard links.');
   }
+  if (!named) checkRepository();
   const lines = [];
   let size = 0;
   const full = () => lines.length > maxLines || size > maxBytes;
@@ -249,7 +272,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
     }
     const { data } = found;
     if (data.includes(0)) {
-      if (named) add(shown(file) + ': [Binary content omitted.]');
+      if (named) add(label(file) + ': [Binary content omitted.]');
       return;
     }
     if (literal && !data.includes(literal)) return;
@@ -258,11 +281,11 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
     const before = [];
     function emit(number, line, at = -1) {
       if (++count > perFile) {
-        add(`${shown(file)}: [More than ${perFile} ${context ? 'result' : 'matching'} lines. Narrow the pattern.]`);
+        add(`${label(file)}: [More than ${perFile} ${context ? 'result' : 'matching'} lines. Narrow the pattern.]`);
         return true;
       }
       const sep = at < 0 ? '-' : ':';
-      add(`${shown(file)}${sep}${number}${sep}${excerpt(line, at)}`);
+      add(`${label(file)}${sep}${number}${sep}${excerpt(line, at)}`);
       return full();
     }
     for (let start = 0, number = 1; start < text.length; number++) {
@@ -273,7 +296,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
       start = end + 1;
       const at = line.search(regex);
       if (at >= 0) {
-        if (filesOnly) return add(shown(file));
+        if (filesOnly) return add(label(file));
         through = number + context;
       } else if (number > through) {
         if (context) {
@@ -311,7 +334,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
       else if (mode === 'grep') grep(file, name);
       else {
         const found = lstatSync(name, { throwIfNoEntry: false });
-        if (found?.nlink === 1) add(shown(file));
+        if (found?.nlink === 1) add(label(file));
         else if (!found && name.includes('\uFFFD')) failed();
       }
     }
@@ -329,7 +352,7 @@ function search({ mode, path = '.', pattern = '', glob = '', ignoreCase, filesOn
   if (!named) walk(base, above.filter(Boolean));
   else if (selected(base, parts.at(-1))) {
     if (mode === 'grep') grep(base, parts.at(-1));
-    else add(shown(base));
+    else add(label(base));
   }
   return finish(named ? 'No matches.' : mode === 'find' ? 'No matches. Hidden and ignored files were skipped.'
     : 'No matches. Hidden, ignored and large files were skipped.');

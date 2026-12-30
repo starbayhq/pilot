@@ -149,6 +149,7 @@
       YOLO does not cover it.
     </p>
   {/if}
+  {#if approval.outsideProject}<p class="note">This path is outside the project.</p>{/if}
   {#if approval.location === 'local' && (name === 'bash' || name === 'bash_background')}
     <p class="note">{localShellHint}</p>
   {/if}

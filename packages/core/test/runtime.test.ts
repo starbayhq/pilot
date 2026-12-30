@@ -3392,6 +3392,38 @@ it('ignores hidden directories above the project when it decides whether a read 
   expect(calls).toHaveLength(2);
 }, 15_000);
 
+it('asks before a read leaves a project on this machine, and lets YOLO cover it', async () => {
+  const { extension, agent, calls } = workspaceTool();
+  const directory = '/home/user/app';
+  const binding = { scope: 'local', projects: [{ id: 'app', directory, scope: 'app-scope' }] };
+  const { locations } = switchingFixture().options.workspaceApproval;
+  const runtime = await open({ extensions: [extension], agent, mockResponse: runScript,
+    workspaceApproval: { ...binding, extensions: [extension.name], locations: { ...locations, binding: () => binding } } });
+  const { id } = await runtime.create({ location: 'local', project: 'app', yolo: false });
+  // A sibling folder that only starts with the project's name is outside too.
+  for (const path of ['/home/user/other/notes.txt', '../app-2/notes.txt', '..']) {
+    await runtime.submit(id, 'read ' + path, path);
+    expect(await approval(runtime, id)).toMatchObject({ outsideProject: true, workspaceName: expect.stringContaining('app') });
+    await decide(runtime, id, false);
+    await settled(runtime, id);
+  }
+  expect(calls).toEqual([]);
+  await runtime.submit(id, 'read .env', 'hidden');
+  expect((await approval(runtime, id)).outsideProject).toBeUndefined();
+  await decide(runtime, id, false);
+  await settled(runtime, id);
+  await runtime.configure(id, { yolo: true });
+  await runtime.submit(id, 'read /home/user/other/notes.txt', 'yolo');
+  await settled(runtime, id);
+  expect(calls).toEqual(['read /home/user/other/notes.txt']);
+
+  // No file tool on an SSH machine can follow such a path, so there is nothing to approve.
+  const ssh = await runtime.create({ location: 'ssh', project: 'app', yolo: false });
+  await runtime.submit(ssh.id, 'read ../notes.txt', 'ssh');
+  await settled(runtime, ssh.id);
+  expect(calls).toHaveLength(2);
+}, 15_000);
+
 /** A tool that acts outside the project, as an MCP server's tools do. */
 function externalTool(scope = 'server-a') {
   const { extension, agent, workspaceApproval } = workspaceTool();

@@ -105,10 +105,18 @@ export const requestedFile = createContextKey<JsonValue>('pilot.requested-file')
 
 /** Tools that only look at a project. They ask for a hidden path, and otherwise run at once. */
 export const projectReaders = ['read', 'ls', 'find', 'grep'];
+/** Every project tool that works on the file or folder in its `path`. */
+export const fileTools = [...projectReaders, 'edit', 'write'];
 
 /** Whether a project path has a hidden part, such as .env or .ssh/config. The file tools refuse links, so the name decides. */
 export function hiddenPath(path: string, root = '/') {
   return posix.relative(root, posix.resolve(root, path)).split('/').some(part => part.startsWith('.') && part !== '..');
+}
+
+/** Whether a path leads out of the project. The approval gate and the file tools both ask here, so they always agree. */
+export function outsideProject(path: string, root: string) {
+  const relative = posix.relative(root, posix.resolve(root, path));
+  return relative === '..' || relative.startsWith('../');
 }
 
 function validPark(value: unknown): value is number {

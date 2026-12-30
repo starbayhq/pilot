@@ -234,7 +234,7 @@
     {@render field('Workspace approvals', yolo ? 'yolo' : 'ask', approvalOptions, id => change({ yolo: id === 'yolo' }),
       workspaceUnavailable, location === 'local' ? panelId + '-local' : undefined)}
     {#if location === 'local'}
-      <p class="project-hint" id={panelId + '-local'}>YOLO skips approval for edits, commands and reads of hidden files. {localShellHint}</p>
+      <p class="project-hint" id={panelId + '-local'}>YOLO skips approval for edits, commands, and reads of hidden files or files outside the project. {localShellHint}</p>
     {/if}
   {/if}
   {#if agent?.web || offline}

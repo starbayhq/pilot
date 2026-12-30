@@ -1119,19 +1119,29 @@ test('turns web access off for one chat, and by default for new chats in its pro
 
 test('uses the execution location for approval warnings in identically named projects', async ({ page }) => {
   const options = locationFixture();
+  const [extension] = options.extensions;
+  const extensions = [defineExtension({ name: extension.name, tools: [...extension.tools!, defineTool({
+    name: 'read', description: 'Read a file.', parameters: obj({ path: str() }), replay: 'safe', async execute() { return {}; }
+  })] })];
   const prefs = options.workspaceApproval.locations.settings();
   prefs.enabled = ['local', 'ssh'];
   prefs.defaultLocation = 'local';
   await withBrowserHost({
-    ...options, mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    ...options, extensions, mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
       ? fauxAssistantMessage('Done.')
-      : fauxAssistantMessage(fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' })
+      : fauxAssistantMessage(JSON.stringify(ctx.messages.at(-1)).includes('Read it')
+        ? fauxToolCall('read', { path: '/srv/library/notes.txt' }) : fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' })
   }, async host => {
     await openWorkspace(page, host);
     const card = page.getByRole('region', { name: 'Workspace approval' });
     await send(page, 'Check here.');
     await expect(card).toContainText('This machine · pilot-scratch');
     await expect(card).toContainText('Pilot service user');
+    await expect(card).not.toContainText('outside the project');
+    await decide(card.getByRole('button', { name: 'Deny' }));
+    await send(page, 'Read it.');
+    await expect(card).toContainText('This path is outside the project.');
+    await expect(card).toContainText('/srv/library/notes.txt');
     await decide(card.getByRole('button', { name: 'Deny' }));
     await page.getByRole('button', { name: /^Workspace, / }).click();
     const dialog = page.getByRole('dialog', { name: 'Workspace', exact: true });

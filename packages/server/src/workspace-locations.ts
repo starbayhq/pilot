@@ -104,7 +104,7 @@ export async function loadWorkspaceLocations(config: Config) {
       projectsChanged() { if (open.get(id)?.lifetime === lifetime) notify(); }
     };
     try {
-      const local = id === 'local' ? await createLocalTools(directory, join(data, 'workspace-jobs'), lifecycle,
+      const local = id === 'local' ? await createLocalTools(directory, data, lifecycle,
         Object.fromEntries((prefs.folders ?? []).filter(usable).map(folder => [folder.name, folder.directory]))) : undefined;
       const backend = local ? { ...local, openProject: openLocalProject(local) }
         : id === 'ssh' ? await createDevelopmentTools(ssh!, lifecycle)

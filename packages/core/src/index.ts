@@ -1,5 +1,5 @@
 import {
-  approvalDetails, approvalKey, approvalPark, awaitingApproval, hiddenPath, projectReaders, requestedFile, waitingForUser, WorkspaceDecision,
+  approvalDetails, approvalKey, approvalPark, awaitingApproval, fileTools, hiddenPath, outsideProject, projectReaders, requestedFile, waitingForUser, WorkspaceDecision,
   type ApprovalPark, type GuardedTool, type HostExtension
 } from './workspace-approval.ts';
 import { addAbortListener } from 'node:events';
@@ -62,7 +62,7 @@ export { nextOccurrence } from './routine-schedule.ts';
 export type * from './contracts.ts';
 export type { RoutineNotification, RoutineNotifier } from './routine-notifications.ts';
 export type { DirectMessenger } from './direct-messages.ts';
-export { pageReview, requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
+export { outsideProject, pageReview, requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
@@ -249,6 +249,10 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function projectScope(meta: WorkspacePin, backend = boundWorkspace(meta)) {
     if (backend && workspaceAvailable()) return meta.projectScope ?? backend.scope;
   }
+  function projectDirectory(meta: WorkspacePin) {
+    const backend = boundWorkspace(meta), scope = projectScope(meta, backend);
+    return backend?.projects?.find(project => project.scope === scope)?.directory;
+  }
   function executionWorkspace(meta: Metadata): WorkspacePin & { yoloScope?: string } {
     return meta.routineWorkspace ?? meta;
   }
@@ -271,7 +275,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   });
   const questions = createQuestions(questionsEnabled);
   const drain = createDrain(() => harness);
-  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules);
+  const turnContext = createTurnContext(() => harness, workspace?.extensions, questionsEnabled, beginFollowUp, projectRules, projectDirectory);
   const turnBudget = { ...turnContext, hooks: [...turnContext.hooks ?? [], drain.hook] };
   const chatHistory = createChatHistory(() => harness);
   function nameInstruction() {
@@ -395,7 +399,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const { path = '.' } = args as { path?: string };
           const directory = backend?.projects?.find(project => project.scope === bound)?.directory;
           // Projects keep credentials in hidden files. Text that steers the model must not get them read unseen.
-          const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !hiddenPath(path, directory)
+          // A path that leads out of the project asks too. Only file tools on this machine can follow one.
+          const outside = location === 'local' && directory !== undefined && outsideProject(path, directory);
+          const readOnly = bound !== undefined && (projectReaders.includes(tool.name) ? !outside && !hiddenPath(path, directory)
             : extension.name === 'pilot.bash' && tool.name === 'background_jobs');
           const gate = approval ? approval.scope : readOnly ? undefined : bound;
           let toolContext = bound ? withContextValue(developmentProject, bound, ctx) : ctx;
@@ -506,11 +512,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const current = external ? request.workspaceScope === approval?.scope
       : request.workspaceScope === projectScope(pin) && workspaceToolGranted(slot.name);
     const shown = visibleArguments(request.arguments);
+    const directory = pin.location === 'local' && fileTools.includes(slot.name) ? projectDirectory(pin) : undefined;
+    const { path } = directory === undefined ? {} : JSON.parse(request.arguments) as { path?: string };
     return { taskId: String(slot.taskId), park: request.park, ...shown,
       ...(current && !shown.hiddenCharacters && approval?.logbookFolder && { logbookFolder: approval.logbookFolder(request.arguments) }),
       ...(request.serverUrl && { serverUrl: visibleArguments(request.serverUrl).arguments }),
       ...(request.discourse && { discourse: true }),
       ...(routine && { routine: { ...routine, name: visibleArguments(routine.name).arguments, prompt: visibleArguments(routine.prompt).arguments } }),
+      ...(directory !== undefined && path !== undefined && outsideProject(path, directory) && { outsideProject: true as const }),
       ...(external ? { external } : pin.location && { location: pin.location, workspaceName: workspaceName(pin.location, pin.project) }),
       ...(!current && { stale: true }) };
   }

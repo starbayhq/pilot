@@ -17,7 +17,7 @@ export type SearchRequest = {
   filesOnly?: boolean; context?: number; skip?: string; visibleOnly?: true;
 };
 
-const path = opt(str({ maxLength: 4096, description: 'File or directory in the project. Defaults to the project root.' }));
+const path = opt(str({ maxLength: 4096, description: 'File or directory, relative to the project or absolute. Defaults to the project root.' }));
 const outputLimits = { maxLines: 200 };
 const replay = 'safe' as const;
 

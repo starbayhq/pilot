@@ -78,7 +78,8 @@ async function run(request) {
   }
   const cwd = await realpath(resolve(directory, request.cwd ?? '.'));
   const rel = relative(directory, cwd);
-  if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) throw new Error('Choose a working directory inside the selected project.');
+  // On the Pilot machine, Bash can use the whole account, and its approval shows the directory.
+  if (!(request.outside && ['bash', 'background'].includes(operation)) && (rel === '..' || rel.startsWith('../') || isAbsolute(rel))) throw new Error('Choose a working directory inside the selected project.');
   process.chdir(cwd);
   // Verify from the pinned directory; spawning by path could reopen a replacement.
   if (identity !== await identify(directory, relative(cwd, directory) || '.').catch(() => undefined)) {
@@ -94,7 +95,7 @@ async function run(request) {
     process.stdin.once('end', () => process.exit(1));
     setTimeout(() => process.exit(124), request.timeout * 1000).unref();
     const { runProjectFile } = await import('./project-files.mjs');
-    return runProjectFile(operation === 'read' ? { path: request.file.path } : request.file);
+    return runProjectFile(operation === 'read' ? { path: request.file.path, outside: request.file.outside, blocked: request.file.blocked } : request.file);
   }
   if (operation === 'background') {
     const { worker, directory, lifetime } = request.job;

@@ -7,7 +7,7 @@ import { projectShellName } from './extension-names.ts';
 // Pi coerces integer inputs by truncation. Validate whole lines before slicing or opening a file.
 const wholeLine = { minimum: 1, maximum: Number.MAX_SAFE_INTEGER, multipleOf: 1 };
 export const projectReadParameters = obj({
-  path: str({ minLength: 1, description: 'Relative or absolute path inside the project.' }),
+  path: str({ minLength: 1, description: 'Relative path in the project, or an absolute path.' }),
   offset: opt(num({ ...wholeLine, description: 'First line, starting at 1.' })),
   limit: opt(num({ ...wholeLine, description: 'Maximum lines to return.' }))
 });
@@ -15,12 +15,12 @@ export const projectReadParameters = obj({
 const bashArguments = {
   command: str({ minLength: 1, description: 'Long output is cut. Save that of a long build or test run to a file. Start with `set -o pipefail` if you pipe a command whose failure matters.' }),
   description: opt(str({ description: 'Short purpose for the transcript.' })),
-  working_dir: opt(str({ description: 'Relative to the selected project, or an absolute directory inside it.' }))
+  working_dir: opt(str({ description: 'Relative to the selected project, or an absolute directory.' }))
 };
 
 export const bashDefinition = {
   name: 'bash',
-  description: 'Run Bash in a fresh project shell with stdin closed. Local and SSH have network access. For persistent work use managed services or local bash_background. Docker runs offline in /workspace.',
+  description: 'Run Bash in a fresh project shell with stdin closed. Local and SSH have network access. For persistent work use managed services or local bash_background.',
   parameters: obj({
     ...bashArguments,
     timeout: opt(int({ minimum: 1, maximum: 3600, description: 'Foreground command timeout in seconds. Defaults to 60.' }))

@@ -234,7 +234,8 @@ function repeatedRounds(messages: readonly Message[]) {
 
 export function createTurnContext(harness: () => Harness, workspace: readonly string[] = [], questionsEnabled = true,
   beginFollowUp?: (meta: Metadata, run?: LiveRun) => void,
-  projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<string | undefined>) {
+  projectRules?: (id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) => Promise<string | undefined>,
+  projectDirectory?: (pin: WorkspacePin) => string | undefined) {
   function recordToolError({ conversationId: id, taskId }: HookApi, ctx: Context) {
     return harness().commit(async tx => {
       const { routineZone, request } = await tx.doc(Chat, id);
@@ -256,7 +257,8 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
       section('pilot_workspace', async ({ read, conversationId, agent }, ctx) => {
         const chat = await read.snapshot(Chat, conversationId, ctx);
         if (!chat) return;
-        const { location, project } = chat.routineWorkspace ?? chat;
+        const pin = chat.routineWorkspace ?? chat;
+        const { location, project } = pin;
         if (!agent.extensions.some(ext => workspace.includes(ext.name))) {
           return location && location !== 'none'
             ? `The selected ${workspaceName(location, project)} workspace is unavailable.`
@@ -264,14 +266,17 @@ export function createTurnContext(harness: () => Harness, workspace: readonly st
         }
         const tools = agent.tools.map(tool => tool.name);
         let description = location ? `Workspace: ${workspaceName(location, project)}.` : 'Use the configured project.';
+        const directory = projectDirectory?.(pin);
+        if (directory) description += ` The project folder is ${JSON.stringify(directory)}.`;
         if (chat.workspaceRevision) description += ' Earlier messages may describe another workspace. Check the current files.';
         if (tools.includes('bash')) {
           description += location === 'docker' ? ' Bash runs offline in /workspace.'
             : ' Check the working directory. Bind development services to loopback and verify they respond.';
           description += ' Give each command a short description.';
           // Bash waits for the user. The model has to know that looking around does not.
-          if (tools.includes('grep')) description += ' Look around with grep, find, ls and read, which need no approval for visible files.';
+          if (tools.includes('grep')) description += ' Look around with grep, find, ls and read, which need no approval for visible project files.';
         }
+        if (location === 'local' && tools.includes('read')) description += ' File and search tools, and working_dir for commands, also take absolute paths outside the project. The user may have to approve those.';
         if (tools.includes('publish_file')) description += ' Attach requested project files with publish_file. Include new files in Git patches.';
         return description;
       }),

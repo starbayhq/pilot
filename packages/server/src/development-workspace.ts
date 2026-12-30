@@ -1,13 +1,13 @@
 import { execFile, spawn } from 'node:child_process';
 import { hash, randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
-import { userInfo } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { locks } from 'node:worker_threads';
 import { projectShell } from './project-tool-definitions.ts';
-import { developmentProject, RuntimeError, withWorkspaceToolTime } from '@starbayhq/pilot-core';
+import { developmentProject, outsideProject, RuntimeError, withWorkspaceToolTime } from '@starbayhq/pilot-core';
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
 import type { Context } from '@earendil-works/chord/context';
 import { changesFile, projectCoding } from './project-coding.ts';
@@ -33,7 +33,7 @@ export function localWorkspaceAccount() {
   return { account };
 }
 
-export async function createLocalTools(directory: string, jobsDirectory: string, lifecycle: Lifecycle = {}, folders: Record<string, string> = {}) {
+export async function createLocalTools(directory: string, dataDir: string, lifecycle: Lifecycle = {}, folders: Record<string, string> = {}) {
   const { account, setup } = localWorkspaceAccount();
   if (setup) throw new Error(setup);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -44,7 +44,7 @@ export async function createLocalTools(directory: string, jobsDirectory: string,
     machine = /"IOPlatformUUID"\s*=\s*"([0-9a-f-]+)"/i.exec(stdout)?.[1];
     if (!machine) throw new Error('Could not identify this Mac for the local workspace.');
   }
-  return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { jobsDirectory, machine });
+  return persistentTools({ host: 'local', user: account, projects_root: directory, projects: folders }, lifecycle, { dataDir, machine });
 }
 
 // The runner starts both foreground commands and detached jobs. MCP credentials can
@@ -57,7 +57,7 @@ function localProjectEnvironment() {
   return Object.fromEntries(names.map(name => [name, process.env[name]]));
 }
 
-async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, local?: { jobsDirectory: string; machine?: string }) {
+async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, local?: { dataDir: string; machine?: string }) {
   const runnerUrl = new URL('../src/development-runner.mjs', import.meta.url);
   const [searchSource, runner, fileWorker] = await Promise.all([searchWorker, ...(local ? [] : [runnerUrl, new URL('../src/project-files.mjs', import.meta.url)])]
     .map(url => readFile(url, 'utf8')));
@@ -90,7 +90,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       child.stdin.destroy();
       child.kill();
     });
-    child.stdin.write(JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine, ssh: !local }) + '\n');
+    child.stdin.write(JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine, ssh: !local, outside: !!local }) + '\n');
     const { code, ended } = await closed.catch(error => {
       if (!signal?.aborted) lifecycle.unavailable?.(error);
       throw error;
@@ -229,30 +229,37 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       operation: 'bash', directory, identity, ...input
     }, ctx.abortSignal, output));
     return result.code;
-  }, local ? localBackgroundJobTools(local.jobsDirectory, binding, invoke) : []);
+  }, local ? localBackgroundJobTools(posix.join(local.dataDir, 'workspace-jobs'), binding, invoke) : []);
   const fileLock = randomUUID();
   // A script can ask for many files at once. SSH refuses too many new connections, which would look like an outage.
   let turns = 0;
   const invokeInTurn: typeof invoke = (request, signal) =>
     locks.request(`${fileLock}#${turns++ % 4}`, { signal }, () => invoke(request, signal));
+  /** Where a worker finds a path. On this machine it can lead out of the project, once the approval gate has let it through. */
+  function locate(directory: string, path: string) {
+    const outside = !!local && outsideProject(path, directory);
+    const target = posix.resolve(directory, path);
+    return { path: outside ? target : posix.relative(directory, target), ...(local && { outside, blocked: [local.dataDir] }) };
+  }
   const coding = projectCoding({
     root: ctx => binding(ctx).directory,
+    home: local && homedir(),
     async file(path, ctx, change) {
       const { directory, identity, scope } = binding(ctx);
       const target = posix.resolve(directory, path);
       const mode = local ? { operation: change ? 'change' : 'read' } : { operation: 'file', worker: fileWorker };
-      // Named SSH projects and opened folders can nest. Serialize access by absolute path across those roots.
-      const key = configured.size ? target : scope;
+      // Named SSH projects and opened folders can nest, and a local path can lead into another project. Serialize access by absolute path.
+      const key = local || configured.size ? target : scope;
       const result = await locks.request(fileLock + ':' + key, { signal: ctx.abortSignal }, () =>
         invokeInTurn({ directory, identity, ...mode, timeout: 20,
-          file: { path: posix.relative(directory, target), ...change } }, ctx.abortSignal));
+          file: { ...change, ...locate(directory, path) } }, ctx.abortSignal));
       if (result.code) throw new Error(result.stderr.trim() || 'Development file operation failed.');
       return result;
     },
     async search({ path = '.', ...request }, ctx) {
       const { directory, identity } = binding(ctx);
       const result = await invokeInTurn({ directory, identity, operation: 'file', worker: searchSource, timeout: searchTimeout,
-        file: { ...request, path: posix.relative(directory, posix.resolve(directory, path)) } }, ctx.abortSignal);
+        file: { ...request, ...locate(directory, path) } }, ctx.abortSignal);
       if (result.code) throw new Error(result.stderr.trim() || 'Project search failed.');
       return result;
     }

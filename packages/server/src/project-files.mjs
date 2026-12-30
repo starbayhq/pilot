@@ -1,29 +1,42 @@
 import { constants } from 'node:fs';
-import { access, chmod, lstat, mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, mkdtemp, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 
 const limit = 512 * 1024;
-const root = process.cwd();
+let root = process.cwd();
+// Set for an absolute path outside the project, which this worker then follows from the top of the file system.
+let outside = false;
+/** Folders that hold Pilot's own data. */
+let blocked = [];
+
+/** A link can lead anywhere, so the caller has to name the place it leads to. */
+async function linkError(part, rest) {
+  return new Error('This path contains a symbolic link. Use the real path instead: ' + join(await realpath(part), ...rest));
+}
 
 async function projectFile(path, createParents = false) {
   const target = resolve(root, path);
   const parts = relative(root, target).split(sep);
   if (!path.trim() || path.includes('\0') || !parts[0] || parts[0] === '..' || parts.some(part => part.toLowerCase() === '.git')) {
-    throw new Error('Choose a file inside the project, outside .git.');
+    throw new Error(outside ? 'Choose a file outside .git.' : 'Choose a file inside the project, outside .git.');
   }
   // Each request has its own process. Pin each existing parent as its cwd
   // before resolving the next component, even if another process renames it.
-  for (const part of parts.slice(0, -1)) {
+  for (const [i, part] of parts.slice(0, -1).entries()) {
     if (createParents) await mkdir(part).catch(error => {
       if (error.code !== 'EEXIST') throw error;
     });
     const info = await lstat(part);
+    if (outside && info.isSymbolicLink()) throw await linkError(part, parts.slice(i + 1));
+    if (blocked.some(folder => folder.dev === info.dev && folder.ino === info.ino)) throw new Error('This folder holds Pilot’s own data. File tools cannot use it.');
     if (!info.isDirectory()) throw new Error('Use a regular project file without symbolic or hard links.');
     process.chdir(part);
     const pinned = await lstat('.');
     if (pinned.dev !== info.dev || pinned.ino !== info.ino) throw new Error('Project directory changed during the operation.');
   }
-  return parts.at(-1);
+  const name = parts.at(-1);
+  if (outside && (await lstat(name).catch(missing))?.isSymbolicLink()) throw await linkError(name, []);
+  return name;
 }
 
 function requireRegularFile(info) {
@@ -47,6 +60,9 @@ async function request(input) {
     input = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   }
   const { path, content, edits, state, expected, rules } = input;
+  outside = input.outside === true;
+  if (outside) process.chdir(root = '/');
+  blocked = await Promise.all((input.blocked ?? []).map(folder => stat(folder)));
   if (size > (edits || content !== undefined ? editLimit : 2 * limit)) throw new Error('The project file request is too large.');
   if (typeof path !== 'string' || !['string', 'undefined'].includes(typeof content)) throw new Error('Invalid project file request.');
   if (edits !== undefined && (content !== undefined || !Array.isArray(edits) || !edits.length ||

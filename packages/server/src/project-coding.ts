@@ -18,6 +18,8 @@ type Change = { edits: EditToolInput['edits'] } | { content: string; expected?: 
 export const changesFile = (request?: object) => !!request && ('content' in request || 'edits' in request);
 type Workspace = {
   root?(ctx: Context): string;
+  /** The home folder, where the tools also take absolute paths outside the project. */
+  home?: string;
   file(path: string, ctx: Context, change?: Change): Promise<{ stdout: string; stderr: string }>;
   /** Runs the search worker in the project. */
   search?(request: SearchRequest, ctx: Context): Promise<{ stdout: string; stderr: string }>;
@@ -65,6 +67,10 @@ const publishFileDefinition = {
 const noSearch = () => Promise.reject(new Error('Select a project.'));
 export const projectFileTools = [reader, ...projectSearch(noSearch), edit, write, publishFileDefinition];
 
+// The shell would expand ~, but here it is an ordinary name.
+function checkHome(path: string, home?: string) {
+  if (home && /^~(?:\/|$)/.test(path)) throw new Error('Use the absolute path instead of ~: ' + home + path.slice(1));
+}
 // Check the spelling before resolve() turns "file/" or "file/." into "file".
 function checkFilePath(path: string) {
   if (!path.trim() || path.includes('\0') || !path.isWellFormed()) throw new Error('Supply a valid project file path.');
@@ -73,8 +79,9 @@ function checkFilePath(path: string) {
   if (/(?:^|\/)\.{0,2}$/.test(path)) throw new Error('End the path with a file name. Use ls to list a directory.');
 }
 
-export function projectCoding({ file, search = noSearch, root }: Workspace) {
+export function projectCoding({ file, search = noSearch, root, home }: Workspace) {
   async function request(path: string, ctx: Context, change?: Change) {
+    checkHome(path, home);
     checkFilePath(path);
     const { stdout, stderr } = await file(path, ctx, change);
     let result;
@@ -88,6 +95,7 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
     return { data: Buffer.from(data, 'base64'), mtimeMs };
   }
   async function readFile(args: { path: string; offset?: number; limit?: number }, api: ToolExecutionApi, ctx: Context) {
+    checkHome(args.path, home);
     checkFilePath(args.path);
     const files = new Map<string, Promise<ProjectFile>>();
     const load = (path: string) => files.getOrInsertComputed(path, () => read(path, ctx));
@@ -116,7 +124,10 @@ export function projectCoding({ file, search = noSearch, root }: Workspace) {
     tools: [defineTool({
       ...reader,
       execute: readFile
-    }), ...projectSearch(search), defineTool({
+    }), ...projectSearch(async (request, ctx) => {
+      checkHome(request.path ?? '', home);
+      return search(request, ctx);
+    }), defineTool({
       ...edit,
       async execute({ path, edits }, _api, ctx) {
         if (!edits.length) throw new Error('Supply at least one replacement.');
