@@ -5,17 +5,21 @@
   } from '@simplewebauthn/browser';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
-  import { api, Unreachable } from './api';
+  import { api, request, Unreachable } from './api';
   import { passkeyError, type AccessMode } from './passkey';
 
-  let { initial, login, unlocked, error, expired }: {
+  let { initial, login, unlocked, error, expired, retryBoot }: {
     initial?: Promise<AccessMode>;
     login: (token: string) => Promise<void>;
     unlocked: () => Promise<void>;
-    error: string; expired: boolean;
+    error: string; expired: boolean; retryBoot?: () => void;
   } = $props();
-  const load = () => api<AccessMode>('access');
-  let options = $derived(initial?.catch(load) ?? load());
+  const load = () => request<AccessMode>('access', { cache: 'no-store' });
+  let options: Promise<AccessMode> = $derived.by(() => {
+    // The initial lookup can fail after a manual retry has replaced it.
+    const pending: typeof initial = initial?.catch(() => options === pending ? load() : options);
+    return pending ?? load();
+  });
   let token = $state('');
   let code = $state('');
   let name = $state('');
@@ -25,7 +29,12 @@
   const local = location.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(location.hostname);
   let picker = $state<HTMLInputElement>();
 
+  function retryOptions(button: HTMLButtonElement) {
+    button.addEventListener('click', () => options = load(), { once: true });
+  }
+
   async function unlock(file?: File) {
+    if (busy) return;
     busy = true;
     problem = '';
     try {
@@ -37,6 +46,7 @@
   }
 
   async function usePasskey(enrollment = false) {
+    if (busy) return;
     busy = true;
     problem = '';
     const path = enrollment ? 'session/passkey/enroll/' : 'session/passkey/';
@@ -62,6 +72,7 @@
     {#if expired}<p role="alert">Your session ended. Unsent messages are kept in this tab.</p>{/if}
     {#await options}
       <p role="status">Loading sign-in options…</p>
+      {#key options}<button class="launch-retry" {@attach retryOptions}>Retry</button>{/key}
     {:then access}
       {#if access.mode === 'token'}
         <form onsubmit={event => { event.preventDefault(); void unlock(); }}>
@@ -113,7 +124,10 @@
       {/if}
     {:catch}
       <p class="error" role="alert">Could not load sign-in options.</p>
-      <button onclick={() => options = load()}>Retry</button>
+      <button {@attach retryOptions}>Retry</button>
     {/await}
+    {#if retryBoot}
+      {#key retryBoot}<button class="launch-retry" onclick={retryBoot}>Try again</button>{/key}
+    {/if}
   </div>
 </main>

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { openWorkspace } from './actions.ts';
 
@@ -13,6 +13,27 @@ test('offers a retry when a required asset fails during launch', async ({ page }
       await page.getByRole('link', { name: 'Try again' }).click();
       await expect(page.getByLabel('Access token')).toBeVisible();
     }
+  });
+});
+
+test('allows one launch retry at a time and lets a slow conversation list finish', async ({ page }) => {
+  await withBrowserHost({}, async host => {
+    const index = host.url + 'api/v1/conversations';
+    await page.route(index, route => route.abort(), { times: 1 });
+    await openWorkspace(page, host);
+    const retry = page.getByRole('button', { name: 'Retry connection' });
+    await expect(retry).toBeVisible();
+    const pending = Promise.withResolvers<Route>();
+    await page.route(index, route => pending.resolve(route), { times: 1 });
+    await retry.click();
+    const slow = await pending.promise;
+    await expect(retry).toBeHidden();
+    const again = page.getByRole('button', { name: 'Try again' });
+    await expect(again).toBeHidden();
+    await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
+    await expect(again).toBeVisible();
+    await slow.continue();
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEditable();
   });
 });
 

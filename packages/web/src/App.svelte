@@ -25,7 +25,7 @@
   import ExtensionSlot from './lib/ExtensionSlot.svelte';
   import WorkspacePicker from './lib/WorkspacePicker.svelte';
   import Icon from './lib/Icon.svelte';
-  import { api, ApiError, apiPath, setUnauthorizedHandler } from './lib/api';
+  import { api, ApiError, apiPath, request, setUnauthorizedHandler } from './lib/api';
   import { lazyDialog } from './lib/lazy-dialog';
   import './workspace.css';
 
@@ -53,6 +53,8 @@
   const openTelegram = () => { showTelegram = true; };
 
   let stage = $state<'loading'|'locked'|'ready'|'unavailable'>('loading');
+  let retryBoot = $state<() => void>();
+  const reload = () => location.reload();
   let error = $state('');
   let passkeyMode = $state(false);
   let loginOptions = $state.raw<Promise<AccessMode>>();
@@ -71,6 +73,8 @@
   });
   const workspace = new ChatWorkspace(closePanels, handleUnauthorized);
   const { drafts, runtime, report, workspaceChanged } = workspace;
+  const reattachFiles = $derived([...drafts.values()].some(item =>
+    item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId))));
   let { active, busy, controlsDisabled, preview } = $derived(workspace);
   let { id: selected, current, running, archived: chatArchived, approvalNotice, delegations } = $derived(active);
   let { agent, provider, row: selectedRow, model, activeModel, thinkingLevel, location: workspaceChoice, project, draft } = $derived(runtime);
@@ -360,12 +364,25 @@
     if (stage === 'ready' && !active.jump) focusChat(!!selectedRow?.archived);
   }
   async function bootstrap() {
+    if (retryBoot) return;
+    if (stage === 'unavailable') stage = 'loading';
     error = '';
-    const options = api<AccessMode>('access');
+    let options: Promise<AccessMode> | undefined;
     try {
-      const [access, rows] = await Promise.all([
-        options, api<ConversationSummary[]>('conversations'), runtime.refreshCatalog(), extensions.load()
-      ]);
+      let result;
+      do {
+        // After expiry the modules are loaded and a reload would drop unsubmitted files.
+        const retry = new Promise<void>(resolve => { retryBoot = expired ? () => resolve() : reload; });
+        const controller = new AbortController();
+        const init: RequestInit = { cache: 'no-store', signal: controller.signal };
+        options = request<AccessMode>('access', init);
+        const opening = Promise.all([
+          options, request<ConversationSummary[]>('conversations', init), runtime.refreshCatalog(), extensions.load()
+        ]);
+        result = await Promise.race([opening, retry]);
+        if (!result) controller.abort();
+      } while (!result);
+      const [access, rows] = result;
       workspace.rows = rows;
       passkeyMode = access.mode === 'passkey';
       drafts.restore();
@@ -378,9 +395,9 @@
       workspace.restore(true);
       if (signedIn) panel = 'mcp';
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) lock(options);
+      if (e instanceof ApiError && e.status === 401) lock(options, expired);
       else { stage = 'unavailable'; error = e instanceof Error ? e.message : 'Could not reach Pilot.'; }
-    }
+    } finally { retryBoot = undefined; }
   }
   async function login(token: string) {
     try { await api('session', 'POST', { token: token.trim() }); await unlocked(); }
@@ -642,15 +659,36 @@
 }} />
 <svelte:head><title>{workspace.attention.length ? `(${workspace.attention.length}) ` : ''}{currentTitle === undefined ? 'Starbay Pilot · Your AI agent. Always on board.' : currentTitle + ' · Pilot'}</title></svelte:head>
 
+{#snippet opening(failed = false)}
+  {const signInReload = $derived(expired && stage === 'locked')}
+  {const warn = $derived(signInReload && reattachFiles)}
+  {const delay = $derived(failed ? undefined : 'launch-retry')}
+  <main class="waiting">
+    {#if failed}<p role="alert">Could not load sign-in.</p>{:else}<Mark /><p role="status">Opening workspace…</p>{/if}
+    {#if warn}
+      <p class={delay} id="reload-files">{failed ? 'Reattach local files after reloading.'
+        : 'Wait to keep your files attached. You’ll need to reattach them if you reload.'}</p>
+    {/if}
+    {#key retryBoot}
+      <button class={delay} onclick={retryBoot ?? reload} aria-describedby={warn ? 'reload-files' : undefined}>
+        {signInReload ? 'Reload page' : 'Try again'}
+      </button>
+    {/key}
+  </main>
+{/snippet}
+
 {#if stage === 'locked'}
-  {#await loadAccess() then Access}
-    <Access initial={loginOptions} {login} {unlocked} {error} {expired} />
+  {#await loadAccess()}
+    {@render opening()}
+  {:then Access}
+    <Access initial={loginOptions} {login} {unlocked} {error} {expired} {retryBoot} />
   {:catch}
-    <main class="waiting"><p role="alert">Could not load sign-in.</p><button onclick={() => location.reload()}>Try again</button></main>
+    {@render opening(true)}
   {/await}
-{:else if stage !== 'ready'}
-  <main class="waiting"><Mark /><p>{stage === 'loading' ? 'Opening workspace…' : error}</p>
-  {#if stage === 'unavailable'}<button onclick={bootstrap}>Retry connection</button>{/if}</main>
+{:else if stage === 'loading'}
+  {@render opening()}
+{:else if stage === 'unavailable'}
+  <main class="waiting"><Mark /><p>{error}</p><button onclick={bootstrap}>Retry connection</button></main>
 {:else}
   <div class="shell" bind:clientWidth={shellWidth} style:--panel-width={panelWidth + 'px'} style:--sidebar-width={sidebarWidth + 'px'}>
     {#if !drawer && !busy && !(current ?? selectedRow)?.archived}
@@ -723,7 +761,7 @@
     {#await loadSettings() then Settings}
       <Settings initialSection={panel === 'workspace-settings' ? 'Workspace' : panel === 'settings' ? 'Account' : 'MCP'} addMcp={panel === 'mcp-add'}
         {extensions} unsavedDrafts={drafts.unsaved.size > 0}
-        reattachFiles={[...drafts.values()].some(item => item.attachments.some(file => file.kind === 'text' || (file.kind === 'upload' && !file.uploadId)))}
+        {reattachFiles}
         {workspaceChanged} {runtime} busy={busy || workspace.sending} {passkeyMode}
         {logout} {openProvider} {openTelegram} {renameAssistant} close={dismissPanel}/>
     {:catch}{@render dialogLoadError()}{/await}

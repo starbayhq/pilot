@@ -63,6 +63,9 @@ async function loseReplies(page: Page, url: string, status: number) {
   return { bodies, sent: () => expect.poll(() => bodies.length).toBeGreaterThan(0), found() { lost = false; } };
 }
 
+// Both activations arrive before Svelte can disable or replace the button.
+const activateTwice = (button: Locator) => button.evaluate((el: HTMLButtonElement) => { el.click(); el.click(); });
+
 test('loads sign-in options once and retries a failed lookup', async ({page,harness}) => {
   let lookups = 0;
   await page.route('**/api/v1/access', route => {
@@ -88,8 +91,9 @@ test('loads sign-in options once and retries a failed lookup', async ({page,harn
   await page.getByLabel('Message', {exact:true}).press('Enter');
   await page.getByRole('button', {name:'Sign out', exact:true}).click();
   await expect(page.getByRole('alert')).toHaveText('Could not load sign-in options.');
-  await page.getByRole('button', {name:'Retry', exact:true}).click();
+  await activateTwice(page.getByRole('button', {name:'Retry', exact:true}));
   await expect(page.getByLabel('Access token')).toBeVisible();
+  expect(lookups).toBe(4);
 });
 
 test('keeps the new-chat composer above the keyboard as a draft grows', async ({page,harness,isMobile,message}) => {
@@ -3507,6 +3511,40 @@ test('only a current session info request can lock the workspace', async ({page,
   await expect(page.getByRole('alert')).toHaveText('Your session ended. Unsent messages are kept in this tab.');
 });
 
+for (const attached of [true, false]) {
+  test(`reloading sign-in after expiry ${attached ? 'with' : 'without'} local files`, async ({page,harness,message}) => {
+    await openWorkspace(page, harness);
+    await message.fill('Unsent draft');
+    if (attached) {
+      await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
+        name:'notes.txt', mimeType:'text/plain', buffer:Buffer.from('Private notes')
+      });
+      await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
+    }
+    // Returning to a signed-in tab can be its first request for the sign-in code.
+    const pending = Promise.withResolvers<Route>();
+    await page.route('**/assets/Access-*.js', route => pending.resolve(route), {times:1});
+    await page.context().clearCookies();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const script = await pending.promise;
+    const reload = page.getByRole('button', {name:'Reload page', exact:true});
+    const warning = page.getByText(/reattach/i);
+    await expect(reload).toBeHidden();
+    await expect(warning).toBeHidden();
+    await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
+    if (attached) await expect(warning).toBeInViewport();
+    else await expect(warning).toHaveCount(0);
+    await expect(reload).toHaveAccessibleDescription(attached ? /Wait to keep your files attached.*reattach/ : '');
+    await script.abort();
+    await expect(page.getByRole('alert')).toHaveText('Could not load sign-in.');
+    await expect(reload).toHaveAccessibleDescription(attached ? 'Reattach local files after reloading.' : '');
+    await reload.click();
+    await signIn(page, harness.token);
+    await expect(message).toHaveValue('Unsent draft');
+    await expect(page.getByText('Reattach to send')).toHaveCount(attached ? 1 : 0);
+  });
+}
+
 test('a session that ends by itself keeps drafts for the same tab and Sign out clears them', async ({page,harness,message,isMobile}) => {
   const token = page.getByLabel('Access token');
   const ended = page.getByText('Your session ended.');
@@ -3531,11 +3569,41 @@ test('a session that ends by itself keeps drafts for the same tab and Sign out c
   await expect(token).toBeFocused();
   await signIn(page, 'wrong-token');
   await expect(page.getByText('Invalid access token.')).toBeVisible();
-  await signIn(page, harness.token);
+  // Let two old launches answer even if the browser was asked to cancel them.
+  const attempts = await page.evaluateHandle(() => {
+    const stalled = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+    const count = { logins: 0, reads: 0 };
+    const original = window.fetch;
+    window.fetch = (...args) => {
+      const url = String(args[0]);
+      if (url.endsWith('/session')) count.logins++;
+      if (url.endsWith('/conversations')) return stalled[count.reads++]?.promise ?? original(...args);
+      return original(...args);
+    };
+    return { count, stalled };
+  });
+  await token.fill(harness.token);
+  await activateTwice(page.getByRole('button', {name:'Open workspace'}));
+  const retry = page.getByRole('button', {name:'Try again'});
+  for (const reads of [1, 2]) {
+    await expect.poll(() => attempts.evaluate(a => a.count)).toEqual({logins:1, reads});
+    await expect(retry).toBeHidden();
+    await page.evaluate(() => document.getAnimations().forEach(animation => animation.finish()));
+    await expect(retry).toHaveAccessibleDescription('');
+    await activateTwice(retry);
+  }
   await expect(message).toHaveValue('Not sent yet');
+  expect(await attempts.evaluate(a => a.count)).toEqual({logins:1, reads:3});
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  await message.fill('Edited after signing in');
+  await attempts.evaluate(async ({stalled:[first, second]}) => {
+    first.resolve(Response.json([]));
+    second.resolve(Response.json({}, {status:401}));
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(message).toHaveValue('Edited after signing in');
   await expect(page.getByRole('button', {name:'Remove notes.txt'})).toBeVisible();
   await expect(page.locator('.sent-files, .attachments').getByText('Reattach to send')).toHaveCount(0);
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
 
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('option', {name:/Open settings/}).click();

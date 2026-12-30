@@ -9,15 +9,15 @@
     <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/brand/icon-180.png" />
     <title>Starbay Pilot · Your AI agent. Always on board.</title>
+    <!-- Appears after ten seconds, even if every script and stylesheet failed. -->
+    <style>@keyframes retry { from { visibility:hidden; position:fixed; } } .launch-retry { animation:retry 10s step-end; }</style>
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
     <div id="app">
       <main class="waiting">
         <span class="brand-mark" aria-hidden="true"></span><p>Opening workspace…</p>
-        <!-- Appears after ten seconds, even if every script and stylesheet failed. -->
-        <style>@keyframes retry { from { visibility:hidden; } } .waiting a { animation:retry 10s step-end; }</style>
-        <a href="">Try again</a>
+        <a class="launch-retry" href="">Try again</a>
       </main>
     </div>
   </body>
