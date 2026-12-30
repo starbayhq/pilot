@@ -131,7 +131,7 @@
       {#each sections as section, index (section)}
         <button type="button" role="tab" id={'settings-tab-' + section} aria-controls={'settings-panel-' + section}
           aria-selected={active === section} tabindex={active === section ? 0 : -1}
-          onclick={() => select(section)} onkeydown={event => navigate(event, index)}>{section === 'MCP' ? 'MCP servers' : section}</button>
+          onclick={() => select(section)} onkeydown={event => navigate(event, index)}>{section}</button>
       {/each}
     </div>
     {#each sections as section (section)}

@@ -92,7 +92,7 @@ max_concurrent_runs = 2
 # [extensions.modules]
 # "example.clock" = "./examples/tools/clock.mjs"
 
-# Add programs and web servers in Settings → MCP servers without restarting.
+# Add programs and web servers in Settings → MCP without restarting.
 # Disable pilot.mcp to hide the tab and ignore servers added there.
 # For a separate file, select entries such as "mcp.docs" in add (or strict enabled).
 # Keep the operator file outside data_dir. See docs/server.md#mcp-tools.

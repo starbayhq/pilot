@@ -164,7 +164,7 @@ export function discourseHint(text: string) {
   const forum = /^(?:https?:\/\/)?(?:forums?|discourse|meta\.discourse)\.[\w.-]+(?::\d+)?(?:\/(\S*))?$/i.exec(text);
   const link = /^(?:[^/?#\\]+\/)*(?:p\/[1-9]\d*|t\/(?:[^/?#\\]+\/)?[1-9]\d*(?:\/[1-9]\d*)?)\/?(?:[?#].*)?$/;
   if (/^discourse$/i.test(text) || forum && (!forum[1] || link.test(forum[1]))) {
-    return 'To connect a forum, choose Discourse under MCP servers. If it’s missing, turn it on in Settings → Extensions.';
+    return 'To connect a forum, choose Discourse under MCP. If it’s missing, turn it on in Settings → Extensions.';
   }
 }
 
@@ -178,7 +178,7 @@ export function readMcpInput(input: string): McpDraft[] | string {
     const url = address(text);
     return url ? [draft({ url })] : 'This web address is not complete.';
   }
-  if (/^logbook$/i.test(named)) return 'Turn on Logbook in Settings → Extensions, then choose Logbook under MCP servers. If it’s already listed, open its row.';
+  if (/^logbook$/i.test(named)) return 'Turn on Logbook in Settings → Extensions, then choose Logbook under MCP. If it’s already listed, open its row.';
   const hint = discourseHint(named);
   if (hint) return hint;
   if (!/^[{"]/.test(text)) {

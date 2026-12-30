@@ -272,7 +272,7 @@ Pilot retries transient failures for about a minute within the response deadline
 
 ## MCP tools
 
-Open **Settings → MCP servers → Add a server**. Paste a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For Airtable, Cloudflare, Linear, Miro, Netlify, Notion, PostHog, Sentry, Stripe and Supabase, type the name and Pilot fills in the address from the service’s documentation. Check the command or address before choosing **Add server**. Pilot starts enabled programs to list their tools, even before a chat uses them. References like `${NAME}` or `--bearer-token-env-var NAME` can give the server a secret from Pilot’s environment. Use only trusted packages pinned to an exact version. If a tool list or an answer repeats a key Pilot recognizes from the entry, Pilot refuses it. A disguised key can still get through.
+Open **Settings → MCP → Add a server**. Paste a URL, command, JSON or a `claude mcp add` or `codex mcp add` line. For Airtable, Cloudflare, Linear, Miro, Netlify, Notion, PostHog, Sentry, Stripe and Supabase, type the name and Pilot fills in the address from the service’s documentation. Check the command or address before choosing **Add server**. Pilot starts enabled programs to list their tools, even before a chat uses them. References like `${NAME}` or `--bearer-token-env-var NAME` can give the server a secret from Pilot’s environment. Use only trusted packages pinned to an exact version. If a tool list or an answer repeats a key Pilot recognizes from the entry, Pilot refuses it. A disguised key can still get through.
 
 Expand a server to see which tools ask first. With **Ask before changes** on (the default), only tools marked read-only (`readOnlyHint: true`) and [Logbook notes you allow](#connect-logbook) run without asking. Pilot trusts the server’s label. This applies to routines and delegated tasks too, even in YOLO mode. With approvals off, a misleading page could prompt the model to publish a post without asking.
 
@@ -298,7 +298,7 @@ For Playwright MCP and Chrome DevTools MCP, **Ready** means Pilot got the tool l
 
 In **Settings → Extensions**, turn on **Discourse**. This browser extension is off by default. Its switch shows or hides the button immediately. You can still finish signing in, use a connected forum and change its access on any device.
 
-Open **MCP servers → Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
+Open **MCP → Discourse**. Paste the forum address or a link to a topic or post. This connects the whole forum. The forum sees Pilot’s queries and your model provider sees the results.
 
 Choose **Connect**. If you see **Open** instead of **Continue to**, read the [program warning](#the-discourse-program) first. Otherwise, check the address on **Continue to** and follow the link. Review the permissions before choosing **Authorize**. Back in Settings, look for **Ready** beside `discourse`. If sign-in stops, expand the entry and choose **Sign in**. Starting over with **Connect** reuses an unfinished connection with your latest choices.
 
@@ -378,7 +378,7 @@ Pilot doesn’t support questions from servers during a call (elicitation) or mo
 
 1. In [Starbay Logbook](https://logbook.starbayhq.com/), make a key under **Settings → Agents**. Give Pilot search and read access to check for duplicates and write access to save passages.
 2. In Pilot, turn on **Settings → Extensions → Logbook**. The extension is off by default in each browser.
-3. Choose **MCP servers → Logbook**. Enter the address where you open Logbook and the key. Check the address that will receive the key, then choose **Connect**. Pilot adds `/mcp` and names the server `logbook`. If a server already has that name, open its row instead.
+3. Choose **MCP → Logbook**. Enter the address where you open Logbook and the key. Check the address that will receive the key, then choose **Connect**. Pilot adds `/mcp` and names the server `logbook`. If a server already has that name, open its row instead.
 
 Turning off the extension only hides the button. To see your original Notes again, choose **Turn off** on the server you added in Settings. Pilot keeps those notes separate.
 
@@ -399,7 +399,7 @@ To disconnect a server from the file, remove `mcp.logbook` from the list, restar
 
 With Eclipse enabled, `/notes` opens Logbook and `/new-note` starts an entry. **Files** links to Logbook and the chat’s notes. **Save to Logbook** sends a selection, chat title and URL directly, without approval, even with [web access off](using-pilot.md#keep-a-chat-off-the-web). Saving the same passage again links to the existing entry. Pilot tags it `#pilot` and asks the agent to tag new notes too. The agent follows the [usual approval rules](#mcp-tools) and can read pictures and one PDF at a time. To let it use Logbook in chats without web access, choose **Keep in chats without web access** or set `"offline": true` in the file.
 
-To let a routine add notes without approval, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP servers → logbook → New notes without asking**. This works for file connections too. Any chat can add notes there and in subfolders. A web page could prompt unwanted additions. The same chat can replace a note it created, even after you edit it or put another note at its path. Other changes, moves, deletions and log entries without a path still ask.
+To let a routine add notes without approval, tick the box when Pilot asks to create a note, or add a folder such as `Pilot/Daily News` under **Settings → MCP → logbook → New notes without asking**. This works for file connections too. Any chat can add notes there and in subfolders. A web page could prompt unwanted additions. The same chat can replace a note it created, even after you edit it or put another note at its path. Other changes, moves, deletions and log entries without a path still ask.
 
 Pilot keeps folders by server address in `logbook-folders.json`, even across key changes or reconnections. It remembers up to 256 recent creations by path and chat, counting delegated tasks separately. A restart, move, deletion or restore through Pilot clears that memory, so edits ask again.
 

@@ -47,7 +47,7 @@ Start the matching build with `PILOT_CONFIG=/absolute/path/to/restored-config.to
 
 **Check Settings → Account.** A backup can restore tokens you removed from Pilot. Disconnect any accounts you no longer use. If a provider rejects a restored token, reconnect [ChatGPT](server.md#connect-chatgpt) or [Grok](server.md#connect-grok).
 
-**Check Settings → MCP servers.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list.
+**Check Settings → MCP.** Restoring files cannot undo a key revocation or token rotation on the service. For **Sign-in needed**, expand the server and choose **Sign in**. If the Discourse program’s key no longer works, remove the entry and [connect the forum again](server.md#connect-a-discourse-forum). Test by reading a topic. **Ready** only confirms that Pilot got the tool list.
 
 A restored local project has a new folder identity. In an idle chat, switch to **No workspace**, then back to **This machine** and the project. Approvals are manual again and you can no longer resume an interrupted reply. Send a new message. Check for missed one-offs. Pause the project’s old recurring routines before recreating them in the restored project. For SSH, start a new chat if the machine or project identity changed.
 

@@ -94,7 +94,7 @@ async function setExtension(settings: Locator, name: string, enabled: boolean) {
   await settings.getByRole('tab', { name: 'Extensions' }).click();
   await settings.getByRole('checkbox', { name }).setChecked(enabled);
   await expect(settings.getByRole('button', { name: 'Reload to apply' })).toHaveCount(0);
-  await settings.getByRole('tab', { name: 'MCP servers' }).click();
+  await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
 }
 
 test('confirms a Logbook folder before approval and manages it for a server from the owner’s file', async ({ page, harness, isMobile }) => {
@@ -246,7 +246,7 @@ test('connects Logbook without reloading and returns to Notes when its server is
   await settings.getByRole('button', { name: 'Reload to apply' }).click();
   expect(prompt).toBe('Discard changes?');
   await starters.check();
-  await settings.getByRole('tab', { name: 'MCP servers' }).click();
+  await settings.getByRole('tab', { name: 'MCP', exact: true }).click();
   await expect(key).toHaveValue('example-key');
   await connect.click();
   const summary = settings.locator('summary').filter({ hasText: 'logbook' });
@@ -282,7 +282,8 @@ test('adds a pasted server, shows what works, and signs in to a Discourse forum'
 
   // The notice about a missing server leads to the list. A server from the owner's file says where to change it.
   await open(page);
-  await expect(settings.getByRole('tab', { name: 'MCP servers' })).toHaveAttribute('aria-selected', 'true');
+  await expect(settings.getByRole('tab', { name: 'MCP', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(settings.getByRole('tabpanel', { name: 'MCP', exact: true }).getByRole('heading', { name: 'MCP servers', exact: true })).toBeVisible();
   const discourse = settings.getByRole('button', { name: 'Discourse', exact: true });
   await expect(settings.getByRole('button', { name: 'Add a server' })).toBeVisible();
   await expect(discourse).toHaveCount(0);
@@ -518,7 +519,7 @@ test('says why a forum sign-in ended, takes an older forum’s pasted answer, an
   await expect(settings.getByRole('alert')).toContainText('Pilot will try again.');
 
   // A sign-in that ran out of time takes its link away, says why, and starts again under the same name.
-  Object.assign(servers[0], { state: 'failed', message: 'The forum sign-in has expired. Start again in Settings → MCP servers.' });
+  Object.assign(servers[0], { state: 'failed', message: 'The forum sign-in has expired. Start again in Settings → MCP.' });
   await page.clock.fastForward(2000);
   await expect(settings.getByRole('alert')).toContainText('The forum sign-in has expired.');
   await expect(link).toHaveCount(0);

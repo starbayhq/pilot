@@ -12,7 +12,7 @@ import { signInFetch, signInUrl } from './mcp-signin.ts';
 import { readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 const invalid = () => new RuntimeError(400, 'The forum did not give Pilot a valid answer. Check the forum address and start again.');
-const expired = () => new RuntimeError(400, 'The forum sign-in has expired. Start again in Settings → MCP servers.');
+const expired = () => new RuntimeError(400, 'The forum sign-in has expired. Start again in Settings → MCP.');
 
 // Staff-only reads can expose email addresses, moderation records and server configuration.
 const read = ['mcp:profile:read', 'mcp:content:read', 'mcp:groups:read', 'discourse-calendar:read', 'discourse-doc-categories:read_index'];

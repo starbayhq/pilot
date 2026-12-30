@@ -154,7 +154,7 @@ light mode.
 The core stays small, and extensions do the rest:
 
 - **Show it how you work** with [a skill](docs/using-pilot.md#skills), a page of instructions for one kind of work.
-- **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP servers → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
+- **Connect a service** with [an MCP server](docs/server.md#mcp-tools). Paste its address or setup line in **Settings → MCP → Add a server**. By default, Pilot asks before each call unless the server says the tool only reads.
 - **Teach it something new** with [a tool of your own](docs/server.md#custom-tool-extensions).
 - **Change how it looks** with [a theme](docs/customization.md#add-a-theme).
 - **Add a button, a panel or a command** with [an extension from Git](docs/customization.md#install-from-git), pinned to the commit you reviewed.

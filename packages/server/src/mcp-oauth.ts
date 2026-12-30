@@ -23,7 +23,7 @@ type Account = {
 };
 const clientName = 'Starbay Pilot';
 const limit = 8 * 1024 * 1024;
-const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP servers.');
+const expired = () => new RuntimeError(400, 'This sign-in is no longer valid. Start again in Settings → MCP.');
 
 function withinScope(state: McpOAuthState, requested?: string) {
   const granted = state.tokens?.scope?.split(/\s+/);
