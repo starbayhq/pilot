@@ -13,7 +13,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { attachmentMessage, sameAttachments, type PreparedAttachment } from './attachments.ts';
 import { measureContext } from './context-window.ts';
 import {
-  AgentDoc, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolResultEntry, ToolTask, configure, createRegistry, defineDoc, defineDocFamily, section,
+  AgentDoc, AssistantEntry, Harness, InboxDoc, LiveDoc, ProviderDoc, ToolResultEntry, ToolTask, configure, createRegistry, defineDoc, defineDocFamily, section,
   type InboxItem, type InputSubmissionDraft, type AgentChange, type AgentState, type Conversation, type ConversationHandle, type ConversationView, type ConversationId,
   type Cursor, type DocumentWatch, type EntryId, type EntryRecord, type Extension, type LiveState, type SubmissionId, type SubmissionRecord, type TaskId, type TaskInspection, type ToolSlot, type Tx,
   type ToolExecutionApi, type ToolRegistration, type ToolTaskCheckpoint, type WatchCall
@@ -32,7 +32,7 @@ import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './mode
 import { apiProviders } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
-  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, hasChatFiles, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
+  AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
@@ -91,7 +91,7 @@ const PinClock = defineDoc<{ last: number }>({
 });
 const defaultAgent: AgentConfig = { instructions: 'You are a helpful general-purpose assistant.' };
 /** One reply in a chat, including what its delegated tasks do. */
-export type ReplyKey = { chat: string; id: string };
+export type ReplyKey = { chat: string; id: string; revision?: number };
 export interface WorkspaceBinding {
   scope: string;
   projects?: readonly { id: string; directory: string; scope: string }[];
@@ -102,7 +102,7 @@ export interface WorkspaceBinding {
   replies?: {
     begin(reply: ReplyKey, ctx: Context): Promise<void>;
     end(reply: ReplyKey, ctx: Context): Promise<void>;
-    changes(reply: { chat: string; id?: string }, ctx: Context): Promise<ProjectChanges>;
+    changes(reply: { chat: string; id?: string; revision?: number }, ctx: Context): Promise<ProjectChanges>;
   };
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
@@ -300,7 +300,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     const id = await delegateParentId(tx, child);
     if (!id) return;
     const meta = await tx.doc(Chat, id);
-    return { id, meta, stopping: meta.delegations?.some(task => task.child === child && task.stopping) };
+    const task = meta.delegations?.find(task => task.child === child);
+    return { id, meta, stopping: task?.stopping, reply: task?.reply ?? task?.askedBy };
   }
   async function prepareChild(tx: Tx, parentId: ConversationId, parent: Metadata, childId: ConversationId, title: string) {
     if (!parent.delegations?.length) revealControls(await tx.doc(AgentDoc, parentId), workerControls);
@@ -403,8 +404,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
             // A routine in an older workspace can never revive a child's pre-switch grant.
             const inherited = !parent || (parent.meta.workspaceRevision === meta.workspaceRevision && parent.meta.yoloScope === meta.yoloScope);
             const autoScope = inherited ? meta.yoloScope : undefined;
-            const reply = (parent?.meta ?? chat)?.reply;
-            return { location, backend, bound, autoScope, reply: reply && { chat: String(parent?.id ?? api.conversationId), id: String(reply) } };
+            const reply = parent ? parent.reply : chat?.reply;
+            return { location, backend, bound, autoScope,
+              reply: reply && { chat: String(parent?.id ?? api.conversationId), id: String(reply), revision: meta.workspaceRevision } };
           }, ctx);
           const { path = '.' } = args as { path?: string };
           const directory = backend?.projects?.find(project => project.scope === bound)?.directory;
@@ -538,6 +540,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }
   const databasePath = resolve(options.dataDir, 'durable.sqlite');
   const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel);
+  const hasChatFiles = createFileProbe();
   settings({ thinkingLevel: agent.thinkingLevel });
   const restartLimit = 3;
   const storage = await openNodeSqliteStorage(databasePath).catch(cause => {
@@ -584,13 +587,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   }, context);
 
   const routineLists = routineReader(harness);
-  async function find(id: string): Promise<Conversation> {
+  async function findChat(id: string) {
     const numeric = Number(id);
     const conv = /^[1-9]\d*$/.test(id) && Number.isSafeInteger(numeric)
       ? await harness.conversation(numeric as ConversationId, context) : undefined;
-    if (!conv || !(await harness.snapshot(Chat, conv.id, context))) throw new RuntimeError(404, 'Conversation not found.');
-    return conv;
+    const meta = conv && await harness.snapshot(Chat, conv.id, context);
+    if (!conv || !meta) throw new RuntimeError(404, 'Conversation not found.');
+    return { conv, meta };
   }
+  async function find(id: string) { return (await findChat(id)).conv; }
   async function artifactData(id: string, artifactId: string) {
     const conv = await find(id);
     const entry = await conv.commit(tx => findArtifact(tx, conv.id, artifactId), context);
@@ -703,7 +708,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         void Promise.race([view.closed, meta.closed]).then(() => { ended = true; next.resolve(); });
         let shown = '';
         let previousEntries: readonly EntryRecord[] | undefined;
-        let transcript: ChatMessage[] | undefined;
+        let transcript: ChatMessage[] = [];
         let earlier: readonly EntryRecord[] = [];
         let measured: Measurement | undefined;
         while (!ended && !signal.aborted) {
@@ -732,14 +737,17 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           const key = requests?.size ? JSON.stringify([...requests]) : '';
           if (send || key !== shown) {
             shown = key;
-            // Keep immutable rows on append so SSE skips projecting and comparing old tool arguments.
             const { entries } = current;
             if (entries !== previousEntries) {
-              if (transcript && previousEntries?.every((entry, i) => entries[i] === entry)) {
-                transcript = transcript.concat(messages(entries.slice(previousEntries.length), conv.id));
-              } else transcript = messages(entries, conv.id);
-              // A window grows at its end. What lies before it changes only when it drops its oldest entries.
-              if (entries[0] !== previousEntries?.[0]) earlier = await displacedEntries(conv, current);
+              // Pi appends immutable entries and occasionally drops a prefix. Keep the overlapping rows
+              // so neither the view nor the event stream has to process their tool arguments again.
+              const last = previousEntries?.at(-1);
+              const kept = last ? entries.lastIndexOf(last) + 1 : 0;
+              if (entries[0] !== previousEntries?.[0]) {
+                earlier = await displacedEntries(conv, current);
+                if (kept) transcript = transcript.filter(row => parseInt(row.id, 10) >= entries[0].id);
+              }
+              transcript = kept ? transcript.concat(messages(entries.slice(kept), conv.id)) : messages(entries, conv.id);
               previousEntries = entries;
               // A live watch can outlast the shared cache. Keep its counters with its entry window.
               measured = await contextMeasurement(conv, current, earlier);
@@ -959,11 +967,14 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
       return { waiting, running, asking: questionsEnabled ? [...(await openQuestions(tx)).keys()] : [], unread };
     }, context);
+    // A chat can be running, awaiting approval and have unread results in the same poll.
+    const rows = new Map<ConversationId, ReturnType<typeof storedSummary>>();
+    const read = (id: ConversationId) => rows.getOrInsertComputed(id, storedSummary);
     const summaries = async (ids: Iterable<ConversationId>) =>
-      (await Promise.all([...ids].map(storedSummary))).filter(item => item !== undefined);
+      (await Promise.all(Array.from(ids, read))).filter(item => item !== undefined);
     const ids = (entries: EntryId[]) => entries.map(entry => entry + '.0');
     const results = await Promise.all(unread.map(async ({ id, entry, replies, failures, toolErrors }) => {
-      const row = await storedSummary(id);
+      const row = await read(id);
       return row && { ...row, messageId: entry + '.0', ...(replies.length && { replies: ids(replies) }),
         ...(failures.length && { failures: ids(failures) }), ...(toolErrors && { toolErrors: ids(toolErrors) }) };
     }));
@@ -1157,6 +1168,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     rules?: { input: SubmissionId; text: Promise<string | undefined> };
   };
   const budgets = new Map<ConversationId, Budget>();
+  const finalSnapshots = new Set<Promise<void>>();
   // Cache even a miss until the next placed input. The budget goes away when the run settles.
   async function projectRules(id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) {
     const budget = budgets.get(id);
@@ -1348,7 +1360,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!current.inputs.size) {
         current.timer?.cancel();
         budgets.delete(conversationId);
-        if (!closed) void Promise.resolve().then(() => endReply(conversationId)).catch(() => { /* The view then compares with the current files. */ });
+        if (!closed && (workspace?.replies || locations)) {
+          // Keep snapshots off the reply path, but finish writing them before releasing the store.
+          const save = Promise.resolve().then(() => endReply(conversationId))
+            .catch(() => { /* The view then compares with the current files. */ });
+          finalSnapshots.add(save);
+          void save.then(() => finalSnapshots.delete(save));
+        }
       }
       if (input.status === 'unanswered' && input.entry) void exclusive(() => discardStrandedInputs(conversationId));
       if (onAnswer && input.type === 'input' && input.status === 'done') {
@@ -1357,11 +1375,22 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       }
     }
   }
+  // The last task to settle closes the snapshot for the reply that assigned it.
+  function finishedReply(id: ConversationId, meta: Metadata) {
+    if (!meta.reply || budgets.has(id) || meta.delegations?.some(task =>
+      (task.reply ?? task.askedBy) === meta.reply && budgets.has(task.child))) return;
+    const pin = executionWorkspace(meta), backend = boundWorkspace(pin), scope = projectScope(pin, backend);
+    if (scope && backend?.replies) return { backend: backend.replies, scope,
+      key: { chat: String(id), id: String(meta.reply), revision: pin.workspaceRevision } };
+  }
   async function endReply(id: ConversationId) {
     const meta = await harness.snapshot(Chat, id, context);
-    if (!meta?.reply) return;
-    const pin = executionWorkspace(meta), backend = boundWorkspace(pin), scope = projectScope(pin, backend);
-    if (scope) await backend?.replies?.end({ chat: String(id), id: String(meta.reply) }, withContextValue(developmentProject, scope, context));
+    if (!meta) return;
+    const done = meta.reply ? finishedReply(id, meta) : delegationEnabled && await harness.commit(async tx => {
+      const parent = await delegationParent(tx, id);
+      if (parent && parent.reply === parent.meta.reply) return finishedReply(parent.id, parent.meta);
+    }, context);
+    if (done) await done.backend.end(done.key, withContextValue(developmentProject, done.scope, context));
   }
   function clearBudgets() {
     for (const budget of budgets.values()) budget.timer?.cancel();
@@ -1700,7 +1729,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function close() {
     if (closed) return closed;
     clearBudgets();
-    closed = Promise.all([line, searches, changingLocations, alerts.close()]).then(() => harness.close(context))
+    closed = Promise.all([line, searches, changingLocations, alerts.close(), ...finalSnapshots]).then(() => harness.close(context))
       .finally(unsubscribeLocations).finally(() => index?.close()).finally(() => providers.close()).finally(release);
     return closed;
   }
@@ -1811,7 +1840,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   async function history(id: string, before: number, { from, around, size = transcriptPageSize }: { from?: number; around?: number; size?: number } = {}) {
     if (!Number.isSafeInteger(before) || before < 1) throw new RuntimeError(400, 'Invalid history cursor.');
     const start = from ?? around;
-    if ((from !== undefined && around !== undefined) ||
+    if (!Number.isSafeInteger(size) || size < 1 || (from !== undefined && around !== undefined) ||
       (start !== undefined && (!Number.isSafeInteger(start) || start < 1 || start > before))) {
       throw new RuntimeError(400, 'Invalid history range.');
     }
@@ -1823,14 +1852,24 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     // Entries can hold images. Read a large page in parts, so that only its messages stay in memory.
     if (from === undefined) {
       older = (around ?? before) as EntryId;
-      const rest = around === undefined || around === before ? 0 : size / 2;
-      let first: EntryRecord | undefined;
+      const rest = around === undefined || around === before ? 0 : Math.floor(size / 2);
+      let needsCall = false;
       // Without its call, a result shows only the name of its tool. Go on to the start of the round.
-      while (older !== undefined && (remaining > rest || (around === undefined && ToolResultEntry.is(first)))) {
-        const limit = Math.min(remaining > rest ? remaining - rest : transcriptPageSize, transcriptPageSize);
+      while (older !== undefined && (remaining > rest || (around === undefined && needsCall))) {
+        const extending = remaining <= rest;
+        let limit = extending ? transcriptPageSize : Math.min(remaining - rest, transcriptPageSize);
         const { items } = await conv.entries({ maxEntryId: older }, limit + 1, undefined, context);
+        // Artifacts and notices can land between a call and its result. Once past the page
+        // boundary, stop at that call so we don't split yet another round.
+        for (let i = 0; i < limit && i < items.length; i++) {
+          const entry = items[i];
+          if (ToolResultEntry.is(entry)) needsCall = true;
+          else if (AssistantEntry.is(entry) || entry.model?.[0]?.role === 'user') {
+            needsCall = false;
+            if (extending) { limit = i + 1; break; }
+          }
+        }
         const earlier = items.slice(0, limit);
-        first = earlier.at(-1);
         page.unshift(...messages(earlier.reverse(), conv.id));
         remaining -= earlier.length;
         older = items[limit]?.id;
@@ -1946,12 +1985,12 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       return data;
     },
     async files(id: string, before: string | undefined, signal: AbortSignal, sourcesOnly = false, logbook?: LogbookPaths) {
-      const chat = await find(id);
-      return chatFiles(chat, sourcesOnly ? undefined : (await harness.snapshot(Chat, chat.id, context))?.delegations, before, signal, sourcesOnly, logbook);
+      const { conv, meta } = await findChat(id);
+      return chatFiles(conv, sourcesOnly ? undefined : meta.delegations, before, signal, sourcesOnly ? 'sources' : 'files', logbook);
     },
     async hasFiles(id: string, signal: AbortSignal, logbook?: LogbookPaths) {
-      const chat = await find(id);
-      return hasChatFiles(chat, (await harness.snapshot(Chat, chat.id, context))?.delegations, signal, logbook);
+      const { conv, meta } = await findChat(id);
+      return hasChatFiles(conv, meta.delegations, signal, logbook);
     },
     async exportChat(id: string, base: string, signal: AbortSignal) { return chatExport(await find(id), base, signal); },
     async sessionInfo(id: string, signal?: AbortSignal) {
@@ -1967,11 +2006,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const meta = await current(), backend = boundWorkspace(meta), scope = projectScope(meta, backend);
       if (!scope || !backend?.changes) throw new RuntimeError(409, 'This project is unavailable.');
       const ctx = withContextValue(developmentProject, scope, withAbortSignal(signal, context));
-      if (view && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of a reply or a chat only on This machine.');
-      const chat = String(conv.id);
-      const read = !view ? backend.changes(ctx, probe)
-        : view === 'chat' ? backend.replies!.changes({ chat }, ctx)
-        : meta.reply ? backend.replies!.changes({ chat, id: String(meta.reply) }, ctx)
+      if (!probe && view && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of a reply or a chat only on This machine.');
+      const key = { chat: String(conv.id), revision };
+      const read = probe || !view ? backend.changes(ctx, probe)
+        : view === 'chat' ? backend.replies!.changes(key, ctx)
+        : meta.reply ? backend.replies!.changes({ ...key, id: String(meta.reply) }, ctx)
         // A chat from before Pilot took snapshots.
         : backend.changes(ctx, true).then(result => ({ ...result, unavailable: true as const }));
       const result = await awaitWithContext(read, ctx).catch(() => undefined);

@@ -1,5 +1,5 @@
 import { expect, type Route } from '@playwright/test';
-import { openWorkspace, refreshSnapshot, send, streamSnapshot } from './actions.ts';
+import { openSnapshot, openWorkspace, refreshSnapshot, send, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
@@ -23,6 +23,8 @@ test('keeps focus inside Enabled features and restores it without sending a draf
   await trigger.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Enabled features' });
   await expect(dialog.getByRole('button', { name: 'Close features' })).toBeFocused();
+  // The dialog takes focus before the server's list makes it scrollable.
+  await expect.poll(() => dialog.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   await page.keyboard.press('PageDown');
   await expect.poll(() => dialog.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
   await page.keyboard.press('Tab');
@@ -110,7 +112,7 @@ test('Eclipse starts in Starship Dawn and restores saved choices after a browser
   await page.route(harness.url + '/api/v1/extensions', async route => {
     const response = await route.fetch();
     await route.fulfill({ response, json: [...await response.json(), 'mcp.logbook'] });
-  });
+  }, { times: 1 });
   await send(page, '/files');
   await expect(page.getByRole('link', { name: 'Open Logbook' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Notes' })).toHaveCount(0);
@@ -485,8 +487,9 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   await send(page, '/files');
   const files = page.getByRole('tabpanel', { name: 'Files' });
   const logbook = files.getByRole('link');
+  const openLogbook = new URL(harness.url + '/api/v1/extensions/mcp.logbook/open');
   await expect(logbook).toHaveText('Open Logbook');
-  await expect(logbook).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open');
+  await expect(logbook).toHaveAttribute('href', openLogbook.pathname);
   await expect(logbook).toHaveAttribute('target', '_blank');
   await expect(page.getByRole('tab')).toHaveText(['Files', 'Info', 'Notes']);
   await page.getByRole('button', { name: 'Close sidebar' }).click();
@@ -520,11 +523,11 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   await message.press('Enter');
   await expect(notebook).toBeVisible();
   await page.getByRole('button', { name: 'Close sidebar' }).click();
-  await page.context().route(harness.url + '/api/v1/extensions/mcp.logbook/open', route => route.fulfill({ body: 'Logbook' }));
+  await page.context().route(openLogbook.href, route => route.fulfill({ body: 'Logbook' }));
   const opened = page.context().waitForEvent('page');
   await message.fill('/logbook');
   await message.press('Enter');
-  await expect(await opened).toHaveURL(harness.url + '/api/v1/extensions/mcp.logbook/open');
+  await expect(await opened).toHaveURL(openLogbook.href);
   await (await opened).close();
   await message.fill('/handoff');
   await message.press('Enter');
@@ -539,8 +542,7 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
     files: [], ...route.request().url().endsWith('?before=20.0')
       ? { notes: [{ ...read, saved: true, timestamp: read.timestamp - 480_000 }] } : { notes, before: '20.0' }
   } }));
-  await streamSnapshot(page, chat);
-  await page.goto(harness.url + '/chats/' + chat.id);
+  await openSnapshot(page, harness, chat);
   await page.getByRole('button', { name: 'Show sidebar' }).click();
   await page.getByRole('tab', { name: 'Files' }).click();
   await expect(logbook.first()).toHaveText(/Old brief\s*Read by Pilot · in Daily · 2m/);
@@ -550,7 +552,7 @@ test('saves a selection to Logbook or Notes when Pilot is connected to Logbook',
   chat.messages.push({ id: '42.0', role: 'tool', name: 'mcp__logbook__write', text: 'Saved Daily/New? #1.md, version 9f8e7d6c5b.' });
   await refreshSnapshot(page);
   await expect(logbook).toHaveText([/New\? #1\s*Saved by Pilot · in Daily · now/, /Old brief\s*Saved by Pilot · in Daily · 10m/, 'Open Logbook']);
-  await expect(logbook.first()).toHaveAttribute('href', '/api/v1/extensions/mcp.logbook/open?path=Daily%2FNew%3F%20%231.md');
+  await expect(logbook.first()).toHaveAttribute('href', openLogbook.pathname + '?path=Daily%2FNew%3F%20%231.md');
 });
 
 test.describe('when the host opts out of Notes', () => {

@@ -10,24 +10,28 @@
   const id = $props.id();
   let path = $state('');
   let listing = $state.raw<FolderListing>();
-  let loading = $state(false);
+  let loading = $state.raw<AbortController>();
   let opening = $state(false);
   let error = $state('');
   let input: HTMLInputElement;
   let list = $state<HTMLElement>();
-  let latest = 0;
   let mounted = true;
 
   function report(problem: unknown, message = problem instanceof Error ? problem.message : 'Could not open this folder.') {
     if (mounted && !handleUnauthorized(problem)) error = message;
   }
+  function stopBrowsing() {
+    loading?.abort();
+    loading = undefined;
+  }
   async function browse(next: string, focusList = false) {
-    const request = ++latest;
-    loading = true;
+    loading?.abort();
+    const { signal } = loading = new AbortController();
     error = '';
     try {
-      const result = await api<FolderListing>('settings/workspace/browse' + (next.trim() ? '?path=' + encodeURIComponent(next) : ''));
-      if (request !== latest) return;
+      const query = next.trim() ? '?path=' + encodeURIComponent(next) : '';
+      const result = await api<FolderListing>('settings/workspace/browse' + query, 'GET', undefined, signal);
+      if (signal.aborted) return;
       listing = result;
       path = shortPath(result.path, result.home);
       await tick();
@@ -35,15 +39,14 @@
       // The button that held focus went away with the old list.
       if (focusList) (list?.querySelector('button') ?? input)?.focus();
     } catch (problem) {
-      if (request === latest) report(problem);
+      if (!signal.aborted) report(problem);
     } finally {
-      if (request === latest) loading = false;
+      if (!signal.aborted) loading = undefined;
     }
   }
   async function open() {
     if (opening || !path.trim()) return;
-    ++latest; // A slow listing must not replace the path that is being opened.
-    loading = false;
+    stopBrowsing();
     opening = true;
     error = '';
     try {
@@ -60,7 +63,7 @@
   onMount(() => {
     input.focus();
     void browse('');
-    return () => { mounted = false; ++latest; };
+    return () => { mounted = false; loading?.abort(); };
   });
 </script>
 
@@ -69,7 +72,7 @@
   Folder
   <!-- No form has this ID, so Enter cannot send the composer's draft. -->
   <input form="workspace-folder-form" bind:this={input} bind:value={path} disabled={opening} placeholder="~/Code/my-app" maxlength="4096"
-    autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby={id + '-hint'}
+    autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby={id + '-hint'} oninput={stopBrowsing}
     onkeydown={event => {
       if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
@@ -81,7 +84,7 @@
   <button type="button" disabled={opening} onclick={() => browse('', true)}>Home</button>
 </div>
 {#if listing}
-  <ul bind:this={list} aria-label={'Folders in ' + shortPath(listing.path, listing.home)} aria-busy={loading}>
+  <ul bind:this={list} aria-label={'Folders in ' + shortPath(listing.path, listing.home)} aria-busy={!!loading}>
     {#each listing.folders as folder (folder.path)}
       <li>
         <button type="button" disabled={opening} onclick={() => browse(folder.path, true)}>

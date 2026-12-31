@@ -82,6 +82,45 @@ const definition: RoutineInput = {
   schedule: { kind: 'cron', expression: '0 7 * * *', timezone: 'Asia/Kolkata' }
 };
 
+it('lists and edits saved routines even if the host loses a timezone', async () => {
+  const test = await open();
+  const saved = await test.call('create_routine', definition, await test.invocation());
+  const other = await test.call('create_routine', { ...definition, schedule: { ...definition.schedule, timezone: 'UTC' } }, await test.invocation());
+  const { toZonedDateTimeISO } = Temporal.Instant.prototype;
+  using _zone = vi.spyOn(Temporal.Instant.prototype, 'toZonedDateTimeISO').mockImplementation(function (this: Temporal.Instant, zone) {
+    if (zone === definition.schedule.timezone) throw new RangeError('Missing timezone');
+    return toZonedDateTimeISO.call(this, zone);
+  });
+  const fallback = { ...saved, nextRunLocal: Temporal.Instant.fromEpochMilliseconds(saved.nextRunAt).toString() };
+  expect(await test.call('list_routines', {}, await test.invocation())).toEqual({ routines: [fallback, other] });
+  const prompt = 'A revised report.';
+  expect(await test.call('update_routine', { id: saved.id, revision: saved.revision, prompt }, await test.invocation()))
+    .toEqual({ ...fallback, prompt, revision: saved.revision + 1 });
+});
+
+it('reuses completed receipts across large lists and skips the history and titles of hidden one-offs', async () => {
+  const items = Array.from({ length: 513 }, (_, i) => ({
+    ...definition, state: 'finished', lastRun: { scheduledAt: i, submissionId: i + 1 }, previous: [{ scheduledAt: 0, submissionId: 9999 }]
+  }));
+  const submission = vi.fn(async (id: number) => ({ id, status: 'done', answer: id }));
+  const tx = {
+    scanConversations: () => ({ items: Array.from({ length: 11 }, (_, id) => ({ id })) }),
+    submission, entry: () => undefined, doc: () => ({})
+  };
+  const reader = routineReader({
+    commit: (read: (session: typeof tx) => unknown) => read(tx),
+    snapshot(doc: unknown, id: number) {
+      if (doc === Chat) throw new Error('Unexpected title lookup');
+      return { items: items.slice(id * 50, id * 50 + 50) };
+    }
+  } as unknown as Harness);
+  expect(await reader.listAll(undefined, true)).toEqual([]);
+  expect(submission).toHaveBeenCalledTimes(items.length);
+  submission.mockClear();
+  expect(await reader.listAll(undefined, true)).toEqual([]);
+  expect(submission.mock.calls.length).toBeLessThanOrEqual(2);
+});
+
 it('reports the scheduled local time and offset across the spring clock change', async () => {
   using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-03-13T17:00Z'));
   const test = await open();

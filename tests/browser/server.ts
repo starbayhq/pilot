@@ -1,17 +1,27 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { on, once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 
 export async function serverAddress(host = '127.0.0.1') {
   const base = (await readFile('packages/web/build/pilot-base-path.txt', 'utf8')).trim().slice(0, -1);
-  await using probe = createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const port = (probe.address() as AddressInfo).port;
-  const origin = 'http://' + host + ':' + port;
-  return { port, origin, url: origin + base };
+  // The launcher needs a port in its config before it can listen. Give each worker a
+  // separate range below the usual ephemeral ports taken by browsers and in-process hosts.
+  const { parallelIndex, config } = test.info();
+  const size = Math.floor(12_000 / config.workers), start = 18_000 + parallelIndex * size;
+  const offset = randomInt(size);
+  for (let i = 0; i < size; i++) {
+    const port = start + (offset + i) % size;
+    await using probe = createServer().listen(port, '127.0.0.1');
+    try { await once(probe, 'listening'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') continue; throw error; }
+    const origin = 'http://' + host + ':' + port;
+    return { port, origin, url: origin + base };
+  }
+  throw new Error('No available port for the Pilot test server.');
 }
 
 export function launchServer(url: string, env: NodeJS.ProcessEnv) {

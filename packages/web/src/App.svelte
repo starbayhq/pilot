@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { getAbortSignal, onMount, tick, untrack } from 'svelte';
   import { MediaQuery, SvelteMap } from 'svelte/reactivity';
   import { handoverIntro, requiresInteractiveSession, searchQueryLimit, workspaceKey, type ConversationSummary, type ProjectChanges, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
@@ -89,7 +89,7 @@
   const changesUrl = $derived(selectedRow && runtime.managed && workspaceChoice && workspaceChoice !== 'none' && !runtime.unavailableReason
     ? `conversations/${selected}/changes?workspaceRevision=${selectedRow.workspaceRevision ?? 0}` : undefined);
   const repositories = new SvelteMap<string, boolean>();
-  let changesView = $state<'commit' | 'reply' | 'chat'>('commit');
+  let changesView = $state<'commit' | 'reply' | 'chat'>('chat');
   const projectKey = $derived(workspaceKey(workspaceChoice ?? 'none', project));
   let focusedElement = $state<Element | null>();
   let probe: AbortController | undefined;
@@ -115,7 +115,7 @@
     if (!sideOpen || stage !== 'ready' || !url || untrack(() => repositories.get(key) || sideView?.id === '/changes')) return;
     const request = probe = new AbortController();
     const { signal } = request;
-    void api<ProjectChanges>(url + '&probe=1', 'GET', undefined, signal).then(data => {
+    void api<ProjectChanges>(url + '&probe=1', 'GET', undefined, controlTimeout(signal)).then(data => {
       if (!signal.aborted) repositories.set(key, !data.noGit || data.omitted);
     }, error => {
       if (!signal.aborted && !handleUnauthorized(error)) repositories.delete(key);
@@ -129,24 +129,22 @@
   const listsFiles = $derived(!!delegations?.some(task => task.artifacts?.length) || active.transcript.rows.some(row => 'text' in row
     && !!(row.artifact || row.delegation?.artifacts?.length || row.attachments?.length || row.sources?.length)));
   // Only the server can tell what is in earlier messages, or whether a tool read a topic or note that Files lists.
-  const lookup = $derived(active.transcript.rows.findLast(row => row.role === 'tools' && row.calls.some(call =>
-    /__discourse_read_topic$|^mcp__logbook__(write|edit|read)$/.test(call.name) && ['completed', 'result'].includes(call.status)))?.id);
+  const lookup = $derived(active.transcript.filesLookup);
   const askFiles = $derived(!!current && !listsFiles && (active.transcript.tailBefore !== undefined || !!lookup));
-  let filesCheck = $state.raw<{ chat: string; found: boolean }>();
+  let filesCheck = $state.raw<{ chat: string; found: boolean | 'unknown' }>();
   const checkedFiles = $derived(filesCheck?.chat === selected ? filesCheck.found : undefined);
-  const hasFiles = $derived(loadingChat ? undefined : listsFiles || checkedFiles || (askFiles ? checkedFiles : false));
+  const hasFiles = $derived(loadingChat ? undefined : listsFiles || checkedFiles === 'unknown' || (checkedFiles ?? (askFiles ? undefined : false)));
   $effect(() => {
     const chat = selected;
     void lookup;
-    if (!sideOpen || stage !== 'ready' || !askFiles || untrack(() => checkedFiles)) return;
-    const request = new AbortController(), { signal } = request;
-    void api<{ found: boolean }>(`conversations/${chat}/files?probe=1`, 'GET', undefined, signal).then(({ found }) => {
+    if (!sideOpen || stage !== 'ready' || !askFiles || untrack(() => checkedFiles) === true) return;
+    const signal = getAbortSignal();
+    void api<{ found: boolean }>(`conversations/${chat}/files?probe=1`, 'GET', undefined, controlTimeout(signal)).then(({ found }) => {
       if (!signal.aborted) filesCheck = { chat, found };
     }, error => {
-      // Files itself can show what went wrong.
-      if (!signal.aborted && !handleUnauthorized(error)) filesCheck = { chat, found: true };
+      // Let Files show the error, then try again on the next opening.
+      if (!signal.aborted && !handleUnauthorized(error)) filesCheck = { chat, found: 'unknown' };
     });
-    return () => request.abort();
   });
   let sidePanel = $state<ReturnType<typeof SidePanel>>();
   let fileView = $state<ReturnType<typeof SideFiles>>();
@@ -346,7 +344,7 @@
     if (untrack(() => shownPanel !== id || shownIn !== chat)) keepShown = false;
     shownPanel = id;
     shownIn = chat;
-    if ((id === '/tasks' && hasTasks) || (id === '/files' && hasFiles)) keepShown = true;
+    if ((id === '/tasks' && hasTasks) || (id === '/files' && (listsFiles || checkedFiles === true))) keepShown = true;
   });
   const wantedView = $derived((shownIn === active && shownPanel) || saved.view);
   const showsTab = (id: string, useful?: boolean) => useful || (wantedView === id && (useful === undefined || (keepShown && shownPanel === id)));
@@ -449,7 +447,7 @@
   async function logout() {
     if (signingOut) return;
     const attempt = signingOut = new AbortController();
-    const signal = () => AbortSignal.any([attempt.signal, controlTimeout()]);
+    const signal = () => controlTimeout(attempt.signal);
     try {
       await workspace.flush();
       if (attempt.signal.aborted) return;

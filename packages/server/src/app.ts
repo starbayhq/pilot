@@ -228,7 +228,7 @@ export function createApp(options: {
       confirm?.(c, 'mcp');
       return signIn(c, await mcp.signIn(c.req.param('name'), callbackUrl, input));
     });
-    servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name'))));
+    servers.post('/:name/refresh', c => c.json(mcp.refresh(c.req.param('name')).server));
     servers.delete('/:name', async c => {
       const name = c.req.param('name');
       if (!mcp.discourse.cancel(name)) {
@@ -348,11 +348,11 @@ export function createApp(options: {
     }));
   });
   chat.get('/session-info', async c => c.json(await runtime.sessionInfo(c.req.param('id'), c.req.raw.signal)));
-  chat.get('/changes', async c => {
+  chat.get('/changes', compress(), async c => {
     const view = c.req.query('view');
-    return c.json(await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
-    AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]),
-    { probe: c.req.query('probe') === '1', view: view === 'reply' || view === 'chat' ? view : undefined }));
+    return jsonBody(c, await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
+      AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]),
+      { probe: c.req.query('probe') === '1', view: view === 'reply' || view === 'chat' ? view : undefined }));
   });
   chat.post('/branches', async c => {
     const { messageId, requestId, ...expected } = await body(c, branch);
@@ -366,8 +366,9 @@ export function createApp(options: {
     const configure = c.req.query('summary') === '1' ? runtime.configureSummary : runtime.configure;
     return c.json(await configure(c.req.param('id'), trimConversation(await body(c, patch))));
   });
+  const logbookPaths = { logbookPath, savedPath };
   chat.get('/files', compress(), async c => {
-    const id = c.req.param('id'), { signal } = c.req.raw, logbook = mcp?.logbook && { logbookPath, savedPath };
+    const id = c.req.param('id'), { signal } = c.req.raw, logbook = mcp?.logbook && logbookPaths;
     if (c.req.query('probe') === '1') return c.json({ found: await runtime.hasFiles(id, signal, logbook) });
     return jsonBody(c, await runtime.files(id, c.req.query('before'), signal, c.req.query('sources') === '1', logbook));
   });

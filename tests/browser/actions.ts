@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 
 export async function signIn(page: Page, token: string) {
@@ -6,11 +6,79 @@ export async function signIn(page: Page, token: string) {
   await page.getByRole('button', { name: 'Open workspace' }).click();
 }
 
-export async function openWorkspace(page: Page, { url, token }: { url: string; token: string }) {
-  await expect(await page.request.post(url.replace(/\/$/, '') + '/api/v1/session', {
+type Host = { url: string; token: string };
+
+export async function authenticate(request: APIRequestContext, { url, token }: Host) {
+  const api = url.replace(/\/$/, '') + '/api/v1';
+  await expect(await request.post(api + '/session', {
     headers: { Origin: new URL(url).origin }, data: { token }
   })).toBeOK();
-  await page.goto(url);
+  return api;
+}
+
+export async function openWorkspace(page: Page, host: Host) {
+  await authenticate(page.request, host);
+  await page.goto(host.url);
+}
+
+// Install a snapshot or other routes before the first navigation.
+export async function seedChats(request: APIRequestContext, host: Host, titles: string[], archivedTitle?: string) {
+  const api = await authenticate(request, host);
+  const headers = { Origin: new URL(api).origin };
+  const chats: ConversationSnapshot[] = [];
+  for (const title of titles) {
+    const response = await request.post(api + '/conversations', { headers, data: { title } });
+    await expect(response).toBeOK();
+    let chat: ConversationSnapshot = await response.json();
+    if (title === archivedTitle) {
+      const archived = await request.patch(api + '/conversations/' + chat.id, { headers, data: { archived: true } });
+      await expect(archived).toBeOK();
+      chat = await archived.json();
+    }
+    chats.push(chat);
+  }
+  return chats;
+}
+
+export async function seedChat(page: Page, host: Host, title: string) {
+  const [chat] = await seedChats(page.request, host, [title]);
+  return chat;
+}
+
+export async function openChatOptions(button: Locator) {
+  await button.locator('..').hover();
+  await button.click();
+}
+
+export async function openSnapshot(page: Page, host: Host, snapshot: ConversationSnapshot) {
+  await streamSnapshot(page, snapshot);
+  await page.goto(host.url.replace(/\/$/, '') + '/chats/' + snapshot.id);
+}
+
+// Requests that create or change a chat. Reporting a reply as read does neither.
+export function conversationPosts(page: Page) {
+  const urls: string[] = [];
+  page.on('request', request => {
+    const url = request.url();
+    if (request.method() === 'POST' && url.includes('/conversations') && !url.endsWith('/conversations/read')) urls.push(url);
+  });
+  return urls;
+}
+
+/** Loses every answer until `found()`, as a dropped connection does. The page sends again by itself meanwhile. */
+export async function loseReplies(page: Page, url: string, status: number) {
+  const bodies: { requestId: string; timezone?: string; firstMessage?: { timezone?: string } }[] = [];
+  let lost = true;
+  await page.route(url, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    bodies.push(route.request().postDataJSON());
+    const response = await route.fetch();
+    expect(response.status()).toBe(status);
+    // The page can reload meanwhile.
+    if (lost) return route.abort('failed').catch(() => {});
+    await route.fulfill({ response });
+  });
+  return { bodies, sent: () => expect.poll(() => bodies.length).toBeGreaterThan(0), found() { lost = false; } };
 }
 
 export async function send(page: Page, text: string) {

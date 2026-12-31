@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createRuntime, RuntimeError } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
 import { fauxAssistantMessage, fauxToolCall, type FauxResponseFactory } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from './faux.ts';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
@@ -36,7 +37,7 @@ if (phase === 'contend') {
 if (scenario === 'background') {
   const { loadWorkspaceLocations } = await import('../packages/server/src/workspace-locations.ts');
   const runtime = await createRuntime({ dataDir, mockResponse(ctx) {
-    if (ctx.messages.at(-1)?.role === 'toolResult') return fauxAssistantMessage('Finished.');
+    if (lastMessage(ctx)?.role === 'toolResult') return fauxAssistantMessage('Finished.');
     const user = ctx.messages.findLast(message => message.role === 'user');
     const { name, args } = JSON.parse(contentText(user ? withoutRequestTime(user) : ''));
     return fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });

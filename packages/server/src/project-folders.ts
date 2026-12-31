@@ -70,8 +70,8 @@ export function folderName(directory: string, folders: readonly SavedFolder[], p
 export async function browseFolders(input: string | undefined, saved: readonly SavedFolder[]): Promise<FolderListing> {
   const home = await homeFolder();
   const path = input?.trim() ? await canonical(input) : home;
-  const opened = saved.filter(folder => !folder.removed);
-  const allowed = (path: string) => [home, ...opened.map(folder => folder.directory)].some(root => contains(root, path));
+  const opened = new Set(saved.filter(folder => !folder.removed).map(folder => folder.directory));
+  const allowed = (path: string) => contains(home, path) || opened.values().some(root => contains(root, path));
   if (!allowed(path)) throw new RuntimeError(400, 'Pilot lists only folders inside your home folder. You can still open this one by its path.');
   const folders: FolderListing['folders'] = [];
   let scanned = 0, truncated = false;
@@ -80,13 +80,14 @@ export async function browseFolders(input: string | undefined, saved: readonly S
       if (++scanned > 5000 || folders.length === 500) { truncated = true; break; }
       const { name } = entry;
       if (name.startsWith('.') || /\p{Cc}/u.test(name)) continue;
-      let target = join(path, name);
+      const child = join(path, name);
+      let target = child;
       if (entry.isSymbolicLink()) {
         target = await realpath(target).catch(() => '');
         if (!target || !(await stat(target).catch(() => undefined))?.isDirectory()) continue;
       } else if (!entry.isDirectory()) continue;
       const git = !(path === home && guarded.has(name)) && !!await lstat(join(target, '.git')).catch(() => undefined);
-      folders.push({ name, path: join(path, name), ...(git && { git }), ...(opened.some(folder => folder.directory === target) && { opened: true }) });
+      folders.push({ name, path: child, ...(git && { git }), ...(opened.has(target) && { opened: true }) });
     }
   } catch (error) { throw unreadable(path, error); }
   folders.sort((a, b) => Number(!!b.git) - Number(!!a.git) || a.name.localeCompare(b.name));

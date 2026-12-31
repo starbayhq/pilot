@@ -1,21 +1,16 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openInTasks, openWorkspace, refreshSnapshot, streamSnapshot } from './actions.ts';
+import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 test.use({ inProcess: true });
 
 async function openIdleChat(page: Page, harness: Harness) {
-  const api = harness.url + '/api/v1';
-  const headers = { Origin: harness.origin };
-  await expect(await page.request.post(api + '/session', { headers, data: { token: harness.token } })).toBeOK();
-  const created = await page.request.post(api + '/conversations', { headers, data: { title: 'Reports' } });
-  await expect(created).toBeOK();
-  const { id } = await created.json();
+  const { id } = await seedChat(page, harness, 'Reports');
   await page.goto(harness.url + '/chats/' + id);
   await expect(page.locator('main footer .connection-status')).toHaveText('Ready');
-  return api + '/conversations/' + id;
+  return harness.url + '/api/v1/conversations/' + id;
 }
 
 test('retries a lost message receipt even after restarting a slow upload', async ({ page, harness, message }) => {
@@ -107,18 +102,16 @@ test('Enter runs an ordinary suggestion and explicit selection still archives', 
   await expect(message).toBeDisabled();
 });
 
-async function openSnapshot(page: Page, harness: Harness, change: Partial<ConversationSnapshot>) {
-  const chat = await openIdleChat(page, harness);
-  const snapshot: ConversationSnapshot = { ...await (await page.request.get(chat)).json(), ...change };
-  await streamSnapshot(page, snapshot);
-  await page.reload();
+async function openComposerChat(page: Page, harness: Harness, change: Partial<ConversationSnapshot>) {
+  const snapshot = { ...await seedChat(page, harness, 'Reports'), ...change };
+  await openSnapshot(page, harness, snapshot);
   return snapshot;
 }
 
 test('a tap that takes focus from Message still reaches its button', { tag: '@mobile' }, async ({ page, harness, message }) => {
   // A chat longer than the screen follows its end, which moves as the composer collapses.
   const text = 'A long reply.\n\n'.repeat(60);
-  await openSnapshot(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text: 'Go on' }, { id: '2.0', role: 'assistant', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',
+  await openComposerChat(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text: 'Go on' }, { id: '2.0', role: 'assistant', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',
     approval: { taskId: '7', park: 1, arguments: '{\n  "command": "pwd"\n}' } }] });
   const decisions: unknown[] = [];
   await page.route('**/workspace-approvals/7', route => {
@@ -164,7 +157,7 @@ test('attaches files dropped on the conversation and shows where they go', async
 });
 
 test('lays out drafts, sent messages and replies by the direction of their own text', async ({ page, harness, message }) => {
-  await openSnapshot(page, harness, { messages: [
+  await openComposerChat(page, harness, { messages: [
     { id: '1.0', role: 'user', text: 'שלום world!' },
     { id: '2.0', role: 'assistant', text: ['English first.', 'שלום לכולם.', '- פריט\n- עוד `npm test`', '> ציטוט',
       '| עמודה | עוד |\n| --- | --- |\n| Hello! | ב |', '```js\n// שלום\n```'].join('\n\n') }
@@ -199,7 +192,7 @@ test('lays out drafts, sent messages and replies by the direction of their own t
 
 test('names the Stop button in full and describes waiting tools in words', async ({ page, harness, isMobile }) => {
   const call = (id: string, name: string) => ({ id, name, arguments: '{}' });
-  await openSnapshot(page, harness, { status: 'running', runId: '7',
+  await openComposerChat(page, harness, { status: 'running', runId: '7',
     messages: [{ id: '1.0', role: 'user', text: 'Check both.' },
       { id: '2.0', role: 'assistant', text: '', calls: [call('a', 'bash'), call('b', 'wait_delegate'), call('c', 'read')] }],
     liveTools: [
@@ -217,7 +210,7 @@ test('names the Stop button in full and describes waiting tools in words', async
 });
 
 test('a press on Stop still counts after a tool round, but not for the next reply', async ({ page, harness }) => {
-  const snapshot = await openSnapshot(page, harness, { status: 'running', runId: '7', responseId: '5',
+  const snapshot = await openComposerChat(page, harness, { status: 'running', runId: '7', responseId: '5',
     messages: [{ id: '5.0', role: 'user', text: 'Check both.' }], partial: 'First step.' });
   const stopped: (string | null)[] = [];
   await page.route('**/stop?*', route => {

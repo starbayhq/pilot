@@ -3,7 +3,7 @@ import type { Context, Hono } from 'hono';
 import { every } from 'hono/combine';
 import { compress } from 'hono/compress';
 import { nextOccurrence, RuntimeError, type PilotRuntime } from '@starbayhq/pilot-core';
-import { listedRoutineGroups, messageLimit, serviceNamePattern, type Routine, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
+import { messageLimit, serviceNamePattern, type Routine, type RoutineSchedule } from '@starbayhq/pilot-core/contracts';
 import { bool, int, lit, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
 
@@ -37,7 +37,7 @@ function utcOffsets(timezone: string, times: (number | undefined | null)[]) {
   const offsets: Record<number, number> = {};
   try {
     for (const at of times) {
-      if (at != null) offsets[at] = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timezone).offsetNanoseconds / 60_000_000_000;
+      if (at != null && !(at in offsets)) offsets[at] = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timezone).offsetNanoseconds / 60_000_000_000;
     }
   } catch (error) {
     // Keep saved times available in both the list and the editor if this host lost the timezone.
@@ -61,9 +61,8 @@ function routineList(c: Context, items: object[]) {
 export function mountRoutines(api: Hono, runtime: PilotRuntime) {
   // Keep onError outside compression. Its small JSON replies have no Content-Length.
   api.get('/routines', every(compress(), async (c: Context) => {
-    const groups = await runtime.routines.listAll(c.req.raw.signal);
-    const shown = c.req.query('listed') === '1' ? listedRoutineGroups(groups) : groups;
-    return routineList(c, shown.map(group => ({ ...group, routines: group.routines.map(withOffsets) })));
+    const groups = await runtime.routines.listAll(c.req.raw.signal, c.req.query('listed') === '1');
+    return routineList(c, groups.map(group => ({ ...group, routines: group.routines.map(withOffsets) })));
   }));
   api.post('/routines/preview', async c => {
     const request = await body(c, preview);

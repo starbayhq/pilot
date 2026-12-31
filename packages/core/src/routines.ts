@@ -9,7 +9,7 @@ import {
 } from '@earendil-works/pi-durable';
 import { bool, lit, num, obj, oneOf, opt, str, union, type Static } from '@earendil-works/pi-schema';
 import {
-  workspaceName, messageLimit, requiresInteractiveSession, sameRoutineCondition, sameSchedule, serviceNamePattern, timeLimitError,
+  listedRoutine, workspaceName, messageLimit, requiresInteractiveSession, sameRoutineCondition, sameSchedule, serviceNamePattern, timeLimitError,
   type Routine, type RoutineCheck, type RoutineCondition, type RoutineGroup, type RoutineInput, type RoutineReview, type RoutineRun
 } from './contracts.ts';
 import { AdmissionBusy, RuntimeError } from './errors.ts';
@@ -81,8 +81,16 @@ const output = (text: string) => ({ output: [{ type: 'text' as const, text }] })
 
 // Tool results must stay valid JSON under Pi's 50 KiB limit, even with escaped Unicode.
 function toolRoutine({ prompt, ...routine }: Routine) {
-  const nextRunLocal = routine.nextRunAt === null ? null
-    : Temporal.Instant.fromEpochMilliseconds(routine.nextRunAt).toZonedDateTimeISO(routine.schedule.timezone).toString();
+  let nextRunLocal = null;
+  if (routine.nextRunAt !== null) {
+    const when = Temporal.Instant.fromEpochMilliseconds(routine.nextRunAt);
+    try { nextRunLocal = when.toZonedDateTimeISO(routine.schedule.timezone).toString(); }
+    catch (error) {
+      // The host may have lost the saved timezone. Keep the exact instant and the original schedule.
+      if (!(error instanceof RangeError)) throw error;
+      nextRunLocal = when.toString();
+    }
+  }
   const text = prompt.length <= 256 ? { prompt } : { promptPreview: prompt.slice(0, 256).replace(/[\uD800-\uDBFF]$/, '') };
   return { ...routine, ...text, nextRunLocal };
 }
@@ -201,10 +209,12 @@ function recordRun(item: StoredRoutine, run: StoredRun) {
   if (item.lastRun) item.previous = [item.lastRun, ...(item.previous ?? []).slice(0, 3)].map(entry => ({ ...entry }));
   item.lastRun = run;
 }
-type CompletedRuns = Map<SubmissionId, RoutineRun>;
+// An extra receipt in a long list displaces one cached result instead of clearing the entire list.
+const receiptSlots = 512;
+type CompletedRuns = { id: SubmissionId; run: RoutineRun }[];
 async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed?: CompletedRuns, fromTool?: boolean): Promise<RoutineRun> {
-  const cached = last.submissionId !== undefined && completed?.get(last.submissionId);
-  if (cached) return { ...cached };
+  const cached = last.submissionId !== undefined && completed?.[last.submissionId % receiptSlots];
+  if (cached && cached.id === last.submissionId) return { ...cached.run };
   const receipt = last.submissionId === undefined ? undefined : await tx.submission(last.submissionId);
   let reason = receipt?.status === 'unanswered' ? receipt.reason : last.error;
   let status: RoutineRun['status'];
@@ -229,20 +239,20 @@ async function presentRun(tx: Tx, id: ConversationId, last: StoredRun, completed
     ...(failure && { failureReason: failure }), ...(toolError && { toolError })
   };
   // Terminal receipts and answers are immutable. Keep only the status summary for repeated polls.
-  if (completed && receipt?.status === 'done') {
-    if (completed.size >= 512) completed.clear();
-    completed.set(receipt.id, { ...lastRun });
-  }
+  if (completed && receipt?.status === 'done') completed[receipt.id % receiptSlots] = { id: receipt.id, run: { ...lastRun } };
   return lastRun;
 }
 async function present(tx: Tx, id: ConversationId, item: StoredRoutine,
-  { completed, fromTool }: { completed?: CompletedRuns; fromTool?: boolean } = {}): Promise<Routine> {
+  { completed, fromTool, listedOnly }: { completed?: CompletedRuns; fromTool?: boolean; listedOnly?: boolean } = {}): Promise<Routine> {
   const { serviceState: _baseline, lastFailure: _failure, pausedRun: _paused, lastSlot: _slot, activeSince: _since,
     workspace, lastRun, previous, ...definition } = item;
-  return { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed, fromTool),
-    ...(!fromTool && previous && { previousRuns: await Promise.all(previous.map(run => presentRun(tx, id, run, completed))) }),
+  const routine: Routine = { ...definition, schedule: { ...item.schedule }, lastRun: lastRun && await presentRun(tx, id, lastRun, completed, fromTool),
     ...(workspace?.location && { workspaceName: workspaceName(workspace.location, workspace.project) }),
     ...(item.condition && { condition: { ...item.condition } }), ...(item.lastCheck && { lastCheck: { ...item.lastCheck } }) };
+  if (!fromTool && previous && (!listedOnly || listedRoutine(routine))) {
+    routine.previousRuns = await Promise.all(previous.map(run => presentRun(tx, id, run, completed)));
+  }
+  return routine;
 }
 
 /** Whether a chat has a routines document. Reading one never creates it, while `tx.doc()` does. */
@@ -250,18 +260,19 @@ export async function hasRoutines(harness: Harness, id: ConversationId) {
   return (await harness.snapshot(Routines, id, context)) !== undefined;
 }
 export function routineReader(harness: Harness) {
-  const completed: CompletedRuns = new Map();
-  async function list(id: ConversationId) {
+  const completed: CompletedRuns = [];
+  async function list(id: ConversationId, listedOnly = false) {
     // A snapshot leaves chats without a routines document untouched.
     const state = await harness.snapshot(Routines, id, context);
     if (!state?.items.length) return [];
-    return harness.commit(tx => Promise.all(state.items.map(item => present(tx, id, item, { completed }))), context);
+    const routines = await harness.commit(tx => Promise.all(state.items.map(item => present(tx, id, item, { completed, listedOnly }))), context);
+    return listedOnly ? routines.filter(listedRoutine) : routines;
   }
-  async function listAll(signal?: AbortSignal) {
+  async function listAll(signal?: AbortSignal, listedOnly = false) {
     const groups: RoutineGroup[] = [];
     for await (const page of topLevelPages(harness, signal)) {
       for (const { id } of page) {
-        const routines = await list(id);
+        const routines = await list(id, listedOnly);
         const meta = routines.length ? await harness.snapshot(Chat, id, context) : undefined;
         if (meta) groups.push({ conversationId: String(id), title: meta.title, archived: meta.archived, routines });
       }

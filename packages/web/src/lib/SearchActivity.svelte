@@ -14,6 +14,8 @@
   }
 
   let open = $derived(live);
+  // Keep the query being read in place when a second search adds a heading.
+  $effect.pre(() => { if (bare) open = true; });
   const failed = $derived(searches.filter(search => search.status === 'failed'));
   const interrupted = $derived(searches.filter(search => search.status === 'interrupted'));
   const running = $derived(searches.find(search => search.status === 'running'));
@@ -39,9 +41,9 @@
   </ol>
 {/snippet}
 
-{#if bare}<div class="search-activity" data-step={step}>{@render list()}</div>
-{:else}
-  <details bind:open data-step={step} class="search-activity">
+<details bind:open data-step={step} class={['search-activity', { bare }]}>
+  {#if bare}<summary hidden></summary>
+  {:else}
     <summary class="activity-heading">
       <span class={['kind', { failed: failed.length > 0 }]}><Icon name="search"/></span>
       <span class="label">{(single && pageAction(sample)) || 'Web search'}</span>
@@ -55,9 +57,9 @@
         {:else}<span class="mark failed"><Icon name="close"/></span>{/if}
       </span>
     </summary>
-    {#if open}{@render list()}{/if}
-  </details>
-{/if}
+  {/if}
+  {#if open}{@render list()}{/if}
+</details>
 
 <style>
   .kind :global(svg), .mark :global(svg) { width:14px; height:14px; }
@@ -74,7 +76,7 @@
   .preview { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .running { color:var(--accent-text); font-weight:600; }
   .failed, .kind.failed, .mark.failed { color:var(--danger); }
-  ol { margin-block:0 .5rem; padding-block:.1rem; list-style:none; }
+  ol { margin-block:0 .5rem; padding:.1rem 0; list-style:none; }
   li + li { margin-top:.5rem; }
   strong { font-weight:550; margin-inline-end:.4rem; }
   li bdi { display:block; white-space:pre-wrap; }

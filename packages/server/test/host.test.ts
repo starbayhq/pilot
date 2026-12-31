@@ -8,6 +8,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime, type GuardedTool, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadAgent } from '@starbayhq/pilot-core/agent';
+import { lastMessage, settled } from '../../../tests/faux.ts';
 import { withoutRequestTime } from '../../core/src/request-time.ts';
 import { loadAccessToken } from '../src/auth.ts';
 import { loadConfig } from '../src/config.ts';
@@ -25,13 +26,6 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
 });
-
-async function finished(runtime: PilotRuntime, id: string) {
-  for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (state.status !== 'running') return state;
-  }
-  throw new Error('Chat run did not finish.');
-}
 
 it('loads TOML relative to its directory and fails on unsafe or unknown settings', async () => {
   const path = join(root, 'settings.toml');
@@ -90,7 +84,7 @@ it('offers no tools under an empty allowlist', async () => {
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Check available tools.', 'tools');
-    await finished(runtime, id);
+    await settled(runtime, id);
     expect(offered).toEqual([]);
     expect(prompt).not.toMatch(/create_routine|wait_delegate|Bash|read_url|publish_web_artifact|system_overview/);
   } finally { await runtime.close(); }
@@ -113,7 +107,7 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
         const user = contentText(message ? withoutRequestTime(message) : '');
         const tools = getCurrentTools(ctx.messages).map(tool => tool.name);
         offered.set(user, tools);
-        const result = ctx.messages.at(-1);
+        const result = lastMessage(ctx);
         if (result?.role === 'toolResult') return fauxAssistantMessage(contentText(result.content));
         if (user !== 'combine diagnostics' || !tools.includes('codemode')) return fauxAssistantMessage('Done.');
         return fauxAssistantMessage(fauxToolCall('codemode', {
@@ -127,7 +121,7 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
   };
   const submit = async (runtime: PilotRuntime, id: string, prompt: string) => {
     await runtime.submit(id, prompt, prompt);
-    return finished(runtime, id);
+    return settled(runtime, id);
   };
   let runtime = await start(false);
   try {
@@ -168,7 +162,7 @@ it('ends a Code Mode script that is endless, asks for more time or makes a call 
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Loop.', 'loop');
-    const results = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
+    const results = (await settled(runtime, id)).messages.filter(message => message.role === 'tool');
     expect(results).toMatchObject(['Script timed out', 'Script timed out', 'nested too deeply to save']
       .map(text => ({ failed: true, text: expect.stringContaining(text) })));
   } finally {
@@ -190,7 +184,7 @@ it('keeps Code Mode from opening a hidden file or calling a guarded tool without
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' },
     extensions: [files, { name: 'mcp.mail', tools: [send] }, codemode],
     workspaceApproval: { scope: 'project', extensions: [files.name] },
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.') : fauxAssistantMessage(fauxToolCall('codemode', { code: `
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.') : fauxAssistantMessage(fauxToolCall('codemode', { code: `
       text(await tools.read({ path: 'notes.txt' }));
       try { text(await tools.read({ path: '.env' })); } catch (error) { text('Refused: ' + error.message); }
       try { text(await tools.send({})); } catch (error) { text('Refused send.'); }
@@ -199,7 +193,7 @@ it('keeps Code Mode from opening a hidden file or calling a guarded tool without
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Read the files.', 'script');
-    const [result] = (await finished(runtime, id)).messages.filter(message => message.role === 'tool');
+    const [result] = (await settled(runtime, id)).messages.filter(message => message.role === 'tool');
     expect(result.text).toContain('contents of notes.txt');
     expect(result.text).toContain('Call read directly instead of from a script.');
     expect(result.text).toContain('Refused send.');
@@ -229,7 +223,7 @@ it('offers the clock, web fallback and enabled app tools together without specia
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Read the latest HN stories and save a note.', 'research-note');
-    const view = await finished(runtime, id);
+    const view = await settled(runtime, id);
     for (const tools of offered) expect(tools).toEqual(['current_time', 'search_public_web', 'read_url', 'save_note']);
     const results = view.messages.filter(message => message.role === 'tool');
     expect(results.map(result => [result.name, result.failed])).toEqual([['current_time', false], ['read_url', false], ['save_note', false]]);
@@ -265,7 +259,7 @@ it('lets the model open a supplied URL natively without calling Jina', async () 
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Summarize ' + url, 'read-page');
-    const view = await finished(runtime, id);
+    const view = await settled(runtime, id);
     expect(view.messages.at(-1)).toMatchObject({ text: 'The guide covers setup.', searches: [{ action: 'open_page', url }] });
     expect(request).toHaveBeenCalledExactlyOnceWith('https://api.openai.com/v1/responses', expect.anything());
     const body = JSON.parse(String(request.mock.calls[0][1]?.body));
@@ -307,7 +301,7 @@ it('switches between native search and Exa per request, rejects stale Exa calls 
     for (const thinkingLevel of ['minimal', 'high', 'minimal'] as const) {
       await runtime.configure(id, { thinkingLevel });
       await runtime.submit(id, 'Search again.', 'search-' + offers.length);
-      expect((await finished(runtime, id)).status).toBe('idle');
+      expect((await settled(runtime, id)).status).toBe('idle');
     }
     const fallback = ['search_public_web', 'read_url'];
     const native = ['web_search', 'read_url'];
@@ -320,7 +314,7 @@ it('switches between native search and Exa per request, rejects stale Exa calls 
     for (const thinkingLevel of ['minimal', 'high'] as const) {
       await runtime.configure(id, { thinkingLevel, offline: true });
       await runtime.submit(id, 'Search again.', 'offline-' + thinkingLevel);
-      expect((await finished(runtime, id)).messages.findLast(message => message.role === 'tool')?.failed).toBe(true);
+      expect((await settled(runtime, id)).messages.findLast(message => message.role === 'tool')?.failed).toBe(true);
     }
     expect(offers.slice(6)).toEqual([[], [], [], []]);
     expect(queries).toHaveLength(2);
@@ -341,7 +335,7 @@ it('loads an enabled local module relative to the config and executes its tool t
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Get the time.', 'clock-request');
-    const view = await finished(runtime, id);
+    const view = await settled(runtime, id);
     expect(view.messages.find(m => m.role === 'tool')).toMatchObject({ name: 'current_time', text: expect.stringMatching(/^\d{4}-/) });
   } finally { await runtime.close(); }
 });
@@ -415,7 +409,7 @@ it('opens an independent quiesced copy and preserves receipts, settings and hist
   let receipt;
   try {
     receipt = await original.submit(id, 'example', 'backup-request');
-    await finished(original, id);
+    await settled(original, id);
     await loadAccessToken(dataDir);
   } finally { await original.close(); }
   const restore = join(root, 'restore');

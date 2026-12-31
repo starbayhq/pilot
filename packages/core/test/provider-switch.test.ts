@@ -7,7 +7,7 @@ import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
 import * as api from '../src/api-models.ts';
-import { runtimeFixture } from './runtime-fixture.ts';
+import { runtimeFixture, settled, until } from './runtime-fixture.ts';
 
 const first = 'alpha/shared', second = 'beta/shared';
 const { open, roots } = runtimeFixture({ apiModels: [first, second], agent: { instructions: '', model: first } });
@@ -38,13 +38,9 @@ it('continues a finished child on the current provider and clears an old thinkin
   let runtime = await open();
   const { id } = await runtime.create({ thinkingLevel: 'high' });
   await runtime.submit(id, 'start', 'one');
-  const settled = async () => vi.waitFor(async () => {
-    const state = await runtime.get(id);
-    expect(state.status).toBe('idle');
-    expect(state.delegations?.[0]?.status).toBe('completed');
-    return state.delegations![0];
-  });
-  const child = (await settled()).conversationId;
+  const completedChild = () => until(runtime, id, 'completed child', state =>
+    state.status === 'idle' && state.delegations?.[0]?.status === 'completed' ? state.delegations[0].conversationId : undefined);
+  const child = await completedChild();
   expect(a.state.callCount).toBe(3);
   expect(await runtime.get(child)).toMatchObject({ model: first, thinkingLevel: 'high' });
   await runtime.configure(id, { model: second, thinkingLevel: null });
@@ -52,7 +48,7 @@ it('continues a finished child on the current provider and clears an old thinkin
   runtime = await open({ dataDir: roots[0] });
   b.setResponses([tool('continue_delegate', { id: child, task: 'revise' }), done(), done()]);
   await runtime.submit(id, 'follow up', 'two', { expectedModel: second });
-  expect((await settled()).conversationId).toBe(child);
+  expect(await completedChild()).toBe(child);
   expect([a.state.callCount, b.state.callCount]).toEqual([3, 3]);
   const state = await runtime.get(child);
   expect(state).toMatchObject({ model: second, thinkingLevel: null });
@@ -70,18 +66,14 @@ it('requires an active worker to finish before accepting a provider change', asy
   const runtime = await open({ extensions: [write], workspaceApproval: { scope: 'test', extensions: [write.name] } });
   const { id } = await runtime.create();
   await runtime.submit(id, 'start', 'one');
-  const child = await vi.waitFor(async () => {
-    const state = await runtime.get(id);
-    expect(state.status).toBe('idle');
-    expect(state.delegations?.[0]?.status).toBe('waiting');
-    return state.delegations![0];
-  });
+  const child = await until(runtime, id, 'waiting child', state =>
+    state.status === 'idle' && state.delegations?.[0]?.status === 'waiting' ? state.delegations[0] : undefined);
   expect(a.state.callCount).toBe(3);
   expect((await runtime.configure(id, { model: first })).model).toBe(first);
   await expect(runtime.configure(id, { model: second })).rejects.toMatchObject({ status: 409 });
   const { taskId, park } = child.approvals![0].approval;
   await runtime.approveWorkspace(child.conversationId, taskId, true, park);
-  await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));
+  await until(runtime, id, 'completed child', state => state.delegations?.[0]?.status === 'completed' ? true : undefined);
   expect([a.state.callCount, b.state.callCount]).toEqual([4, 0]);
   expect((await runtime.configure(id, { model: second })).model).toBe(second);
 });
@@ -111,7 +103,7 @@ it('does not dispatch a title to the old provider when its auth finishes after a
   b.setResponses([done(), done(), done(), done(), done('Fifth turn title')]);
   for (let turn = 2; turn <= 5; turn++) {
     await runtime.submit(id, 'next', String(turn), { expectedModel: second });
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
   }
   await vi.waitFor(async () => expect((await runtime.get(id)).title).toBe('Fifth turn title'));
   expect([a.state.callCount, b.state.callCount]).toEqual([1, 5]);

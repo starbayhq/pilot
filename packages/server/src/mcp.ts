@@ -76,8 +76,13 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
     return { name, discard: () => change(name, undefined, false, unsigned(attempt)) };
   });
 
+  let saveQueued = false;
   function save() {
+    // A queued write sees every catalog change up to the moment it starts.
+    if (saveQueued) return;
+    saveQueued = true;
     saving = saving.then(async () => {
+      saveQueued = false;
       const contents = JSON.stringify(Object.fromEntries(Array.from(managed, ([name, { id, catalog }]) => [name, { id, catalog }])));
       if (Buffer.byteLength(contents) > cacheLimit) throw new Error();
       await replacePrivateFile(cache, contents);
@@ -338,8 +343,8 @@ export async function loadMcpExtensions(data: string, servers: readonly McpServe
       m.state = 'starting';
       m.message = undefined;
       oauth.retry(name);
-      void refresh(m, true);
-      return describe(m);
+      const done = refresh(m, true);
+      return { server: describe(m), done };
     },
     signIn: oauth.start,
     async callback(...args: Parameters<typeof oauth.complete>) {

@@ -172,6 +172,22 @@ it('keeps Mark all read from before a new sign-in out of the new session', async
   expect(marks()).toEqual([undefined, undefined]);
 });
 
+it('merges list changes without replacing unchanged chats or a newer local rename', async () => {
+  const { workspace } = open();
+  const chat = (id: number) => ({ id: String(id), title: 'Chat ' + id, createdAt: id, archived: false, model: 'faux/faux-1', thinkingLevel: null });
+  const unchanged = chat(2);
+  workspace.rows = [chat(4), unchanged, chat(1)];
+  const response = Promise.withResolvers<Response>();
+  vi.stubGlobal('fetch', () => response.promise);
+  const refresh = workspace.refreshRows(new AbortController().signal);
+  workspace.remember({ ...chat(4), title: 'New title' });
+  response.resolve(Response.json([chat(5), chat(4), chat(3), chat(2), { ...chat(1), archived: true }]));
+  await refresh;
+  expect(workspace.rows.map(row => row.title)).toEqual(['Chat 5', 'New title', 'Chat 3', 'Chat 2', 'Chat 1']);
+  expect(workspace.byId.get('2')).toBe(unchanged);
+  expect(workspace.byId.get('1')?.archived).toBe(true);
+});
+
 it('keeps each change to a chat when answers cross', async () => {
   const answers: ((chats: object) => void)[] = [];
   vi.stubGlobal('fetch', () => new Promise(resolve => { answers.push(value => resolve(Response.json(value))); }));

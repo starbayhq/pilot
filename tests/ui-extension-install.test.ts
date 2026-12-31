@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -18,8 +19,10 @@ it('bundles only explicitly enabled Git revisions across installs, updates and r
   const repo = join(fixture, 'publisher');
   const extensionId = 'example.sample';
   const config = '[extensions]\nenabled = ["pilot.delegate"]\n';
+  // Load the client's build tools once. Each revision still gets a fresh build on disk.
+  const vite = createRequire(join(webSource, 'package.json'))('vite');
   async function build() {
-    await exec(process.execPath, [join(webSource, 'node_modules/vite/bin/vite.js'), 'build', '--base=/ai/', '--mode=test'], { cwd: web });
+    await vite.build({ root: web, base: '/ai/', mode: 'test', logLevel: 'warn' });
     const assets = join(web, 'build/assets');
     const files = (await readdir(assets)).filter(file => /\.(js|css)$/.test(file));
     const bundles = await Promise.all(files.map(file => readFile(join(assets, file), 'utf8')));

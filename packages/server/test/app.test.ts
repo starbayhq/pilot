@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
-import { lastMessage } from '../../../tests/faux.ts';
+import { approvalOrIdle, lastMessage, settled, waitForChat } from '../../../tests/faux.ts';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
-import { createRuntime, type ConversationSnapshot, type PilotRuntime, type RuntimeOptions, type WorkspaceApprovalRequest } from '@starbayhq/pilot-core';
+import { createRuntime, type ConversationSnapshot, type PilotRuntime, type RuntimeOptions } from '@starbayhq/pilot-core';
+import { listedRoutineGroups } from '@starbayhq/pilot-core/contracts';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
@@ -77,7 +78,7 @@ it('applies the saved assistant name on the next turn and in side questions', as
   const { id } = await runtime.create();
   async function ask() {
     await runtime.submit(id, 'Who are you?', crypto.randomUUID());
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
     return prompts.at(-1);
   }
   const original = await ask();
@@ -333,9 +334,7 @@ it('compresses large chat and routine lists, search results, snapshots and histo
   await runtime.routines.create(id, { ...report, prompt: 'Weekly news. '.repeat(100) });
   for (let i = 0; i < 12; i++) await runtime.create({ title: '東京 ' + i });
   await runtime.submit(id, '東京'.repeat(100), 'compression');
-  for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (state.status === 'idle') break;
-  }
+  expect((await settled(runtime, id)).status).toBe('idle');
   for (const path of paths) {
     const plain = await get(path, 'gzip;q=0');
     expect(plain.status, path).toBe(200);
@@ -460,10 +459,11 @@ it('branches once at a visible message, even across concurrent requests and a re
   const other = await runtime.create();
   const send = async (text: string) => {
     await runtime.submit(id, text, crypto.randomUUID());
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    const state = await settled(runtime, id);
+    expect(state.status).toBe('idle');
+    return state.messages;
   };
-  await send('Original landmark');
-  const { messages } = await runtime.get(id);
+  const messages = await send('Original landmark');
   const reply = messages.at(-1)!.id;
   const payload = { requestId: crypto.randomUUID(), messageId: reply };
   const post = (messageId: string) => request('POST', path, { ...payload, messageId });
@@ -472,8 +472,7 @@ it('branches once at a visible message, even across concurrent requests and a re
   for (const value of ['0.0', '1x0', '1.1', '9007199254740992.0']) expect((await post(value)).status).toBe(400);
   expect((await post('99999.0')).status).toBe(404);
   expect((await post(messages[0].id)).status).toBe(409);
-  await send('Later turn');
-  const later = (await runtime.get(id)).messages.find(m => m.text === 'Later turn')!.id;
+  const later = (await send('Later turn')).find(m => m.text === 'Later turn')!.id;
   const [a, b] = await Promise.all([post(reply), post(reply)]);
   expect([a.status, b.status]).toEqual([201, 201]);
   await restart(options);
@@ -494,7 +493,7 @@ it('branches once at a visible message, even across concurrent requests and a re
   const edited = await runtime.branch(id, later, crypto.randomUUID());
   expect(edited.messages).toEqual(messages);
   await runtime.submit(edited.id, 'Changed turn', 'changed');
-  await vi.waitFor(async () => expect((await runtime.get(edited.id)).status).toBe('idle'));
+  expect((await settled(runtime, edited.id)).status).toBe('idle');
   expect((await runtime.get(id)).messages.at(-2)?.text).toBe('Later turn');
   expect((await runtime.branch(edited.id, reply, crypto.randomUUID())).messages).toEqual(messages);
 });
@@ -510,11 +509,11 @@ it('keeps a rejected first send bound to the empty chat and its settings', async
     await runtime.submit(busy.id, 'Wait', 'waiting');
     for (const body of [waiting, other]) expect((await request('POST', '/conversations', body)).status).toBe(429);
   } finally { gate.resolve(); }
-  await vi.waitFor(async () => expect((await runtime.get(busy.id)).status).toBe('idle'));
+  expect((await settled(runtime, busy.id)).status).toBe('idle');
   const empty = await runtime.create(start, waiting.requestId);
   const changed = await runtime.create(start, other.requestId);
   await runtime.submit(changed.id, 'Another tab', 'new');
-  await vi.waitFor(async () => expect((await runtime.get(changed.id)).status).toBe('idle'));
+  expect((await settled(runtime, changed.id)).status).toBe('idle');
   expect((await request('POST', '/conversations', other)).status).toBe(409);
   const sent = await request('POST', '/conversations', waiting);
   expect(sent.status).toBe(201);
@@ -585,7 +584,7 @@ it('accepts an optional browser timezone with surrounding spaces and rejects inv
   expect(response.status).toBe(202);
   expect(submit).toHaveBeenLastCalledWith(id, payload.text, payload.requestId,
     expect.objectContaining({ timezone: payload.timezone, workspaceRevision: 0 }));
-  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  expect((await settled(runtime, id)).status).toBe('idle');
   expect((await request('POST', path, { requestId: 'no-timezone', text: 'Hello.' })).status).toBe(202);
   expect(submit.mock.lastCall?.[3]?.timezone).toBeUndefined();
 });
@@ -625,12 +624,10 @@ it('preserves text file boundaries while sending the full contents to the model'
     'File: "empty\\nname\\u2028x\\u202e.diff"\n<file>\n\n</file>';
   expect((await submit(modelText)).status).toBe(409);
   expect((await submit('', [files[1], files[0]])).status).toBe(409);
-  for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (state.status !== 'idle') continue;
-    expect(state.messages[0]).toMatchObject({ role: 'user', text: '', attachments: files });
-    expect(state.messages[1].text).toBe('Local echo: ' + modelText);
-    break;
-  }
+  const state = await settled(runtime, id);
+  expect(state.status, state.error).toBe('idle');
+  expect(state.messages[0]).toMatchObject({ role: 'user', text: '', attachments: files });
+  expect(state.messages[1].text).toBe('Local echo: ' + modelText);
   const history = await (await request('GET', path + '/history?before=999')).json();
   expect(history.messages[0]).toMatchObject({ text: '', attachments: files });
   const markdown = await (await request('GET', path + '/export')).text();
@@ -761,7 +758,7 @@ it('lists a topic once at the forum that was read, ignoring links supplied by th
     : fauxAssistantMessage([42, 42, 98, 99].map(topic_id => fauxToolCall('mcp__bread__discourse_read_topic', { topic_id })), { stopReason: 'toolUse' }) });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Read the forum', 'first');
-  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  expect((await settled(runtime, id)).status).toBe('idle');
   await restart({});
   expect((await (await request('GET', '/conversations/' + id + '/files')).json()).topics)
     .toEqual([{ title: topic.title, url: 'https://forum.example/community/t/42' }]);
@@ -811,8 +808,9 @@ it('pages through just this chat’s files, including prior messages and its own
   const { id } = await runtime.create();
   const send = async (text: string, options?: Parameters<PilotRuntime['submit']>[3]) => {
     await runtime.submit(id, text, crypto.randomUUID(), options);
-    for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status === 'idle') return state.messages.at(-1)!.id;
-    throw new Error('No reply.');
+    const state = await settled(runtime, id);
+    expect(state.status, state.error).toBe('idle');
+    return state.messages.at(-1)!.id;
   };
   const path = '/conversations/' + id + '/files';
   const list = async (chat = id, before = '') => (await request('GET', '/conversations/' + chat + '/files' + (before && '?before=' + before))).json();
@@ -874,7 +872,7 @@ it('pages through just this chat’s files, including prior messages and its own
   expect(await sources(sparse.before)).toEqual(firstSources);
   const many = await runtime.create();
   await runtime.submit(many.id, 'Batch', 'batch', { attachments: Array.from({ length: 201 }, (_, i) => ({ name: String(i), text: '' })) });
-  await vi.waitFor(async () => expect((await runtime.get(many.id)).status).toBe('idle'));
+  expect((await settled(runtime, many.id)).status).toBe('idle');
   const first = await list(many.id);
   expect(first.files).toHaveLength(200);
   expect((await list(many.id, first.before)).files).toMatchObject([{ index: 200 }]);
@@ -894,12 +892,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
   });
   const [{ id }, other] = [await runtime.create(), await runtime.create()];
   await runtime.submit(id, 'Publish the demos.', 'artifacts');
-  let ids: string[] = [];
-  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (view.status === 'running') continue;
-    ids = view.messages.flatMap(message => message.artifact ? [message.artifact.id] : []);
-    break;
-  }
+  const ids = (await settled(runtime, id)).messages.flatMap(message => message.artifact ? [message.artifact.id] : []);
   expect(ids).toHaveLength(titles.length);
   const route = (artifact: string, kind: string, chat = id) => `/conversations/${chat}/artifacts/${artifact}/${kind}`;
   const frame = { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' };
@@ -946,7 +939,7 @@ it('frames artifact previews under the sandbox policy and downloads them under t
   const code = 'Check `a[0] < b`.\n\n```ts\nif (a[0] < b) log("\\n");\n```';
   for (let i = 0; i < 6; i++) {
     await runtime.submit(id, i ? 'Continue ' + i : code + '\n## You\nYou\n---\n[a](https://example.org) ![b](https://example.org) [c](javascript:d)\n1. Run\n   ```ts title="a.ts"\n   a[0] < b\n   ```\n<img src=x>\n```\nunfinished', crypto.randomUUID());
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
   }
   expect((await runtime.get(id)).messages[0].text).not.toBe('Publish the demos.');
   await runtime.configure(id, { title: '../Café"\r\n# <script>' });
@@ -1061,7 +1054,7 @@ it('omits completed one-offs and empty chats only when asked for listed routines
   const archived = { conversationId: '2', title: 'Earlier', archived: true, routines: [paused] };
   const groups = [mixed, { conversationId: '1', title: 'Sent', archived: false, routines: [done] }, archived];
   using list = vi.spyOn(runtime.routines, 'listAll');
-  list.mockImplementation(async () => structuredClone(groups));
+  list.mockImplementation(async (_, listed) => structuredClone(listed ? listedRoutineGroups(groups) : groups));
   const sent = <T extends { lastRun: { scheduledAt: number } }>(item: T) => ({ ...item, utcOffsets: { [item.lastRun.scheduledAt]: 0 } });
   expect(await (await request('GET', '/routines?listed=1')).json()).toEqual([{ ...mixed, routines: [waiting, failed].map(sent) }, archived]);
   expect(await (await request('GET', '/routines')).json()).toEqual([
@@ -1154,7 +1147,7 @@ it.each(['', '/ai'])('manages routines in their owning chat with authenticated, 
   expect((await request('POST', route + '/run', { revision: 1 })).status).toBe(409);
   const run = await request('POST', route + '/run', { revision: 2 });
   expect([run.status, await run.json()]).toMatchObject([202, { state: 'active', revision: 2, lastRun: {} }]);
-  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
+  await settled(runtime, id);
   expect(await (await request('PATCH', route, { paused: true })).json()).toMatchObject({ state: 'paused', nextRunAt: null });
   expect(await (await request('PATCH', route, { paused: false })).json()).toMatchObject({ state: 'active' });
   await request('PATCH', '/conversations/' + id, { archived: true });
@@ -1413,7 +1406,7 @@ it('cancels only a delegated task owned by the addressed parent', async () => {
   expect((await runtime.get(child)).status).toBe('running');
   expect((await request('POST', cancel(parent.id), { assignmentId }, { Origin: 'https://other.example' })).status).toBe(403);
   expect((await request('POST', cancel(parent.id), { assignmentId })).status).toBe(200);
-  await vi.waitFor(async () => expect((await runtime.get(parent.id)).delegations![0].status).toBe('stopped'));
+  await waitForChat(runtime, parent.id, s => s.delegations?.[0]?.status === 'stopped');
   expect((await request('POST', cancel(parent.id), { assignmentId })).status).toBe(200);
 });
 
@@ -1426,7 +1419,7 @@ it('rejects a delayed cancellation after a follow-up reuses the child, including
   const options: Omit<RuntimeOptions, 'dataDir'> = {
     extensions: [extension], workspaceApproval: { scope: 'workspace', extensions: [extension.name] },
     mockResponse: ctx => {
-      const last = ctx.messages.at(-1);
+      const last = lastMessage(ctx);
       if (last?.role !== 'user') return fauxAssistantMessage('Done.');
       const input = JSON.stringify(last.content);
       if (input.includes('First assignment')) return fauxAssistantMessage('Finished the first task.');
@@ -1439,13 +1432,14 @@ it('rejects a delayed cancellation after a follow-up reuses the child, including
   await restart(options);
   const { id } = await runtime.create();
   await runtime.submit(id, 'Start a task.', 'first');
-  await vi.waitFor(async () => expect(await runtime.get(id)).toMatchObject({ status: 'idle', delegations: [{ status: 'completed' }] }));
-  const first = (await runtime.get(id)).delegations![0];
+  const finished = await waitForChat(runtime, id, s => s.status === 'idle' && s.delegations?.[0]?.status === 'completed');
+  expect(finished.delegations).toHaveLength(1);
+  const first = finished.delegations![0];
   child = first.conversationId;
   const route = `/conversations/${id}/delegations/${child}/cancel`;
   await runtime.submit(id, 'Give it another task.', 'second');
-  await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('waiting'));
-  const second = (await runtime.get(id)).delegations![0];
+  const waiting = await waitForChat(runtime, id, s => s.delegations?.[0]?.status === 'waiting');
+  const second = waiting.delegations![0];
   expect(second).toMatchObject({ conversationId: child, title: 'Second assignment' });
   expect(second.assignmentId).not.toBe(first.assignmentId);
   const approval = second.approvals![0].approval;
@@ -1455,7 +1449,7 @@ it('rejects a delayed cancellation after a follow-up reuses the child, including
   expect((await runtime.get(id)).delegations).toEqual([second]);
   expect((await runtime.get(child)).title).toBe(second.title);
   expect((await request('POST', route, { assignmentId: second.assignmentId })).status).toBe(200);
-  await vi.waitFor(async () => expect((await runtime.get(id)).delegations![0].status).toBe('stopped'));
+  await waitForChat(runtime, id, s => s.delegations?.[0]?.status === 'stopped');
   await expect(runtime.approveWorkspace(child, approval.taskId, true, approval.park)).rejects.toMatchObject({ status: 409 });
   expect(write).not.toHaveBeenCalled();
 });
@@ -1470,17 +1464,12 @@ it('decides a workspace request only for the park its card showed', async () => 
     extensions: [extension],
     agent: { instructions: '', model: 'faux/faux-1' },
     workspaceApproval: { scope: 'workspace-a', extensions: [extension.name] },
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : fauxAssistantMessage(fauxToolCall('bash', {}), { stopReason: 'toolUse' })
   });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Run a command.', 'ask');
-  let approval: WorkspaceApprovalRequest | undefined;
-  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-    approval = view.liveTools.find(tool => tool.approval)?.approval;
-    if (approval) break;
-  }
-  const { taskId, park } = approval!;
+  const { taskId, park } = (await approvalOrIdle(runtime, id))!;
   expect(park).toBeGreaterThan(0);
   expect(await (await request('GET', '/conversations/activity')).json()).toMatchObject({ waiting: [{ id }], asking: [], running: [{ id }] });
   expect(await (await request('GET', '/conversations/awaiting-approval')).json()).toMatchObject([{ id }]);
@@ -1497,9 +1486,8 @@ it('decides a workspace request only for the park its card showed', async () => 
   expect(calls).toBe(0);
   const decided = await request('POST', route, { allow: true, park });
   expect([decided.status, await decided.json()]).toEqual([200, { ok: true }]);
-  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
+  const { messages } = await settled(runtime, id);
   expect(calls).toBe(1);
-  const { messages } = await runtime.get(id);
   const { unread, ...rest } = await (await request('GET', '/conversations/activity')).json();
   expect(rest).toEqual({ waiting: [], asking: [], running: [] });
   expect(unread).toMatchObject([{ id, messageId: messages.at(-1)!.id }]);
@@ -1510,12 +1498,7 @@ it('marks results as read up to the message a browser showed', async () => {
   await restart({ mockResponse: () => fauxAssistantMessage('Done.') });
   const { id } = await runtime.create();
   await runtime.submit(id, 'Hello', 'hello');
-  let messageId = '';
-  for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-    if (view.status === 'running') continue;
-    messageId = view.messages.at(-1)!.id;
-    break;
-  }
+  const messageId = (await settled(runtime, id)).messages.at(-1)!.id;
   const unread = async () => (await (await request('GET', '/conversations/activity')).json()).unread;
   const row = { id, messageId };
   for (const chats of [undefined, [], [{ id }], [{ ...row, messageId: '0.0' }], [{ ...row, messageId: 7 }], [{ ...row, id: 'x' }],
@@ -1585,11 +1568,13 @@ it('manages private MCP entries live, keeps file servers read-only and never ret
     await vi.waitFor(() => expect(mcp.list()[1].state).toBe('ready'), 5000);
     const text = await (await request('GET', path)).text();
     expect(text).not.toContain('secret-');
-    expect(JSON.parse(text).servers).toMatchObject([
+    const { servers } = JSON.parse(text);
+    expect(servers).toMatchObject([
       { name: 'docs', kind: 'web', source: 'file', secrets: ['Authorization'],
         tools: [{ name: 'lookup-•••', title: 'Find a •••', description: 'Look up a documentation •••.' }] },
       { name: 'news', source: 'settings', tools: [{ name: 'lookup-page', asks: false }] }
     ]);
+    expect(await (await request('POST', path + '/docs/refresh')).json()).toEqual({ ...servers[0], state: 'starting' });
     const news = path + '/news';
     expect(await (await request('PATCH', news, { approval: 'never', offline: true })).json()).toMatchObject({ approval: 'never', offline: true });
     expect(await (await request('PATCH', news, { enabled: false, approval: null })).json()).toMatchObject({ state: 'off' });

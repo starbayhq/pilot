@@ -82,7 +82,7 @@ localTest('does not infer a command or write result from a new SSH connection', 
 read -r request
 case "$request" in
   *'"operation":"inspect"'*) echo '{"identity":"test"}' ;;
-  *'"operation":"listProjects"'*) echo '[]' ;;
+  *'"operation":"listProjects"'*) echo '{"folders":[],"projects":[]}' ;;
   *'"operation":"probeGit"'*) echo '{"files":[],"omitted":false,"noGit":true}' ;;
   *'"rules":true'*) echo '{"error":"missing","code":"not_found"}' ;;
   *'"command":"fatal"'*) exit 250 ;;
@@ -157,6 +157,9 @@ localTest('enables local execution through Settings, revokes outstanding approva
   const git = (...args: string[]) => execute('git', args, { cwd: project, env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } });
   await git('init', '-q');
   expect(await probe()).toEqual({ files: [], omitted: false }); // No HEAD to diff yet.
+  for (const view of ['chat', 'reply']) {
+    expect(await (await request('GET', changes + '?probe=1&view=' + view)).json()).toEqual({ files: [], omitted: false });
+  }
   await writeFile(file, 'context\nhello');
   const hidden = join(project, '.yarn');
   await mkdir(hidden);

@@ -200,27 +200,33 @@ export class ChatWorkspace {
   /** Another device can have added, renamed or archived chats. A row that changes here meanwhile is newer than the answer. */
   async refreshRows(signal: AbortSignal) {
     const before = this.byId;
-    for (const row of await request<ConversationSummary[]>('conversations', { signal })) {
-      if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
-    }
+    this.remember(await request<ConversationSummary[]>('conversations', { signal }), before);
   }
 
-  // Keep plain summaries and replace a row only when its metadata changes.
-  remember(s: ConversationSummary) {
-    const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision } = s;
-    const row = this.byId.get(id);
-    if (row && (row.workspaceRevision ?? 0) > (workspaceRevision ?? 0)) return;
-    if (archived && !row?.archived) {
+  // Publish once per response so a batch of changes rebuilds the list and its index just once.
+  remember(input: ConversationSummary | ConversationSummary[], before = this.byId) {
+    const current = this.byId;
+    let changes: Map<string, ConversationSummary> | undefined;
+    let archivedIds: Set<string> | undefined;
+    for (const item of Array.isArray(input) ? input : [input]) {
+      const { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision } = item;
+      const row = current.get(id);
+      if (row !== before.get(id) || changes?.has(id) || (row?.workspaceRevision ?? 0) > (workspaceRevision ?? 0)) continue;
+      const summary = { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision };
+      if (row && (Object.keys(summary) as (keyof ConversationSummary)[]).every(key => summary[key] === row[key])) continue;
+      (changes ??= new Map()).set(id, summary);
+      if (archived && !row?.archived) (archivedIds ??= new Set()).add(id);
+    }
+    if (!changes) return;
+    if (archivedIds) {
       // Archiving on any device clears the results and hides the question. An earlier poll can still list them.
-      this.#listed = this.#listed.filter(([chat]) => chat !== id);
-      if (this.#marks.get(id) === 'question') this.#marks.delete(id);
+      this.#listed = this.#listed.filter(([chat]) => !archivedIds.has(chat));
+      for (const id of archivedIds) if (this.#marks.get(id) === 'question') this.#marks.delete(id);
       this.#confirmedAt = performance.now();
     }
-    const summary = { id, title, archived, pinnedAt, model, thinkingLevel, createdAt, yolo, offline, project, location, workspaceUnavailable, workspaceRevision };
-    if (!row) this.rows = [summary, ...this.rows].sort((a, b) => b.createdAt - a.createdAt);
-    else if ((Object.keys(summary) as (keyof ConversationSummary)[]).some(key => summary[key] !== row[key])) {
-      this.rows = this.rows.with(this.rows.indexOf(row), summary);
-    }
+    const added = [...changes.values()].filter(row => !current.has(row.id));
+    const rows = this.rows.map(row => changes.get(row.id) ?? row);
+    this.rows = added.length ? added.reverse().concat(rows).sort((a, b) => b.createdAt - a.createdAt) : rows;
   }
 
   mark(id: string) {
@@ -231,8 +237,10 @@ export class ChatWorkspace {
   /** How many replies in this chat the owner has not seen, and the first entry that is news to them. */
   unread(id: string) {
     const unread = this.#unread.get(id);
-    return unread && { replies: unread.replies.length, toolError: !!unread.toolErrors?.length,
-      first: Math.min(...[...unread.replies, ...unread.failures].map(entryOf)) };
+    if (!unread) return;
+    const { replies, failures, toolErrors } = unread;
+    return { replies: replies.length, toolError: !!toolErrors?.length,
+      first: Math.min(replies.length ? entryOf(replies[0]) : Infinity, failures.length ? entryOf(failures[0]) : Infinity) };
   }
   /**
    * `asked` is when the poll left, by the page's clock, and `before` the chats at that moment. Returns false for one that is
@@ -243,7 +251,7 @@ export class ChatWorkspace {
     if (assistantName !== this.runtime.agent?.assistantName) void this.runtime.refreshAgent();
     this.mcpIssues = mcpIssues;
     this.#polled = document.hidden || this.active.connection !== 'Connected';
-    for (const row of [...running, ...asking, ...waiting, ...unread]) if (this.byId.get(row.id) === before.get(row.id)) this.remember(row);
+    this.remember([...running, ...asking, ...waiting, ...unread], before);
     const marks = new Map<string, ChatMark>();
     for (const [mark, rows] of [['running', running], ['question', asking], ['approval', waiting]] as const) {
       for (const row of rows) marks.set(row.id, mark);
@@ -264,9 +272,12 @@ export class ChatWorkspace {
     // What came before that reply is complete.
     const running = !!responseId && place >= Number(responseId);
     const places = this.#seen.get(id) ?? new Map<number, boolean>();
-    const { replies = [], failures = [] } = this.#unread.get(id) ?? {};
     // The same place says something new once its reply has ended, or if the server lists it again.
-    if (places.has(place) && (running || !places.get(place)) && ![...replies, ...failures].some(result => entryOf(result) === place)) return;
+    if (places.has(place) && (running || !places.get(place))) {
+      const unread = this.#unread.get(id);
+      const here = (result: string) => entryOf(result) === place;
+      if (!unread?.replies.some(here) && !unread?.failures.some(here)) return;
+    }
     this.#seen.set(id, places.set(place, running));
     this.#unconfirmed = [...this.#unconfirmed, { id, messageId, ...(running && { responseId }) }];
     // Several messages can come into view at once. One request reports them.

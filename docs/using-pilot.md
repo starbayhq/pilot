@@ -213,9 +213,11 @@ Pilot can work on a repository where it is, without a copy. In a new chat, click
 
 Choose **New chat in this project** in the quick switcher or type `/new-here` to start a blank chat with the same workspace, project, model and reasoning effort. YOLO starts off and web access stays off if the chat or project has it turned off.
 
-In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see what changed since the last Git commit, including edits made outside this chat. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. The tab disappears if the project has no Git repository. Add one, and it’s back the next time you open the sidebar. [Some files are skipped](server.md#project-tools-and-shells).
+In a project chat, choose **Show sidebar** at the right end of the chat header and select **Changes**, or type `/changes`. Tap a file to see its changed lines. Pilot updates the list as it works. Use **Refresh changes** to pick up other edits. The tab disappears if the project has no Git repository. Add one, and it’s back the next time you open the sidebar. [Some files are skipped](server.md#project-tools-and-shells).
 
-On **This machine**, choose **Last reply** at the top of the tab to see only what changed during the latest reply, including changes made by commands and delegated tasks. Edits you make while Pilot replies show up too. Files that Git ignores don’t. Choose **In this chat** to see everything that is different from just before this chat first changed a file, also after a commit. That includes your own edits and those of other chats since then. A chat from before Pilot had this view starts at the latest reply that Pilot has a copy for.
+On **This machine**, the menu starts on **In this chat**. Pilot saves a copy of the project before its first edit or command. You see what’s different since then, even after a commit. That includes your own edits and those of other chats. An older chat starts at the earliest copy Pilot still has.
+
+Choose **Last reply** to see what changed during the latest reply, including changes made by commands and delegated tasks. Edits you make while Pilot replies show up too. Choose **Since last commit** to compare the project with Git instead. That’s the only view on Docker and SSH. Pilot keeps your choice for local projects until you reload the page.
 
 **Review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 

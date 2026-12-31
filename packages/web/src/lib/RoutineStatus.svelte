@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { controlTimeout } from './api';
   // A refresh can put another report or even a different chat's controls under a finger.
   export function guardReportPress(panel: HTMLElement) {
     let pressed: string | undefined;
@@ -19,7 +20,7 @@
   export function routineRequest(signal: AbortSignal) {
     let now = 0;
     return {
-      signal,
+      signal: controlTimeout(signal),
       onHeaders(headers: Headers) { now = Number(headers.get('X-Pilot-Now')); },
       get serverNow() { return Number.isSafeInteger(now) && now > 0 ? now : Date.now(); }
     };

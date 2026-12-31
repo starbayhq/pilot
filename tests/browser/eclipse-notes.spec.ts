@@ -3,6 +3,7 @@ import { openWorkspace, signIn } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 async function openNote(page: Page, harness: Harness) {
+  await page.clock.install();
   await openWorkspace(page, harness);
   const opener = page.getByRole('button', { name: 'Show sidebar', exact: true });
   await expect(opener).toBeVisible();
@@ -19,6 +20,10 @@ async function openNote(page: Page, harness: Harness) {
   await expect(editor).toHaveValue('Original');
   return {
     notes, editor, url,
+    async edit(text: string) {
+      await editor.fill(text);
+      await page.clock.fastForward(500); // Autosave debounce.
+    },
     saved: notes.getByText('Saved', { exact: true }),
     read: async () => (await page.request.get(url)).json(),
     editElsewhere: async (data: object) => expect(await page.request.patch(url, { headers, data })).toBeOK()
@@ -26,14 +31,14 @@ async function openNote(page: Page, harness: Harness) {
 }
 
 test('Notes saves independent pin and text edits in either order, including typing during a save', async ({ page, harness, isMobile }) => {
-  const { notes, editor, url, saved, read, editElsewhere } = await openNote(page, harness);
+  const { notes, editor, edit, url, saved, read, editElsewhere } = await openNote(page, harness);
   await editElsewhere({ version: 1, pinned: true });
   await page.route(url, async route => {
     const response = await route.fetch();
     await editor.fill('Still typing');
     await route.fulfill({ response });
   }, { times: 1 });
-  await editor.fill('Typing');
+  await edit('Typing');
   await expect(saved).toBeVisible();
   await expect(editor).toHaveValue('Still typing');
   expect(await read()).toMatchObject({ version: 3, body: 'Still typing', pinned: true });
@@ -58,9 +63,9 @@ test('Notes saves independent pin and text edits in either order, including typi
 });
 
 test('Notes asks before replacing different text and preserves a remote pin', async ({ page, harness }) => {
-  const { notes, editor, saved, read, editElsewhere } = await openNote(page, harness);
+  const { notes, editor, edit, saved, read, editElsewhere } = await openNote(page, harness);
   await editElsewhere({ version: 1, body: 'Theirs', pinned: true });
-  await editor.fill('Mine');
+  await edit('Mine');
   await expect(notes.getByRole('alert')).toContainText('newer edits');
   await notes.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(editor).toHaveValue('Mine');
@@ -70,7 +75,7 @@ test('Notes asks before replacing different text and preserves a remote pin', as
   expect(await read()).toMatchObject({ version: 3, body: 'Mine', pinned: true });
 
   await editElsewhere({ version: 3, body: 'Newer' });
-  await editor.fill('Another edit');
+  await edit('Another edit');
   await expect(notes.getByRole('alert')).toContainText('newer edits');
   await editElsewhere({ version: 4, body: 'Newest' });
   await notes.getByRole('button', { name: 'Load theirs' }).click();
@@ -80,14 +85,15 @@ test('Notes asks before replacing different text and preserves a remote pin', as
 });
 
 test('Notes recognizes a lost save response even after another window pins the note', async ({ page, harness }) => {
-  const { notes, editor, url, saved, read, editElsewhere } = await openNote(page, harness);
+  const { notes, editor, edit, url, saved, read, editElsewhere } = await openNote(page, harness);
   await page.route(url, async route => {
     await route.fetch();
     await editElsewhere({ version: 2, pinned: true });
     await route.abort();
   }, { times: 1 });
-  await editor.fill('Saved once');
+  await edit('Saved once');
   await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
+  await page.clock.fastForward(2000); // First retry after a lost response.
   await expect(saved).toBeVisible();
   await expect(notes.getByRole('button', { name: 'Unpin note' })).toBeVisible();
   expect(await read()).toMatchObject({ version: 3, body: 'Saved once', pinned: true });
@@ -97,7 +103,9 @@ test('Notes recognizes a lost save response even after another window pins the n
     await editor.fill('Saved once');
     await route.abort();
   }, { times: 1 });
-  await editor.fill('Undone during the save');
+  await edit('Undone during the save');
+  await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
+  await page.clock.fastForward(2000);
   await expect.poll(read).toMatchObject({ version: 5, body: 'Saved once', pinned: true });
   await expect(saved).toBeVisible();
 });
@@ -131,15 +139,15 @@ test('deleting during a stale pin save protects unseen text and still allows und
 });
 
 test('Notes brings back unsaved text after a session ends by itself and forgets it on Sign out', async ({ page, harness, isMobile }) => {
-  const { notes, editor, url, saved, read } = await openNote(page, harness);
+  const { notes, editor, edit, url, saved, read } = await openNote(page, harness);
   const kept = () => page.evaluate(() => Object.entries(sessionStorage).filter(([, value]) => value.includes('Changed')).length);
   await page.context().clearCookies();
-  await editor.fill('Changed offline');
+  await edit('Changed offline');
   await expect(notes.getByRole('alert')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Your session ended.')).toBeVisible();
   // Another tab closed its notes meanwhile.
-  await page.evaluate(() => localStorage.setItem('pilot.panel:/', JSON.stringify({ open: false })));
+  await page.evaluate(base => localStorage.setItem('pilot.panel:' + base, JSON.stringify({ open: false })), new URL(harness.url + '/').pathname);
   await signIn(page, harness.token);
   await expect(editor).toHaveValue('Changed offline');
   await expect(saved).toBeVisible();
@@ -155,7 +163,7 @@ test('Notes brings back unsaved text after a session ends by itself and forgets 
   }
 
   await page.route(url, route => route.abort());
-  await editor.fill('Changed in private');
+  await edit('Changed in private');
   await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');
   await notes.getByRole('button', { name: 'Close sidebar' }).click();
   await expect(notes.getByRole('alert')).toContainText('Could not reach Pilot');

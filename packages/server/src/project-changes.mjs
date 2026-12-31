@@ -1,17 +1,20 @@
 // Runs in the pinned project, never in Pilot's server process.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const stat = path => lstatSync(path, { throwIfNoEntry: false });
+function stat(path) {
+  try { return lstatSync(path, { throwIfNoEntry: false }); }
+  catch (error) { if (error.code !== 'ENOTDIR') throw error; } // A file replaced a parent directory.
+}
 const root = process.cwd(), files = [];
-const maxFile = 2 ** 21;
+const maxFile = 2 ** 21, maxFiles = 40;
 let omitted = false;
 
 /** Git with only the metadata it needs. `store` is Pilot's own folder for the objects of a snapshot, so the checkout gets none. */
-function repository(dir, { store, keep, limitMs = 4000 } = {}) {
+function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
   // Never load the checkout's config (including filters, includes, fsmonitor and lazy fetch).
   // Give read-only Git plumbing only the metadata it needs. Don't override safe.directory.
   const head = stat('.git/HEAD');
@@ -21,8 +24,14 @@ function repository(dir, { store, keep, limitMs = 4000 } = {}) {
   for (const name of ['refs', 'packed-refs', 'objects', 'index']) {
     const path = join(root, '.git', name), info = stat(path);
     if (info?.isSymbolicLink()) throw Error();
-    if (store && name === 'index') { if (info) copyFileSync(path, join(dir, name)); }
-    else if (!store || name !== 'objects') symlinkSync(path, join(dir, name));
+    const target = join(dir, name);
+    if (store && name === 'index' && !treesOnly) {
+      if (!info) continue;
+      copyFileSync(path, target);
+      // Git rechecks same-size edits made in the same second as the index only if the index is that old too.
+      const time = info.mtimeMs / 1000;
+      utimesSync(target, time, time);
+    } else if (!store || name !== 'objects') symlinkSync(path, target);
   }
   if (store) {
     const saved = join(store, 'objects'), objects = keep ? saved : join(dir, 'objects');
@@ -50,8 +59,7 @@ function repository(dir, { store, keep, limitMs = 4000 } = {}) {
 }
 
 const unlisted = path => path.includes('\uFFFD') || path.split('/').some(part => !part || part.startsWith('.'));
-function readable(path) {
-  const info = stat(path);
+function readable(path, info) {
   return !info || (info.isFile() && info.nlink === 1 && info.size <= maxFile && realpathSync(path) === join(root, path));
 }
 
@@ -60,7 +68,7 @@ function collect(paths, late, patchOf) {
   let remaining = 128 * 1024, checked = 0;
   for (const path of paths) {
     if (unlisted(path)) { omitted = true; continue; }
-    if (++checked > 80 || files.length === 40 || late() || remaining <= 0) { omitted = true; break; }
+    if (++checked > 80 || files.length === maxFiles || late() || remaining <= 0) { omitted = true; break; }
     try {
       const patch = patchOf(path);
       if (!patch) continue; // A timestamp alone can put a file on the list.
@@ -88,29 +96,44 @@ function collect(paths, late, patchOf) {
 }
 const patchFlags = ['-U3', '--no-ext-diff', '--no-textconv'];
 const treeFlags = ['--ignore-submodules=all', '--no-renames'];
+const large = { maxBuffer: 16 * 1024 * 1024 };
+
+/** With no renames each raw record is a mode/change header and one literal path. */
+function trackedChanges(git, diff, trees, excluded) {
+  const fields = git([...diff, '--raw', '-z', ...trees, '--'], large).split('\0');
+  const changes = new Map();
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const header = fields[i], path = fields[i + 1];
+    // Only regular files or their absence, including when a link was already staged.
+    if (!/^:(?:100\d{3}|000000) (?:100\d{3}|000000) /.test(header) || unlisted(path) || excluded?.has(path)) omitted = true;
+    else changes.set(path, header.at(-1));
+  }
+  return changes;
+}
 
 function sinceCommit(dir) {
-  const { git, list, late, untracked } = repository(dir);
+  const { git, late, untracked } = repository(dir);
   const tracked = ['diff-index', ...treeFlags];
-  const paths = list([...tracked, '--name-only', '-z', 'HEAD', '--']), added = untracked();
-  collect(new Set([...paths, ...added]), late, path => {
+  const paths = trackedChanges(git, tracked, ['HEAD']), added = untracked();
+  collect(new Set([...paths.keys(), ...added]), late, path => {
     if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
-    if (!readable(path)) throw Error();
+    const info = stat(path);
+    if (info?.isDirectory() ? paths.get(path) !== 'D' : !readable(path, info)) throw Error();
     return added.has(path) ? git(['diff', '--no-index', ...patchFlags, '--', '/dev/null', './' + path])
-      : git([...tracked, ...patchFlags, 'HEAD', '--', path]);
+      : git([...tracked, ...patchFlags, '--diff-filter=' + paths.get(path), 'HEAD', '--', path]);
   });
 }
 
 /** Write the working files as a tree. Files that the panel never shows are left out, but a change to one still counts as omitted. */
 function snapshot({ git, list, untracked }) {
-  const large = { maxBuffer: 16 * 1024 * 1024 };
   const paths = new Set([...list(['diff-files', '--ignore-submodules=all', '--name-only', '-z'], large), ...untracked(large)]);
   if (paths.size > 5000) throw Error();
   const saved = [], skipped = [];
   let size = 0;
   for (const path of paths) {
     const info = stat(path);
-    if (unlisted(path) || !readable(path)) skipped.push([path, info?.ctimeMs, info?.size]);
+    // A tracked file replaced by a directory is a deletion. Its children are separate additions.
+    if (unlisted(path) || (!info?.isDirectory() && !readable(path, info))) skipped.push([path, info?.ctimeMs, info?.size]);
     else {
       size += info?.size ?? 0;
       saved.push(path);
@@ -118,16 +141,32 @@ function snapshot({ git, list, untracked }) {
   }
   if (size > 64 * 1024 * 1024) throw Error();
   if (saved.length) git(['update-index', '--add', '--remove', '--replace', '-z', '--stdin'], { input: saved.join('\0') + '\0' });
-  return { tree: git(['write-tree', '--missing-ok']).trim(), skipped: createHash('sha256').update(JSON.stringify(skipped.sort())).digest('hex') };
+  // A skipped path retains its staged version in the tree. Never show that as a reversion.
+  const excluded = skipped.map(([path]) => path).filter(path => !unlisted(path));
+  return { tree: git(['write-tree', '--missing-ok']).trim(), skipped: createHash('sha256').update(JSON.stringify(skipped.sort())).digest('hex'),
+    ...(excluded.length && { excluded }) };
 }
 
 function sinceSnapshot(dir, { store, before, after }) {
-  const repo = repository(dir, { store });
-  const { git, list, late } = repo;
+  const repo = repository(dir, { store, treesOnly: !!after });
+  const { git, late } = repo;
   after ??= snapshot(repo);
   if (before.skipped !== after.skipped) omitted = true;
   const trees = [before.tree, after.tree], diff = ['diff-tree', '-r', ...treeFlags];
-  collect(list([...diff, '--name-only', '-z', ...trees, '--']), late, path => git([...diff, '-p', ...patchFlags, ...trees, '--', path]));
+  const paths = trackedChanges(git, diff, trees, new Set([...(before.excluded ?? []), ...(after.excluded ?? [])]));
+  const patch = (names, filter = []) => git([...diff, '-p', ...patchFlags, ...filter, ...trees, '--', ...names]);
+  // Both trees are immutable. Git walks them in the same order for the names and the patches.
+  // Fall back to individual reads for oversized output or a type change that emits two patches.
+  let patches, index = 0;
+  if (paths.size > 1) {
+    try {
+      const batch = [...paths.keys().take(maxFiles)];
+      const parts = patch(batch).split(/(?<=\n)(?=diff --git )/);
+      if (parts.length === batch.length) patches = parts;
+    } catch { /* A single unreadable file should not hide the others. */ }
+  }
+  // A file path also selects children on the other side of a file/directory replacement.
+  collect(paths.keys(), late, path => patches?.[index++] ?? patch([path], ['--diff-filter=' + paths.get(path)]));
 }
 
 const request = JSON.parse(readFileSync(0, 'utf8'));

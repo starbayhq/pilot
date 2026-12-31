@@ -73,6 +73,10 @@ test('captures real tool-only and mixed ranges with visible content in order', a
 test('quotes output from steps that are open in the chat', async ({ page }) => {
   await fixture(page, `
     <article id="message-1" data-message-id="1"><p id="from">Earlier</p></article>
+    <article data-message-id="log"><div class="bubble">
+      <div class="plain folded" id="log">${'log line\n'.repeat(14)}unseen log entry</div>
+      <button class="fold">Show full message</button>
+    </div></article>
     <div class="activity"><button class="activity-line">2 steps</button></div>
     <div class="activity open"><button class="activity-line">1 step</button>
       <div class="steps transcript-flow">
@@ -81,9 +85,16 @@ test('quotes output from steps that are open in the chat', async ({ page }) => {
       </div>
     </div>
     <article id="message-2" data-message-id="2"><p id="to">Later</p></article>`, '#message-1');
+  await page.addStyleTag({ content: '.folded { white-space:pre-wrap; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:8; overflow:hidden; }' });
+  expect((await clip(page, 'log', 4, 'log', 8)).body).toBe('line');
+  expect((await clip(page, 'from', 0, 'log', 130)).body).toBe('Earlier');
   expect((await clip(page, 'output', 0, 'output', 5))?.body).toBe('```\nfirst\n```');
   expect((await clip(page, 'from', 0, 'to', 5))?.body).toBe(
     '**Message:**\nEarlier\n\n**Tool:**\nRun tests\n\n```\nfirst\nsecond\n```\n\n**Message:**\nLater');
+  await page.locator('#log').evaluate(el => el.classList.remove('folded'));
+  const expanded = await clip(page, 'from', 0, 'to', 5);
+  expect(expanded?.body).toContain('unseen log entry');
+  expect(expanded?.body).not.toContain('Show full message');
 });
 
 test('marks an unloaded interval when a note spans a message link and the latest reply', async ({ page }) => {

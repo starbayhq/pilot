@@ -2,7 +2,7 @@
   import { getAbortSignal, tick } from 'svelte';
   import { listedRoutine, modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
-  import { getUnauthorizedHandler, request } from './api';
+  import { controlTimeout, getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
   import RoutineStatus, { guardReportPress, routineRequest } from './RoutineStatus.svelte';
 
@@ -32,7 +32,7 @@
     void ended; void refresh;
     const signal = getAbortSignal();
     loading = true;
-    request<SessionInfo>('conversations/' + id + '/session-info', { signal })
+    request<SessionInfo>('conversations/' + id + '/session-info', { signal: controlTimeout(signal) })
       .then(result => { if (!signal.aborted) { info = result; error = ''; } })
       .catch(e => { if (!signal.aborted && !handleUnauthorized(e)) error = e.message; })
       .finally(() => { if (!signal.aborted) loading = false; });
@@ -41,7 +41,7 @@
     if (!visible || !mcp || !id) return;
     void refresh;
     const signal = getAbortSignal();
-    request<{ servers: McpServerView[] }>('mcp/servers', { signal })
+    request<{ servers: McpServerView[] }>('mcp/servers', { signal: controlTimeout(signal) })
       .then(result => { if (!signal.aborted) servers = result.servers; })
       .catch(e => { if (!signal.aborted && !handleUnauthorized(e)) servers = undefined; });
   });

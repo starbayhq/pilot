@@ -1,4 +1,4 @@
-import { openWorkspace, send } from './actions.ts';
+import { authenticate, send } from './actions.ts';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from '../faux.ts';
 import { loadWorkspaceLocations } from '../../packages/server/src/workspace-locations.ts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
@@ -40,7 +41,7 @@ test('downloads a usable patch and resumes verification in the same checkout aft
     await withBrowserHost({ ...workspace, maxTurns: 6, mockResponse: ctx => {
       const results = ctx.messages.filter(m => m.role === 'toolResult');
       if (ctx.messages.filter(m => m.role === 'user').length === 2) {
-        const last = ctx.messages.at(-1);
+        const last = lastMessage(ctx);
         if (last?.role === 'toolResult') {
           expect(last.isError).toBeFalsy();
           return fauxAssistantMessage('Verified the edited greeting in the same checkout.');
@@ -52,7 +53,7 @@ test('downloads a usable patch and resumes verification in the same checkout aft
       expect(results.map(result => Boolean(result.isError))).toEqual([false, false, false, false, true]);
       return fauxAssistantMessage('The patch is attached. The lint check could not run because the linter is missing.');
     } }, async host => {
-      await openWorkspace(page, host);
+      await authenticate(page.request, host);
       const created = await page.request.post(host.url + 'api/v1/conversations', {
         headers: { Origin: new URL(host.url).origin }, data: { location: 'local', project: 'pilot-scratch', yolo: true }
       });

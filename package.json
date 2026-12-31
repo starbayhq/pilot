@@ -8,11 +8,12 @@
   "engines": { "node": ">=26.13.1 <27" },
   "scripts": {
     "dev": "pnpm --filter @starbayhq/pilot-web build && pnpm --parallel --filter @starbayhq/pilot-server --filter @starbayhq/pilot-web run dev",
-    "build": "pnpm --filter @starbayhq/pilot-server build && pnpm --filter @starbayhq/pilot-web build",
+    "build": "pnpm --parallel --filter @starbayhq/pilot-server --filter @starbayhq/pilot-web run build",
     "brand": "node branding/generate.mjs",
     "ui-extension": "node scripts/ui-extension.mjs",
     "check": "pnpm -r --if-present check && tsc -p tsconfig.tests.json",
     "test": "vitest run",
+    "test:all": "pnpm build && pnpm run \"/^test(:e2e)?$/\"",
     "test:e2e": "playwright test",
     "spike": "vitest run tests/recovery.test.ts",
     "start": "node packages/server/dist/server.mjs"

@@ -11,6 +11,7 @@ import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
+import { approvalOrIdle, lastMessage, settled, waitForChat } from '../../../tests/faux.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -160,7 +161,7 @@ it('says why nothing was saved and lets the same passage try again', async () =>
   expect(await save({ id: 'two', body: 'Text', source })).toMatchObject({ status: 502, data: { error: expect.stringContaining('did not confirm') } });
 });
 
-it('lets a routine create notes and correct only its own in the folders the owner chose', async () => {
+it('lets a routine create notes and correct only its own in the folders the owner chose', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
   const mcp = await loadMcpExtensions(dir.path, [{ name: 'logbook', url: url + '/notes' }]);
   await mcp.start();
@@ -171,7 +172,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
   let tool = 'write', args: Args = note, delegate = false;
   const runtime = await createRuntime({ dataDir: dir.path, extensions: [...mcp.extensions(), { name: 'work' }],
     workspaceApproval: { scope: 'test', extensions: ['work'] },
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : delegate && getCurrentTools(ctx.messages).some(t => t.name === 'delegate')
       ? fauxAssistantMessage(fauxToolCall('delegate', { task: 'Correct my note' }), { stopReason: 'toolUse' })
       : fauxAssistantMessage(fauxToolCall('mcp__logbook__' + tool, args), { stopReason: 'toolUse' }) });
@@ -184,16 +185,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
       args = input;
       if (chat === id) await runtime.routines.run(id, routine.id);
       else await runtime.submit(chat, 'Update', 'run-' + count++);
-      return waitFor(chat, 'approval or idle');
-    }
-    async function waitFor(chat: string, state: 'approval or idle' | 'idle') {
-      const signal = AbortSignal.timeout(state === 'idle' ? 1000 : 5000);
-      for await (const view of runtime.watch(chat, signal)) {
-        signal.throwIfAborted();
-        if (state === 'approval or idle' && view.liveTools[0]?.approval) return view.liveTools[0].approval;
-        if (view.status === 'idle') return;
-      }
-      throw new Error('Watch ended before ' + state);
+      return approvalOrIdle(runtime, chat, signal);
     }
     async function asks(name: string, input: Args, offered?: string, chat = id) {
       const before = calls.length, request = await run(name, input, chat);
@@ -201,7 +193,7 @@ it('lets a routine create notes and correct only its own in the folders the owne
       expect(request!.logbookFolder?.folder).toBe(offered);
       expect(calls).toHaveLength(before);
       await runtime.approveWorkspace(chat, request!.taskId, false, request!.park);
-      await waitFor(chat, 'idle');
+      expect((await settled(runtime, chat, signal)).status).toBe('idle');
     }
     const pending = await run('write', note);
     expect(pending?.logbookFolder).toEqual({ ...logbookFolder, folder: folder + '/Hacker News' });
@@ -209,9 +201,14 @@ it('lets a routine create notes and correct only its own in the folders the owne
     expect((await runtime.get(id)).liveTools[0].approval?.park).toBe(1);
     answer = { text: 'Saved ' + path + ', version 35af894786.\nhttps://example.org/note/' };
     await runtime.approveWorkspace(id, pending!.taskId, true, pending!.park);
-    await waitFor(id, 'idle');
+    expect((await settled(runtime, id, signal)).status).toBe('idle');
     await run('read', { paths: [path, 'Daily/Plan.md', 'bad\npath', 'half\ud83d', '../up.md'], line: 1 });
-    const files = () => runtime.files(id, undefined, AbortSignal.timeout(5000), false, { logbookPath, savedPath });
+    const paths = { logbookPath, savedPath };
+    const files = () => runtime.files(id, undefined, signal, false, paths);
+    // Enabling or disabling Logbook changes whether the same history has anything to list.
+    expect(await runtime.hasFiles(id, signal)).toBe(false);
+    expect(await runtime.hasFiles(id, signal, paths)).toBe(true);
+    expect(await runtime.hasFiles(id, signal)).toBe(false);
     expect((await files()).notes).toEqual([
       { path: 'Daily/Plan.md', saved: false, timestamp: expect.any(Number) }, { path, saved: true, timestamp: expect.any(Number) }
     ]);
@@ -259,14 +256,15 @@ it('lets a routine create notes and correct only its own in the folders the owne
     await mcp.change('logbook', { logbookFolder });
     delegate = true;
     await runtime.submit(id, 'Ask a specialist to correct this note.', 'specialist');
-    const task = await vi.waitUntil(async () => (await runtime.get(id)).delegations?.find(d => d.approvals?.length), 5000);
+    const view = await waitForChat(runtime, id, s => !!s.delegations?.some(d => d.approvals?.length), signal);
+    const task = view.delegations!.find(d => d.approvals?.length)!;
     const [decision] = task.approvals!;
     expect(decision.name).toBe('mcp__logbook__edit');
     await runtime.approveWorkspace(task.conversationId, decision.approval.taskId, false, decision.approval.park);
   } finally { await runtime.close(); await mcp.close(); }
 }, 30_000);
 
-it('scopes folders to the Logbook address, keeps them across key changes and ignores a damaged file', async () => {
+it('scopes folders to the Logbook address, keeps them across key changes and ignores a damaged file', async ({ signal }) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'pilot-logbook-'));
   const entry = { url: url + '/notes' };
   const first = await loadMcpExtensions(dir.path, []);
@@ -290,8 +288,8 @@ it('scopes folders to the Logbook address, keeps them across key changes and ign
     await restarted.start(runtime.installExtension);
     const { id } = await runtime.create({});
     await runtime.submit(id, 'Save it.', 'save');
-    const pending = await vi.waitUntil(async () => (await runtime.get(id)).liveTools[0]?.approval, 5000);
-    expect(pending.logbookFolder?.folder).toBe('Daily');
+    const pending = await approvalOrIdle(runtime, id, signal);
+    expect(pending?.logbookFolder?.folder).toBe('Daily');
     // Even though this folder is allowed on the original server, the other server's decision cannot authorize it.
     await restarted.change('logbook', { entry });
     await vi.waitFor(() => expect(restarted.list()[0].state).toBe('ready'));
@@ -299,7 +297,7 @@ it('scopes folders to the Logbook address, keeps them across key changes and ign
     expect(stale.stale).toBe(true);
     expect(stale.logbookFolder).toBeUndefined();
     await runtime.approveWorkspace(id, stale.taskId, true, stale.park);
-    await vi.waitFor(async () => expect((await runtime.get(id)).liveTools[0]?.approval?.park).toBe(2));
+    await waitForChat(runtime, id, s => s.liveTools[0]?.approval?.park === 2, signal);
     expect(calls).toEqual([]);
   } finally { await runtime.close(); await restarted.close(); }
   await writeFile(join(dir.path, 'logbook-folders.json'), '{');

@@ -4,7 +4,7 @@
   import { innerHeight } from 'svelte/reactivity/window';
   import { searchQueryLimit, searchResultLimit } from '@starbayhq/pilot-core/contracts';
   import type { ConversationActivity, ConversationSearchResult, ConversationSummary } from '@starbayhq/pilot-core/contracts';
-  import { getUnauthorizedHandler, request } from './api';
+  import { controlTimeout, getUnauthorizedHandler, request } from './api';
   import { chatPath, type ChatWorkspace } from './chat-workspace.svelte';
   import { chatClock, chatDate, gregorian } from './dates';
   import Icon from './Icon.svelte';
@@ -155,7 +155,7 @@
     let timer: number;
     if (returning && listed && documentVisible) {
       // The activity request reports what is wrong.
-      void untrack(() => workspace.refreshRows(signal)).catch(() => {});
+      void untrack(() => workspace.refreshRows(controlTimeout(signal))).catch(() => {});
     }
     returning = true;
     let failed = false, reconnected = false;
@@ -170,7 +170,7 @@
       polledAt = 0;
       const asked = performance.now(), before = untrack(() => workspace.byId);
       try {
-        const activity = await request<ConversationActivity>('conversations/activity', { signal });
+        const activity = await request<ConversationActivity>('conversations/activity', { signal: controlTimeout(signal) });
         if (signal.aborted) return;
         if (!workspace.updateActivity(activity, asked, before)) return void refresh();
         polledAt = Date.now();

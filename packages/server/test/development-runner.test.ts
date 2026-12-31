@@ -10,7 +10,7 @@ const test = it.skipIf(!supported);
 const runner = fileURLToPath(new URL('../src/development-runner.mjs', import.meta.url));
 const worker = await readFile(new URL('../src/project-files.mjs', import.meta.url), 'utf8');
 
-async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | 'change', cwd: string,
+async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | 'change' | 'listProjects', cwd: string,
   race?: 'before-pin' | 'after-pin' | 'during-edit' | 'unreaped', path = 'marker', edits?: { oldText: string; newText: string }[], command = 'cat marker') {
   const info = await stat(directory, { bigint: true });
   const identity = ['test-machine', process.getuid!(), directory, String(info.dev), String(info.ino), String(info.birthtimeNs)].join(':');
@@ -27,7 +27,10 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
       mkdirSync(working, { recursive: true });
       writeFileSync(join(working, 'marker'), 'replacement');
     }
-    if (${JSON.stringify(race)} === 'before-pin') {
+    if (${JSON.stringify(operation)} === 'listProjects') {
+      const realpath = fs.realpath;
+      fs.realpath = path => path === working ? new Promise(() => {}) : realpath(path);
+    } else if (${JSON.stringify(race)} === 'before-pin') {
       const realpath = fs.realpath;
       let matches = 0;
       fs.realpath = async (...args) => {
@@ -68,9 +71,23 @@ async function invoke(directory: string, operation: 'bash' | 'file' | 'read' | '
     child.once('close', code => done({ code, stdout, stderr }));
     child.stdin.on('error', () => {});
     child.stdin.write(JSON.stringify({ directory, identity, operation, cwd, worker, file: { path, edits, content: operation === 'read' ? 'write' : undefined },
-      command, user: userInfo().username, localMachineId: 'test-machine', timeout: 2 }) + '\n');
+      command, user: userInfo().username, localMachineId: 'test-machine', timeout: 2,
+      ...(operation === 'listProjects' && { namePattern: '^scratch$', timeout: 0.1, folders: { offline: join(directory, cwd), site: join(directory, 'site') } })
+    }) + '\n');
   });
 }
+
+test('lists healthy projects in order when another saved folder is on a stalled mount', async () => {
+  await using temp = await mkdtempDisposable(join(tmpdir(), 'pilot-development-runner-'));
+  const directory = await realpath(temp.path);
+  await mkdir(join(directory, 'scratch'));
+  await mkdir(join(directory, 'site'));
+  const result = await invoke(directory, 'listProjects', 'offline');
+  expect(result, result.stderr).toMatchObject({ code: 0, stderr: '' });
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    projects: [{ id: 'scratch' }], folders: [{ id: 'offline', error: expect.stringContaining('Timed out') }, { id: 'site', identity: expect.any(String) }]
+  });
+});
 
 for (const operation of ['bash', 'file', 'read'] as const) {
   const cwd = operation === 'bash' ? 'nested' : '.';

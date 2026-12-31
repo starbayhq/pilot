@@ -6,6 +6,7 @@ import { ExecutionError } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { approvalOrIdle, settled } from '../../../tests/faux.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 import { loadWorkspaceLocations } from '../src/workspace-locations.ts';
 import { createProjectTools } from '../src/project-shell.ts';
@@ -89,7 +90,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
       expect(JSON.stringify(view.messages)).not.toContain('Run checks before publishing');
       const updated = async (key: string) => {
         await runtime.submit(id, key, key);
-        for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (state.status !== 'running') break;
+        await settled(runtime, id);
         return rules.at(-1);
       };
       const file = join(root, 'AGENTS.md');
@@ -143,21 +144,17 @@ it('searches and reads public documentation in an offline Docker chat with only 
     const { id } = await runtime.create({ location: 'docker' });
     docker.mockClear();
     await runtime.submit(id, 'Find and read the Node.js file system reference.', 'public-documentation');
-    for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-      if (view.status === 'running') continue;
-      expect(view.location).toBe('docker');
-      expect(view.messages.filter(message => message.role === 'tool')).toMatchObject([
-        { name: 'search_public_web', failed: false, text: expect.stringContaining(url) },
-        { name: 'read_url', failed: false, text: expect.stringContaining('# File system API reference') }
-      ]);
-      expect(transport.mock.calls.map(([endpoint]) => String(endpoint))).toEqual([
-        'https://mcp.exa.ai/mcp', 'https://r.jina.ai/' + url
-      ]);
-      expect(creates()).toHaveLength(1);
-      expect(attach).toHaveBeenCalledTimes(1);
-      return;
-    }
-    throw new Error('The public documentation lookup did not finish.');
+    const view = await settled(runtime, id);
+    expect(view.location).toBe('docker');
+    expect(view.messages.filter(message => message.role === 'tool')).toMatchObject([
+      { name: 'search_public_web', failed: false, text: expect.stringContaining(url) },
+      { name: 'read_url', failed: false, text: expect.stringContaining('# File system API reference') }
+    ]);
+    expect(transport.mock.calls.map(([endpoint]) => String(endpoint))).toEqual([
+      'https://mcp.exa.ai/mcp', 'https://r.jina.ai/' + url
+    ]);
+    expect(creates()).toHaveLength(1);
+    expect(attach).toHaveBeenCalledTimes(1);
   } finally { await runtime.close(); }
 });
 
@@ -238,7 +235,7 @@ it.each([
       return { stdout: JSON.stringify({ ...JSON.parse(reply.stdout), ...response }) };
     });
     await runtime.submit(id, 'Run the command.', 'lost-identity');
-    for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) if (view.status !== 'running') break;
+    await settled(runtime, id);
     expect(shell).not.toHaveBeenCalled();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(locations.binding('docker')).toBeUndefined();
@@ -276,7 +273,7 @@ it('keeps a request from before a restart without Docker visible and decidable',
   try {
     ({ id } = await before.create({}));
     await before.submit(id, 'Run the tests.', 'restart');
-    for await (const view of before.watch(id, AbortSignal.timeout(5000))) if (view.liveTools.some(tool => tool.approval)) break;
+    expect(await approvalOrIdle(before, id)).toBeDefined();
   } finally { await before.close(); }
   docker.mockClear();
 
@@ -287,13 +284,9 @@ it('keeps a request from before a restart without Docker visible and decidable',
     const [waiting] = (await after.get(id)).liveTools;
     expect(waiting).toMatchObject({ name: 'bash', status: 'sleeping', approval: { stale: true } });
     await after.approveWorkspace(id, waiting.approval!.taskId, false, waiting.approval!.park);
-    for await (const view of after.watch(id, AbortSignal.timeout(5000))) {
-      if (view.status === 'running') continue;
-      expect(view.messages.filter(message => message.role === 'tool').map(({ name, failed }) => [name, failed])).toEqual([['bash', true]]);
-      expect(creates()).toHaveLength(0);
-      return;
-    }
-    throw new Error('The stale request was not settled.');
+    const view = await settled(after, id);
+    expect(view.messages.filter(message => message.role === 'tool').map(({ name, failed }) => [name, failed])).toEqual([['bash', true]]);
+    expect(creates()).toHaveLength(0);
   } finally { await after.close(); }
 });
 
@@ -418,11 +411,9 @@ it.each([
     const yolo = call.name === 'bash';
     const { id } = await runtime.create({ yolo });
     await runtime.submit(id, 'Check the repository.', 'long-command');
-    if (!yolo) for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-      const request = view.liveTools[0]?.approval;
-      if (!request) continue;
+    if (!yolo) {
+      const request = (await approvalOrIdle(runtime, id))!;
       await runtime.approveWorkspace(id, request.taskId, true, request.park);
-      break;
     }
     await started.promise;
     await clock.advance(180_000);
@@ -434,12 +425,8 @@ it.each([
     await clock.advance(89_999);
     expect((await runtime.get(id)).status).toBe('running');
     answer.resolve();
-    for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
-      if (view.status === 'running') continue;
-      expect(view.status).toBe('idle');
-      expect(view.messages.at(-1)?.text).toBe('Done.');
-      return;
-    }
-    throw new Error('The command received no reply.');
+    const view = await settled(runtime, id);
+    expect(view.status).toBe('idle');
+    expect(view.messages.at(-1)?.text).toBe('Done.');
   } finally { finish.resolve(); answer.resolve(); await runtime.close(); }
 });

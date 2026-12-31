@@ -86,7 +86,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   const credentials = openaiModel ? undefined : new ChatGPTStore(dataDir);
   const store = new PilotCredentials(dataDir, credentials);
   const models = createModels({ credentials: store, identity: clientIdentity });
-  const faux = fauxProvider({ tokensPerSecond: 160, tokenSize: { min: 4, max: 4 } });
+  // Keep Local echo at reading speed. Scripted responses still yield to the event loop between chunks.
+  const faux = fauxProvider({ tokensPerSecond: mockResponse === echo ? 160 : 4000, tokenSize: { min: 4, max: 4 } });
   models.setProvider({
     ...faux.provider,
     streamSimple(model, context, options) {
@@ -202,6 +203,7 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
   const xai = xaiProvider(), subscription = xai.auth.oauth!;
   const grokModels = xai.getModels();
+  const defaultGrok = grokModels.find(model => model.id === 'grok-4.7') ?? grokModels[0];
   const available = () => store.grokConnected ? grokModels : [];
   const grokProblem = () => process.env.OPENAI_CUSTOM_HEADERS?.trim()
     ? 'Unset OPENAI_CUSTOM_HEADERS on the Pilot host and restart Pilot to use Grok.' : undefined;
@@ -220,8 +222,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   let grokLogin: AbortController | undefined;
   const grok = {
     status() {
-      const model = available().find(model => model.id === 'grok-4.7') ?? available()[0];
-      return { connected: store.grokConnected, model: model ? 'xai/' + model.id : '', problem: grokProblem() };
+      const connected = store.grokConnected;
+      return { connected, model: connected && defaultGrok ? 'xai/' + defaultGrok.id : '', problem: grokProblem() };
     },
     async login(interaction: AuthInteraction) {
       const problem = grokProblem();

@@ -1,11 +1,12 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from '../../../tests/faux.ts';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import type { Context } from '@earendil-works/pi-ai';
 import { expect, it, vi } from 'vitest';
 import type { DirectMessenger, PilotRuntime, RoutineNotifier } from '../src/index.ts';
 import { withSearchMetadata } from '../src/search-metadata.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
-import { runtimeFixture, settled } from './runtime-fixture.ts';
+import { routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
 // The model also gets the time of each request.
@@ -25,7 +26,7 @@ const last = ({ id, messages }: Awaited<ReturnType<typeof settled>>) => ({ id, m
 it('lists replies and failures that no browser saw, also after a restart', async () => {
   const mockResponse = async (ctx: Context) => {
     if (prompt(ctx) !== 'Fail') return fauxAssistantMessage('Done.');
-    return ctx.messages.at(-1)!.role === 'toolResult' ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' })
+    return lastMessage(ctx)!.role === 'toolResult' ? fauxAssistantMessage('Half', { stopReason: 'error', errorMessage: 'invalid_request_error' })
       : fauxAssistantMessage(fauxToolCall('clock', {}), { stopReason: 'toolUse' });
   };
   let runtime = await open({ mockResponse });
@@ -282,21 +283,17 @@ it('returns the routine it ran, whatever another device does to it meanwhile', a
 });
 
 it('runs a routine now in the very millisecond it is due, and once more on schedule', async () => {
+  using alarm = routineAlarm();
   const runtime = await open({ mockResponse: () => fauxAssistantMessage('Done.') });
   const { id } = await runtime.create();
-  const at = Date.now() + 600;
-  const routine = await runtime.routines.create(id, { name: 'Once', prompt: 'Check the trains.',
-    schedule: { kind: 'once', timezone: 'UTC', localTime: new Date(at).toISOString().slice(0, -1) } });
-  const { now } = Date;
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(at);
-  const running = runtime.routines.run(id, routine.id);
-  await running.finally(() => clock.mockImplementation(now));
+  const routine = await runtime.routines.create(id, { name: 'Once', prompt: 'Check the trains.', schedule: alarm.schedule });
+  await alarm.fire(() => runtime.routines.run(id, routine.id));
   await vi.waitUntil(async () => (await runtime.routines.list(id))[0].state === 'finished', { timeout: 4000 });
   expect((await settled(runtime, id)).messages.filter(message => message.role === 'user')).toHaveLength(2);
   const [finished] = await runtime.routines.list(id);
-  expect(finished.previousRuns).toMatchObject([{ scheduledAt: at, status: 'completed' }]);
+  expect(finished.previousRuns).toMatchObject([{ scheduledAt: routine.nextRunAt, status: 'completed' }]);
+  expect(finished.lastRun?.scheduledAt).toBe(routine.nextRunAt);
   expect(finished.previousRuns![0].messageId).not.toBe(finished.lastRun!.messageId);
-  clock.mockRestore();
 });
 
 it('keeps links and tool errors with the four preceding runs after a restart', async () => {

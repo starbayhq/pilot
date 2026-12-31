@@ -12,7 +12,7 @@
   } = $props();
 
   // Whoever pasted a log knows what is in it. Fold only what is clearly longer than the lines that stay.
-  const long = $derived(text.split('\n').reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 80)), 0) > 12);
+  const long = $derived(text.split('\n', 13).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 80)), 0) > 12);
   let open = $state(false);
   async function toggle({ currentTarget: button }: MouseEvent & { currentTarget: HTMLButtonElement }) {
     open = !open;
@@ -55,6 +55,8 @@
     background:var(--sidebar); border:1px solid var(--line); border-radius:var(--radius); }
   .folded { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:8; line-clamp:8; overflow:hidden; }
   .fold { margin-top:.35rem; padding:.25rem 0; background:none; border:0; color:var(--accent-text); font-size:.8125rem; }
+  /* Leave room for the jump controls that can appear as the message folds. */
+  .fold[aria-expanded=false] { scroll-margin-block-end:calc(var(--composer-control) + .5rem); }
   .text-file { max-width:100%; overflow-wrap:anywhere; }
   .text-file pre { max-height:45dvh; white-space:pre-wrap; overflow-wrap:anywhere; }
   .pending-file { font-size:.82rem; color:var(--muted); }

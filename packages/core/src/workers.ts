@@ -21,6 +21,8 @@ export type Worker = {
   waiters?: TaskId[]; stopping?: true; error?: string; artifacts?: WebArtifactRef[];
   /** The first prompt of the run that gave this assignment and can still collect its result. */
   askedBy?: SubmissionId;
+  /** Resume and an answer to a question can continue an earlier reply. */
+  reply?: SubmissionId;
 };
 const Changed = defineSignal({ name: 'pilot.delegation-change', version: 1, schema: obj({}) });
 const Slots = defineDoc<{ owners: TaskId[] }>({
@@ -180,14 +182,15 @@ export function createWorkers(options: {
         if (!parent.routineWorkspace && parent.yoloScope) child.yoloScope = parent.yoloScope;
         else delete child.yoloScope;
         child.title = existing.title = title;
-        existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running'; existing.askedBy = askedBy;
+        existing.generation = api.taskId; existing.prompt = prompt; existing.status = 'running';
+        existing.askedBy = askedBy; existing.reply = parent.reply;
         delete existing.submission; delete existing.error; delete existing.artifacts;
         w = existing;
       } else {
         const owner = await tx.createTask(Supervisor, null, { conversationId: api.conversationId, ownership: { kind: 'conversation' }, background: true });
         const { id: child } = await tx.createConversation({ ownership: { kind: 'task', taskId: owner } });
         await options.prepare(tx, api.conversationId, parent, child, title);
-        w = { owner, child, title, generation: api.taskId, status: 'running', prompt, askedBy };
+        w = { owner, child, title, generation: api.taskId, status: 'running', prompt, askedBy, reply: parent.reply };
         if (!parent.delegations) parent.delegations = [];
         parent.delegations.push(w);
       }

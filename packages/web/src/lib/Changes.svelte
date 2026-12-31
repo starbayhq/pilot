@@ -2,7 +2,7 @@
   import { getAbortSignal } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { visibleArguments, type ConversationSnapshot, type ProjectChanges } from '@starbayhq/pilot-core/contracts';
-  import { api, getUnauthorizedHandler } from './api';
+  import { api, controlTimeout, getUnauthorizedHandler } from './api';
   import { changedSpan } from './approval-text';
   import Icon from './Icon.svelte';
 
@@ -10,24 +10,40 @@
     url: string; chat: ConversationSnapshot; visible: boolean; onRead: (noGit: boolean) => void; view: 'commit' | 'reply' | 'chat'; review?: (text: string) => void;
   } = $props();
   const unauthorized = getUnauthorizedHandler();
-  const skipped = 'Some changes are missing. Pilot skips hidden files and links, and limits the number and size of files.';
+  const skipped = 'Pilot skips hidden files and links, and limits the number and size of files.';
   const expanded = new SvelteSet<string>();
   let result = $state.raw<ProjectChanges>(), error = $state('');
+  const files = $derived(result?.files ?? []);
+  const total = (key: 'plus' | 'minus') => files.reduce((sum, file) => sum + file[key], 0);
   let pending = $state(true), busy = $state(false), nextRead = 0;
   // Only this machine keeps the project from before a reply or the chat.
-  const choice = $derived(chat.location === 'local' && !result?.noGit);
   const from = $derived(chat.location === 'local' ? view : 'commit');
   const texts = {
-    commit: { review: 'since the last commit', none: 'Nothing changed since the last commit.', missing: '' },
-    chat: { review: 'made since this chat first changed a file', none: 'Every file is as it was before this chat changed anything.',
-      missing: 'Pilot has no copy of the project from the start of this chat. It saves one before its first change.' },
-    reply: { review: 'from your last reply', none: 'The last reply changed no files.', missing: 'Pilot has no copy of the project from before the last reply.' }
+    chat: { review: 'made since this chat first changed a file', none: 'The files match the copy Pilot saved before its first edit or command in this chat.',
+      missing: 'Pilot has no copy of the project from the start of this chat.' },
+    reply: { review: 'from your last reply', none: 'The files match the start of the last reply.',
+      missing: 'Pilot has no copy of the project from before the last reply.' },
+    commit: { review: 'since the last commit', none: 'The files match the last commit.', missing: '' }
   };
   const request = $derived(visible ? url + (from === 'commit' ? '' : '&view=' + from) : undefined);
   // Changing the view abandons a read of the other one.
   const signal = $derived(request ? getAbortSignal() : undefined);
   const { messages, status } = $derived(chat);
   const step = $derived(messages.findLast(m => m.role === 'tool' && /^(edit|write|bash|bash_background|powershell|git_clone)$/.test(m.name ?? ''))?.id);
+  // An older chat can be missing a snapshot even though Pilot changed files.
+  const newChat = $derived(from === 'chat' && !step && !chat.before && !chat.delegations?.length);
+  const [title, detail] = $derived.by(() => {
+    if (error) return ['Changes unavailable', error];
+    if (!result) return ['Checking for changes…'];
+    if (result.noGit) return ['This project isn’t a Git repository', 'Set up Git in this project, then refresh to see changes.'];
+    if (result.unavailable) {
+      if (newChat) return ['No changes yet', 'File changes will appear here after Pilot edits a file or runs a command.'];
+      return ['No earlier copy', texts[from].missing];
+    }
+    return result.omitted ? ['Some changes are missing', skipped] : ['No file changes', texts[from].none];
+  });
+  let menu = $state<HTMLSelectElement>();
+  let reload: HTMLButtonElement;
   const ended = $derived(status !== 'running' && messages.at(-1)?.id);
   $effect(() => { void step; if (visible) pending = true; });
   $effect(() => { if (ended) pending = true; });
@@ -45,9 +61,9 @@
     busy = true;
     nextRead = Date.now() + 2000;
     try {
-      const data = await api<ProjectChanges>(request!, 'GET', undefined, signal);
+      const data = await api<ProjectChanges>(request!, 'GET', undefined, controlTimeout(signal));
       if (signal.aborted) return;
-      if (!result?.files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
+      if (!files.length && data.files.length && data.files.length <= 4) expanded.add(data.files[0].path);
       result = data;
       onRead(!!data.noGit && !data.omitted);
       error = '';
@@ -79,48 +95,53 @@
   function moveLine(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const buttons = [...event.currentTarget.closest('table')!.querySelectorAll('button')];
-    buttons[buttons.indexOf(event.currentTarget) + (event.key === 'ArrowUp' ? -1 : 1)]?.focus();
+    const next = event.key === 'ArrowUp' ? 'previousElementSibling' : 'nextElementSibling';
+    for (let row = event.currentTarget.closest('tr')?.[next]; row; row = row[next]) {
+      const button = row.querySelector('button');
+      if (button) return button.focus();
+    }
   }
 </script>
 
-{#snippet message()}
-  {#if error}<p role="status">{error}</p>
-  {:else if !result}<p role="status">Checking for changes…</p>
-  {:else if result.noGit}<p>This project isn’t a Git repository.</p>
-  {:else if result.unavailable}<p>{texts[from].missing}</p>
-  {:else if !result.files.length}<p>{result.omitted ? skipped : texts[from].none}</p>
-  {/if}
+{#snippet counts(plus: number, minus: number)}
+  {#if plus}<span class="plus">+{plus}<span class="visually-hidden"> added</span></span>{/if}
+  {#if minus}<span class="minus">−{minus}<span class="visually-hidden"> removed</span></span>{/if}
 {/snippet}
 
-<header class={{ empty: !choice && !result?.files.length }}>
-  {#if choice}
-    <span class="select-wrap"><select aria-label="Changes to show" value={from} onchange={event => show(event.currentTarget.value as typeof view)}>
-      <option value="commit">Since last commit</option>
+<header>
+  {#if chat.location === 'local' && !result?.noGit}
+    <span class="select-wrap"><select bind:this={menu} aria-label="Changes to show" value={from} onchange={event => show(event.currentTarget.value as typeof view)}>
       <option value="chat">In this chat</option>
       <option value="reply">Last reply</option>
+      <option value="commit">Since last commit</option>
     </select></span>
+  {:else if !result?.noGit}
+    <span>Since last commit</span>
   {/if}
-  {#if !choice}{@render message()}{/if}
-  {#if result?.files.length}
-    <button disabled={!review} aria-label="Ask for a review" title="Ask for a review" onclick={() => review?.(`Review the changes ${texts[from].review} for bugs and missing tests. Don’t edit any files.`)}>Review</button>
+  {#if files.length}
+    <button class="review" disabled={!review} aria-label="Ask for a review" title="Ask for a review"
+      onclick={() => review?.(`Review the changes ${texts[from].review} for bugs and missing tests. Don’t edit any files.`)}><Icon name="chats"/>Review</button>
   {/if}
-  <button class="dialog-close" aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
+  <button class="dialog-close" bind:this={reload} aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
-{#if choice}{@render message()}{/if}
 <div class="files">
-  {#if result?.omitted && result.files.length}<p>{skipped}</p>{/if}
-  {#each result?.files ?? [] as file (file.path)}
+  {#if files.length > 1}
+    <div class="total"><span>{files.length} files {result?.omitted ? 'shown' : 'changed'}</span>{@render counts(total('plus'), total('minus'))}</div>
+  {/if}
+  {#if result?.omitted && files.length}<p>Some changes are missing. {skipped}</p>{/if}
+  {#each files as file (file.path)}
     {const path = $derived(visibleArguments(JSON.stringify(file.path).slice(1,-1)).arguments)}
+    {const start = $derived(path.lastIndexOf('/') + 1)}
     <details open={expanded.has(file.path)} ontoggle={e => e.currentTarget.open ? expanded.add(file.path) : expanded.delete(file.path)}>
       <summary class="activity-heading">
         <span class="caret"><Icon name="chevron"/></span>
-        <code class="exact">{path}</code>
-        {#if file.binary}Binary{:else}
-          <span class="plus">+{file.plus}<span class="visually-hidden"> added</span></span>
-          <span class="minus">−{file.minus}<span class="visually-hidden"> removed</span></span>
-        {/if}
+        <code class="exact" title={path}>
+          {#if start}<span class="folder">
+            {#each path.slice(0, start - 1).split('/') as part}{part}/<wbr/>{/each}
+          </span>{/if}<span>{path.slice(start)}</span>
+        </code>
+        {#if file.binary}<span>Binary</span>{:else}{@render counts(file.plus, file.minus)}{/if}
       </summary>
       {#if !file.lines.length}<p>{file.binary ? 'Binary file. No preview.' : 'No lines changed.'}</p>
       {:else if expanded.has(file.path)}
@@ -129,60 +150,95 @@
           <thead class="visually-hidden"><tr><th>Old</th><th>New</th><th>Change</th><th>Code</th></tr></thead>
           <tbody>
             {#each file.lines as [old, next, text], i}
-              {const part = $derived(diff.marks[i])}
-              <tr class={{ plus: text[0] === '+', minus: text[0] === '-' }}>
-                {#if text[0] === '+' || text[0] === '-'}
-                  {const line = $derived((old ? 'old line ' : 'new line ') + (old || next))}
-                  {const label = $derived('Refer to ' + line + ' in message')}
-                  <td colspan="2">
-                    <button disabled={!review} title={label} aria-label={label} tabindex={i === diff.first ? 0 : -1}
-                      onkeydown={moveLine} onclick={() => review?.('Check ' + line + ' of `' + path.replaceAll('`', '\\u0060') + '` in this diff.')}>
-                      <span>{old || ''}</span><span>{next || ''}</span>
-                    </button>
-                  </td>
-                {:else}
-                  <td>{old || ''}</td><td>{next || ''}</td>
-                {/if}
-                <td>{text[0]}</td>
-                <td class="exact">{#if part}{part.prefix}<mark>{old ? part.find : part.insert}</mark>{part.suffix}{:else}{diff.text[i]}{/if}</td>
-              </tr>
+              {#if text === '…'}
+                <tr class="gap"><td colspan="4"><Icon name="dots"/><span class="visually-hidden">Unchanged lines</span></td></tr>
+              {:else}
+                {const part = $derived(diff.marks[i])}
+                <tr class={{ plus: text[0] === '+', minus: text[0] === '-' }}>
+                  {#if text[0] === '+' || text[0] === '-'}
+                    {const line = $derived((old ? 'old line ' : 'new line ') + (old || next))}
+                    {const label = $derived('Refer to ' + line + ' in message')}
+                    <td colspan="2">
+                      <button disabled={!review} title={label} aria-label={label} tabindex={i === diff.first ? 0 : -1}
+                        onkeydown={moveLine} onclick={() => review?.('Check ' + line + ' of `' + path.replaceAll('`', '\\u0060') + '` in the changes ' + texts[from].review + '.')}>
+                        <span>{old || ''}</span><span>{next || ''}</span>
+                      </button>
+                    </td>
+                  {:else}
+                    <td>{old || ''}</td><td>{next || ''}</td>
+                  {/if}
+                  <td>{text[0]}</td>
+                  <td class="exact">{#if part}{part.prefix}<mark>{old ? part.find : part.insert}</mark>{part.suffix}{:else}{diff.text[i]}{/if}</td>
+                </tr>
+              {/if}
             {/each}
           </tbody>
         </table>
       {/if}
     </details>
+  {:else}
+    <div class={['empty', { loading: !result && !error }]} role="status">
+      <Icon name={error ? 'refresh' : result?.noGit ? 'folder' : 'changes'}/>
+      <strong>{title}</strong>
+      {#if detail}<p>{detail}</p>{/if}
+      {#if error}
+        <button disabled={pending || busy} onclick={() => { reload.focus(); pending = true; }}>Try again</button>
+      {:else if result?.unavailable && menu && !newChat}
+        <button onclick={() => { menu?.focus(); show('commit'); }}>Show since last commit</button>
+      {/if}
+    </div>
   {/each}
 </div>
 
 <style>
-  header { display:flex; align-items:center; gap:.5rem; min-height:42px; padding:.25rem .5rem .25rem 1rem; border-bottom:1px solid var(--line); }
-  .empty { border:0; }
-  header p { margin:1rem .5rem 1rem 0; overflow-wrap:anywhere; }
-  /* The menu keeps its full label in the narrowest sidebar. */
-  .select-wrap { flex:none; max-width:100%; }
-  header button { flex:none; font-size:.8125rem; min-height:34px; }
-  select { min-height:34px; padding:0 .65rem; border:1px solid var(--control-border); border-radius:var(--radius-sm); cursor:pointer;
-    color:var(--pilot-foreground); background:var(--pilot-background); font:400 .8125rem/1.4 var(--pilot-font); }
-  .dialog-close { margin-left:auto; color:var(--muted); }
-  .files { overflow:auto; overscroll-behavior:contain; }
-  @media (pointer:coarse), (max-width:760px) {
-    header :is(button,select) { min-width:44px; min-height:44px; }
-    td button { min-height:28px; }
-  }
-  p { margin:1rem; font-size:.85rem; color:var(--muted); }
-  details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; }
-  summary { display:flex; align-items:center; gap:.5rem; min-height:44px; padding:.4rem 1rem; list-style:none; font-variant-numeric:tabular-nums; }
-  code { min-width:0; margin-right:auto; white-space:break-spaces; overflow-wrap:anywhere; }
+  header, .total, summary { display:flex; align-items:center; gap:.5rem; }
+  header { flex:none; min-height:44px; gap:.25rem; padding:.25rem .5rem; border-bottom:1px solid var(--line); font-size:.8125rem; }
+  header > span { flex:none; margin-right:auto; }
+  header > span:not(.select-wrap) { padding-left:.5rem; color:var(--muted); }
+  header button, select { flex:none; min-height:34px; padding:0 .5rem; border:0; border-radius:var(--radius-sm);
+    cursor:pointer; font:inherit; color:inherit; background:transparent; outline-offset:-2px; }
+  select { field-sizing:content; font-weight:500; }
+  select:hover, summary:hover { background:var(--tint); }
+  option { background:var(--pilot-background); color:var(--pilot-foreground); }
+  .review { display:flex; align-items:center; gap:.4rem; color:var(--accent-text); font-weight:600; }
+  .dialog-close { min-width:34px; color:var(--muted); }
+  header > :only-child { margin-left:auto; }
+  .files { overflow:auto; overscroll-behavior:contain; scroll-padding-top:6rem; font-variant-numeric:tabular-nums; }
+  .total { padding:.75rem 1rem .5rem; font-size:.78rem; font-weight:500; color:var(--muted); }
+  .total > :first-child { margin-right:auto; }
+  p { margin:1rem; font-size:.8125rem; line-height:1.55; color:var(--muted); overflow-wrap:anywhere; }
+  .empty { margin:clamp(1rem,16vh,9rem) auto 0; padding:1rem; max-width:21rem; text-align:center; text-wrap:balance; }
+  .empty :global(svg) { display:block; margin:0 auto 1rem; width:2.25rem; height:2.25rem; stroke-width:1.35; color:var(--accent-text); }
+  .empty strong { font-size:1rem; font-weight:600; }
+  .empty p { margin:.4rem 0 0; }
+  .empty button { margin-top:1rem; font-size:.8125rem; }
+  .loading { transition:opacity 0s .3s; }
+  @starting-style { .loading { opacity:0; } }
+  details { border:0; border-bottom:1px solid var(--line); border-radius:0; margin:0; padding:0; background:transparent; }
+  summary { min-height:44px; padding:.65rem 1rem .65rem .875rem; list-style:none; color:var(--muted); cursor:pointer; }
+  details[open] > summary { background:var(--sidebar); border-bottom:1px solid var(--line); }
+  @media (min-height:32rem) { details[open] > summary { position:sticky; top:0; z-index:1; } }
+  code { display:flex; flex-direction:column-reverse; min-width:0; margin-right:auto; gap:.1rem; white-space:break-spaces;
+    font-size:.8125rem; line-height:1.45; font-weight:500; color:var(--pilot-foreground); overflow-wrap:anywhere; }
+  .folder { font:400 .75rem/1.4 var(--pilot-font); color:var(--muted); text-wrap:balance; }
   .plus { --tone:var(--syntax-green); color:var(--tone); }
   .minus { --tone:var(--danger); color:var(--tone); }
-  mark { background:color-mix(in srgb,var(--tone) 14%,transparent); color:inherit; font-weight:650; }
-  table { width:100%; border-collapse:collapse; background:var(--pilot-background); font: .78rem/1.65 var(--pilot-font-mono); }
+  :is(summary,.total) :is(.plus,.minus) { flex:none; font:500 .75rem/1.5 var(--pilot-font-mono); }
+  mark { background:color-mix(in srgb,var(--tone) 16%,transparent); color:inherit; font-weight:650; }
+  table { width:100%; border-collapse:collapse; background:var(--pilot-background); font:.78rem/1.65 var(--pilot-font-mono); }
   tr:is(.plus,.minus) { background:color-mix(in srgb,currentColor 8%,transparent); }
   td { padding:0 .4em; vertical-align:top; }
   td:nth-last-child(n+3) { text-align:right; color:var(--muted); user-select:none; }
   td[colspan] { padding:0; }
   td button { display:grid; grid-template-columns:1fr 1fr; width:100%; min-width:4.5em; text-align:right; color:var(--tone);
-    background:transparent; padding:0; border:0; outline-offset:-2px; text-decoration:underline dotted; text-underline-offset:.2em; }
+    background:transparent; padding:0; border:0; outline-offset:-2px; }
+  td button:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:.2em; }
   td button span { padding:0 .4em; }
   td:last-child { width:100%; white-space:break-spaces; overflow-wrap:anywhere; tab-size:2; color:var(--pilot-foreground); }
+  .gap td { text-align:center; color:var(--muted); background:var(--sidebar); }
+  .gap :global(svg) { display:block; margin:auto; }
+  @media (pointer:coarse), (max-width:760px) {
+    header :is(button,select), .empty button { min-width:44px; min-height:44px; }
+    td button { min-height:28px; }
+  }
 </style>

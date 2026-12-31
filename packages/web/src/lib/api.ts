@@ -22,7 +22,10 @@ export class Unreachable extends Error {
   constructor(cause?: unknown, message = 'Could not reach Pilot.') { super(message, { cause }); }
 }
 // A press on Stop or Approve must not wait on a dead connection for as long as the browser does.
-export const controlTimeout = () => AbortSignal.timeout(15_000);
+export function controlTimeout(signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(15_000);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 export function apiPath(path: string) {
   return import.meta.env.BASE_URL + 'api/v1/' + path;

@@ -41,8 +41,9 @@
   });
   const running = $derived(transcript.snapshot?.status === 'running');
   const isWork = (row: Row): row is Activity => row.role === 'tools' || row.role === 'search';
+  // Output for a matched call updates its step without moving the pinned reply.
+  const rows = $derived(transcript.live.length ? transcript.rows.concat(transcript.live) : transcript.rows);
   const reply = $derived.by(() => {
-    const rows = [...transcript.rows, ...transcript.live];
     const at = key ? rows.findIndex(row => isWork(row) && (row.role === 'search' ? row.id === key : row.calls.some(c => c.key === key)))
       : running ? rows.length : rows.findLastIndex(isWork);
     if (at < 0) return;

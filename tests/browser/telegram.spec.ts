@@ -92,7 +92,7 @@ test('offers Telegram once during a long reply, and connects it from Settings', 
       await dialog.getByLabel('Bot token').fill(token);
       await dialog.getByRole('button', { name: 'Continue' }).click();
       await expect(open).toBeVisible();
-      await page.waitForResponse('**/api/v1/telegram');
+      await Promise.all([page.waitForResponse('**/api/v1/telegram'), page.clock.fastForward(1000)]);
       await expect(open).not.toHaveAttribute('href', first);
       telegram.press((await open.getAttribute('href'))!);
       await expect(dialog.getByRole('status')).toContainText('Connected to @owner');

@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite';
 import { bundledUiExtensions } from './src/lib/bundled-ui-extensions.ts';
@@ -13,9 +14,10 @@ function precompress(): Plugin {
   let publicPaths: string[];
   let brotliQuality: number;
   const compressible = /\.(?:js|css|html)$/;
+  const brotli = promisify(brotliCompress), gzipAsset = promisify(gzip);
   const compressors = [
-    ['.br', (source: Buffer) => brotliCompressSync(source, { params: { [constants.BROTLI_PARAM_QUALITY]: brotliQuality } })],
-    ['.gz', (source: Buffer) => gzipSync(source, { level: 9 })]
+    ['.br', (source: Buffer) => brotli(source, { params: { [constants.BROTLI_PARAM_QUALITY]: brotliQuality } })],
+    ['.gz', (source: Buffer) => gzipAsset(source, { level: 9 })]
   ] as const;
   const bundlePaths = (bundle: object, dir = outDir) =>
     Object.keys(bundle).filter(name => compressible.test(name)).map(name => join(dir, name));
@@ -47,15 +49,15 @@ function precompress(): Plugin {
         for (const path of bundlePaths(bundle, options.dir)) removeSidecars(path);
       }
     },
-    writeBundle(options, bundle) {
-      for (const path of [...publicPaths, ...bundlePaths(bundle, options.dir)]) {
+    async writeBundle(options, bundle) {
+      const write = async (path: string) => {
         try {
           const source = readFileSync(path);
-          if (source.length < 1024) continue;
+          if (source.length < 1024) return;
           for (const [suffix, compress] of compressors) {
             const temp = path + suffix + '.tmp';
             try {
-              writeFileSync(temp, compress(source));
+              writeFileSync(temp, await compress(source));
               renameSync(temp, path + suffix);
             } finally {
               rmSync(temp, { force: true });
@@ -65,7 +67,12 @@ function precompress(): Plugin {
           removeSidecars(path);
           this.warn(`Could not precompress ${path}: ${error}`);
         }
-      }
+      };
+      // Only hold four files at a time, even with many UI extensions.
+      const paths = new Set([...publicPaths, ...bundlePaths(bundle, options.dir)]).values();
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (const path of paths) await write(path);
+      }));
     }
   };
 }

@@ -9,19 +9,21 @@
   import { now, runningTime } from './MessageActions.svelte';
   import { createScrollFollower } from './scroll-follow';
   import { describeToolStatus } from './status-text';
-  import { elapsed, finished, mcpTitle, pictureLabel, splitDiagnostics, toolIcon, toolLabel, toolOutcome, toolPurpose, toolTarget, toolText } from './tool-summary';
+  import { elapsed, finished, pictureLabel, splitDiagnostics, toolIcon, toolLabel, toolOutcome, toolPurpose, toolTarget, toolText } from './tool-summary';
 
   let { call, followLive, bare }: { call: Step; followLive: boolean; bare: boolean } = $props();
   const { name, status, output, pictures, arguments: args } = $derived(call);
-  // Saving a step rebuilds every call. Only parse a large result when its own fields change.
-  let purpose = $derived(toolPurpose(name, args, mcpTitle({ name, status, output })));
   // A running or failed command is read from its end.
   let fromEnd = $derived(status === 'running' || status === 'failed');
-  let open = $derived(bare || (followLive && (name === 'bash' || name === 'powershell') && fromEnd));
+  let open = $derived(followLive && (name === 'bash' || name === 'powershell') && fromEnd);
+  // The first step may grow a heading when another arrives. Keep its output open and mounted.
+  $effect.pre(() => { if (bare) open = true; });
   const settled = $derived(finished(status)), failed = $derived(status === 'failed');
+  const target = $derived(toolTarget(name, args, !open));
+  // Saving a step rebuilds every call. Only parse a large result when its own fields change.
+  const purpose = $derived(target?.target ?? toolPurpose(name, args, settled ? { status, output } : undefined));
   // The icon and the purpose say it all. An open step has room for the name.
   const named = $derived(open || !purpose || !toolIcon(name));
-  const target = $derived(toolTarget(name, args, !open));
   let argsOnly = $derived(status === 'call' || status === 'outcome unknown' || status === 'result not loaded' || status === 'not run');
   let body = $derived(toolText(argsOnly && args ? visibleArguments(args).arguments : output));
   let [text, notes] = $derived(status === 'failed' ? splitDiagnostics(body) : [body, []]);
@@ -81,9 +83,9 @@
   {/if}
 {/snippet}
 
-{#if bare}<div class="tool-activity" data-step={call.key}>{@render contents()}</div>
-{:else}
-  <details class="tool-activity" data-step={call.key} bind:open>
+<details class={['tool-activity', { bare }]} data-step={call.key} bind:open>
+  {#if bare}<summary hidden></summary>
+  {:else}
     <summary class={['activity-heading', { compact: !open }]}>
       <span class={['kind', { failed }]} title={name}><Icon name={toolIcon(name) ?? 'action'}/></span>
       <span class={['tool', { 'visually-hidden': !named && settled }]} title={name}>
@@ -107,9 +109,9 @@
         <span class={['mark', { failed }]}><Icon name={failed ? 'close' : 'check'}/></span>
       {/if}
     </summary>
-    {#if open}{@render contents()}{/if}
-  </details>
-{/if}
+  {/if}
+  {#if open}{@render contents()}{/if}
+</details>
 
 <style>
   .tool-activity { line-height:1.5; overflow-wrap:anywhere; }
@@ -120,21 +122,24 @@
   .mark { color:var(--syntax-green); }
   .kind, .mark { display:inline-flex; }
   .kind :global(svg), .mark :global(svg) { width:14px; height:14px; }
-  .milestone { flex:1; min-width:0; }
-  .milestone { color:var(--muted); }
+  .milestone { flex:1; min-width:0; color:var(--muted); }
   .milestone strong { font-weight:550; color:var(--pilot-foreground); }
   /* What Pilot did is in the font of the page. What it did it to, and what came back, are from the computer. */
-  .target, .preview { font-family:var(--pilot-font-mono); font-size:.75rem; font-variant-ligatures:none; }
+  .target, .preview { font-family:var(--pilot-font-mono); font-size:.75rem; font-variant-ligatures:none; word-spacing:normal; }
   .preview, .tool, .count, .time { color:var(--muted); }
   /* The purpose comes first. The name of the tool, the time and the outcome line up at the end. */
-  .tool:has(+ .milestone > strong) { order:1; flex:none; max-width:38%; font-size:.72rem; text-align:end; }
+  .tool:has(+ .milestone > strong) { order:1; max-width:38%; font-size:.72rem; text-align:end; }
   .count, .time, .mark { order:2; flex:none; }
   .time { font-size:.72rem; font-variant-numeric:tabular-nums; }
   .mark { margin-inline-start:auto; }
   .time + .mark, .milestone ~ .mark { margin-inline-start:0; }
-  .compact .tool, .compact .milestone { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-  .compact .tool:not(:has(+ .milestone > strong)) { flex:none; max-width:60%; color:var(--pilot-foreground); }
-  .target { margin-inline:.35rem; }
+  /* Shorten the name before it can push a running status, picture count or time off the row. */
+  .compact .tool { display:flex; align-items:baseline; gap:.35rem; min-width:0; }
+  .compact .tool:has(.status:not(.visually-hidden)) { max-width:60%; }
+  .compact .tool > span, .compact .milestone { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .compact .tool .status { flex:none; max-width:100%; }
+  .compact .tool:not(:has(+ .milestone > strong)) { max-width:60%; color:var(--pilot-foreground); }
+  .milestone:has(.target) { word-spacing:.35rem; }
   /* Space sets a result apart. Its font already says what it is. */
   * + .preview { margin-inline-start:.65rem; }
   * + .preview::before { content:' '; }
@@ -146,6 +151,7 @@
   .pictures { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; padding-block:.5rem; }
   p { padding-block:.45rem; white-space:pre-wrap; }
   .tool-activity pre { border:0; padding:.1rem 0 .4rem; background:none; max-height:min(24rem,50dvh); white-space:pre-wrap; }
+  .bare > pre { margin-block:1em; }
   .arguments { margin-block:0 .4rem; }
   .arguments .activity-heading { color:var(--muted); width:fit-content; }
 </style>

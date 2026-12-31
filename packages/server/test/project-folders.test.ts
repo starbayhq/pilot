@@ -6,6 +6,7 @@ import type { FolderListing, WorkspaceSettings } from '@starbayhq/pilot-core/con
 import type { PilotRuntime } from '@starbayhq/pilot-core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
+import { createLocalTools } from '../src/development-workspace.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
 
 const origin = 'http://localhost', token = 'project-folders-test';
@@ -33,6 +34,14 @@ function request(method: string, path: string, data?: unknown) {
   return app.request(origin + '/api/v1' + path, { method, headers: { Origin: origin, Cookie: cookie, 'Content-Type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data) });
 }
+localTest('keeps a folder removed while another chat was opening it', async () => {
+  const tools = await createLocalTools(join(dataDir, 'projects'), dataDir, {}, { site });
+  const opening = tools.openProject('site');
+  tools.removeProject('site');
+  await expect(opening).rejects.toMatchObject({ status: 409 });
+  expect(tools.projects.some(project => project.id === 'site')).toBe(false);
+});
+
 async function open(enable = true) {
   runtime = await openWorkspace(dataDir);
   app = createApp({ runtime, dataDir, token, origin });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiProviders } from '../src/api-models.ts';
 import { createModels } from '@earendil-works/pi-ai/models';
 import pilot from '../../../package.json' with { type: 'json' };
-import { runtimeFixture, skipRetryWaits } from './runtime-fixture.ts';
+import { runtimeFixture, settled, skipRetryWaits } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
 const claude = 'anthropic/claude-sonnet-4-6';
@@ -91,8 +91,8 @@ it.each([
   const runtime = await open({ apiModels: [model] });
   const { id } = await runtime.create({ model });
   await runtime.submit(id, 'Review this code', 'one', { expectedModel: model });
-  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('failed'), { timeout: 4000 });
-  const chat = await runtime.get(id);
+  const chat = await settled(runtime, id, 4000);
+  expect(chat.status).toBe('failed');
   expect(JSON.stringify([chat, log.mock.calls])).not.toContain('SECRET_MARKER');
   expect.soft(post).toHaveBeenCalledTimes(attempts);
   expect.soft(chat).toMatchObject({ error: 'model error', failureReason: reason });
@@ -112,7 +112,7 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   const chat = await runtime.create({ model: go, title: 'Review', autoTitle: true });
   const send = async (id: string, key: string) => {
     await runtime.submit(id, 'Draft a short thank-you note', key, { expectedModel: go });
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
   };
   await send(chat.id, 'one');
   await runtime.close();
@@ -120,7 +120,7 @@ it('uses Go only by selection and preserves distinct chat sessions through resta
   await send(chat.id, 'two');
   const other = await runtime.create();
   await runtime.submit(other.id, 'Local question', 'original');
-  await vi.waitFor(async () => expect((await runtime.get(other.id)).status).toBe('idle'));
+  expect((await settled(runtime, other.id)).status).toBe('idle');
   await runtime.configure(other.id, { model: go });
   await expect(runtime.submit(other.id, 'Stale tab', 'three')).rejects.toMatchObject({ status: 409 });
   await send(other.id, 'three');
@@ -154,7 +154,7 @@ it('keeps a Go Responses answer supplied only in the final snapshot without aski
   const runtime = await open({ apiModels: [model] });
   const { id } = await runtime.create({ model });
   await runtime.submit(id, 'Check the total', 'one', { expectedModel: model });
-  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  expect((await settled(runtime, id)).status).toBe('idle');
   expect(post).toHaveBeenCalledOnce();
   expect((await runtime.get(id)).messages.at(-1)?.text).toBe('The total is 327.');
 });
@@ -174,7 +174,7 @@ it.each([go, gemini])('continues after %s sends tool arguments nested too deeply
   const runtime = await open({ apiModels: [model] });
   const { id } = await runtime.create({ model });
   await runtime.submit(id, 'Read the file', 'one', { expectedModel: model });
-  await vi.waitFor(async () => expect((await runtime.get(id)).messages.at(-1)?.text).toBe('Read it.'));
+  expect((await settled(runtime, id)).messages.at(-1)?.text).toBe('Read it.');
   const [url, init] = post.mock.calls[1]!;
   const body = await new Request(url, init).text();
   expect(body).toMatch(/"arguments":"{}"|"args":{}/);
@@ -204,7 +204,7 @@ it('builds requests that providers accept after odd replies', async () => {
   const { id } = await runtime.create({ model: go });
   const send = async (text: string, model: string) => {
     await runtime.submit(id, text, text, { expectedModel: model });
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
     return bodies.at(-1)!.messages;
   };
   post.mockImplementationOnce(async () => kimi({ tool_calls: [call(0, '', 'multi_tool_use.parallel'), call(1, '', '')] }, 'tool_calls'));
@@ -255,7 +255,7 @@ it.each(['answer', 'summary'])('waits for explicit resume after a restart during
     post.mockResolvedValueOnce(new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n',
       { headers: { 'content-type': 'text/event-stream' } }));
     await runtime.submit(id, 'Review the project', 'initial', { expectedModel: go });
-    await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+    expect((await settled(runtime, id)).status).toBe('idle');
     post.mockClear();
   }
   const { id: steerId } = await runtime.submit(id, 'Write a note', 'one', { expectedModel: go });

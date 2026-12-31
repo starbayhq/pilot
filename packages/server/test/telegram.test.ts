@@ -204,14 +204,21 @@ it('retries the first unsaved update and a conflict, and stops once Telegram ref
   stubPolls(fetch);
   const receive = vi.fn<(_id: number, _text: string) => Promise<void>>()
     .mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('temporary write failure')).mockResolvedValueOnce(undefined);
+  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    await direct().poll(receive, signal);
+    const polling = direct().poll(receive, signal);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    await polling;
     expect(receive.mock.calls.map(([id]) => id)).toEqual([10, 11, 11]);
     expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init!.body)).offset)).toEqual([undefined, 52, 53, 53]);
     expect(fetch.mock.calls.every(([url]) => String(url).endsWith('/getUpdates'))).toBe(true);
     expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([{ event: 'telegram_dm_poll_retry' }, { event: 'telegram_dm_poll_retry' },
       { event: 'telegram_dm_poll_stopped', status: 401 }]);
-  } finally { warn.mockRestore(); }
+  } finally { vi.useRealTimers(); warn.mockRestore(); }
 });
 
 it('replies privately to the original message and keeps long replies within Telegram’s limit', async () => {

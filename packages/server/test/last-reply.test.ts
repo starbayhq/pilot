@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import type { PilotRuntime } from '@starbayhq/pilot-core';
 import type { ProjectChanges } from '@starbayhq/pilot-core/contracts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { workspaceTools } from './fixtures/workspace.ts';
 
 const origin = 'http://localhost', token = 'last-reply-test';
 const localTest = it.skipIf(!['linux', 'darwin'].includes(process.platform) || process.getuid?.() === 0);
-const { open: openWorkspace, run, start, approval, settled } = workspaceTools();
+const { open: openWorkspace, run, start, promptFor, approval, settled } = workspaceTools();
 let dataDir: string, project: string, runtime: PilotRuntime, id: string;
 
 beforeEach(async () => { dataDir = await mkdtemp(join(tmpdir(), 'pilot-last-reply-')); });
@@ -28,9 +29,10 @@ const reply = () => runtime.projectChanges(id, 0, AbortSignal.timeout(8000), { v
 const chat = () => runtime.projectChanges(id, 0, AbortSignal.timeout(8000), { view: 'chat' });
 const shown = ({ files }: ProjectChanges) => files.map(({ path, lines }) => [path, ...lines.map(line => line[2]).filter(text => /^[+-]/.test(text))]);
 /** The snapshot at the end of a reply is saved just after the reply. */
-const ended = () => vi.waitFor(async () => {
+const saved = async () => {
   expect(JSON.parse(await readFile(join(dataDir, 'changes', id, 'reply.json'), 'utf8')).after).toBeDefined();
-}, { timeout: 5000 });
+};
+const ended = () => vi.waitFor(saved, { timeout: 5000 });
 
 async function open() {
   runtime = await openWorkspace(dataDir);
@@ -82,7 +84,45 @@ localTest('shows only what the last reply changed, also by a command, and leaves
   await run(id, 'read', { path: 'one.txt' });
   expect(await reply()).toEqual({ files: [], omitted: false });
   expect(await readdir(join(dataDir, 'changes'))).toEqual([id, id + '.first']);
+  await runtime.configure(id, { location: 'none', workspaceRevision: 0 });
+  await runtime.configure(id, { location: 'local', project: 'site', workspaceRevision: 1 });
+  expect(await runtime.projectChanges(id, 2, AbortSignal.timeout(8000), { view: 'chat' })).toMatchObject({ unavailable: true });
 }, 20_000);
+
+localTest('keeps each patch with its file when a directory replaces a file or a patch is too large', async () => {
+  await repository();
+  await run(id, 'bash', { command: 'rm one.txt; mkdir one.txt; echo "diff --git fake" > one.txt/sub; echo last > two.txt' });
+  await ended();
+  const changed = [['one.txt', '-one'], ['one.txt/sub', '+diff --git fake'], ['two.txt', '-two', '+last']];
+  expect(shown(await reply())).toEqual(changed);
+
+  await git('add', '-A', 'one.txt');
+  expect(shown(await runtime.projectChanges(id, 0, AbortSignal.timeout(8000)))).toEqual(changed);
+  await run(id, 'bash', { command: 'rm -r one.txt; echo back > one.txt; printf "%0300000d" 1 > big; echo small > two.txt' });
+  await ended();
+  const partial = await reply();
+  expect(partial.omitted).toBe(true);
+  expect(shown(partial)).toEqual([['one.txt', '+back'], ['one.txt/sub', '-diff --git fake'], ['two.txt', '-last', '+small']]);
+
+  // Neither a file that grew past the limit nor a staged link is a preview of the staged contents.
+  await run(id, 'bash', { command: 'printf "%02100000d" 1 > two.txt; ln -s two.txt link; git add link' });
+  await ended();
+  expect(await reply()).toEqual({ files: [], omitted: true });
+}, 20_000);
+
+localTest('detects edits with the same size and modification time as the staged file', async () => {
+  await repository();
+  await run(id, 'bash', { command: 'true' });
+  await ended();
+  const at = 1_700_000_000;
+  const one = join(project, 'one.txt');
+  await utimes(one, at, at);
+  await git('add', 'one.txt');
+  await utimes(join(project, '.git/index'), at, at);
+  await file('one.txt', 'two\n');
+  await utimes(one, at, at);
+  expect(shown(await chat())).toEqual([['one.txt', '-one', '+two']]);
+});
 
 localTest('shows what changed since the chat first changed a file, across replies, commits and a restart', async () => {
   await repository();
@@ -95,12 +135,13 @@ localTest('shows what changed since the chat first changed a file, across replie
   await run(id, 'bash', { command: 'echo new > new.txt' });
   await ended();
   await run(id, 'edit', { path: 'two.txt', edits: [{ oldText: 'second', newText: 'third' }] });
-  await ended();
+  // Closing as soon as the answer arrives must finish writing the last snapshot before handing the store back.
+  await runtime.close();
+  await saved();
+  await open();
   expect(shown(await reply())).toEqual([['two.txt', '-second', '+third']]);
   const all = [['new.txt', '+new'], ['two.txt', '-two', '+third']];
   expect(shown(await chat())).toEqual(all);
-  await runtime.close();
-  await open();
   await file('one.txt', 'one\n');
   expect(shown(await chat())).toEqual([all[0], ['one.txt', '-mine'], all[1]]);
   // Another chat in the same project has a start of its own.
@@ -142,6 +183,34 @@ localTest('runs the tool and says so when it cannot save the project first', asy
   expect(await reply()).toMatchObject({ files: [], noGit: true });
 }, 20_000);
 
+localTest('includes a delegated command through completion and keeps late approvals out of newer replies', async () => {
+  await repository();
+  const delegate = async (command: string) => {
+    await run(id, 'delegate', { task: promptFor('bash', { command }) });
+    return (await runtime.get(id)).delegations!.at(-1)!.conversationId;
+  };
+  const first = await delegate('echo started > one.txt; until [ -e ignored ]; do sleep .05; done; echo finished > one.txt');
+  await vi.waitFor(async () => expect(await readFile(join(project, 'one.txt'), 'utf8')).toBe('started\n'), { timeout: 5000 });
+  expect(shown(await reply())).toEqual([['one.txt', '-one', '+started']]);
+  await file('ignored', '');
+  await settled(first);
+  await ended();
+  expect(shown(await reply())).toEqual([['one.txt', '-one', '+finished']]);
+
+  await runtime.configure(id, { yolo: false });
+  const second = await delegate('echo late > one.txt');
+  const delayed = await approval(second);
+  await start(id, 'bash', { command: 'echo new > two.txt' });
+  const current = await approval(id);
+  await runtime.approveWorkspace(id, current.taskId, true, current.park);
+  await settled(id);
+  await ended();
+  await runtime.approveWorkspace(second, delayed.taskId, true, delayed.park);
+  await settled(second);
+  expect(shown(await reply())).toEqual([['two.txt', '-two', '+new']]);
+  expect(shown(await chat())).toEqual([['one.txt', '-one', '+late'], ['two.txt', '-two', '+new']]);
+}, 20_000);
+
 localTest('offers the view through the API of a signed-in browser', async () => {
   await repository();
   await run(id, 'edit', { path: 'one.txt', edits: [{ oldText: 'one', newText: 'changed' }] });
@@ -151,6 +220,13 @@ localTest('offers the view through the API of a signed-in browser', async () => 
   const path = `/conversations/${id}/changes?view=chat`;
   expect((await request(path)).status).toBe(401);
   const login = await request('/session', { method: 'POST', body: JSON.stringify({ token }) });
-  const response = await request(path, { headers: { Cookie: login.headers.get('set-cookie')!.split(';')[0] } });
+  const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0], 'Accept-Encoding': 'gzip' };
+  const response = await request(path, { headers });
+  expect(response.headers.has('Content-Encoding')).toBe(false);
   expect(shown(await response.json())).toEqual([['one.txt', '-one', '+changed']]);
+  const large = 'changed '.repeat(200);
+  await file('one.txt', large + '\n');
+  const zipped = await request(path, { headers });
+  expect(zipped.headers.get('Content-Encoding')).toBe('gzip');
+  expect(shown(JSON.parse(gunzipSync(await zipped.bytes()).toString()))).toEqual([['one.txt', '-one', '+' + large]]);
 }, 20_000);

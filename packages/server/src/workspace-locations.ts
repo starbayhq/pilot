@@ -133,9 +133,11 @@ export async function loadWorkspaceLocations(config: Config) {
   }));
 
   function projectFolders() {
+    if (!prefs.folders?.length) return [];
     const local = open.get('local')?.local;
-    return (prefs.folders ?? []).filter(folder => !folder.removed).map(({ name, directory }) => ({ name, directory,
-      ...(local && !local.projects.some(project => project.id === name) && { unavailable: true as const }) }));
+    const available = local && new Set(local.projects.map(project => project.id));
+    return prefs.folders.filter(folder => !folder.removed).map(({ name, directory }) => ({ name, directory,
+      ...(available && !available.has(name) && { unavailable: true as const }) }));
   }
   function settings(): WorkspaceSettings {
     const ids = workspaceLocations.filter(id => id !== 'docker' || docker || prefs.enabled.includes(id));

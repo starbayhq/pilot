@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { grokVerificationUrl } from '@starbayhq/pilot-core/contracts';
   import { api, ApiError, controlTimeout, request as send, Unreachable } from './api';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { connectionDialog } from './connection-dialog.svelte';
@@ -21,11 +22,9 @@
   let failedCancel = $state<string>();
   let feedback = $state('');
   let device = $derived.by(() => {
-    if (attempt?.status !== 'ready' || !attempt.url || !attempt.userCode?.trim()) return;
-    const url = URL.parse(attempt.url);
-    if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
-      !/(^|\.)(x\.ai|grok\.com)$/.test(url.hostname) || [...url.searchParams.values()].some(value => value !== attempt?.userCode)) return;
-    return { url, code: attempt.userCode };
+    if (attempt?.status !== 'ready' || !attempt.url || !attempt.userCode) return;
+    const url = grokVerificationUrl(attempt.url, attempt.userCode);
+    if (url) return { url, code: attempt.userCode };
   });
 
   async function copy(code: string) {

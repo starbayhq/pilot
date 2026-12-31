@@ -12,6 +12,7 @@
     wrap: 'M3 5h18M3 11h14a3 3 0 0 1 0 6h-4m3-3-3 3 3 3M3 17h5',
     notebook: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 3v18m3-12h5m-5 4h4',
     page: 'M5 3h9l5 5v13H5z M14 3v6h5',
+    changes: 'M14 2H5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8l-6-6ZM14 2v6h6M8 10h4m-2-2v4m-2 4h8',
     chevron: 'm9 6 6 6-6 6',
     check: 'm5 12 4 4L19 6',
     action: 'M13 2 4 14h7l-1 8 10-13h-8z',

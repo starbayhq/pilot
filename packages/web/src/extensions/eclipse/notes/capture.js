@@ -1,5 +1,5 @@
 const region = '[data-pilot-region="transcript"]';
-const skip = '.speaker,.actions,.code-bar,.visually-hidden,[aria-hidden="true"],.delegate-transcript,.sent-files img,.sent-files small,.activity-line,.in-tasks';
+const skip = '.speaker,.actions,.code-bar,.visually-hidden,[aria-hidden="true"],.delegate-transcript,.sent-files img,.sent-files small,.activity-line,.in-tasks,.bubble .fold';
 const rows = 'article[data-message-id], details.tool-activity, details.tool-group, .activity.open';
 
 function closedDetailsBody(node) {
@@ -90,6 +90,15 @@ export function captureSelection(conversationId, previous) {
       children,
       skip: node => {
         if (node.matches(skip) || closedDetailsBody(node)) return true;
+        // A selection can end in the visible part of a folded log. Crossing the
+        // whole bubble would also copy the lines hidden by the clamp.
+        if (node.classList.contains('folded')) {
+          if (!node.contains(range.endContainer)) return true;
+          const end = range.cloneRange();
+          end.collapse(false);
+          const box = end.getBoundingClientRect();
+          if (!box.height || box.bottom > node.getBoundingClientRect().bottom) return true;
+        }
         const { display, visibility } = getComputedStyle(node);
         if (display === 'none' || visibility !== 'visible') return true;
         if (node.matches('img,hr')) hasContent = true;

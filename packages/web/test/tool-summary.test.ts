@@ -134,6 +134,15 @@ it('keeps focused and open lines where the reader left them', () => {
   expect(shown('3', ['1'])).toEqual(['1:1,2', '3:3,4']);
 });
 
+it('counts folded searches and tool failures without reading hidden arguments', () => {
+  const line = activitySummary([
+    { role: 'search', id: 'web', searches: [{ id: '1', status: 'failed' }, { id: '2', status: 'completed' }] },
+    { role: 'tools', id: 'tools', calls: [{ ...step('3', 'failed').calls[0], name: 'read',
+      get arguments(): string { throw new Error('Hidden step'); } }] }
+  ]);
+  expect(line).toMatchObject({ key: 'web', text: '3 steps · 2 web searches, 1 file read', notes: '2 failed', durationMs: 2000 });
+});
+
 it('leaves out times below a second', () => {
   expect([undefined, 0, 999, 1000, 59_999, 61_000, 3_720_000].map(ms => elapsed(ms))).toEqual(['', '', '', '1s', '59s', '1m 1s', '1h 2m']);
 });

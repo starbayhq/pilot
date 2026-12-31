@@ -1,11 +1,12 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { Context } from '@earendil-works/pi-ai';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from '../faux.ts';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { defineExtension } from '@earendil-works/pi-durable';
 import type { ConversationActivity, Routine } from '@starbayhq/pilot-core/contracts';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
-import { openWorkspace, send } from './actions.ts';
+import { authenticate, openWorkspace, send } from './actions.ts';
 
 type Host = Parameters<Parameters<typeof withBrowserHost>[1]>[0];
 const asked = (ctx: Context) => contentText(ctx.messages.findLast(message => message.role === 'user')!.content);
@@ -55,9 +56,9 @@ async function refresh(page: Page) {
 }
 /** Sign in and stay on a new chat, instead of the latest one. */
 async function openDraft(page: Page, host: Host) {
-  await openWorkspace(page, host);
-  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+  await authenticate(page.request, host);
   await page.goto(host.url + 'chats/new');
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 }
 const openList = async (page: Page, isMobile: boolean) => {
   if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
@@ -285,11 +286,11 @@ test('runs a routine now from its list', async ({ page, isMobile }) => {
   const release = Promise.withResolvers<void>();
   await withBrowserHost({ mockResponse: async ctx => {
     await release.promise;
-    return ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Two trains are late.')
+    return lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Two trains are late.')
       : fauxAssistantMessage(fauxToolCall('unavailable', {}), { stopReason: 'toolUse' });
   } }, async host => {
     try {
-      await openWorkspace(page, host);
+      await authenticate(page.request, host);
       const headers = { Origin: new URL(host.url).origin };
       const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Trains' } })).json();
       await expect(await page.request.post(`${host.url}api/v1/conversations/${id}/routines`, { headers, data: {
@@ -344,7 +345,7 @@ test('lists a routine that could not start, and says why in its chat', async ({ 
     failNextRead = false;
     return fauxAssistantMessage(fauxToolCall('unavailable', {}), { stopReason: 'toolUse' });
   } }, async host => {
-    await openWorkspace(page, host);
+    await authenticate(page.request, host);
     const headers = { Origin: new URL(host.url).origin };
     const create = async (title: string) => (await (await page.request.post(host.url + 'api/v1/conversations',
       { headers, data: { title, location: 'ssh' } })).json()).id as string;
@@ -494,7 +495,7 @@ test('takes a routine that could not start as read while another reply is still 
 test('still asks a question that many failed routines have pushed out of the chat’s last page', { tag: '@desktop' }, async ({ page }) => {
   const { machine, options } = sshMachine();
   await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
+    await authenticate(page.request, host);
     const headers = { Origin: new URL(host.url).origin };
     const other = device(page, host);
     const { id } = await (await page.request.post(host.url + 'api/v1/conversations', { headers, data: { title: 'Plan', location: 'ssh' } })).json();
@@ -506,6 +507,8 @@ test('still asks a question that many failed routines have pushed out of the cha
     // One that is still due would run once the machine is back.
     await expect.poll(async () => (await (await page.request.get(`${host.url}api/v1/conversations/${id}/routines`)).json() as Routine[])
       .filter(routine => routine.lastRun?.status === 'failed').length, { timeout: 15_000 }).toBe(26);
+    // The thread automatically asks for older messages when the latest page has no prompt.
+    await page.route('**/history?before=*', route => route.abort());
     await page.goto(host.url + 'chats/' + id);
     await expect(page.getByText(/^Routine “Routine \d+” could not start/)).toHaveCount(24);
     machine.online = true;

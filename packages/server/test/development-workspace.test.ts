@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
+import { lastMessage } from '../../../tests/faux.ts';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { loadConfig } from '../src/config.ts';
 import { createDevelopmentTools } from '../src/development-workspace.ts';
@@ -44,7 +45,7 @@ it.skipIf(!configFile)('reads and writes the same checkout and reaches a detache
   let chat = '';
   async function connect(reopening = false) {
     const project = await loadWorkspaceLocations({ ...cfg, dataDir });
-    runtime = await createRuntime({ dataDir, ...project, mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    runtime = await createRuntime({ dataDir, ...project, mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult'
       ? fauxAssistantMessage('Finished.') : fauxAssistantMessage(next, { stopReason: 'toolUse' }) });
     if (!reopening) {
       expect(runtime.workspaceSettings).toMatchObject({ enabled: [], defaultLocation: null });

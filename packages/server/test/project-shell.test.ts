@@ -9,6 +9,7 @@ import { ExecutionError } from '@earendil-works/pi-durable/env';
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { settled } from '../../../tests/faux.ts';
 import { createProjectTools } from '../src/project-shell.ts';
 import { config, creates, docker, engine as defaultEngine, imageId, mockWorkspace } from './fixtures/docker.ts';
 import { workspaceTools } from './fixtures/workspace.ts';
@@ -57,10 +58,7 @@ async function open(scripts: Record<string, Call[]>, lifecycle: Parameters<typeo
       return id;
     },
     async results(id: string) {
-      for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-        if (state.status !== 'running') return state.messages.filter(msg => msg.role === 'tool');
-      }
-      throw new Error('The conversation did not finish.');
+      return (await settled(runtime, id)).messages.filter(msg => msg.role === 'tool');
     }
   };
 }

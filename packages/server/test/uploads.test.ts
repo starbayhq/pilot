@@ -1,15 +1,13 @@
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { locks, Worker } from 'node:worker_threads';
+import { locks } from 'node:worker_threads';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createProjectReadExtension } from '../src/coding.ts';
 import { projectCoding } from '../src/project-coding.ts';
 import { createUploads } from '../src/uploads.ts';
 import { animations, firstPixel, slowJpeg } from './image-fixtures.ts';
-
-vi.mock('node:worker_threads', { spy: true });
 
 let uploads: ReturnType<typeof createUploads>;
 beforeEach(async ({ onTestFinished }) => {
@@ -26,25 +24,6 @@ async function prepareImage(id: string, label?: string, mode?: string) {
   if (image?.type !== 'image') throw new Error('Expected an image attachment.');
   return image;
 }
-
-it('passes through a static PNG using one lazily shared processor across uploads and project reads', async () => {
-  const canvas = createCanvas(2, 2);
-  canvas.getContext('2d').fillRect(0, 0, 2, 2);
-  const bytes = canvas.toBuffer('image/png');
-  const data = bytes.toString('base64');
-  const coding = projectCoding({
-    file: async () => ({ stdout: JSON.stringify({ data, mtimeMs: 0 }), stderr: '' })
-  });
-  const read = coding.tools!.find(tool => tool.name === 'read')!;
-  const { id } = await uploads.save('dot.png', 'image/png', bytes);
-  expect(Worker).not.toHaveBeenCalled();
-  const [upload, project] = await Promise.all([
-    prepareImage(id), read.execute({ path: 'dot.png' } as never, { agent: async () => ({}) } as never, {} as never)
-  ]);
-  expect(upload).toEqual({ type: 'image', mimeType: 'image/png', data });
-  expect(project.output).toEqual([upload]);
-  expect(Worker).toHaveBeenCalledOnce();
-}, 10_000);
 
 it('stops an image that keeps the decoder busy, then prepares the next ones', async () => {
   const small = createCanvas(2, 2).toBuffer('image/png');

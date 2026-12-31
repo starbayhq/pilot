@@ -1,9 +1,11 @@
 import { expect } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
-import { openWorkspace, refreshSnapshot, send, streamSnapshot } from './actions.ts';
+import { authenticate, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
-test('shows Tasks and Files only once the chat has something in them, with Tasks first', async ({ page, harness }) => {
+test.use({ inProcess: true });
+
+test('shows Tasks and Files only once the chat has something in them, with Tasks first', { tag: '@launcher' }, async ({ page, harness }) => {
   const create = async (title: string, messages: ConversationSnapshot['messages'], before?: number) => {
     const response = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title } });
     const chat: ConversationSnapshot = { ...await response.json(), messages, before };
@@ -12,12 +14,14 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   };
   const probes: string[] = [];
   await page.route('**/files?probe=1', async route => {
-    const found = route.request().url().includes('/' + older.id + '/');
-    probes.push(found ? 'older' : 'empty');
-    await route.fulfill({ json: { found } });
+    const olderChat = route.request().url().includes('/' + older.id + '/');
+    const lookup = empty.messages.at(-1);
+    probes.push(olderChat ? 'older' : lookup?.role === 'tool' ? lookup.text : 'empty');
+    if (probes.at(-1) === 'empty' && probes.filter(name => name === 'empty').length === 1) return route.fulfill({ status: 503 });
+    await route.fulfill({ json: { found: olderChat || lookup?.text === 'Note' } });
   });
   await page.route('**/files', route => route.fulfill({ json: { files: [] } }));
-  await openWorkspace(page, harness);
+  await authenticate(page.request, harness);
   const hello = (): ConversationSnapshot['messages'] => [{ id: '10.0', role: 'user', text: 'Hello' }, { id: '11.0', role: 'assistant', text: 'Hello to you' }];
   const plain = await create('Plain', hello()), older = await create('Older', hello(), 9), empty = await create('Empty', hello(), 9);
   const tabs = page.locator('#side-panel').getByRole('tab');
@@ -57,6 +61,11 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   await expect(tab('Files')).toHaveAttribute('aria-selected', 'true');
   await open(empty);
   await expect.poll(() => probes).toContain('empty');
+  // An inconclusive probe leaves Files available, but does not settle the next opening.
+  await expect(tab('Files')).toBeVisible();
+  await page.getByRole('button', { name: 'Close sidebar' }).click();
+  await show.click();
+  await expect.poll(() => probes.filter(probe => probe === 'empty')).toHaveLength(2);
   await expect(tab('Files')).toHaveCount(0);
   await expect(tab('Tasks')).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Close sidebar' }).click();
@@ -66,6 +75,16 @@ test('shows Tasks and Files only once the chat has something in them, with Tasks
   await expect(page.getByRole('heading', { name: 'Sources' })).toHaveCount(0);
   await tab('Info').click();
   await expect(tab('Files')).toHaveCount(0);
+
+  // The first lookup found nothing. A later one in the same group can still bring a note.
+  const name = 'mcp__logbook__read';
+  for (const [id, text] of [[12, 'Nothing'], [14, 'Note']] as const) {
+    empty.messages.push({ id: id + '.0', role: 'assistant', text: '', calls: [{ id: 'read', name, arguments: '{}' }] },
+      { id: id + 1 + '.0', role: 'tool', name, callId: 'read', text });
+    await refreshSnapshot(page);
+    await expect.poll(() => probes).toContain(text);
+  }
+  await expect(tab('Files')).toBeVisible();
 });
 
 test('shows and hides both sidebars with buttons and shortcuts', async ({ page, harness, message, isMobile }) => {
@@ -126,12 +145,10 @@ test('shows and hides both sidebars with buttons and shortcuts', async ({ page, 
 test('keeps the reader in place when a sidebar opens or closes', { tag: '@desktop' }, async ({ page, harness }) => {
   // Both sidebars together leave a narrow column, so lines wrap again above the message being read.
   await page.setViewportSize({ width: 1000, height: 700 });
-  await openWorkspace(page, harness);
-  const response = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Long' } });
+  const chat = await seedChat(page, harness, 'Long');
   const text = 'A line that wraps differently in a narrow column. '.repeat(12);
-  const chat: ConversationSnapshot = { ...await response.json(), messages: Array.from({ length: 24 }, (_, index) => ({ id: 10 + index + '.0', role: index % 2 ? 'assistant' : 'user', text })) };
-  await streamSnapshot(page, chat);
-  await page.goto(harness.url + '/chats/' + chat.id);
+  chat.messages = Array.from({ length: 24 }, (_, index) => ({ id: 10 + index + '.0', role: index % 2 ? 'assistant' : 'user', text }));
+  await openSnapshot(page, harness, chat);
   const reading = page.locator('[data-message-id="23.0"]');
   await reading.waitFor();
   await page.locator('.transcript').evaluate((transcript, id) => {

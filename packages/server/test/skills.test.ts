@@ -7,6 +7,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { expect, it } from 'vitest';
+import { settled } from '../../../tests/faux.ts';
 import { openSkills } from '../src/skills.ts';
 
 it('offers saved skills to chats and reads only from their folders', async () => {
@@ -40,7 +41,7 @@ it('offers saved skills to chats and reads only from their folders', async () =>
     const ask = async () => {
       seen.length = 0;
       await runtime.submit(id, 'Go on.', String(Math.random()));
-      await expect.poll(async () => (await runtime.get(id)).status, { timeout: 10_000 }).toBe('idle');
+      expect((await settled(runtime, id, 10_000)).status).toBe('idle');
       return seen;
     };
     const release = { name: 'Release notes', text: 'Release notes for my apps\n\nStart with what people notice.' };

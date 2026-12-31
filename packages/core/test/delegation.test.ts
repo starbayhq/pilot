@@ -8,7 +8,7 @@ import { obj, str } from '@earendil-works/pi-schema';
 import type { ReplyKey, RuntimeOptions } from '../src/index.ts';
 import { withoutRequestTime } from '../src/request-time.ts';
 import { publishProjectFile, webArtifactsExtension } from '../src/web-artifacts.ts';
-import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
+import { routineAlarm, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ maxConcurrentRuns: 2 });
 const tool = (name: string, args: Record<string, string | number>) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
@@ -173,6 +173,8 @@ it('collects child artifacts and keeps their access within the owning conversati
   expect(result.messages.at(-1)?.text).toMatch(new RegExp(`Published artifacts: ${artifact!.id} \\(Child artifact\\)\nCreated the artifact.$`));
   expect(await runtime.webArtifact(parent.id, artifact!.id)).toEqual({ title: 'Child artifact', html: '<p>Child</p>' });
   const other = await runtime.create();
+  expect(await runtime.hasFiles(parent.id, AbortSignal.timeout(5000))).toBe(true);
+  expect(await runtime.hasFiles(other.id, AbortSignal.timeout(5000))).toBe(false);
   await expect(runtime.webArtifact(other.id, artifact!.id)).rejects.toMatchObject({ status: 404 });
 });
 
@@ -223,6 +225,7 @@ it('keeps child artifacts in publication order across a restart, approval and ca
 });
 
 it('reports a scheduled parent waiting on a child approval, without granting the child extra authority', async () => {
+  using alarm = routineAlarm();
   let calls = 0;
   const extension = defineExtension({ name: 'test.workspace', tools: [defineTool({
     name: 'write', description: 'Write a workspace file.', parameters: obj({}), replay: 'unsafe',
@@ -238,7 +241,8 @@ it('reports a scheduled parent waiting on a child approval, without granting the
     return last?.role === 'toolResult' ? done() : tool('write', {});
   } });
   const parent = await runtime.create();
-  await runtime.routines.create(parent.id, { name: 'Test', prompt: 'scheduled', schedule: onceIn(250) });
+  await runtime.routines.create(parent.id, { name: 'Test', prompt: 'scheduled', schedule: alarm.schedule });
+  await alarm.fire();
   await vi.waitFor(async () => expect((await runtime.routines.list(parent.id))[0].lastRun?.status).toBe('waiting'), { timeout: 5000 });
   const child = (await runtime.get(parent.id)).delegations![0];
   expect(child.status).toBe('waiting');

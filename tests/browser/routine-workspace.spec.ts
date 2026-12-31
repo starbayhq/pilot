@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { defineExtension } from '@earendil-works/pi-durable';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
-import { openWorkspace } from './actions.ts';
+import { authenticate, openWorkspace } from './actions.ts';
 
 test('pauses routine polling while hidden and ignores a late 401 on return', async ({ page, isMobile }) => {
   await withBrowserHost({}, async host => {
@@ -57,9 +57,8 @@ test('rejects a scheduled draft after a workspace switch and keeps the input for
       save: async () => { throw new Error('Unexpected settings write.'); }
     } }
   }, async host => {
-    const api = host.url + 'api/v1';
+    const api = await authenticate(page.request, host);
     const headers = { Origin: new URL(host.url).origin };
-    await expect(await page.request.post(api + '/session', { headers, data: { token: host.token } })).toBeOK();
     const { id } = await (await page.request.post(api + '/conversations', { headers, data: { location: 'none' } })).json();
     const chat = api + '/conversations/' + id;
     await page.goto(host.url + 'chats/' + id);

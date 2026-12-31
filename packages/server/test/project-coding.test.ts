@@ -6,6 +6,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { createRuntime } from '@starbayhq/pilot-core';
 import { webArtifactsExtension } from '@starbayhq/pilot-core/web-artifacts';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { lastMessage, settled } from '../../../tests/faux.ts';
 import { createApp } from '../src/app.ts';
 import { createProjectTools } from '../src/project-shell.ts';
 import { animations, firstPixel, redBmp } from './image-fixtures.ts';
@@ -36,10 +37,7 @@ async function run(...calls: ReturnType<typeof fauxToolCall>[]) {
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Change the demo.', 'files');
-    for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-      if (state.status !== 'running') return state.messages.filter(msg => msg.role === 'tool');
-    }
-    throw new Error('Project file tools did not finish.');
+    return (await settled(runtime, id)).messages.filter(msg => msg.role === 'tool');
   } finally { await runtime.close(); }
 }
 
@@ -92,37 +90,33 @@ it('delivers immutable text and binary files through the authenticated chat', as
   try {
     const { id } = await runtime.create();
     await runtime.submit(id, 'Publish these files.', 'publish');
-    for await (const state of runtime.watch(id, AbortSignal.timeout(8000))) {
-      if (state.status === 'running') continue;
-      const results = state.messages.filter(msg => msg.name === 'publish_file');
-      expect(results.map(msg => msg.failed)).toEqual([false, true, true, true, true, true, false]);
-      expect(results[5].text).toContain('smaller');
-      const files = state.messages.flatMap(msg => msg.artifact ?? []);
-      expect(files.map(ref => [ref.kind, ref.title])).toEqual([['file', filename], ['file', 'real.bin']]);
-      await rm(join(root, filename));
-      await writeFile(join(root, 'real.bin'), 'this changed after publication');
-      await runtime.close();
-      runtime = await createRuntime({ dataDir });
-      const token = 'project-file-test', origin = 'https://pilot.test';
-      const app = createApp({ dataDir, runtime, origin, token });
-      const api = origin + '/api/v1';
-      const session = await app.request(api + '/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
-      const Cookie = session.headers.get('set-cookie')!.split(';')[0];
-      const route = (artifact: string, chat = id) => api + `/conversations/${chat}/artifacts/${artifact}`;
-      const url = route(files[0].id);
-      expect((await app.request(url + '/download')).status).toBe(401);
-      expect((await app.request(route(files[0].id, (await runtime.create()).id) + '/download', { headers: { Cookie } })).status).toBe(404);
-      expect((await app.request(url + '/preview', { headers: { Cookie, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' } })).status).toBe(404);
-      const response = await app.request(url + '/download', { headers: { Cookie } });
-      expect(response.status).toBe(200);
-      expect(response.headers.get('Content-Disposition')).toContain("filename*=UTF-8''" + encodeURIComponent(filename));
-      expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(patch);
-      const binary = await app.request(route(files[1].id) + '/download', { headers: { Cookie } });
-      expect(Buffer.from(await binary.arrayBuffer())).toEqual(blob);
-      return;
-    }
-    throw new Error('The publish run did not finish.');
+    const state = await settled(runtime, id, 8000);
+    const results = state.messages.filter(msg => msg.name === 'publish_file');
+    expect(results.map(msg => msg.failed)).toEqual([false, true, true, true, true, true, false]);
+    expect(results[5].text).toContain('smaller');
+    const files = state.messages.flatMap(msg => msg.artifact ?? []);
+    expect(files.map(ref => [ref.kind, ref.title])).toEqual([['file', filename], ['file', 'real.bin']]);
+    await rm(join(root, filename));
+    await writeFile(join(root, 'real.bin'), 'this changed after publication');
+    await runtime.close();
+    runtime = await createRuntime({ dataDir });
+    const token = 'project-file-test', origin = 'https://pilot.test';
+    const app = createApp({ dataDir, runtime, origin, token });
+    const api = origin + '/api/v1';
+    const session = await app.request(api + '/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    const Cookie = session.headers.get('set-cookie')!.split(';')[0];
+    const route = (artifact: string, chat = id) => api + `/conversations/${chat}/artifacts/${artifact}`;
+    const url = route(files[0].id);
+    expect((await app.request(url + '/download')).status).toBe(401);
+    expect((await app.request(route(files[0].id, (await runtime.create()).id) + '/download', { headers: { Cookie } })).status).toBe(404);
+    expect((await app.request(url + '/preview', { headers: { Cookie, 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'same-origin' } })).status).toBe(404);
+    const response = await app.request(url + '/download', { headers: { Cookie } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Disposition')).toContain("filename*=UTF-8''" + encodeURIComponent(filename));
+    expect(response.headers.get('Content-Type')).toBe('application/octet-stream');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(patch);
+    const binary = await app.request(route(files[1].id) + '/download', { headers: { Cookie } });
+    expect(Buffer.from(await binary.arrayBuffer())).toEqual(blob);
   } finally { await runtime.close(); }
 });
 
@@ -133,15 +127,12 @@ it('updates a published file while preserving both versions and checking revisio
   const runtime = await createRuntime({
     dataDir: join(root, 'store'), extensions: [coding, webArtifactsExtension],
     agent: { instructions: '', model: 'faux/faux-1' },
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult'
       ? fauxAssistantMessage('Published.') : fauxAssistantMessage(call, { stopReason: 'toolUse' })
   });
   async function run(id: string) {
     await runtime.submit(id, 'Publish.', crypto.randomUUID());
-    for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) {
-      if (state.status !== 'running') return state.messages;
-    }
-    throw new Error('The publish run did not finish.');
+    return (await settled(runtime, id)).messages;
   }
   try {
     const { id } = await runtime.create();

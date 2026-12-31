@@ -147,7 +147,7 @@ it('changes web access only between replies and delegated tasks, and keeps it ac
   await settled(runtime, id);
   await runtime.configure(id, { offline: false });
   await runtime.submit(id, 'delegate', 'delegate');
-  await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+  expect((await settled(runtime, id)).status).toBe('idle');
   await expect(runtime.configure(id, { offline: true })).rejects.toThrow('Finish or cancel all delegated tasks before changing web access.');
   release.resolve();
   await vi.waitFor(async () => expect((await runtime.get(id)).delegations?.[0].status).toBe('completed'));

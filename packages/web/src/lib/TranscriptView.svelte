@@ -18,11 +18,13 @@
   } = $props();
 
   let snapshot = $derived(transcript.snapshot);
+  const running = $derived(snapshot?.status === 'running');
+  const question = $derived(snapshot?.pendingQuestionId);
   let delegations = $derived(snapshot?.delegations);
   // Each task stays below the turn that last mentions it, so that later messages follow it. It stays at the end while it
   // runs, and until the chat says how it ended or the owner stops it.
   let withTasks = $derived.by(() => {
-    if (!delegateActivity || !delegations) return transcript.rows;
+    if (!delegateActivity || !delegations?.length) return transcript.rows;
     const mentions = new Map<string, { turn: number; ended: boolean; delivered: boolean }>();
     let turn = 0, first = 0;
     for (const row of transcript.rows) {
@@ -63,7 +65,7 @@
         last = row;
       }
     }
-    if (last && snapshot?.status === 'running') followed.add(last);
+    if (last && running) followed.add(last);
     return { continued, followed, speaking: !!last };
   });
   let delegateIds = $derived(delegations && new Set(delegations.map(child => child.conversationId)));
@@ -89,7 +91,7 @@
     {@render delegateActivity?.(row.task, row.show)}
   {:else if row.role === 'gap'}
     {@render gap?.()}
-  {:else if anchor && row.role === 'assistant' && row.id && row.id === snapshot?.pendingQuestionId}
+  {:else if anchor && row.role === 'assistant' && row.id && row.id === question}
     <div id={'message-' + row.id} data-message-id={row.id} class="waiting-response">
       <Mark size={20} /><span><bdi>{assistantName}</bdi> has {('questions' in row && row.questions && row.questions.length > 1) ? row.questions.length + ' questions' : 'a question'} for you</span>
     </div>
@@ -106,7 +108,7 @@
   {#if end}{@render seam?.(end)}{/if}
 {/each}
 {#if snapshot}
-  {#if !snapshot.partial && waitingFor && snapshot.status === 'running' && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
+  {#if !snapshot.partial && waitingFor && running && !snapshot.retry && !waitingOnCompaction && !snapshot.liveTools.length && !snapshot.liveSearches?.length}
     <div class="waiting-response" role="status">{@render beacon()} Waiting for {waitingFor}…</div>
   {/if}
   {#if connected}

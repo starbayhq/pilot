@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type {} from '../../packages/web/test/markdown-fixture.d.ts';
 
@@ -8,10 +7,12 @@ const web = resolve('packages/web');
 const fixtureUrl = 'http://markdown.test/';
 let script: string;
 
+// Share the Vite build across these cases.
+test.describe.configure({ mode: 'default' });
 test.beforeAll(async () => {
   const require = createRequire(resolve(web, 'package.json'));
-  const { build } = await import(pathToFileURL(require.resolve('vite')).href);
-  const { svelte } = await import(pathToFileURL(require.resolve('@sveltejs/vite-plugin-svelte')).href);
+  const { build } = require('vite');
+  const { svelte } = require('@sveltejs/vite-plugin-svelte');
   const [{ output }] = await build({
     root: web, configFile: false, plugins: [svelte()], logLevel: 'error', publicDir: false,
     build: { write: false, lib: { entry: 'test/markdown-fixture.svelte.ts', formats: ['iife'], name: 'MarkdownFixture' } }

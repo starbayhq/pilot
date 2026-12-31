@@ -4,6 +4,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime, type ConversationSnapshot, type PilotRuntime } from '@starbayhq/pilot-core';
 import { expect } from 'vitest';
+import { lastMessage, waitForChat } from '../../../../tests/faux.ts';
 import { withoutRequestTime } from '../../../core/src/request-time.ts';
 import { loadWorkspaceLocations } from '../../src/workspace-locations.ts';
 
@@ -22,7 +23,7 @@ export function workspaceTools() {
       const prompt = contentText(user ? withoutRequestTime(user) : '');
       if (prompt === 'list tools') return fauxAssistantMessage(JSON.stringify(getCurrentTools(ctx.messages).map(tool => tool.name)));
       const call = calls.get(prompt);
-      const last = ctx.messages.at(-1);
+      const last = lastMessage(ctx);
       if (last?.role === 'toolResult') modelResult = { text: contentText(last.content), failed: last.isError };
       return call && last?.role !== 'toolResult'
         ? fauxAssistantMessage(call, { stopReason: 'toolUse' }) : fauxAssistantMessage('Finished.');
@@ -30,10 +31,8 @@ export function workspaceTools() {
     return runtime;
   }
 
-  async function until(id: string, predicate: (state: ConversationSnapshot) => boolean) {
-    for await (const state of runtime.watch(id, AbortSignal.timeout(20_000))) if (predicate(state)) return state;
-    throw new Error('Expected conversation state was never reached.');
-  }
+  const until = (id: string, ready: (state: ConversationSnapshot) => boolean) =>
+    waitForChat(runtime, id, ready, AbortSignal.timeout(20_000));
   const settled = (id: string) => until(id, state => state.status !== 'running');
   function promptFor(name: string, args: Parameters<typeof fauxToolCall>[1]) {
     const prompt = randomUUID();

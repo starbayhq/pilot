@@ -139,7 +139,7 @@
         const routine = original && { conversationId, id: original.id, revision: original.revision };
         const { nextRunAt, following = [], serverNow, utcOffsets } = await api<{
           nextRunAt: number; following?: number[]; serverNow: number; utcOffsets?: Routine['utcOffsets'] }>(
-          'routines/preview', 'POST', { schedule: candidate, routine }, AbortSignal.any([signal, controlTimeout()]));
+          'routines/preview', 'POST', { schedule: candidate, routine }, controlTimeout(signal));
         if (signal.aborted) return;
         let waitingFor: string | undefined;
         if (candidate.kind === 'cron') {

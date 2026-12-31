@@ -24,14 +24,15 @@
   // Only Pilot's own words can start a line like this. What the model wrote has a label before it.
   const count = $derived(/^\d+ steps(?= · )/.exec(line.text)?.[0] ?? '');
   const single = $derived(rows.length === 1 && stepCount(rows[0]) === 1);
+  const startedAt = $derived(line.startedAt);
   let now = $state(Date.now());
   $effect(() => {
-    if (!line.running) return;
+    if (startedAt === undefined) return;
     now = Date.now();
     const timer = window.setInterval(() => { now = Date.now(); }, 1000);
     return () => window.clearInterval(timer);
   });
-  const time = $derived(elapsed(line.running ? line.startedAt && now - line.startedAt : line.durationMs));
+  const time = $derived(elapsed(line.running ? startedAt && now - startedAt : line.durationMs));
 </script>
 
 <div class={['activity', { open }]}>
@@ -68,7 +69,7 @@
   .steps { padding:.25rem .75rem .5rem; border-top:1px solid var(--line); font-size:.8125rem; }
   .steps :global(:is(.tool-activity,.search-activity)) { margin:0; border:0; border-radius:0; background:none; }
   .steps.steps.steps :global(summary.activity-heading) { padding-inline:0; }
-  .steps :global(details:is(.tool-activity,.search-activity) > :not(summary)) {
+  .steps :global(details:is(.tool-activity,.search-activity):not(.bare) > :not(summary)) {
     margin-inline:6.5px 0; padding-inline:calc(6.5px + .5rem) 0; border:0; border-inline-start:1px solid var(--line); border-radius:0; background:none;
   }
   .steps :global(> button) { margin-block-start:.25rem; min-height:var(--activity-height,1.8rem); padding:.2rem 0; border:0; background:none; color:var(--muted); font-size:.75rem; }

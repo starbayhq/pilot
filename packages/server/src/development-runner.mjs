@@ -5,6 +5,7 @@ import { constants, lstatSync, mkdtempSync, rmSync } from 'node:fs';
 import { access, lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { constants as os, tmpdir, userInfo } from 'node:os';
 import { resolve, relative, isAbsolute, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 async function run(request) {
   const { user, directory, identity, operation } = request;
@@ -47,7 +48,7 @@ async function run(request) {
         await access(parent, constants.W_OK | constants.X_OK);
       } catch (error) {
         if (error.code !== 'ENOENT') throw error;
-        console.log('[]');
+        console.log('{"folders":[],"projects":[]}');
         return;
       }
     }
@@ -72,7 +73,21 @@ async function run(request) {
         try { projects.push({ id: entry.name, directory: path, identity: await identify(path) }); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
-      console.log(JSON.stringify(projects));
+      // One stalled mount must leave the other folders and built-in projects available.
+      const saved = Object.entries(request.folders ?? {});
+      const folders = saved.map(([id]) => ({ id, error: 'Timed out opening this folder.' }));
+      const checked = Promise.all(saved.map(async ([id, directory], i) => {
+        try {
+          const identity = await identify(directory);
+          await access(directory, constants.W_OK | constants.X_OK);
+          folders[i] = { id, directory, identity };
+        } catch (error) { folders[i].error = error.message; }
+      }));
+      const finished = await Promise.race([checked, delay(request.timeout * 1000, null, { ref: false })]);
+      const result = JSON.stringify({ folders, projects });
+      if (finished) console.log(result);
+      // Flush the partial list before exiting with pending filesystem calls.
+      else process.stdout.write(result + '\n', () => process.exit(0));
     }
     return;
   }

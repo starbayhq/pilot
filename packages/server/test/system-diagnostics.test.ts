@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { createRuntime, type GuardedTool } from '@starbayhq/pilot-core';
-import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
+import { approvalOrIdle, lastMessage, settled } from '../../../tests/faux.ts';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { checkRoutineService, systemDiagnosticsExtension } from '../src/system-diagnostics.ts';
 
@@ -214,23 +214,18 @@ it.each([
   const root = await mkdtemp(join(tmpdir(), 'pilot-logs-'));
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension],
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : fauxAssistantMessage(fauxToolCall('service_logs', { name: 'demo', ...(scope && { scope }) }), { stopReason: 'toolUse' })
   });
   try {
     const { id } = await runtime.create();
-    async function until(done: (state: ConversationSnapshot) => unknown) {
-      for await (const state of runtime.watch(id, AbortSignal.timeout(5000))) if (done(state)) return state;
-      throw new Error('The chat did not get there.');
-    }
     for (const allow of [false, true]) {
       await runtime.submit(id, 'Check the logs.', 'logs-' + allow);
-      const waiting = await until(state => state.liveTools?.some(tool => tool.approval));
-      const request = waiting.liveTools!.find(tool => tool.approval)!.approval!;
+      const request = (await approvalOrIdle(runtime, id))!;
       expect(request).toMatchObject({ external: true, arguments: JSON.stringify(shown, null, 2) });
       expect(runDiagnosticCommand).not.toHaveBeenCalled();
       await runtime.approveWorkspace(id, request.taskId, allow, request.park);
-      const { messages } = await until(state => state.status !== 'running');
+      const { messages } = await settled(runtime, id);
       expect(messages.findLast(message => message.role === 'tool')).toMatchObject(allow
         ? { failed: false, text: expect.stringContaining('TOKEN=secret') }
         : { failed: true, text: expect.stringContaining('The user denied this action.') });
@@ -241,7 +236,7 @@ it.each([
     if (os === 'darwin') {
       scope = 'user';
       await runtime.submit(id, 'Check my logs.', 'scoped');
-      const { messages } = await until(state => state.status !== 'running');
+      const { messages } = await settled(runtime, id);
       expect(messages.findLast(message => message.role === 'tool')).toMatchObject({ failed: true, text: expect.stringContaining('macOS logs have no scope.') });
       expect(runDiagnosticCommand).toHaveBeenCalledOnce();
     }

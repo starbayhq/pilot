@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { AuthInteraction } from '@earendil-works/pi-ai';
+import { grokVerificationUrl } from '@starbayhq/pilot-core/contracts';
 import type { Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { body, emptyBody } from './request.ts';
@@ -26,14 +27,6 @@ function loginFailure(error: unknown) {
   if (message.startsWith('Device flow timed out') || message === 'xAI device code expired') return expired;
   if (message === 'xAI device authorization was denied') return 'Grok sign-in was denied. Start a new sign-in to retry.';
   return 'Sign-in did not complete. Check your Grok account access and retry.';
-}
-
-function verificationUrl(input: string, userCode: string) {
-  const url = URL.parse(input);
-  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
-      !/(^|\.)(x\.ai|grok\.com)$/.test(url.hostname) || !userCode.trim()) return;
-  // Pi can supply a prefilled link. Only the displayed code belongs in its query.
-  if ([...url.searchParams.values()].every(value => value === userCode)) return url.href;
 }
 
 // Pi polls xAI and stores the grant. Only the initiating session gets the verification link and user code.
@@ -68,9 +61,9 @@ export function grokLogin(provider: GrokProvider, shutdown?: AbortSignal) {
         notify(event) {
           if (signal.aborted || current !== attempt || current.error || event.type !== 'device_code') return;
           const { userCode, expiresInSeconds } = event;
-          const url = verificationUrl(event.verificationUriComplete ?? event.verificationUri, userCode);
+          const url = grokVerificationUrl(event.verificationUriComplete ?? event.verificationUri, userCode);
           if (!url) return fail('Could not verify the Grok sign-in link. Start a new sign-in to retry.');
-          current.device = { url, userCode };
+          current.device = { url: url.href, userCode };
           if (expiresInSeconds !== undefined) {
             clearTimeout(timer);
             timer = setTimeout(fail, Math.min(expiresInSeconds * 1000, deadline - Date.now()), expired).unref();

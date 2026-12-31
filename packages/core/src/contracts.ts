@@ -200,6 +200,15 @@ export function requiresInteractiveSession(provider?: string) {
 
 export type GoUsage = Record<'rolling' | 'weekly' | 'monthly', { percent: number; limited: boolean; resetsAt: number }>;
 
+/** The host and the dialog both check the link. Only the displayed code belongs in a prefilled query. */
+export function grokVerificationUrl(input: string, code: string) {
+  const url = URL.parse(input);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+      !/(^|\.)(x\.ai|grok\.com)$/.test(url.hostname) || !code.trim()) return;
+  for (const value of url.searchParams.values()) if (value !== code) return;
+  return url;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;

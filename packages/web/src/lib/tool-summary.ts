@@ -22,8 +22,8 @@ export function toolLabel(name: string) {
 }
 
 // Only the whole result can name a step. A search hit, post or progress update cannot.
-export function mcpTitle(call: Pick<Step, 'name' | 'status' | 'output'>) {
-  if (!call.name.startsWith('mcp__') || !['completed', 'result'].includes(call.status)) return '';
+function mcpTitle(call?: Pick<Step, 'status' | 'output'>) {
+  if (!call || !['completed', 'result'].includes(call.status)) return '';
   try {
     const title = JSON.parse(call.output)?.title;
     const text = typeof title === 'string' ? excerpt(title) : '';
@@ -31,8 +31,12 @@ export function mcpTitle(call: Pick<Step, 'name' | 'status' | 'output'>) {
   } catch { return ''; }
 }
 
-export function toolPurpose(name: string, args?: string, title = '') {
-  if (!args) return title;
+export function toolPurpose(name: string, args?: string, result?: Pick<Step, 'status' | 'output'>) {
+  if (!args) return name.startsWith('mcp__') ? mcpTitle(result) : '';
+  if (verbs[name]) {
+    const target = toolTarget(name, args);
+    return target ? target.verb + ' ' + target.target : '';
+  }
   try {
     const values = JSON.parse(args);
     const field = (key: string): string => typeof values?.[key] === 'string' ? values[key].trim() : '';
@@ -53,22 +57,14 @@ export function toolPurpose(name: string, args?: string, title = '') {
       case 'wait_delegate': return excerpt('Wait for task ' + field('id'));
       case 'delegation_status': return excerpt('Check task ' + field('id'));
       case 'cancel_delegate': return excerpt('Stop task ' + field('id'));
-      case 'read':
-      case 'workspace_read': return field('path') && excerpt('Read ' + field('path'));
       case 'search_chats': return excerpt((values.archived ? 'Search archived chats for ' : 'Search other chats for ') + field('query'));
       case 'read_skill': return excerpt('Read skill ' + field('name'));
-      case 'edit': return field('path') && excerpt('Edit ' + field('path'));
       case 'publish_file': return field('path') && excerpt('Publish ' + field('path'));
-      case 'write': return field('path') && excerpt('Write ' + field('path'));
-      case 'ls':
-      case 'workspace_list': return excerpt('List ' + (field('path') || '.'));
-      case 'find':
-      case 'grep': return field('pattern') && excerpt('Find ' + field('pattern'));
       default:
         if (!name.startsWith('mcp__')) return '';
         const { topic_id: topic, start_post_number: start } = values;
         const paths = Array.isArray(values.paths) ? values.paths.join(', ') : '';
-        const subject = excerpt(field('query') || field('path') || paths || field('title')) || title;
+        const subject = excerpt(field('query') || field('path') || paths || field('title')) || mcpTitle(result);
         if (!Number.isSafeInteger(topic) || topic < 1) return subject;
         return (Number.isSafeInteger(start) && start > 1 ? 'From post ' + start + ' · ' : '') + (subject || 'Topic ' + topic);
     }
@@ -129,11 +125,10 @@ export function toolOutcome(name: string, text: string, failed: boolean) {
   return excerpt(text.slice(text.lastIndexOf('\n', at) + 1, end < 0 ? undefined : end));
 }
 
-const command = (call: Step) => ['bash', 'bash_background', 'powershell'].includes(call.name);
+const command = (name: string) => ['bash', 'bash_background', 'powershell'].includes(name);
 
 const verbs: Partial<Record<string, string>> = { read: 'Read', workspace_read: 'Read', ls: 'List', workspace_list: 'List',
   edit: 'Edit', write: 'Write', find: 'Find', grep: 'Find' };
-const searching = (name: string) => name === 'find' || name === 'grep';
 
 /** What a step does to which file or folder. The end of a long path says which one it is, so `short` drops the rest. */
 export function toolTarget(name: string, args = '', short = true) {
@@ -143,14 +138,14 @@ export function toolTarget(name: string, args = '', short = true) {
     const values = JSON.parse(args);
     const field = (key: string): string => typeof values?.[key] === 'string' ? values[key].trim() : '';
     const path = excerpt(short ? field('path').replace(/^\/(?:[^/]+\/)+(?=[^/]+\/[^/]+\/?$)/, '…/') : field('path'));
-    const target = searching(name) ? excerpt(field('pattern')) : path || (verb === 'List' ? '.' : '');
-    return target ? { verb, target, place: searching(name) && path !== '.' ? path : '' } : undefined;
+    const target = verb === 'Find' ? excerpt(field('pattern')) : path || (verb === 'List' ? '.' : '');
+    return target ? { verb, target, place: verb === 'Find' && path !== '.' ? path : '' } : undefined;
   } catch { /* Text that is not JSON has no target. */ }
 }
 
 function purpose(call: Step) {
-  const label = toolLabel(call.name), target = toolTarget(call.name, call.arguments);
-  const detail = target ? target.verb + ' ' + target.target : call.name === 'publish_file' ? '' : toolPurpose(call.name, call.arguments, mcpTitle(call));
+  const label = toolLabel(call.name);
+  const detail = call.name === 'publish_file' ? '' : toolPurpose(call.name, call.arguments, call);
   if (call.name === 'delegate') return detail ? 'Task · ' + detail : 'Delegate task';
   if (call.name === publicWebSearchTool) return [call.status === 'running' ? 'Searching the web…' : 'Web search', detail].filter(Boolean).join(' · ');
   if (call.name === 'read_url' && detail) return (call.status === 'running' ? 'Reading ' : 'Web page · ') + detail;
@@ -158,10 +153,10 @@ function purpose(call: Step) {
   if (call.status === 'running') {
     if (['read', 'workspace_read', 'read_skill'].includes(call.name)) return detail ? detail.replace(/^Read /, 'Reading ') + '…' : 'Reading…';
     // The model words a command as an instruction, which does not follow on from “Running”.
-    return (command(call) && detail ? 'Running: ' + detail : 'Running ' + (detail || label)) + '…';
+    return (command(call.name) && detail ? 'Running: ' + detail : 'Running ' + (detail || label)) + '…';
   }
   if (call.status === 'completed' && call.name === 'edit' && detail) return detail.replace(/^Edit /, 'Edited ');
-  if (command(call)) return detail ? 'Command: ' + detail : label;
+  if (command(call.name)) return detail ? 'Command: ' + detail : label;
   return detail || label;
 }
 
@@ -243,39 +238,52 @@ function searchLine({ id, searches }: Activity & { role: 'search' }) {
     running: !!active, startedAt: active?.startedAt, durationMs: 0 };
 }
 
-function kind(name: string): [one: string, many: string] {
-  if (['bash', 'bash_background', 'powershell'].includes(name)) return ['command', 'commands'];
-  if (searching(name)) return ['search', 'searches'];
+function kind(name: string) {
+  if (command(name)) return 'command';
   switch (verbs[name] ?? name) {
-    case 'Read': return ['file read', 'file reads'];
-    case 'List': return ['folder listing', 'folder listings'];
+    case 'Find': return 'search';
+    case 'Read': return 'file read';
+    case 'List': return 'folder listing';
     case 'Edit':
-    case 'Write': return ['edit', 'edits'];
-    case publicWebSearchTool: return ['web search', 'web searches'];
-    case 'read_url': return ['web page', 'web pages'];
-    default: return ['other', 'others'];
+    case 'Write': return 'edit';
+    case publicWebSearchTool: return 'web search';
+    case 'read_url': return 'web page';
+    default: return 'other';
   }
 }
 
-/** Counts what many finished steps of different kinds did, most frequent first. */
-function tally(rows: Activity[]) {
-  const names = rows.flatMap(row => row.role === 'search'
-    ? row.searches.map(search => search.action === 'open_page' ? 'read_url' : publicWebSearchTool) : row.calls.map(call => call.name));
-  const kinds = [...Map.groupBy(names, name => kind(name)[1]).values()];
-  if (names.length < 3 || kinds.length < 2) return '';
-  const other = (group: string[]) => Number(kind(group[0])[0] === 'other');
-  return kinds.sort((a, b) => other(a) - other(b) || b.length - a.length)
-    .map(group => group.length + ' ' + kind(group[0])[group.length === 1 ? 0 : 1]).join(', ');
+/** Count finished steps without parsing the arguments and results of every hidden row. */
+function finishedSteps(rows: Activity[]) {
+  const counts = new Map<string, number>();
+  let total = 0, failed = 0, durationMs = 0, firstFailure: string | undefined;
+  for (const row of rows) {
+    for (const step of row.role === 'search' ? row.searches : row.calls) {
+      const type = 'name' in step ? kind(step.name) : step.action === 'open_page' ? 'web page' : 'web search';
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+      total++;
+      if ('durationMs' in step) durationMs += step.durationMs ?? 0;
+      if (step.status === 'failed') {
+        failed++;
+        firstFailure ??= 'key' in step ? step.key : row.id;
+      }
+    }
+  }
+  const last = rows.at(-1)!;
+  const call = last.role === 'tools' ? last.calls.at(-1) : undefined;
+  let text = total < 3 || counts.size < 2 ? '' : [...counts]
+    .sort(([a, n], [b, m]) => Number(a === 'other') - Number(b === 'other') || m - n)
+    .map(([name, n]) => n + ' ' + name + (n === 1 ? '' : name.endsWith('search') ? 'es' : 's')).join(', ');
+  // Include the latest step if it did more than look around.
+  if (!text || (call && ['command', 'edit'].includes(kind(call.name)))) {
+    const detail = last.role === 'search' ? searchLine(last).text : purpose(last.calls.at(-1)!);
+    text = text ? text + ' · ' + detail : detail;
+  }
+  return { key: firstFailure ?? call?.key ?? last.id, text: total + ' steps · ' + text,
+    notes: failed ? failed + ' failed' : '', durationMs, problem: '', running: false, startedAt: undefined };
 }
 
-/** The counts, and the last step if it did more than look around. */
-function manySteps(rows: Activity[], last: string) {
-  const counts = tally(rows), row = rows.at(-1)!;
-  const acted = row.role === 'tools' && ['command', 'edit'].includes(kind(row.calls.at(-1)!.name)[0]);
-  return [counts, (!counts || acted) && last].filter(Boolean).join(' · ');
-}
-
-function toolLine({ calls }: Activity & { role: 'tools' }, latest: boolean) {
+function toolLine(row: Activity & { role: 'tools' }) {
+  const { calls } = row;
   const states = Map.groupBy(calls, call => describeToolStatus(call.status));
   const live = states.get('running')?.[0], failed = states.get('failed')?.[0], last = calls.at(-1)!;
   const current = live ?? states.get('waiting for approval')?.[0];
@@ -286,20 +294,21 @@ function toolLine({ calls }: Activity & { role: 'tools' }, latest: boolean) {
     else if (!finished(state) && state !== 'running' && state !== 'outcome unknown') waiting.push(length + ' ' + state);
   }
   const unknown = calls.find(uncertain);
-  let text = purpose(current ?? last);
-  if (calls.length > 1 && !latest) {
+  let text: string;
+  if (calls.length === 1) text = purpose(last);
+  else {
     const done = calls.every(call => call.status === 'completed');
     const read = (call: Step) => call.name === 'read' || call.name === 'workspace_read';
     const reads = done && !read(last) ? calls.slice(0, -1) : calls;
     if (done && calls.every(c => c.name === 'delegate')) text = 'Requested ' + calls.length + ' tasks';
     else if (done && reads.length > 1 && reads.every(read)) {
-      const files = new Set(reads.map(c => toolPurpose(c.name, c.arguments)));
-      text = files.size === reads.length && !files.has('') ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
-      if (reads !== calls) text += ' · ' + purpose(last);
+      const files = new Set(reads.map(c => toolTarget(c.name, c.arguments, false)?.target));
+      const label = files.size === reads.length && !files.has(undefined) ? 'Read ' + files.size + ' files' : reads.length + ' file reads';
+      text = reads === calls ? label : label + ' · ' + purpose(last);
     } else {
-      const over = calls.every(call => finished(call.status) && !uncertain(call));
-      text = calls.length + ' steps · ' + (over && calls.length > 2 ? manySteps([{ role: 'tools', id: '', calls }], text)
-        : (!current && calls.length === 2 ? purpose(calls[0]) + ' · ' : '') + text);
+      const over = !unknown && calls.every(call => finished(call.status));
+      text = over && calls.length > 2 ? finishedSteps([row]).text
+        : calls.length + ' steps · ' + (!current && calls.length === 2 ? purpose(calls[0]) + ' · ' : '') + purpose(current ?? last);
     }
   }
   const pictures = calls.reduce((count, call) => count + (call.pictures?.count ?? 0), 0);
@@ -311,11 +320,7 @@ function toolLine({ calls }: Activity & { role: 'tools' }, latest: boolean) {
 
 /** One line for the steps of one or more rows, oldest first. Its key names the step to look at first. */
 export function activitySummary(rows: Activity[]) {
-  const lines = rows.map(row => row.role === 'search' ? searchLine(row) : toolLine(row, rows.length > 1));
-  const last = lines.at(-1)!;
-  if (lines.length === 1) return last;
-  const failed = rows.reduce((count, row) => count + (row.role === 'search' ? row.searches : row.calls).filter(step => step.status === 'failed').length, 0);
-  return { ...last, key: lines.find(line => line.notes)?.key ?? last.key,
-    text: rows.reduce((count, row) => count + stepCount(row), 0) + ' steps · ' + manySteps(rows, last.text),
-    notes: failed ? failed + ' failed' : '', durationMs: lines.reduce((sum, line) => sum + line.durationMs, 0) };
+  if (rows.length > 1) return finishedSteps(rows);
+  const row = rows[0];
+  return row.role === 'search' ? searchLine(row) : toolLine(row);
 }

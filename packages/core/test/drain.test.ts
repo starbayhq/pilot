@@ -1,13 +1,14 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { obj, str } from '@earendil-works/pi-schema';
-import type { RoutineNotifier, RuntimeOptions } from '../src/index.ts';
-import { onceIn, runtimeFixture, settled } from './runtime-fixture.ts';
+import type { RuntimeOptions } from '../src/index.ts';
+import * as schedule from '../src/routine-schedule.ts';
+import { manualClock } from '../../../tests/manual-clock.ts';
+import { onceIn, recordingNotifier, runtimeFixture, settled } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({ delegationEnabled: false });
 const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, 5000);
-afterEach(() => { vi.restoreAllMocks(); });
 
 /** Steps that run until the test releases them. The model runs those that the message names, in turn. */
 function steps(name = 'test.steps') {
@@ -100,25 +101,29 @@ it('does not wait for a run that needs approval, and takes the decision after th
 });
 
 it('runs a routine that comes due during the stop once, after the restart', async () => {
+  const clock = manualClock();
+  using _now = vi.spyOn(Date, 'now').mockImplementation(clock.now);
+  using timers = vi.spyOn(schedule, 'wallClockTimer').mockImplementation(clock.setTimer);
+  const armed = (delay: number) => eventually(() => expect(timers.mock.calls.map(([, ms]) => ms)).toContain(delay));
   const job = steps();
-  const routineNotifier = { destination: '@routine_test', send: vi.fn<RoutineNotifier['send']>().mockResolvedValue(undefined) };
+  const routineNotifier = recordingNotifier();
   let runtime = await open({ ...job.options, routineNotifier });
   const { id } = await runtime.create();
   const busy = (await runtime.create()).id;
   await runtime.submit(busy, 'step-one', 'job');
   await eventually(() => expect(job.started).toEqual(['step-one']));
   await runtime.routines.create(id, { name: 'Report', prompt: 'Report now', schedule: onceIn(200) });
+  await armed(200);
   const draining = runtime.drain(10_000);
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await clock.advance(200);
+  await armed(5000); // The scheduler refused the run and persisted its retry.
   expect((await runtime.get(id)).messages).toEqual([]);
   job.release('step-one');
   await draining;
   await runtime.close();
-  // The routine tries again five seconds after it was refused.
-  const clock = Date.now;
-  vi.spyOn(Date, 'now').mockImplementation(() => clock() + 10_000);
+  await clock.advance(10_000);
   runtime = await open({ ...job.options, routineNotifier, dataDir: roots[0] });
-  await eventually(() => expect(routineNotifier.send).toHaveBeenCalled());
+  await routineNotifier.waitFor();
   expect((await runtime.get(id)).messages.map(message => message.text)).toEqual(['Report now', 'All done.']);
-  expect(routineNotifier.send.mock.calls.map(([run]) => run.status)).toEqual(['completed']);
+  expect(routineNotifier.sent.map(run => run.status)).toEqual(['completed']);
 });

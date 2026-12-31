@@ -73,7 +73,9 @@ export class Transcript {
   #toolHistory = $derived.by(() => {
     const round = new Map<string, { call: ToolCall; key: string }>();
     const paired = new Map<string, string>();
+    const savedSlots = new Set<string>();
     const results = new Map<ToolCall, ToolOutput>();
+    const pending: { steps: Step[]; call: ToolCall; key: string }[] = [];
     const result = (message: ChatMessage, status: string): ToolOutput => ({
       status: message.failed ? 'failed' : status, output: message.text, durationMs: message.durationMs,
       ...(message.pictureCount && { pictures: { path: `conversations/${this.#id}/pictures/${message.id}/`, count: message.pictureCount } })
@@ -82,6 +84,7 @@ export class Transcript {
     // The rows that end a reply or are news of their own, such as a routine that could not start, with the last message that they show.
     const ends = new Map<Row, string>();
     let group: Row | undefined, shownIn: Row | undefined;
+    let filesLookup: string | undefined;
     const messages = this.#excerpt ? [...this.#excerpt.messages, null, ...this.#tail] : this.#tail;
     for (let i = 0; i <= messages.length; i++) {
       const message = messages[i], previous = messages[i - 1];
@@ -101,7 +104,15 @@ export class Transcript {
         continue;
       }
       // The plan has a place of its own, so a change to it is not a step.
-      if (message.role === 'tool' && message.name === planTool) continue;
+      if (message.role === 'tool' && message.name === planTool) {
+        // A system notice between the call and result keeps its own read marker.
+        shownIn = message.callId && round.get(message.callId)?.call.name === planTool ? group : undefined;
+        continue;
+      }
+      // Several calls share one row. Each saved result may add a topic or note to Files.
+      if (message.role === 'tool' && !message.failed && /__discourse_read_topic$|^mcp__logbook__(write|edit|read)$/.test(message.name ?? '')) {
+        filesLookup = message.id;
+      }
       if (message.role === 'assistant' || message.role === 'user') {
         round.clear();
         for (const [index, call] of (message.calls ?? []).entries()) {
@@ -124,66 +135,73 @@ export class Transcript {
       if (message.searches?.length) rows.push({ role: 'search', id: this.#saved.get(message) ?? 'search:' + message.id, searches: message.searches });
       if (message.role === 'tool' && !message.artifact && !message.delegation) {
         // Svelte stops updating the whole chat, approvals included, when two rows have one key.
-        const live = this.#saved.get(message), key = live && !rows.some(row => row.id === live) ? live : 'result:' + message.id;
+        const live = this.#saved.get(message), key = live && !savedSlots.has(live) ? live : 'result:' + message.id;
+        if (live) savedSlots.add(live);
         rows.push({ role: 'tools', id: key, calls: [{ key, name: message.name ?? 'Tool', ...result(message, 'result') }] });
       } else if (!calls || hasContent(message)) rows.push(message);
       if (calls?.length) {
-        const steps = calls.flatMap((call, index) => call.name === planTool ? [] : this.#step(call, message.id + ':' + index));
         const last = rows.at(-1);
-        if (!steps.length) { shownIn = last; continue; }
-        if (last?.role === 'tools' && last.id.startsWith('tools:')) last.calls.push(...steps);
-        else rows.push({ role: 'tools', id: 'tools:' + message.id, calls: steps });
-        group = rows.at(-1);
+        if (calls.every(call => call.name === planTool)) { shownIn = group = last?.role === 'system' ? undefined : last; continue; }
+        if (last?.role === 'tools' && last.id.startsWith('tools:')) group = last;
+        else {
+          group = { role: 'tools', id: 'tools:' + message.id, calls: [] };
+          rows.push(group);
+        }
+        for (const [index, call] of calls.entries()) {
+          if (call.name !== planTool) pending.push({ steps: group.calls, call, key: message.id + ':' + index });
+        }
       }
       shownIn = rows.at(-1);
     }
-    return { rows, results, round, ends, paired };
+    // Only calls from the last round can still change. Give saved steps plain values.
+    for (const { steps, call, key } of pending) {
+      const saved = results.get(call);
+      steps.push(!saved && round.get(call.id)?.call === call ? this.#pendingStep(call, key)
+        : { ...call, key, ...(saved ?? { status: 'outcome unknown', output: '' }) });
+    }
+    return { rows, round, ends, paired, savedSlots, filesLookup };
   });
   get rows() { return this.#toolHistory.rows; }
+  get filesLookup() { return this.#toolHistory.filesLookup; }
   get ends(): ReadonlyMap<unknown, string> { return this.#toolHistory.ends; }
 
   // Keys belong to this transcript and one position in a saved message. A provider ID is only for pairing within its round.
   stepKey(key: string) {
     return this.#toolHistory.paired.get(key) ?? key;
   }
-  #step(call: ToolCall, key: string): Step {
-    const current = () => this.activity(call);
-    const pending = () => this.#running && this.#toolHistory.round.get(call.id)?.call === call;
+  #pendingStep(call: ToolCall, key: string): Step {
+    const tool = $derived(this.#live.matches.get(call));
+    const status = $derived(tool?.approval ? 'waiting for approval' : tool?.status ?? (this.#running ? 'call' : 'outcome unknown'));
+    const startedAt = $derived(tool?.startedAt);
     return { ...call, key,
-      get startedAt() { return current()?.startedAt; },
-      get durationMs() { return current()?.durationMs; },
-      get pictures() { return current()?.pictures; },
-      get output() { return current()?.output ?? ''; },
-      get status() {
-        const tool = current();
-        return tool?.approval ? 'waiting for approval' : tool?.status ?? (pending() ? 'call' : 'outcome unknown');
-      }
+      get startedAt() { return startedAt; },
+      get output() { return tool?.output ?? ''; },
+      get status() { return status; }
     };
   }
 
   #saved = new WeakMap<ChatMessage, string>();
-  live = $derived.by(() => {
+  // Pair each live slot once. The summary and both views read several fields of every step.
+  #live = $derived.by(() => {
     const rows: Activity[] = [];
+    const matches = new Map<ToolCall, LiveTool>();
     if (this.#searches?.length) rows.push({ role: 'search', id: 'search-live:' + this.#last, searches: this.#searches });
     this.#tools?.forEach((tool, index) => {
+      const { callId } = tool;
+      const call = callId ? this.#toolHistory.round.get(callId)?.call : undefined;
+      if (call?.name === tool.name) {
+        if (!matches.has(call)) matches.set(call, tool);
+        return;
+      }
       // Pi keeps finished slots until the round ends, even if a reload starts at their saved results.
-      if (tool.status === 'done' || tool.name === planTool || tool.approval || this.#liveCall(tool)) return;
+      if (tool.status === 'done' || tool.name === planTool || tool.approval) return;
       const key = 'live:' + this.#run + ':' + index;
-      if (this.rows.some(row => row.id === key)) return;
+      if (this.#toolHistory.savedSlots.has(key)) return;
       rows.push({ role: 'tools', id: key, calls: [{ ...tool, key }] });
     });
-    return rows;
+    return { rows, matches };
   });
-
-  #liveCall(tool: LiveTool) {
-    if (!tool.callId) return;
-    const call = this.#toolHistory.round.get(tool.callId)?.call;
-    return call?.name === tool.name ? call : undefined;
-  }
-
-  activity(call: ToolCall): (ToolOutput & Pick<LiveTool, 'approval'>) | undefined {
-    return this.#toolHistory.results.get(call) ?? this.#tools?.find(tool => this.#liveCall(tool) === call);
-  }
+  get live() { return this.#live.rows; }
 
   readingActivity = false;
   apply(next: ConversationSnapshot, retainDisplaced = false) {
@@ -254,6 +272,24 @@ export class Transcript {
     this.#history ??= { messages: [], before };
     this.#history.temporary = false;
     return request<Page>('conversations/' + id + '/history?before=' + before, { signal });
+  }
+
+  /** Prepend once. A retry or a jump elsewhere keeps the pages already read. */
+  async readStart(id: string, signal: AbortSignal, keepGoing: () => boolean) {
+    const start = this.before;
+    if (!start) return;
+    let before: number | undefined = start;
+    const pages: ChatMessage[][] = [];
+    try {
+      while (before && keepGoing()) {
+        const page = await this.fetchEarlier(id, before, signal);
+        if (signal.aborted || !this.#history || (page.before ?? 0) >= before) return;
+        pages.push(page.messages);
+        before = page.before;
+      }
+    } finally {
+      if (pages.length) this.prepend({ messages: pages.reverse().flat(), before }, start);
+    }
   }
 
   prepend(page: Page, requested: number) {

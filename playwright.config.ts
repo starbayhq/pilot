@@ -1,7 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
+import { testWorkers } from './tests/workers.ts';
 
 export default defineConfig({
-  testDir: './tests/browser', timeout: 45_000,
+  testDir: './tests/browser', timeout: 45_000, fullyParallel: true, forbidOnly: !!process.env.CI,
+  workers: testWorkers(16, 640),
   projects: [
     { name: 'desktop', grepInvert: /@mobile/, use: { ...devices['Desktop Chrome'], colorScheme: 'light' } },
     {

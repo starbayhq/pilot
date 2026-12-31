@@ -1,12 +1,11 @@
 import { expect, type Locator } from '@playwright/test';
-import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
-import { captureClipboard, openWorkspace, refreshSnapshot, streamSnapshot } from './actions.ts';
+import { captureClipboard, openSnapshot, refreshSnapshot, seedChat } from './actions.ts';
 import { test } from './harness.ts';
 
+test.use({ inProcess: true });
+
 test('reads as one reply: one name, one column, and controls only where they belong', async ({ page, harness, message, isMobile }) => {
-  await openWorkspace(page, harness);
-  const response = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Fix CI' } });
-  const chat: ConversationSnapshot = await response.json();
+  const chat = await seedChat(page, harness, 'Fix CI');
   const call = (id: string, description: string) => ({ id, name: 'bash', arguments: JSON.stringify({ command: 'x', description }) });
   const timestamp = Date.now();
   chat.status = 'running';
@@ -18,8 +17,7 @@ test('reads as one reply: one name, one column, and controls only where they bel
     { id: '13.0', role: 'assistant', text: 'Lint is red.', timestamp, calls: [call('b', 'Run lint')] },
     { id: '14.0', role: 'tool', name: 'bash', callId: 'b', text: 'ok', durationMs: 3000 }
   ];
-  await streamSnapshot(page, chat);
-  await page.goto(harness.url + '/chats/' + chat.id);
+  await openSnapshot(page, harness, chat);
   const entry = (id: string) => page.locator(`[data-message-id="${id}"]`);
   const waiting = page.getByText('Waiting for response…');
   await expect(waiting).toBeVisible();

@@ -9,6 +9,11 @@ import { loadMcpExtensions } from '../packages/server/src/mcp.ts';
 import { folders } from './mcp-fixture.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
+function controlTime() {
+  vi.useFakeTimers({ fakeNodeBuiltins: true, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  cleanup.push(async () => { vi.useRealTimers(); });
+}
+
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();
   vi.unstubAllEnvs();
@@ -489,9 +494,13 @@ it('shows an expired forum sign-in until dismissed and stops waiting on removal'
   const server = forum();
   const host = await pilot(dir.path);
   server.lifetime = 2;
+  controlTime();
   const begin = () => host.post('/mcp/discourse', { site, write: false });
   expect((await begin()).status).toBe(200);
-  await vi.waitFor(() => expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('expired') }), 4000);
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(host.mcp.list()[0].state).not.toBe('failed');
+  await vi.advanceTimersByTimeAsync(1);
+  expect(host.mcp.list()[0]).toMatchObject({ state: 'failed', message: expect.stringContaining('expired') });
   expect((await host.remove('discourse?pending=1')).status).toBe(200);
   expect((await begin()).status).toBe(200);
   expect((await host.remove('discourse')).status).toBe(200);
@@ -706,8 +715,8 @@ it('limits native forum permissions across registration, refusal, restart, renew
   await expect(call(2)).rejects.toThrow(/3 seconds/);
   expect(server.requests.slice(before).filter(url => url.endsWith('/token'))).toHaveLength(1);
   // The service can ask for days. The owner's own Read again tries at once.
-  next.mcp.refresh(read.name);
-  await vi.waitFor(() => expect(next.mcp.list()[0].state).toBe('ready'));
+  await next.mcp.refresh(read.name).done;
+  expect(next.mcp.list()[0].state).toBe('ready');
   await Promise.all([call(1), call(2)]);
   expect(server.grants.map(p => p.get('refresh_token'))).toEqual([null, 'private-refresh-1', 'private-refresh-2']);
   server.denied = true;
@@ -838,31 +847,37 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   const call = (name = 'discourse_read_topic') =>
     tools.find(t => t.name === 'mcp__discourse__' + name)!.execute({ topic_id: 42 }, { conversationId: 1 } as never, {} as never);
   const calls = () => server.methods.filter(m => m === 'tools/call').length;
+  controlTime();
+  const retryRead = async () => {
+    const result = call();
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(result).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
+  };
   server.rate = [1];
-  await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
+  await retryRead();
   expect(calls()).toBe(2);
   server.rate = [1];
   await expect(call('discourse_create_post')).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(3);
-  const wall = Date.now;
-  let advance = 1000;
-  using _now = vi.spyOn(Date, 'now').mockImplementation(() => wall() + advance);
+  await vi.advanceTimersByTimeAsync(1000);
   // The longer wait also applies to the short retry of a sibling.
   server.rate = [1, 40];
-  const limits = await Promise.allSettled([call(), call()]);
+  const waiting = Promise.allSettled([call(), call()]);
+  await vi.advanceTimersByTimeAsync(1000);
+  const limits = await waiting;
   expect(limits.map(r => r.status)).toEqual(['rejected', 'rejected']);
   expect(limits[1]).toMatchObject({ reason: { message: expect.stringContaining('40 seconds') } });
   await expect(call()).rejects.toThrow(/too many requests/i);
   expect(calls()).toBe(5);
   // Reading the tools again shows that the service answers, so the owner need not wait.
-  host.mcp.refresh('discourse');
-  await vi.waitFor(() => expect(host.mcp.list()[0].state).toBe('ready'));
+  await host.mcp.refresh('discourse').done;
+  expect(host.mcp.list()[0].state).toBe('ready');
   server.toolError = true;
   await expect(call()).resolves.toMatchObject({ isError: true, output: [{ text: 'The operation parameters are invalid' }] });
   expect(server.methods.filter(m => m === 'tools/list')).toHaveLength(6);
   server.toolError = false;
   server.tools.splice(server.tools.indexOf('discourse_search'), 1);
-  advance += server.ttl;
+  vi.setSystemTime(Date.now() + server.ttl);
   await expect(call('discourse_search')).rejects.toThrow(/permissions changed/);
   expect(calls()).toBe(6);
   expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_search')).toBe(false);
@@ -871,7 +886,7 @@ it('pages the forum catalog, reads its templates, honors its lifetime and retrie
   await expect(call('discourse_create_post')).rejects.toThrow(/no longer available/);
   await vi.waitFor(() => expect(host.mcp.list()[0].tools.some(t => t.name === 'discourse_create_post')).toBe(false));
   server.rate = [new Date(Date.now() + 1000).toUTCString()];
-  await expect(call()).resolves.toMatchObject({ output: [{ text: 'Topic' }] });
+  await retryRead();
   expect(calls()).toBe(9);
   // Three requests sent with the old token share a single renewal and retry separately.
   const grants = server.grants.length;

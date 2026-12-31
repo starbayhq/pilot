@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
-import type { ConversationSnapshot, McpServerView } from '@starbayhq/pilot-core/contracts';
-import { openWorkspace, send, signIn, streamSnapshot } from './actions.ts';
+import type { McpServerView } from '@starbayhq/pilot-core/contracts';
+import { openSnapshot, openWorkspace, seedChat, send, signIn, streamSnapshot } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -104,9 +104,7 @@ test('confirms a Logbook folder before approval and manages it for a server from
   const { sent } = await standIn(page, [{ name: 'logbook', source: 'file', kind: 'web', target, state: 'ready', tools: [
     tool('write', true), tool('edit', true), tool('search'), tool('read')], newNotes: { id, folders: [] } }]);
   await page.route('**/conversations/activity', route => route.continue());
-  await openWorkspace(page, harness);
-  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Morning news' } });
-  const snapshot: ConversationSnapshot = await created.json();
+  const snapshot = await seedChat(page, harness, 'Morning news');
   snapshot.status = 'running';
   snapshot.messages = [{ id: '1', role: 'user', text: 'Save today’s Hacker News digest in Logbook.' }];
   snapshot.liveTools = [{ name: 'mcp__logbook__write', status: 'sleeping', output: '',
@@ -179,15 +177,12 @@ test('confirms a Logbook folder before approval and manages it for a server from
 });
 
 test('shows the full address and explains the approval for a page read after MCP use', async ({ page, harness }) => {
-  await openWorkspace(page, harness);
-  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Forum guide' } });
-  const snapshot: ConversationSnapshot = await created.json();
+  const snapshot = await seedChat(page, harness, 'Forum guide');
   const url = 'https://docs.example.org/help/guide?search=private+text&lang=en';
   snapshot.status = 'running';
   snapshot.liveTools = [{ name: 'read_url', status: 'sleeping', output: '',
     approval: { taskId: '7', park: 1, external: true, arguments: JSON.stringify({ url }) } }];
-  await streamSnapshot(page, snapshot);
-  await page.goto(harness.url + '/chats/' + snapshot.id);
+  await openSnapshot(page, harness, snapshot);
   const card = page.getByRole('region', { name: 'Workspace approval' });
   await expect(card).toContainText('This chat has used an MCP server');
   await expect(card).toContainText('check that the address contains no private text');
@@ -195,9 +190,7 @@ test('shows the full address and explains the approval for a page read after MCP
 });
 
 test('links only positive whole IDs on the saved forum in an approval', async ({ page, harness }) => {
-  await openWorkspace(page, harness);
-  const created = await page.request.post(harness.url + '/api/v1/conversations', { headers: { Origin: harness.origin }, data: { title: 'Forum post' } });
-  const snapshot: ConversationSnapshot = await created.json();
+  const snapshot = await seedChat(page, harness, 'Forum post');
   const site = 'https://forum.example.org/community';
   const ids = { topic_id: 8, category_id: 4, post_id: 12 };
   snapshot.status = 'running';
@@ -206,8 +199,7 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
     approval: { taskId: String(i + 1), park: 1, external: true, ...i !== 3 && { discourse: true as const },
       serverUrl: i === 4 ? 'javascript:alert(1)/mcp' : site + '/mcp', arguments: JSON.stringify({ ...args, site: 'https://other.example.org' }) }
   }));
-  await streamSnapshot(page, snapshot);
-  await page.goto(harness.url + '/chats/' + snapshot.id);
+  await openSnapshot(page, harness, snapshot);
   const cards = page.getByRole('region', { name: 'Workspace approval' });
   await expect(cards).toHaveCount(5);
   await expect(cards.getByRole('link')).toHaveCount(3);

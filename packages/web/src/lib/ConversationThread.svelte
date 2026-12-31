@@ -54,6 +54,10 @@
   let transcript: HTMLDivElement;
   let ready = $derived(!!chat.snapshot);
   let atStart = $state(false);
+  // On narrow screens the jump buttons resize the transcript. Keep the pressed target
+  // under the pointer even when the last scroll event arrives during the press.
+  let pressedFollow = $state<boolean>();
+  function release() { pressedFollow = undefined; }
 
   $effect(() => {
     if (markdownReady()) return;
@@ -79,20 +83,26 @@
   // open panel, or above or below the part of the chat that the reader is at stays unread.
   let replying = $derived(chat.snapshot?.status === 'running' ? chat.snapshot.responseId : undefined);
   let overlaysChanged = $state(0);
-  /** The element below the message `seen`. */
-  const watchEnd = (seen: string) => (end: HTMLElement) => {
+  // One observer for all replies. Recheck the visible ends when an overlay closes or the reply ends.
+  const endObserver: IntersectionObserver | undefined = $derived.by(() => {
     void overlaysChanged;
     // On the way to a message, the page can show others that nobody has read.
     if (!onScreen || owner.jump) return;
     const running = replying;
-    // Each result gets a new observer, which first reports after layout.
     // A rounded scroll offset can leave the end a fraction of a pixel below the transcript.
-    const observer = new IntersectionObserver(entries => {
-      if (entries.at(-1)!.isIntersecting && !document.querySelector('dialog:modal,:popover-open')) workspace.seen(owner.id, seen, running);
-    }, { root: end.closest('.transcript'), rootMargin: '0px 0px 1px' });
+    return new IntersectionObserver((entries, observer) => {
+      if (lifetime.signal.aborted || observer !== endObserver || document.querySelector('dialog:modal,:popover-open')) return;
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting && target.isConnected) workspace.seen(owner.id, target.getAttribute('data-end')!, running);
+      }
+    }, { root: transcript, rootMargin: '0px 0px 1px' });
+  });
+  function watchEnd(end: HTMLElement) {
+    const observer = endObserver;
+    if (!observer) return;
     observer.observe(end);
-    return () => observer.disconnect();
-  };
+    return () => observer.unobserve(end);
+  }
 
   owner.place = () => {
     if (owner.follow || !transcript) return;
@@ -183,16 +193,13 @@
 
   /** Loads what is left of the chat and shows its beginning. */
   function goToStart() {
-    const trigger = document.activeElement;
+    const trigger = document.activeElement, following = owner.follow;
     return loadHistory('start', async signal => {
-      for (let cursor = chat.before; cursor; cursor = chat.before) {
-        const page = await chat.fetchEarlier(selected, cursor, signal);
-        if (signal.aborted) return;
-        chat.prepend(page, cursor);
-        if (chat.before === cursor) return;
-      }
+      await chat.readStart(selected, signal, () => !owner.jump && (following || !owner.follow));
       await tick();
-      if (signal.aborted) return;
+      if (signal.aborted || owner.jump) return;
+      if (!following && owner.follow) return scrollToLatest();
+      if (chat.before) return;
       transcript.scrollTop = 0;
       owner.follow = followsTranscript(transcript, true);
       // The button goes away at the start.
@@ -299,10 +306,14 @@
 {/snippet}
 
 <!-- Dialogs and popovers belong to many components. Their events do not bubble. -->
-<svelte:document onclosecapture={() => overlaysChanged++} ontogglecapture={() => overlaysChanged++}/>
+<svelte:window onpointerupcapture={release} onpointercancelcapture={release} onblur={release}/>
+<svelte:document onclosecapture={() => overlaysChanged++} ontogglecapture={({ target }) => {
+  if (target instanceof HTMLElement && target.matches('[popover]:not(:popover-open)')) overlaysChanged++;
+}}/>
 
 <div class="thread-area" data-assistant-name={workspace.runtime.agent?.assistantName ?? ''}>
   <div data-pilot-region="transcript" data-pilot-message-links class="transcript" bind:this={transcript}
+    onpointerdowncapture={() => pressedFollow = owner.follow}
     ontogglecapture={({ target }) => { if (target instanceof Element && target.closest('.activity,.bubble')) void keepPlace(); }}
     bind:clientHeight={null, resizeTranscript} onscroll={() => {
       // A queued scroll from the previous location must not resume following during a jump. After a change of height,
@@ -330,7 +341,7 @@
             {/if}
           {/snippet}
           {#snippet seam(seen: string)}
-            <div id={'end-' + entryOf(seen)} style:margin="0" {@attach watchEnd(seen)}></div>
+            {#key seen}<div id={'end-' + entryOf(seen)} data-end={seen} style:margin="0" {@attach watchEnd}></div>{/key}
           {/snippet}
           {#snippet gap()}
             <div class="history-gap">
@@ -348,7 +359,7 @@
       </div>
     {/if}
   </div>
-  {#if ready && !owner.follow}
+  {#if ready && !(pressedFollow ?? owner.follow)}
     <div class="jump">
       {#if !atStart}
         <button title="First message" aria-label="First message" disabled={pagingDisabled} onclick={goToStart}><Icon name="send"/><span>First message</span></button>

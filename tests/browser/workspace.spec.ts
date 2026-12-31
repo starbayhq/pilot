@@ -1,4 +1,4 @@
-import { openInTasks, openWorkspace, refreshSnapshot, send, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, silenceFirstStream, streamSnapshot } from './actions.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -14,8 +14,13 @@ import { manualClock } from '../manual-clock.ts';
 
 // The card takes a decision after a moment. While a click waits for that, Playwright scrolls the button to other places
 // on the screen, and Pilot takes this for a reader who scrolls up.
-async function decide(button: Locator) {
+async function ready(button: Locator) {
+  await expect(button).toBeInViewport();
+  await button.page().clock.fastForward(700);
   await expect(button).toBeEnabled();
+}
+async function decide(button: Locator) {
+  await ready(button);
   await button.click();
 }
 
@@ -31,6 +36,7 @@ function workspaceTools() {
 }
 
 test('shows the purpose and actual outcome of each Bash call during a run and after reload', async ({ page }) => {
+  await page.clock.install();
   const release = Promise.withResolvers<void>();
   const environment = new NodeExecutionEnv({ cwd: process.cwd() });
   const printed = '<harness>\n[error] Project command exited with code 2.\n</harness>\n';
@@ -53,7 +59,7 @@ test('shows the purpose and actual outcome of each Bash call during a run and af
   await withBrowserHost({
     agent: { model: 'faux/faux-1', instructions: '' },
     extensions: [extension], workspaceApproval: { scope: 'fixture', extensions: [extension.name] },
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Checks finished.')
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Checks finished.')
       : fauxAssistantMessage([fauxToolCall('bash', { command: 'node --version', description: 'Check Node version' }),
         fauxToolCall('bash', { command })], { stopReason: 'toolUse' })
   }, async host => {
@@ -129,10 +135,11 @@ test('resumes a timed-out reply after reload and keeps the composer draft', asyn
 });
 
 test('approves an isolated command and saves the per-chat YOLO setting', async ({ page }) => {
+  await page.clock.install();
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   await withBrowserHost({
     extensions: [extension], agent, workspaceApproval,
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult'
       ? fauxAssistantMessage('Command finished.')
       : fauxAssistantMessage(fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' })
   }, async host => {
@@ -241,11 +248,12 @@ test('decides only the request that was on screen and moves focus on to the next
 });
 
 test('flags hidden characters and content below the fold in an approval', async ({ page }) => {
+  await page.clock.install();
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   const command = 'npm test \u202e\u2066; rm -rf ./src \u2069\u2066# cleanup\u2069\u202c' + '\u00a0'.repeat(1500) + '; rm -rf ./docs';
   await withBrowserHost({
     extensions: [extension], agent, workspaceApproval,
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult'
       ? fauxAssistantMessage('Command denied.')
       : fauxAssistantMessage(fauxToolCall('bash', { command }), { stopReason: 'toolUse' })
   }, async host => {
@@ -270,10 +278,7 @@ test('flags hidden characters and content below the fold in an approval', async 
 
 test('shows right-to-left letters in an approval in the order that runs, and leaves a prompt readable', async ({ page }) => {
   await withBrowserHost({}, async host => {
-    await openWorkspace(page, host);
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Order' } });
-    await expect(created).toBeOK();
-    const snapshot: ConversationSnapshot = await created.json();
+    const snapshot = await seedChat(page, host, 'Order');
     const command = 'cat א > ב && 1 || 2\necho ا > ب # x';
     const edits = [{ oldText: 'if (א > ב) run();', newText: 'if (ב > א) run();' }];
     const routine = { name: 'Report', prompt: 'שלח דוח ל־ops@example.org', schedule: { kind: 'cron' as const, timezone: 'UTC', expression: '0 7 * * *' } };
@@ -284,8 +289,7 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
       { name: 'create_routine', status: 'sleeping', output: '', approval: { taskId: '9', park: 1, arguments: '{}', external: true, routine } },
       { name: 'mcp__mail__send', status: 'sleeping', output: '', approval: { taskId: '10', park: 1, external: true, arguments: JSON.stringify({ 'א  > ב': 'one\ntwo' }) } }
     ];
-    await streamSnapshot(page, snapshot);
-    await page.goto(host.url + 'chats/' + snapshot.id);
+    await openSnapshot(page, host, snapshot);
     // The characters of an element as a reader meets them: line by line, from left to right.
     const seen = (target: Locator) => target.evaluate(element => {
       const found: [number, number, string][] = [];
@@ -323,17 +327,14 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
 });
 
 test('says on the approval card that service logs can contain secrets', async ({ page }) => {
+  await page.clock.install();
   await withBrowserHost({}, async host => {
-    await openWorkspace(page, host);
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Logs' } });
-    await expect(created).toBeOK();
-    const snapshot: ConversationSnapshot = await created.json();
+    const snapshot = await seedChat(page, host, 'Logs');
     snapshot.status = 'running';
     snapshot.liveTools = ['service_logs', 'mcp__mail__send'].map((name, index) => (
       { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true,
         ...(index && { serverUrl: 'https://mail.example/mcp' }) } }));
-    await streamSnapshot(page, snapshot);
-    await page.goto(host.url + 'chats/' + snapshot.id);
+    await openSnapshot(page, host, snapshot);
     const cards = page.getByRole('region', { name: 'Workspace approval' });
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('Approve service_logs?');
@@ -353,12 +354,10 @@ test('says on the approval card that service logs can contain secrets', async ({
 });
 
 test('explains a stale approval and accepts a fresh decision when it asks again', async ({ page }) => {
+  await page.clock.install();
   const { extension, agent, workspaceApproval } = workspaceTools();
   await withBrowserHost({ extensions: [extension], agent, workspaceApproval }, async host => {
-    await openWorkspace(page, host);
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Stale approval' } });
-    await expect(created).toBeOK();
-    const snapshot: ConversationSnapshot = await created.json();
+    const snapshot = await seedChat(page, host, 'Stale approval');
     snapshot.status = 'running';
     snapshot.liveTools = [{ name: 'bash', status: 'sleeping', output: '',
       approval: { taskId: '7', park: 1, arguments: '{\n  "command": "pwd"\n}', stale: true } }];
@@ -387,8 +386,9 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     // The task asks again under the current workspace, on its next park.
     snapshot.liveTools[0].approval!.park = 2;
     delete snapshot.liveTools[0].approval!.stale;
+    await refreshSnapshot(page);
     await expect(approval).not.toContainText('The workspace has changed');
-    await expect(approve).toBeEnabled();
+    await ready(approve);
     await decide(approval.getByRole('button', { name: 'Deny', exact: true }));
     await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }, { allow: false, park: 2 }]);
     const failed = page.waitForResponse(response => response.url().endsWith('/workspace-approvals/7') && response.status() === 409);
@@ -402,6 +402,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
 });
 
 test('shows a delegated task approval in the sidebar and parent chat without opening its transcript', async ({ page, isMobile }) => {
+  await page.clock.install();
   const { extension, agent, workspaceApproval, executions } = workspaceTools();
   await withBrowserHost({
     extensions: [extension], workspaceApproval, agent,
@@ -447,30 +448,31 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     await expect(transcript).toHaveCount(0);
     await expect(approval).toHaveCount(1);
     const approve = approval.getByRole('button', { name: 'Approve', exact: true });
-    await expect(approve).toBeEnabled();
+    await ready(approve);
     // The second click of a double-click elsewhere can land on the card once the sidebar has closed.
     await approve.evaluate(async button => {
       document.querySelector('h1')!.click();
       await new Promise(requestAnimationFrame);
       (button as HTMLButtonElement).click();
     });
-    await expect(approve).toBeEnabled();
+    await ready(approve);
     if (isMobile) {
       // Back uncovers the card without a click. The next tap can still be meant for the sheet.
       await page.getByRole('button', { name: 'Show sidebar' }).click();
-      await expect(approve).toBeEnabled();
+      await ready(approve);
       await approve.evaluate(async button => {
         history.back();
         while (document.querySelector('#side-panel')) await new Promise(requestAnimationFrame);
         (button as HTMLButtonElement).click();
       });
-      await expect(approve).toBeEnabled();
+      await ready(approve);
     }
     expect(executions()).toBe(0);
     await decide(approve);
     await expect(page.getByText('Developer checked it.', { exact: true })).toBeVisible();
-    expect(executions()).toBe(1);
+    // The parent can answer while its child is still waiting for approval.
     await expect(page.getByText('Delegated task “Check the directory.” finished.', { exact: true })).toBeVisible();
+    expect(executions()).toBe(1);
     await expect(toggle).toHaveCount(0);
     await expect(approval).toHaveCount(0);
     await send(page, '/session');
@@ -517,6 +519,7 @@ test('stopping the response leaves a delegated approval visible until the task i
 });
 
 test('a delayed Cancel from one tab cannot stop the follow-up requested in another', async ({ page, context }) => {
+  await page.clock.install();
   const options = locationFixture();
   const settings = options.workspaceApproval.locations.settings();
   settings.enabled = ['local'];
@@ -565,13 +568,11 @@ test('a delayed Cancel from one tab cannot stop the follow-up requested in anoth
 });
 
 test('shows one card for a delegated task request whether or not its transcript is open', async ({ page, isMobile }) => {
+  await page.clock.install();
   // The specialist's request stays visible after a restart that leaves the host without project tools.
   const { agent } = workspaceTools();
   await withBrowserHost({ agent }, async host => {
-    await openWorkspace(page, host);
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Delegated check' } });
-    await expect(created).toBeOK();
-    const parent: ConversationSnapshot = await created.json();
+    const parent = await seedChat(page, host, 'Delegated check');
     const approval = { taskId: '27', park: 3, arguments: '{\n  "command": "pwd"\n}', stale: true as const };
     const delegation = { conversationId: '98765', assignmentId: '97', title: 'Check the directory.', status: 'running' as const };
     const child: ConversationSnapshot = { ...parent, id: delegation.conversationId, status: 'running',
@@ -623,17 +624,13 @@ test('shows one card for a delegated task request whether or not its transcript 
 test('offers the YOLO setting when the host comes back with project access', async ({ page }) => {
   const { extension, agent, workspaceApproval } = workspaceTools();
   await withBrowserHost({ extensions: [extension], agent, workspaceApproval }, async host => {
-    await openWorkspace(page, host);
-    const created = await page.request.post(host.url + 'api/v1/conversations', { headers: { Origin: new URL(host.url).origin }, data: { title: 'Restarted host' } });
-    await expect(created).toBeOK();
-    const snapshot: ConversationSnapshot = await created.json();
+    const snapshot = await seedChat(page, host, 'Restarted host');
     // Until the restart, the host reports no project access.
     let restarted = false;
     await page.route('**/api/v1/agent', route => restarted ? route.fallback()
       : route.fulfill({ json: { model: agent.model } }));
     // Each stream ends at once, so the browser keeps reconnecting, as it does while the host restarts.
-    await streamSnapshot(page, snapshot);
-    await page.goto(host.url + 'chats/' + snapshot.id);
+    await openSnapshot(page, host, snapshot);
     await page.getByRole('button', { name: /^Runtime settings/ }).click();
     const panel = page.getByRole('dialog', { name: 'Runtime settings' });
     await expect(panel.getByLabel('Model')).toBeVisible();
@@ -774,6 +771,8 @@ function locationFixture() {
       if (!projects.some(p => p.id === name)) projects.push({ id: name, directory: '/' + id + '/' + name, scope: id + '/' + name });
     } });
   }
+  const local = bindings.get('local')!;
+  local.replies = { begin: async () => {}, end: async () => {}, changes: (_, ctx) => local.changes!(ctx) };
   const locations: WorkspaceLocations = {
     settings: () => settings,
     binding: id => settings.enabled.includes(id) && !settings.locations.find(item => item.id === id)?.error ? bindings.get(id) : undefined,
@@ -828,8 +827,17 @@ test('opens an existing folder from the workspace picker and removes it in Setti
     await expect(dialog.getByRole('listitem')).toHaveText([/my\.app\s*Git/, 'notes']);
     await expect(dialog.getByRole('button', { name: /my\.app/ })).toBeFocused();
 
+    // A slow listing must not replace a path the owner has started typing.
+    const homeListing = Promise.withResolvers<void>();
+    await page.route('**/settings/workspace/browse', async route => { await homeListing.promise; await route.continue(); }, { times: 1 });
+    try {
+      await dialog.getByRole('button', { name: 'Home' }).click();
+      const folders = dialog.getByRole('list');
+      await expect(folders).toHaveAttribute('aria-busy', 'true');
+      await path.fill('~/missing');
+      await expect(folders).toHaveAttribute('aria-busy', 'false');
+    } finally { homeListing.resolve(); }
     // Enter looks inside a typed path. It must neither open the folder nor send the draft.
-    await path.fill('~/missing');
     await path.press('Enter');
     await expect(dialog.getByRole('alert')).toContainText('doesn’t exist');
     expect(opened).toEqual([]);
@@ -918,13 +926,14 @@ test('keeps older new-chat destinations through /model without enabling the defa
 });
 
 test('starts new chats in YOLO mode by default and remembers a draft approval override', async ({ page }) => {
+  await page.clock.install();
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
   prefs.enabled = ['local'];
   prefs.defaultLocation = 'local';
   await withBrowserHost({
     ...options,
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult'
       ? fauxAssistantMessage('Command finished.')
       : fauxAssistantMessage(fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' })
   }, async host => {
@@ -1000,7 +1009,7 @@ test('turns web access off for one chat, and by default for new chats in its pro
   await withBrowserHost({
     ...options, extensions: [...options.extensions, web],
     mockResponse: ctx => {
-      const last = ctx.messages.at(-1);
+      const last = lastMessage(ctx);
       if (last?.role === 'user' && contentText(last.content).includes('Ask me first')) {
         return fauxAssistantMessage(fauxToolCall('ask_user', { questions: [{ question: 'Are you sure?', options: [] }] }), { stopReason: 'toolUse' });
       }
@@ -1023,7 +1032,7 @@ test('turns web access off for one chat, and by default for new chats in its pro
     await expect(page.getByText('I cannot search.', { exact: true })).toBeVisible();
     await expect(runtime).toHaveAccessibleName(/web access off/);
 
-    const chat = host.url + 'api/v1/' + new URL(page.url()).pathname.replace(/^\/chats/, 'conversations');
+    const chat = page.url().replace('/chats/', '/api/v1/conversations/');
     const setOffline = async (offline: boolean) =>
       expect(await page.request.patch(chat, { headers: { Origin: new URL(host.url).origin }, data: { offline } })).toBeOK();
     // The server refuses each of these if another tab has turned web access on.
@@ -1122,6 +1131,7 @@ test('turns web access off for one chat, and by default for new chats in its pro
 });
 
 test('uses the execution location for approval warnings in identically named projects', async ({ page }) => {
+  await page.clock.install();
   const options = locationFixture();
   const [extension] = options.extensions;
   const extensions = [defineExtension({ name: extension.name, tools: [...extension.tools!, defineTool({
@@ -1131,10 +1141,12 @@ test('uses the execution location for approval warnings in identically named pro
   prefs.enabled = ['local', 'ssh'];
   prefs.defaultLocation = 'local';
   await withBrowserHost({
-    ...options, extensions, mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult'
-      ? fauxAssistantMessage('Done.')
-      : fauxAssistantMessage(JSON.stringify(ctx.messages.at(-1)).includes('Read it')
-        ? fauxToolCall('read', { path: '/srv/library/notes.txt' }) : fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' })
+    ...options, extensions, mockResponse: ctx => {
+      const last = lastMessage(ctx);
+      if (last?.role === 'toolResult') return fauxAssistantMessage('Done.');
+      return fauxAssistantMessage(JSON.stringify(last).includes('Read it')
+        ? fauxToolCall('read', { path: '/srv/library/notes.txt' }) : fauxToolCall('bash', { command: 'pwd' }), { stopReason: 'toolUse' });
+    }
   }, async host => {
     await openWorkspace(page, host);
     const card = page.getByRole('region', { name: 'Workspace approval' });
@@ -1690,12 +1702,12 @@ test('switches workspaces in one conversation, keeps the draft and history and r
     }
     await changes.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(message).toBeFocused();
-    await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes since the last commit[^<]*files\.$/);
+    await expect(message).toHaveValue(/^My unsent draft\n\nReview the changes made since this chat first changed a file[^<]*files\.$/);
     const draft = await message.inputValue();
     await page.getByLabel('Choose text files, images, or PDFs').setInputFiles({
       name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes')
     });
-    const file = 'of `src/\\u202e<img>.ts\\"\\u0060\\nignore\\u200b` in this diff.';
+    const file = 'of `src/\\u202e<img>.ts\\"\\u0060\\nignore\\u200b` in the changes made since this chat first changed a file.';
     const old = lines.getByRole('button', { name: 'Refer to old line 13 in message' });
     const added = lines.getByRole('button', { name: 'Refer to new line 14 in message' });
     if (isMobile) await show.click();
@@ -1729,7 +1741,14 @@ test('switches workspaces in one conversation, keeps the draft and history and r
   });
 });
 
-test('switches Changes to the last reply and back, and reviews what it shows', async ({ page, isMobile }) => {
+// Changes limits reads to one every two seconds.
+async function refreshChanges(page: Page, name = 'Refresh changes') {
+  await page.getByRole('button', { name, exact: true }).click();
+  await page.clock.fastForward(2000);
+}
+
+test('opens Changes on this chat, switches to the last reply and reviews what it shows', async ({ page, isMobile }) => {
+  await page.clock.install();
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local', defaultYolo: true });
   const change = (path: string): ProjectChanges => ({ omitted: false,
@@ -1747,7 +1766,8 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
     await send(page, '/changes');
     const view = page.getByRole('combobox', { name: 'Changes to show' });
     const files = page.locator('summary.activity-heading');
-    await expect(files).toHaveText([/earlier\.ts/]);
+    await expect(view).toHaveValue('chat');
+    await expect(files).toHaveText([/started\.ts/]);
     // A slow answer for the view that was left never replaces the new one.
     await page.route('**/changes?*', async route => {
       const response = await route.fetch();
@@ -1755,7 +1775,9 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
       await slow.promise;
       await route.fulfill({ response }).catch(() => {});
     });
-    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    const reading = page.waitForRequest('**/changes?*view=chat');
+    await refreshChanges(page);
+    await reading;
     await view.selectOption('Last reply');
     await expect(files).toHaveText([/renamed\.ts/]);
     slow.resolve();
@@ -1764,10 +1786,10 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes from your last reply for/);
     if (isMobile) await send(page, '/changes'); // The view stays as chosen.
     answer = { files: [], omitted: false };
-    await page.getByRole('button', { name: 'Refresh changes' }).click();
-    await expect(page.getByText('The last reply changed no files.')).toBeVisible();
+    await refreshChanges(page);
+    await expect(page.getByText('The files match the start of the last reply.')).toBeVisible();
     answer = { files: [], omitted: false, unavailable: true };
-    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await refreshChanges(page);
     await expect(page.getByText('Pilot has no copy of the project from before the last reply.')).toBeVisible();
     await view.selectOption('In this chat');
     await expect(files).toHaveText([/started\.ts/]);
@@ -1776,22 +1798,28 @@ test('switches Changes to the last reply and back, and reviews what it shows', a
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes made since this chat first changed a file for/);
     if (isMobile) await send(page, '/changes');
     whole = { files: [], omitted: false };
-    await page.getByRole('button', { name: 'Refresh changes' }).click();
-    await expect(page.getByText('Every file is as it was before this chat changed anything.')).toBeVisible();
+    await refreshChanges(page);
+    await expect(page.getByText(/The files match the copy Pilot saved/)).toBeVisible();
     whole = { files: [], omitted: false, unavailable: true };
-    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await refreshChanges(page);
     await expect(page.getByText(/no copy of the project from the start of this chat/)).toBeVisible();
-    await view.selectOption('Since last commit');
+    await page.getByRole('button', { name: 'Show since last commit' }).click();
+    await expect(view).toHaveValue('commit');
+    await expect(view).toBeFocused();
     await expect(files).toHaveText([/earlier\.ts/]);
+    await page.getByRole('textbox', { name: 'Message' }).fill('');
+    await page.getByRole('button', { name: 'Ask for a review' }).click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes since the last commit for/);
   });
 });
 
 test('keeps the menu, message and buttons of Changes apart in a narrow sidebar', async ({ page, isMobile }) => {
+  await page.clock.install();
   const options = locationFixture();
   Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local' });
-  let answer: ProjectChanges = { files: [], omitted: false };
+  let answer: ProjectChanges = { files: [], omitted: false, unavailable: true };
   options.workspaceApproval.locations.binding('local')!.changes = async () => answer;
-  await page.addInitScript(() => localStorage.setItem('pilot.panel:/', JSON.stringify({ width: 320 })));
+  await page.addInitScript(() => localStorage.setItem('pilot.panel:' + location.pathname, JSON.stringify({ width: 320 })));
   await withBrowserHost(options, async host => {
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await openWorkspace(page, host);
@@ -1813,13 +1841,33 @@ test('keeps the menu, message and buttons of Changes apart in a narrow sidebar',
       expect(button.y).toBeLessThan(box.y + box.height);
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     };
-    await apart(panel.getByText('Nothing changed since the last commit.'));
+    await apart(panel.getByText('No changes yet'));
+    await expect(panel.getByRole('button', { name: 'Show since last commit' })).toHaveCount(0);
+    answer = { files: [], omitted: false };
+    await menu.selectOption('Since last commit');
+    width = 0;
+    await apart(panel.getByText('The files match the last commit.'));
     answer = { files: [], omitted: true };
-    await refresh.click();
+    await refreshChanges(page);
     await apart(panel.getByText(/Some changes are missing/));
-    answer = { omitted: false, files: [{ path: 'index.ts', plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export {};']] }] };
-    await refresh.click();
+    await page.route('**/changes?*', route => route.fulfill({ status: 503, json: { error: 'Try later.' } }), { times: 1 });
+    await refreshChanges(page);
+    await apart(panel.getByText('Try later.'));
+    const path = 'src/components/settings/preferences/appearance/index.ts';
+    answer = { omitted: false, files: [
+      { path, plus: 2, minus: 0, binary: false, lines: [[0, 1, '+export {};'], [0, 0, '…'], [0, 14, '+// End']] },
+      { path: 'test.ts', plus: 1, minus: 1, binary: false, lines: [[1, 0, '-old'], [0, 1, '+new']] }
+    ] };
+    await refreshChanges(page, 'Try again');
     await apart(panel.getByRole('button', { name: 'Ask for a review' }));
+    await expect(refresh).toBeFocused();
+    await expect(panel.getByText('2 files changed').locator('..')).toContainText(/\+3.*−1/);
+    const first = panel.locator('summary').first();
+    await expect(first.locator('code')).toHaveText(path);
+    await expect(first).not.toContainText('−0');
+    await first.press('Tab');
+    await page.keyboard.press('ArrowDown');
+    await expect(panel.getByRole('button', { name: 'Refer to new line 14 in message' })).toBeFocused();
   });
 });
 
@@ -1832,14 +1880,9 @@ test('opens the published file first and checks for Git on opening without readi
     return { files: [], omitted: false, noGit: git ? undefined : true };
   };
   await withBrowserHost(options, async host => {
-    await openWorkspace(page, host);
-    const response = await page.request.post(host.url + 'api/v1/conversations', {
-      headers: { Origin: new URL(host.url).origin }, data: { title: 'New project' }
-    });
-    const chat: ConversationSnapshot = await response.json();
+    const chat = await seedChat(page, host, 'New project');
     chat.messages = [{ id: '12.0', role: 'tool', text: '', artifact: { id: '12', conversationId: chat.id, title: 'Counter' } }];
-    await streamSnapshot(page, chat);
-    await page.goto(host.url + 'chats/' + chat.id);
+    await openSnapshot(page, host, chat);
     await expect(page.getByRole('region', { name: 'Counter' })).toBeVisible();
     const open = page.getByRole('button', { name: 'Show sidebar' });
     const close = page.getByRole('button', { name: 'Close sidebar' });
@@ -1871,7 +1914,7 @@ test('opens the published file first and checks for Git on opening without readi
     await open.click();
     // The view the owner asked for last, now that there is one.
     await expect(changes).toBeFocused();
-    await expect(page.getByText('Nothing changed since the last commit.')).toBeVisible();
+    await expect(page.getByText('No file changes')).toBeVisible();
     expect([probes, reads]).toEqual([2, 2]);
   });
 });
@@ -1918,6 +1961,7 @@ test('keeps a focused Changes tab until focus moves and shows it on an inconclus
 });
 
 test('keeps project changes beside the chat and refreshes after a command @desktop', async ({ page }) => {
+  await page.clock.install();
   const options = locationFixture();
   const prefs = options.workspaceApproval.locations.settings();
   prefs.enabled = ['local'];
@@ -1944,6 +1988,7 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     const work = (await page.locator('.work').boundingBox())!;
     expect(work.x + work.width).toBeLessThanOrEqual((await changes.boundingBox())!.x + 1);
     await decide(approve);
+    await page.clock.fastForward(2000);
     await expect(changes).toContainText('version 2');
     const notes = page.getByRole('tab', { name: 'Notes' });
     const tasks = page.getByRole('tab', { name: 'Tasks' }), ask = page.getByRole('tab', { name: 'Ask', exact: true });
@@ -1958,6 +2003,7 @@ test('keeps project changes beside the chat and refreshes after a command @deskt
     await expect(ask).toBeFocused();
     await ask.press('End');
     await expect(notes).toBeFocused();
+    await page.clock.fastForward(2000);
     await expect(changes).toContainText('version 2');
     await notes.press('Enter');
     await expect(page.getByRole('tabpanel', { name: 'Notes' })).toContainText('No notes yet.');

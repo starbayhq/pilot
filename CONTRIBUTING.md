@@ -6,13 +6,25 @@ The [architecture guide](docs/architecture.md) says where each part of the code 
 
 ## Verification
 
+Install Chromium once with `pnpm exec playwright install chromium --only-shell`. Then run
+
 ```sh
 pnpm check
-pnpm test
-pnpm build
-pnpm exec playwright install chromium --only-shell
-pnpm test:e2e
+pnpm test:all
 ```
+
+`pnpm test:all` rebuilds the server and web client, then runs `pnpm test` and `pnpm test:e2e` in parallel. Each browser case has its own context and temporary data. Both suites [size their worker pools](tests/workers.ts) from CPU and memory limits. To set a smaller limit, run each suite separately with `pnpm test --maxWorkers=4` and `pnpm test:e2e --workers=4` after building.
+
+Aim to keep the full run under a minute. Keep cases independent so they can run in parallel. Wait for the event a test cares about. For deadlines and retries, advance [the runtime clock](tests/manual-clock.ts), Vitest timers or Playwright’s `page.clock` where possible.
+
+In CI, run `pnpm check` once and split both suites across parallel jobs. Each job builds the app and runs one shard.
+
+| CPUs per runner | Jobs | Command for each job |
+| --- | --- | --- |
+| 4 | 4 | `pnpm test:all --shard=1/4` through `--shard=4/4` |
+| 2 | 8 | `pnpm test:all --shard=1/8` through `--shard=8/8` |
+
+To check for order-dependent failures, use `pnpm test --sequence.shuffle.tests --sequence.seed=311226`. Reuse the seed to reproduce the order. If you set `TMPDIR`, choose a path without hidden directories. Pilot applies its workspace path checks to temporary projects too.
 
 For a quick check, run one file with `pnpm test packages/web/test/message-delivery.test.ts` or, after building, `pnpm test:e2e tests/browser/questions.spec.ts --project=desktop`.
 

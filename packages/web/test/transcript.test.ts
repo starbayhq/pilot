@@ -14,12 +14,11 @@ it('keeps a tool round together when a routine fails to start in the middle of i
   ];
   const show = (rows: ChatMessage[], liveTools: ConversationSnapshot['liveTools'] = []) =>
     transcript.apply({ id: '1', messages: rows, liveTools } as unknown as ConversationSnapshot);
-  const calls = messages[1].calls!;
   show(messages, [{ callId: 'b', name: 'read', status: 'waiting', output: '' }]);
-  expect(transcript.activity(calls[1])).toMatchObject({ status: 'waiting' });
+  expect(transcript.rows[1]).toMatchObject({ calls: [{ output: 'up' }, { status: 'waiting' }] });
 
   show([...messages, { id: '5.0', role: 'tool', callId: 'b', name: 'read', text: 'contents' }]);
-  expect(calls.map(call => transcript.activity(call))).toEqual([{ status: 'completed', output: 'up' }, { status: 'completed', output: 'contents' }]);
+  expect(transcript.rows[1]).toMatchObject({ calls: [{ status: 'completed', output: 'up' }, { status: 'completed', output: 'contents' }] });
   expect(transcript.rows.map(row => row.role)).toEqual(['user', 'tools', 'system']);
   // Whoever sees the group has seen the results in it, and none of them hides the failure.
   expect([...transcript.ends.values()]).toEqual(['5.0', '4.0']);
@@ -27,7 +26,7 @@ it('keeps a tool round together when a routine fails to start in the middle of i
   // A later round can use the same call IDs.
   show([...messages, { id: '6.0', role: 'assistant', text: '' }, { id: '7.0', role: 'system', notice: true, text: 'Finish.' },
     { id: '8.0', role: 'user', text: 'Go on.' }, { id: '9.0', role: 'tool', callId: 'b', name: 'read', text: 'late' }]);
-  expect(transcript.activity(calls[1])).toBeUndefined();
+  expect(transcript.rows[1]).toMatchObject({ calls: [{ output: 'up' }, { status: 'outcome unknown', output: '' }] });
   // Nor does the empty reply, which has no row.
   expect([...transcript.ends.values()]).toEqual(['3.0', '4.0', '7.0', '9.0']);
 });
@@ -48,6 +47,22 @@ it('gives every saved result its own row when the page starts inside its round',
   expect(new Set(keys).size).toBe(keys.length);
 });
 
+it('keeps live output and approvals with their original calls when the slots change order', () => {
+  const transcript = new Transcript();
+  const calls = ['read', 'bash'].map((name, i) => ({ name, id: String(i), arguments: '{}' }));
+  const messages = [{ id: '1.0', role: 'assistant', text: '', calls }];
+  const show = (liveTools: ConversationSnapshot['liveTools']) =>
+    transcript.apply({ id: '1', status: 'running', messages, liveTools } as ConversationSnapshot);
+  const read = { name: 'read', callId: '0', status: 'running', output: 'Contents' };
+  const run = { name: 'bash', callId: '1', status: 'running', output: 'Started' };
+  show([{ ...run, approval: { taskId: '7', park: 1, arguments: '{}' } }, read]);
+  expect(transcript.rows[0]).toMatchObject({ calls: [{ output: 'Contents' }, { status: 'waiting for approval' }] });
+  expect(transcript.live).toEqual([]);
+  show([read, run, { ...run, name: 'ls', output: 'Unpaired' }]);
+  expect(transcript.rows[0]).toMatchObject({ calls: [{ output: 'Contents' }, { status: 'running', output: 'Started' }] });
+  expect(transcript.live).toMatchObject([{ calls: [{ name: 'ls', output: 'Unpaired' }] }]);
+});
+
 it('leaves changes of the plan out of the steps', () => {
   const transcript = new Transcript();
   const plan = (id: string) => ({ id, name: 'update_plan', arguments: '{}' }), bash = (id: string) => ({ id, name: 'bash', arguments: '{}' });
@@ -65,7 +80,8 @@ it('leaves changes of the plan out of the steps', () => {
   const ended = new Transcript();
   ended.apply({ id: '1', status: 'idle', liveTools: [], messages: [
     { id: '1.0', role: 'assistant', text: '', calls: [bash('a')] }, saved('2.0', 'a', 'bash'),
-    { id: '3.0', role: 'assistant', text: 'Done.', calls: [plan('b')] }, saved('4.0', 'b', 'update_plan')
+    { id: '3.0', role: 'assistant', text: 'Done.', calls: [plan('b')] },
+    { id: '4.0', role: 'system', text: 'Routine failed.', failed: true }, saved('5.0', 'b', 'update_plan')
   ] } as unknown as ConversationSnapshot);
-  expect([...ended.ends].map(([row, id]) => [(row as { id: string }).id, id])).toEqual([['3.0', '4.0']]);
+  expect([...ended.ends].map(([row, id]) => [(row as { id: string }).id, id])).toEqual([['3.0', '5.0'], ['4.0', '4.0']]);
 });

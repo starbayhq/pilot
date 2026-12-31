@@ -87,7 +87,7 @@
     let failures = 0;
     async function refresh() {
       try {
-        const init = routineRequest(AbortSignal.any([signal, controlTimeout()]));
+        const init = routineRequest(signal);
         const result = chat.conversationId
           ? [{ ...chat, routines: await request<Routine[]>(url, init) }]
           : await request<RoutineGroup[]>(url, init);
@@ -249,7 +249,11 @@
     const webOff = current.offline || offline;
     const chat = id;
     const saved = await mutate(routine, async () => {
-      if (initial) return api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff }, controlTimeout());
+      if (initial) {
+        const result = await api<Routine>(path + '/' + routine, 'PUT', { ...input, revision: initial.revision, offline: webOff }, controlTimeout());
+        if (!confirms(result, routine, input) || result.revision !== initial.revision + 1) throw new Unreachable();
+        return result;
+      }
       // The preview can advance between attempts. Only the source and saved definition identify a retry.
       const digest = await messageDigest([draft?.text, input.name.trim(), input.prompt, input.schedule, input.condition]);
       if (!dialog?.open || !dialog.isConnected || id !== chat || editor !== current) throw new Unreachable(undefined);

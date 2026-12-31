@@ -7,6 +7,7 @@ import { handoverIntro } from '@starbayhq/pilot-core/contracts';
 import { defineTool, type Extension } from '@earendil-works/pi-durable';
 import { compile, obj } from '@earendil-works/pi-schema';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { approvalOrIdle, lastMessage, settled } from '../../../tests/faux.ts';
 import { publicWebExtension } from '../src/public-web.ts';
 import { manualClock } from '../../../tests/manual-clock.ts';
 
@@ -58,7 +59,7 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
   request.mockImplementation(async () => new Response('Page'.repeat(7000)));
   let call = fauxToolCall('read_url', { url });
   const runtime = await createRuntime({ dataDir: dir.path, extensions: [extension, { name: 'mcp.docs', tools: [lookup] }],
-    mockResponse: ctx => ctx.messages.at(-1)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
+    mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
       : fauxAssistantMessage([{ type: 'text', text: 'Looking up ' + url }, call], { stopReason: 'toolUse' }) });
   try {
     const { id } = await runtime.create({});
@@ -66,10 +67,7 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
     async function run(next: typeof call, prompt = 'Read it.', chat = id) {
       call = next;
       await runtime.submit(chat, prompt, String(++step));
-      for await (const state of runtime.watch(chat, AbortSignal.timeout(5000))) {
-        if (state.liveTools[0]?.approval || state.status !== 'running') return state.liveTools[0]?.approval;
-      }
-      throw new Error('Chat ended.');
+      return approvalOrIdle(runtime, chat);
     }
     expect(await run(call)).toBeUndefined();
     expect(request).toHaveBeenCalledTimes(1);
@@ -83,7 +81,7 @@ it('asks only for new addresses after MCP, and only carries an approval over to 
       expect(asked?.routine).toBeUndefined();
       expect(request).toHaveBeenCalledTimes(2);
       await runtime.approveWorkspace(id, asked!.taskId, allow, asked!.park);
-      await vi.waitFor(async () => expect((await runtime.get(id)).status).toBe('idle'));
+      expect((await settled(runtime, id)).status).toBe('idle');
     }
     expect(await run(fauxToolCall('read_url', { url: url + '#more', offset: 24001 }))).toBeUndefined();
     expect(request).toHaveBeenCalledTimes(4);

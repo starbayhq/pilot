@@ -1,5 +1,6 @@
 import { captureClipboard, openInTasks, openWorkspace, send, silenceFirstStream } from './actions.ts';
 import { expect, test } from '@playwright/test';
+import { lastMessage, waitForAbort } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
@@ -8,7 +9,10 @@ import { obj, str } from '@earendil-works/pi-schema';
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 
 test('a second tap on Stop cannot send the draft underneath it', async ({ page, isMobile }) => {
-  await withBrowserHost({ mockResponse: () => fauxAssistantMessage('Working. '.repeat(800)) }, async host => {
+  await withBrowserHost({ mockResponse: async (_, options) => {
+    await waitForAbort(options?.signal);
+    return fauxAssistantMessage('');
+  } }, async host => {
     await openWorkspace(page, host);
     await send(page, 'Explain this.');
     const stop = page.getByRole('button', { name: 'Stop response', exact: true });
@@ -34,7 +38,7 @@ test('answers a side question while the response goes on, and keeps it out of th
   const release = Promise.withResolvers<void>();
   const link = 'https://example.org/' + 'a'.repeat(120);
   await withBrowserHost({ mockResponse: async ctx => {
-    if (contentText(ctx.messages.at(-1)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**.\nVisit ' + link);
+    if (contentText(lastMessage(ctx)!.content).startsWith('<chat>')) return fauxAssistantMessage('Changing **map.ts**.\nVisit ' + link);
     await release.promise;
     return fauxAssistantMessage('Original answer.');
   } }, async host => {
@@ -344,10 +348,12 @@ test('keeps parallel lookups in order in Tasks and stops queued reads', async ({
     await page.clock.setSystemTime(Date.now() + 120_000);
     await page.clock.fastForward(15_000);
     await expect(rows.locator('.status')).toHaveText(urls.map(() => 'running · 2 min'));
+    await expect(line.getByTitle('Running time')).toHaveText(/^2m \d+s$/);
     await expect(rows.locator('.milestone strong')).toHaveText(urls.toReversed());
     await page.getByRole('button', { name: 'Close sidebar' }).click();
     await page.getByRole('button', { name: 'Stop response', exact: true }).click();
     await expect(line).toContainText('5 failed');
+    await expect(line.getByTitle('Running time')).toHaveCount(0);
     expect(started).toHaveLength(3);
   });
 });

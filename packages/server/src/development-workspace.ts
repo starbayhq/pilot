@@ -60,8 +60,9 @@ function localProjectEnvironment() {
 
 async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, local?: { dataDir: string; machine?: string }) {
   const runnerUrl = new URL('../src/development-runner.mjs', import.meta.url);
-  const [searchSource, runner, fileWorker] = await Promise.all([searchWorker, ...(local ? [] : [runnerUrl, new URL('../src/project-files.mjs', import.meta.url)])]
-    .map(url => readFile(url, 'utf8')));
+  const sources = [searchWorker, changesWorker];
+  if (!local) sources.push(runnerUrl, new URL('../src/project-files.mjs', import.meta.url));
+  const [searchSource, changesSource, runner, fileWorker] = await Promise.all(sources.map(url => readFile(url, 'utf8')));
   const runnerArgs = local ? [fileURLToPath(runnerUrl)] : [
     '-T', '-oBatchMode=yes', '-oStrictHostKeyChecking=yes', '-oClearAllForwardings=yes', '-oForwardAgent=no',
     '-oForwardX11=no', '-oConnectTimeout=8', '-oServerAliveInterval=10', '-oServerAliveCountMax=3',
@@ -72,6 +73,9 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     signal?: AbortSignal, output?: (text: string) => void) {
     if (lifecycle.signal) signal = signal ? AbortSignal.any([lifecycle.signal, signal]) : lifecycle.signal;
     signal?.throwIfAborted();
+    const input = JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine, ssh: !local, outside: !!local });
+    // A local listing echoes each saved path twice, in the directory and the machine identity.
+    const limit = 1024 * 1024 + (local && request.folders ? 2 * input.length + 256 * configured.size : 0);
     const child = local
       ? spawn(process.execPath, runnerArgs, { env: localProjectEnvironment() })
       : spawn('ssh', runnerArgs, { windowsHide: true });
@@ -79,7 +83,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     child.stdout.setEncoding('utf8').on('data', (part: string) => {
       if (signal?.aborted) return;
       if (output) output(part);
-      else if (stdout.length + part.length <= 1024 * 1024) stdout += part;
+      else if (stdout.length + part.length <= limit) stdout += part;
       else { overflow = true; child.kill(); }
     });
     child.stderr.setEncoding('utf8').on('data', (part: string) => {
@@ -91,7 +95,7 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       child.stdin.destroy();
       child.kill();
     });
-    child.stdin.write(JSON.stringify({ ...request, user: config.user, localMachineId: local?.machine, ssh: !local, outside: !!local }) + '\n');
+    child.stdin.write(input + '\n');
     const { code, ended } = await closed.catch(error => {
       if (!signal?.aborted) lifecycle.unavailable?.(error);
       throw error;
@@ -158,25 +162,24 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
   const configured = new Map(Object.entries(config.projects ?? {}));
   const aliasByDirectory = new Map<string, string>();
   for (const [id, directory] of configured) aliasByDirectory.set(directory, id);
-  const bindings = (await Promise.all(Array.from(configured, async ([id, directory]) => {
-    try { return [scoped({ id, directory, identity: await inspect(directory) })]; }
-    catch (error) {
-      if (!local) throw error;
-      // One folder the owner moved or deleted must not take the others down.
-      console.warn(`Project ${id} unavailable: ${(error as Error).message}`);
-      return [];
-    }
-  }))).flat();
+  // Local folders share the list worker instead of starting one process per folder at startup.
+  const bindings = local ? [] : await Promise.all(Array.from(configured, async ([id, directory]) =>
+    scoped({ id, directory, identity: await inspect(directory) })
+  ));
   const directory = config.projects_root ?? bindings[0]?.directory;
   if (!directory) throw new Error('Configure a directory for development projects.');
   const nested = !config.projects_root;
   const parent = nested ? posix.join(directory, '.pilot-projects') : directory;
   const identity = bindings.find(project => project.directory === directory)?.identity ?? await inspect(directory);
   const catalog = { directory, nested, identity, namePattern: developmentProjectName.source, timeout: 8 };
-  const listed = await invoke({ ...catalog, operation: 'listProjects' });
+  const listed = await invoke({ ...catalog, operation: 'listProjects', folders: local && config.projects });
   if (listed.code) throw new Error(`Cannot list development projects: ${listed.stderr.trim()}`);
-  const discovered: RemoteProject[] = JSON.parse(listed.stdout);
-  for (const project of discovered.sort((a, b) => a.id.localeCompare(b.id))) {
+  const { folders, projects }: { folders: (RemoteProject | { id: string; error: string })[]; projects: RemoteProject[] } = JSON.parse(listed.stdout);
+  for (const project of folders) {
+    if ('error' in project) console.warn(`Project ${project.id} unavailable: ${project.error}`);
+    else bindings.push(scoped(project));
+  }
+  for (const project of projects.sort((a, b) => a.id.localeCompare(b.id))) {
     if (!configured.has(project.id) && !aliasByDirectory.has(project.directory)) bindings.push(scoped(project));
   }
   async function openProject(name: string) {
@@ -195,6 +198,8 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       if (opened.conflict) throw new RuntimeError(409, 'A file or symbolic link already uses this name. Choose another project name.');
       project = opened;
     }
+    // A folder can be removed while the runner is inspecting it.
+    if (configured.get(name) !== directory) throw new RuntimeError(409, 'The saved folder changed. Choose a project again.');
     // Concurrent first sends can open the same directory while either SSH call is in flight.
     const index = bindings.findIndex(item => item.id === name);
     if (bindings[index]?.identity === project.identity) return;
@@ -203,15 +208,22 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     lifecycle.projectsChanged?.();
   }
   async function addProject(name: string, directory: string) {
-    const known = configured.has(name);
+    const previous = configured.get(name);
     configured.set(name, directory);
     try { await openProject(name); }
     catch (error) {
-      if (!known) configured.delete(name);
+      if (configured.get(name) === directory) {
+        if (previous) configured.set(name, previous);
+        else configured.delete(name);
+      }
       throw error;
     }
+    if (previous) aliasByDirectory.delete(previous);
+    aliasByDirectory.set(directory, name);
   }
   function removeProject(name: string) {
+    const directory = configured.get(name);
+    if (directory) aliasByDirectory.delete(directory);
     configured.delete(name);
     const index = bindings.findIndex(project => project.id === name);
     if (index === -1) return;
@@ -265,20 +277,22 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
       return result;
     }
   });
-  async function changesRequest(ctx: Context, file: object, timeout: number) {
+  function changesRequest(ctx: Context, file: object, timeout: number) {
     const { directory, identity } = binding(ctx);
-    return { directory, identity, operation: 'file', worker: await readFile(changesWorker, 'utf8'), scratch: true, file, timeout };
+    return { directory, identity, operation: 'file', worker: changesSource, scratch: true, file, timeout };
   }
   async function changes(ctx: Context, probe = false, file = {}) {
-    const { directory, identity } = binding(ctx);
     // Several open tabs must share just one of the four file workers.
-    return locks.request(fileLock, { signal: ctx.abortSignal }, async () =>
-      invokeInTurn(probe ? { directory, identity, operation: 'probeGit', timeout: 6 } : await changesRequest(ctx, file, 6), ctx.abortSignal));
+    return locks.request(fileLock, { signal: ctx.abortSignal }, () => {
+      if (!probe) return invokeInTurn(changesRequest(ctx, file, 6), ctx.abortSignal);
+      const { directory, identity } = binding(ctx);
+      return invokeInTurn({ directory, identity, operation: 'probeGit', timeout: 6 }, ctx.abortSignal);
+    });
   }
   const replies = local && replySnapshots(posix.join(local.dataDir, 'changes'), {
     scope: ctx => binding(ctx).scope,
     // A reply waits for its snapshot, so this skips the queue of the file workers.
-    save: async (file, ctx) => invoke(await changesRequest(ctx, file, 12), ctx.abortSignal),
+    save: (file, ctx) => invoke(changesRequest(ctx, file, 12), ctx.abortSignal),
     read: (file, ctx) => changes(ctx, !file, file)
   });
   return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes, replies };
