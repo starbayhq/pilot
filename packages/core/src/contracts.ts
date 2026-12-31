@@ -216,6 +216,7 @@ export interface ModelInfo {
   reasoning: boolean;
   supportsImages: boolean;
   thinkingLevels: ThinkingLevel[];
+  defaultThinkingLevel?: ThinkingLevel;
 }
 export interface AgentInfo {
   model: string;

@@ -63,7 +63,9 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
     const opening: Promise<PilotRuntime> = createRuntime({ ...config, onArchive: chat => mcp?.archive(chat), dataDir: data, routineNotifier, ownerNotifier: telegram.notifier, directMessenger: telegram.messenger }, async () => {
       await telegram.load(data);
       const agent = await loadAgent(config.agentInstructions);
+      if (config.agentModel) agent.model = config.agentModel;
       const modules = await loadExtensionModules(config.extensionModules, data);
+      const modelProviders = modules.flatMap(mod => mod.providers ?? []);
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
       const extensions = chatExtensions(modules);
       const context = { dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };
@@ -92,7 +94,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const port = createServer().listen(config.port, config.host);
       await once(port, 'listening');
       port.close();
-      return { agent, extensions, workspaceApproval, routineServiceCheck };
+      return { agent, extensions, modelProviders, workspaceApproval, routineServiceCheck };
     });
     const runtime = await opening;
     resources.defer(runtime.close); // Close the runtime before the tools it can still be using.

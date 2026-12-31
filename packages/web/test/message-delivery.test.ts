@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { uploadLimit } from '@starbayhq/pilot-core/contracts';
+import { uploadLimit, type ModelInfo } from '@starbayhq/pilot-core/contracts';
 import { ApiError } from '../src/lib/api';
 import { readAttachment } from '../src/lib/attachments';
-import { Drafts, draftPrefix, draftTitle } from '../src/lib/drafts';
+import { Drafts, draftPrefix, draftThinkingLevel, draftTitle } from '../src/lib/drafts';
 import { createConversation, postMessage, type UploadProgress } from '../src/lib/message-delivery';
 
 const drafts = new Drafts();
@@ -18,6 +18,19 @@ it('keeps whole characters in the initial chat title', () => {
   const prefix = 'x'.repeat(70);
   expect(draftTitle(prefix + '👩🏽‍💻')).toBe(prefix);
   expect(draftTitle(prefix + 'xe\u0301')).toBe(prefix + 'x');
+});
+
+it('uses model defaults for a new draft while respecting saved thinking settings', () => {
+  const model: ModelInfo = { id: 'test/first', name: 'First', provider: 'test', supportsImages: false, reasoning: true,
+    thinkingLevels: ['off', 'low', 'xhigh'] };
+  const catalog: ModelInfo[] = [{ ...model, defaultThinkingLevel: 'xhigh' }];
+  expect(draftThinkingLevel(catalog, model.id)).toBe('xhigh');
+  expect(draftThinkingLevel(catalog, model.id, 'high')).toBe('xhigh');
+  expect(draftThinkingLevel(catalog, model.id, 'low')).toBe('low');
+  expect(draftThinkingLevel(catalog, model.id, 'off')).toBe('off');
+  expect(draftThinkingLevel(catalog, model.id, null)).toBeNull();
+  expect(draftThinkingLevel([], model.id, 'high')).toBe('high');
+  expect(draftThinkingLevel([model], model.id, 'high')).toBeNull();
 });
 
 afterEach(() => {

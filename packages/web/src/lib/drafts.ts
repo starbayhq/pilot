@@ -1,4 +1,4 @@
-import { graphemeSlice, messageLimit } from '@starbayhq/pilot-core/contracts';
+import { graphemeSlice, messageLimit, type ModelInfo, type ThinkingLevel } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Draft, DraftAttachment } from './attachments';
 
@@ -36,6 +36,15 @@ function hasMessage(draft: Draft) {
 
 export function keepModel(draft: Draft) {
   return draft.modelChosen !== false || hasMessage(draft);
+}
+
+export function draftThinkingLevel(models: ModelInfo[], model: string, level?: ThinkingLevel | null) {
+  // A saved null is an explicit choice of Auto. An unset preference follows the model.
+  if (level === null) return null;
+  const entry = models.find(item => item.id === model);
+  // Keep the level until the catalog can tell us whether the model supports it.
+  if (!entry) return level ?? null;
+  return level && entry.thinkingLevels?.includes(level) ? level : entry.defaultThinkingLevel ?? null;
 }
 
 export function keepWorkspace(draft: Draft) {

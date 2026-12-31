@@ -11,6 +11,10 @@ const sources = new Map<string, [string, () => Promise<Provider>]>([
   ['openrouter', ['OPENROUTER_API_KEY', async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider()]]
 ]);
 
+export function reservedProvider(id: string) {
+  return sources.has(id) || ['faux', 'openai', 'deepseek', 'xai'].includes(id);
+}
+
 function select(model: Model<Api> | undefined, id: string) {
   // Deep Research needs the Interactions API. OpenCode restricts free chat models to its own app.
   if (!model || (model.provider === 'google' && model.id.startsWith('deep-research-')) ||

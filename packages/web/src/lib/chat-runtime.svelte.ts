@@ -1,11 +1,11 @@
 import { developmentProjectName, workspaceKey } from '@starbayhq/pilot-core/contracts';
-import type { AgentInfo, ConversationPatch, ModelInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
+import type { AgentInfo, ConversationPatch, ModelInfo, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import type { ProviderStatus } from './ChatGPTLogin.svelte';
 import type { TelegramStatus } from './TelegramSetup.svelte';
 import type { ChatWorkspace } from './chat-workspace.svelte';
 import type { Draft, DraftSettings } from './attachments';
 import { api, ApiError, controlTimeout, request as get } from './api';
-import { keepModel, keepWorkspace, messageDigest } from './drafts';
+import { draftThinkingLevel, keepModel, keepWorkspace, messageDigest } from './drafts';
 import { defaultProject, locationOptions, projectAccess } from './workspace-choice';
 
 // Existing chats follow the server's summary. A new chat keeps its own settings
@@ -103,20 +103,13 @@ export class ChatRuntime {
     else this.updateDraft({ ...this.draft, text: '', attachments: [] });
   }
 
-  #compatibleLevel(model: string, level?: ThinkingLevel | null) {
-    if (!level) return null;
-    // Keep the level until the catalog can tell us whether the model supports it.
-    const entry = this.models.find(item => item.id === model);
-    return !entry || entry.thinkingLevels?.includes(level) ? level : null;
-  }
-
   openDraft() {
     const draft = this.draft;
     const saved = keepModel(draft) ? draft.settings : undefined;
     const pinned = keepWorkspace(draft);
     const workspace = pinned ? draft.settings : undefined;
     const model = saved?.model ?? this.agent?.model ?? '';
-    const thinkingLevel = this.#compatibleLevel(model, saved ? saved.thinkingLevel : this.agent?.thinkingLevel);
+    const thinkingLevel = draftThinkingLevel(this.models, model, saved ? saved.thinkingLevel : this.agent?.thinkingLevel);
     // A draft from before location selection never opted into the new workspace.
     const location = workspace?.location ?? (pinned && this.managed ? 'none' : this.#defaultLocation);
     const project = location === 'none' ? undefined : workspace?.project ?? defaultProject(this.agent, location);
@@ -130,7 +123,9 @@ export class ChatRuntime {
         project: patch.project ?? defaultProject(this.agent, patch.location),
         yolo: this.#settings.yolo === false ? false : undefined, offline: this.#settings.offline || undefined };
     } else if (patch.model) {
-      this.#settings.thinkingLevel = this.#compatibleLevel(patch.model, this.thinkingLevel);
+      const previous = patch.model === this.model ? this.thinkingLevel : this.thinkingLevel ?? undefined;
+      this.#settings.thinkingLevel = draftThinkingLevel(this.models, patch.model,
+        patch.thinkingLevel === undefined ? previous : patch.thinkingLevel);
       this.#settings.model = patch.model;
     } else if (patch.thinkingLevel !== undefined) this.#settings.thinkingLevel = patch.thinkingLevel;
     else if (patch.project !== undefined) {
@@ -225,7 +220,7 @@ export class ChatRuntime {
     const moved = !sameLocation || project !== this.#settings.project;
     const keep = keepModel(this.draft);
     const model = keep ? this.model : agent.model;
-    const thinkingLevel = this.#compatibleLevel(model, keep ? this.thinkingLevel : agent.thinkingLevel);
+    const thinkingLevel = draftThinkingLevel(this.models, model, keep ? this.thinkingLevel : agent.thinkingLevel);
     if (moved || model !== this.model || thinkingLevel !== this.thinkingLevel) {
       this.#settings = { ...this.#settings, model, thinkingLevel, location, project,
         yolo: sameLocation || this.#settings.yolo === false ? this.#settings.yolo : undefined,

@@ -1,0 +1,143 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
+import { settled } from '../../../tests/faux.ts';
+import { clockExtension } from '../src/clock.ts';
+import { loadConfig } from '../src/config.ts';
+import { chatExtensions, loadExtensionModules } from '../src/extensions.ts';
+import { modelProvider } from '../src/model-provider.ts';
+
+let root: string;
+let runtime: PilotRuntime | undefined;
+beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'pilot-provider-')); });
+afterEach(async () => {
+  await runtime?.close();
+  runtime = undefined;
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await rm(root, { recursive: true, force: true });
+});
+
+const model = {
+  id: 'lab/chat', name: 'Lab chat', contextWindow: 100000, maxTokens: 16000, reasoning: true,
+  thinkingLevelMap: { minimal: null, high: null, xhigh: 'xhigh' }, defaultThinkingLevel: 'xhigh',
+  compat: { maxTokensField: 'max_tokens', thinkingFormat: 'chat-template',
+    chatTemplateKwargs: { enable_thinking: { $var: 'thinking.enabled' } }, thinkingTokenBudgetField: 'thinking_token_budget' }
+};
+const spec = { id: 'example', name: 'Example', api: 'openai-completions', models: [model], thinkingBudgets: { high: 6000 } };
+const id = 'example/lab/chat';
+const provider = () => modelProvider({ ...spec, request: vi.fn() });
+
+function stream(delta: object, finish_reason = 'stop') {
+  const chunk = JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] });
+  return new Response('data: ' + chunk + '\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+it('loads only selected providers, streams tools and keeps the chosen model through restart', async () => {
+  const file = join(root, 'gateway.mjs');
+  const path = join(root, 'config.toml');
+  await writeFile(file, `export default () => ({ name: 'gateway', providers: [{
+    ...${JSON.stringify(spec)}, request: (init, send) => send('https://gateway.invalid/v1/chat/completions', init)
+  }] });`);
+  const mapping = '[extensions.modules]\ngateway="./gateway.mjs"';
+  await writeFile(path, mapping);
+  expect((await loadConfig(path)).extensionModules.some(mod => mod.name === 'gateway')).toBe(false);
+  await writeFile(path, '[agent]\nmodel="' + id + '"\n[extensions]\nadd=["gateway"]\n' + mapping);
+  const config = await loadConfig(path);
+  expect(config.agentModel).toBe(id);
+  const modules = await loadExtensionModules(config.extensionModules, root);
+  expect(chatExtensions(modules)).toEqual([]);
+  const modelProviders = modules.flatMap(mod => mod.providers ?? []);
+  const call = { index: 0, type: 'function', id: 'call_1', function: { name: 'current_time', arguments: '{}' } };
+  const post = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stream({ tool_calls: [call] }, 'tool_calls'))
+    .mockImplementation(async () => stream({ content: 'Done' }));
+  vi.stubEnv('OPENAI_ORG_ID', 'ambient-organization');
+  vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Unrelated: ambient-secret');
+  runtime = await createRuntime({ dataDir: root }, async () => ({
+    modelProviders, agent: { instructions: 'Test', model: config.agentModel }, extensions: [clockExtension]
+  }));
+  expect(runtime.agent).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
+  expect(runtime.models.find(m => m.id === id)).toEqual({
+    id, name: 'Lab chat', provider: 'example', reasoning: true, supportsImages: false,
+    thinkingLevels: ['off', 'low', 'medium', 'xhigh'], defaultThinkingLevel: 'xhigh'
+  });
+  const chat = await runtime.create();
+  expect(chat).toMatchObject({ model: id, thinkingLevel: 'xhigh', contextWindow: { limit: model.contextWindow } });
+  expect(post).not.toHaveBeenCalled();
+  await runtime.submit(chat.id, 'Time?', 'first');
+  expect((await settled(runtime, chat.id)).status).toBe('idle');
+  expect(post).toHaveBeenCalledTimes(2);
+  const [url, init] = post.mock.calls[0];
+  expect(url).toBe('https://gateway.invalid/v1/chat/completions');
+  expect(init).toMatchObject({ method: 'POST', redirect: 'error', signal: expect.any(AbortSignal) });
+  expect(Object.fromEntries(new Headers(init?.headers))).toEqual({ accept: 'text/event-stream', 'content-type': 'application/json' });
+  expect(JSON.parse(String(init?.body))).toMatchObject({
+    stream: true, model: model.id, max_tokens: 16000, chat_template_kwargs: { enable_thinking: true }, thinking_token_budget: 6000
+  });
+  expect(JSON.parse(String(post.mock.calls[1][1]?.body)).messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'call_1' }));
+  await runtime.close();
+  runtime = await createRuntime({ dataDir: root, modelProviders });
+  expect(runtime.agent.model).toBe('faux/faux-1');
+  expect(await runtime.get(chat.id)).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
+  await runtime.configure(chat.id, { thinkingLevel: 'off' });
+  await runtime.submit(chat.id, 'Thanks', 'second');
+  expect((await settled(runtime, chat.id)).status).toBe('idle');
+  const body = JSON.parse(String(post.mock.calls[2][1]?.body));
+  expect(body.chat_template_kwargs.enable_thinking).toBe(false);
+  expect(body).not.toHaveProperty('thinking_token_budget');
+  await runtime.close();
+  runtime = await createRuntime({ dataDir: root });
+  expect((await runtime.get(chat.id)).model).toBe(id);
+  await expect(runtime.submit(chat.id, 'Resume', 'third')).rejects.toMatchObject({ status: 400 });
+});
+
+it('uses a model default on selection, preserving a compatible effort and explicit Auto', async () => {
+  const other = modelProvider({ ...spec, id: 'other', request: vi.fn() });
+  runtime = await createRuntime({ dataDir: root, modelProviders: [provider(), other] });
+  const chat = await runtime.create();
+  expect((await runtime.configure(chat.id, { model: id })).thinkingLevel).toBe('xhigh');
+  await runtime.configure(chat.id, { thinkingLevel: 'low' });
+  expect((await runtime.configure(chat.id, { model: 'other/lab/chat' })).thinkingLevel).toBe('low');
+  expect((await runtime.configure(chat.id, { model: id, thinkingLevel: null })).thinkingLevel).toBeNull();
+  expect((await runtime.configure(chat.id, { model: id })).thinkingLevel).toBeNull();
+  await expect(runtime.create({ model: id, thinkingLevel: 'high' })).rejects.toMatchObject({ status: 400 });
+});
+
+it('reports a rejected credential once without exposing the gateway response', async () => {
+  const request = vi.fn(async () => new Response('PRIVATE_MESSAGE', { status: 401 }));
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  runtime = await createRuntime({ dataDir: root, modelProviders: [modelProvider({ ...spec, request })] });
+  const chat = await runtime.create({ model: id });
+  await runtime.submit(chat.id, 'Test', 'one');
+  const failed = await settled(runtime, chat.id);
+  expect(failed).toMatchObject({ status: 'failed', failureReason: 'authentication' });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify([failed, log.mock.calls])).not.toContain('PRIVATE_MESSAGE');
+});
+
+it('observes the gateway retry delay through the supplied fetch function', async () => {
+  const post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    new Response(null, { status: 429, headers: { 'Retry-After': '120' } }));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const request = (init: RequestInit, send: typeof fetch) => send('https://gateway.invalid/v1/chat/completions', init);
+  runtime = await createRuntime({ dataDir: root, modelProviders: [modelProvider({ ...spec, request })] });
+  const chat = await runtime.create({ model: id });
+  await runtime.submit(chat.id, 'Test', 'one');
+  expect(await settled(runtime, chat.id)).toMatchObject({ status: 'failed', failureReason: 'rate_limit' });
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('refuses ambiguous providers and malformed catalogs at startup', async () => {
+  for (const reserved of ['openai', 'faux', 'deepseek', 'xai', 'openrouter', 'opencode-go', 'anthropic', 'google']) {
+    const item = modelProvider({ ...spec, id: reserved, request: vi.fn() });
+    await expect(createRuntime({ dataDir: root, modelProviders: [item] })).rejects.toThrow(/reserved model provider/);
+  }
+  await expect(createRuntime({ dataDir: root, modelProviders: [provider(), provider()] })).rejects.toThrow(/Duplicate/);
+  for (const invalid of [{ request: true }, { id: 'example/bad' }, { models: [] }, { models: [model, model] },
+    { models: [{ ...model, contextWindow: 0 }] }, { models: [{ ...model, defaultThinkingLevel: 'high' }] },
+    { models: [{ ...model, id: 'x'.repeat(157) }] }, { models: [{ ...model, maxTokens: 100001 }] }]) {
+    expect(() => modelProvider({ ...spec, request: vi.fn(), ...invalid })).toThrow();
+  }
+});

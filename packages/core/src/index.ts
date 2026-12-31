@@ -211,7 +211,7 @@ function validateRunId(id: string) {
 
 /** Acquire exclusive ownership before loading host modules or opening any store. */
 export async function createRuntime(options: RuntimeOptions,
-  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'workspaceApproval' | 'routineServiceCheck'>>) {
+  initialize?: () => Promise<Pick<RuntimeOptions, 'agent' | 'extensions' | 'modelProviders' | 'workspaceApproval' | 'routineServiceCheck'>>) {
   const release = acquireStoreLock(options.dataDir);
   let providers: ReturnType<typeof modelRegistry> | undefined;
   try {
@@ -463,7 +463,9 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       throw new RuntimeError(400, 'Select a thinking level supported by this model.');
     }
     // Omission preserves a compatible existing setting. Explicit null delegates effort to Pi.
-    const thinkingLevel = requested === undefined && fallback && levels.includes(fallback) ? fallback : requested ?? null;
+    const thinkingLevel = requested === undefined
+      ? fallback && levels.includes(fallback) ? fallback : providers.defaultThinkingLevel(modelId) ?? null
+      : requested;
     return { model: { provider: model.provider, modelId: model.id }, thinkingLevel };
   }
   function grants(isChild: boolean, backend: WorkspaceBinding | undefined, location: WorkspaceChoice | undefined,
@@ -1099,7 +1101,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
               }
             }
           }
-          const selection = modelSettings(modelId, patch.thinkingLevel, agent.thinkingLevel);
+          const selection = modelSettings(modelId, !modelChanged && patch.thinkingLevel === undefined
+            ? agent.thinkingLevel ?? null : patch.thinkingLevel, agent.thinkingLevel);
           const plan = interactivePlan(selection.model?.provider);
           if (modelChanged && plan) await routines.requirePaused(tx, conv.id, plan);
           await configure(tx, conv.id, selection);
@@ -1951,7 +1954,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         const item = at(id);
         return { id, ...projectOptions(item), ...(id === 'local' && prefs.folders && { folders: prefs.folders }), ...(!item && { unavailable: true as const }) };
       });
-      return { model: agent.model ?? providers.defaultModel(), thinkingLevel: agent.thinkingLevel, assistantName: locations?.assistantName,
+      const model = agent.model ?? providers.defaultModel();
+      return { model, thinkingLevel: agent.thinkingLevel ?? providers.defaultThinkingLevel(model), assistantName: locations?.assistantName,
         ...(options.routineServiceCheck && { routineServiceChecks: true as const }),
         ...(enabled.some(ext => ext.online || ext.tools?.some((tool: GuardedTool) => tool.online)) && { web: true as const }),
         ...(prefs?.offline?.length && { offline: prefs.offline }),

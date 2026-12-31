@@ -13,6 +13,9 @@ data_dir = "./data"
 
 [agent]
 instructions = "./agents/chat.md"
+# Optional default for new chats. The provider must be available at startup.
+# See docs/server.md#model-provider-extensions for a private gateway example.
+# model = "team/lab/chat"
 
 # Settings connects your own Telegram account without this section. For a routine channel, or to set the account here,
 # put PILOT_TELEGRAM_BOT_TOKEN in the server environment.

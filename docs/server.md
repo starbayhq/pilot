@@ -183,7 +183,51 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and supply `DEEPSEEK_API_KEY` in the host process environment. After restarting, select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-For new chats, Pilot prefers the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, it uses Local echo. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to another remote provider, review the destination and confirm the switch. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, it uses Local echo. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to another remote provider, review the destination and confirm the switch. Choosing Local echo keeps subsequent replies on the host.
+
+### Model provider extensions
+
+A trusted [host module](#custom-tool-extensions) can supply a `providers` array on its own or alongside tools and prompt sections. Enable the module and restart Pilot. Its models appear under **Runtime → Model**. Only install code you trust with the full conversation, including tool output. Turning web access off still sends the conversation to its model provider.
+
+For example, save this as `gateway.mjs` beside your configuration. Replace the example URL and model ID with your gateway's Chat Completions endpoint and model ID.
+
+```js
+export default {
+  name: 'gateway',
+  providers: [{
+    id: 'team', name: 'Team gateway', api: 'openai-completions',
+    models: [{ id: 'lab/chat', name: 'Team chat', contextWindow: 128000, maxTokens: 8192 }],
+    async request(init, send) {
+      const key = process.env.TEAM_API_KEY?.trim();
+      if (!key) return new Response(null, { status: 401 });
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', 'Bearer ' + key);
+      return send('https://models.example.com/v1/chat/completions', { ...init, headers });
+    }
+  }]
+};
+```
+
+Merge these settings into the corresponding tables in `config.toml`. With a strict `extensions.enabled` list, include `gateway` there instead of setting `add`.
+
+```toml
+[extensions]
+add = ["gateway"]
+
+[extensions.modules]
+gateway = "./gateway.mjs"
+
+[agent]
+# Optional default for new chats, including chats started outside the browser.
+# model = "team/lab/chat"
+```
+
+- Provider IDs must be unique across enabled modules and cannot replace built-in providers. Use lowercase letters, digits, periods, underscores and hyphens, starting with a letter. Each model needs a unique ID within its provider. Pilot saves `provider/model` and sends the complete model ID after the first slash upstream. Keep the combined ID within 160 characters.
+- The module owns endpoint selection and authentication. Pilot calls `request(init, send)` for each generation, including summaries and automatic titles. It supplies a POST with a JSON string body, content headers, cancellation signal and `redirect: 'error'`. Use the supplied fetch function `send(url, init)` so Pilot observes the gateway’s retry delay. Return a standard `Response` with a streaming Chat Completions body. Keep credentials out of metadata, error messages and responses. Return HTTP 401 on a denied credential read to avoid network retries.
+- Models default to text input and zero estimated cost. Set `supportsImages: true` for image input and `cost` for Pi's per-million-token rates. Set `reasoning: true` to expose thinking levels. Pi's `thinkingLevelMap` maps levels to provider values, hides levels set to `null`, and requires explicit entries for `xhigh` and `max`. An optional `defaultThinkingLevel` applies when no compatible level was chosen. Explicit **Auto** delegates to Pi.
+- Set model `compat` for Pi's OpenAI Chat Completions compatibility options. For token-based reasoning, the provider can set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` token counts. Pi uses the high budget for higher levels too. [Provider schema and adapter](../packages/server/src/model-provider.ts)
+
+Enabling a provider leaves the automatic default selection unchanged. An explicit `agent.model` must resolve at startup and must allow background work. Before disabling its module, remove that default and move scheduled chats to another model. Existing chats retain their saved model selection until you change it.
 
 ### Parallel delegation
 
@@ -637,7 +681,7 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | DELETE | `/telegram/attempts/:id` | Cancel the current session’s pending setup |
 | DELETE | `/telegram/connection` | Forget the bot and its token. Returns HTTP 409 if the configuration file sets the account |
 | GET | `/providers/opencode-go/usage` | Check the configured Go plan’s five-hour, weekly and monthly limits on demand. Returns percentages used and reset times in Unix milliseconds. |
-| GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages` and `thinkingLevels`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
+| GET | `/models`, `/agent` | Model catalog and resolved single-agent defaults. Models list `supportsImages`, `thinkingLevels` and an optional `defaultThinkingLevel`. The server reports its version in `build.version` and the full Git commit ID in `build.commit` when known. Agent metadata includes workspace availability, `locations`, `defaultLocation`, and `defaultYolo` when enabled. Each location reports projects, creation support, or temporary unavailability. |
 | GET | `/extensions` | Enabled server extension names. Project extension names appear when a configured location is ready. |
 | GET, PUT, DELETE | `/extensions/pilot.skills/` | List skills as `{name,text,purpose}` entries. PUT `{name,text,base?}` to save, DELETE `{name,base}` to remove the whole folder. Send the previous text as `base` for changes. A conflict returns 409. |
 | GET | `/extensions/mcp.logbook/open`, `/extensions/mcp.logbook/new` | Redirect to Logbook or its new entry page. `open?path=Daily/Brief.md` leads to that note. |

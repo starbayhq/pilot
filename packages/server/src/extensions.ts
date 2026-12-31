@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Extension } from '@earendil-works/pi-durable';
 import { arr, bool, compile, obj, opt, str, unknown } from '@earendil-works/pi-schema';
-import type { HostExtension } from '@starbayhq/pilot-core';
+import type { HostExtension, RuntimeOptions } from '@starbayhq/pilot-core';
 
 export function jsonToolResult(value: object) {
   return { output: [{ type: 'text' as const, text: JSON.stringify(value) }] };
@@ -36,12 +36,13 @@ const tool = obj({
   approval: opt(obj({ scope: str({ minLength: 1 }), review: opt(unknown()) }, { open: true }))
 }, { open: true });
 export type ExtensionFetch = (request: Request, path: string) => Response | Promise<Response>;
-type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean };
+type HostModule = Extension & { fetch?: ExtensionFetch; offline?: boolean; providers?: RuntimeOptions['modelProviders'] };
 const extension = compile(obj({
   name: str(),
   namespace: opt(obj({ name: str({ minLength: 1 }), description: str(), instructions: opt(str()) })),
   sections: opt(arr(obj({ key: str({ minLength: 1 }), tag: opt(bool()), render: unknown() }), { minItems: 1 })),
   tools: opt(arr(tool, { minItems: 1 })),
+  providers: opt(arr(unknown(), { minItems: 1 })),
   fetch: opt(unknown()),
   // It sends nothing to another service, so a chat without web access keeps it.
   offline: opt(bool())
@@ -49,7 +50,7 @@ const extension = compile(obj({
 
 /** What chats get from the loaded modules. A module can call any service, so it goes online unless it says otherwise. */
 export function chatExtensions(modules: readonly HostModule[]): HostExtension[] {
-  return modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, offline, ...extension }) =>
+  return modules.filter(mod => mod.tools?.length || mod.sections?.length).map(({ fetch, offline, providers, ...extension }) =>
     ({ ...extension, ...(!offline && { online: true as const }) }));
 }
 
@@ -82,11 +83,13 @@ export async function loadExtensionModules(modules: readonly { name: string; fil
           throw new Error(`Expected approval.review for ${name} to be a function.`);
         }
       }
-      if (!exported.tools && !exported.sections && !exported.fetch) {
-        throw new Error('Provide tools, prompt sections or a request handler.');
+      if (!exported.tools && !exported.sections && !exported.fetch && !exported.providers) {
+        throw new Error('Provide tools, prompt sections, model providers or a request handler.');
       }
-      const loaded = exported as HostModule;
-      if (loaded.name !== name) throw new Error(`Expected the exported name to be ${name}.`);
+      if (exported.name !== name) throw new Error(`Expected the exported name to be ${name}.`);
+      const { providers, ...rest } = exported;
+      const loaded = rest as HostModule;
+      if (providers) loaded.providers = providers.map((await import('./model-provider.ts')).modelProvider);
       extensions.push(loaded);
     } catch (cause) {
       throw new Error(`Could not load extension ${name} from ${file}: ${cause instanceof Error ? cause.message : cause}`, { cause });

@@ -36,7 +36,7 @@ const settings = compile(obj({
     deepseek_model: opt(pathString),
     api_models: opt(arr(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 }), { uniqueItems: true }))
   })),
-  agent: opt(obj({ instructions: opt(pathString) })),
+  agent: opt(obj({ instructions: opt(pathString), model: opt(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 })) })),
   mcp: opt(obj({ config: pathString })),
   extensions: opt(obj({
     enabled: extensionList,
@@ -166,6 +166,7 @@ export async function loadConfig(file?: string | ConfigFile) {
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
     dataDir: resolve(root, parsed.storage?.data_dir?.trim() ?? 'data'),
     agentInstructions: resolve(root, parsed.agent?.instructions?.trim() ?? 'agents/chat.md'),
+    agentModel: parsed.agent?.model,
     enabledExtensions: [...enabled], extensionModules, mcpServers, mcpFile, configFiles: [path, root, ...mcpFile ? [mcpFile] : []], ...flags,
     codingRoot: project ? resolve(root, project) : undefined,
     developmentWorkspace: projectToolsEnabled && dev ? { ...dev, user: dev.user ?? 'pilot-dev',

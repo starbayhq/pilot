@@ -7,10 +7,10 @@ import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@e
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
-import { readGoUsage } from './api-models.ts';
+import { readGoUsage, reservedProvider } from './api-models.ts';
 import { withHostedSearch } from './hosted-search.ts';
 import { withoutRequestTime } from './request-time.ts';
-import { requiresInteractiveSession, type ModelInfo } from './contracts.ts';
+import { requiresInteractiveSession, type ModelInfo, type ThinkingLevel } from './contracts.ts';
 import pilot from '../../../package.json' with { type: 'json' };
 
 export const clientIdentity = {
@@ -73,6 +73,7 @@ async function discoverModels(access: string, supported: ReadonlyMap<string, Mod
 
 export interface ModelRegistryOptions {
   dataDir: string;
+  modelProviders?: readonly { provider: Provider; defaults: ReadonlyMap<string, ThinkingLevel> }[];
   openaiModel?: string;
   deepseekModel?: string;
   hostedSearchEnabled?: boolean;
@@ -81,6 +82,15 @@ export interface ModelRegistryOptions {
 
 export function modelRegistry(options: ModelRegistryOptions, extra: readonly Provider[] = []) {
   const { dataDir, openaiModel, deepseekModel, hostedSearchEnabled, mockResponse = echo } = options;
+  const defaults = new Map<string, ThinkingLevel>();
+  const ids = new Set<string>();
+  for (const { provider, defaults: levels } of options.modelProviders ?? []) {
+    if (reservedProvider(provider.id) || ids.has(provider.id)) {
+      throw new Error(`Duplicate or reserved model provider: ${provider.id}`);
+    }
+    ids.add(provider.id);
+    for (const [model, level] of levels) defaults.set(`${provider.id}/${model}`, level);
+  }
   // Explicit API-key mode uses its own Pi credential context. A stored ChatGPT grant
   // takes precedence over ambient keys in Pi, so only OAuth mode opens that store.
   const credentials = openaiModel ? undefined : new ChatGPTStore(dataDir);
@@ -200,6 +210,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedDeepSeek) : selectedDeepSeek);
   }
   for (const item of extra) models.setProvider(item);
+  // Installing a module must not silently send new chats to its provider.
+  for (const { provider } of options.modelProviders ?? []) models.setProvider(provider);
   // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
   const xai = xaiProvider(), subscription = xai.auth.oauth!;
   const grokModels = xai.getModels();
@@ -252,7 +264,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     return models.getModels().map(model => ({
       id: `${model.provider}/${model.id}`, provider: model.provider,
       name: modelName(model),
-      reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model)
+      reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model),
+      defaultThinkingLevel: defaults.get(`${model.provider}/${model.id}`)
     }));
   }
   function accountModel(plans: PlanModel[] | undefined) {
@@ -347,5 +360,6 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     const { model, problem } = grok.status();
     return model && !problem ? model : 'faux/faux-1';
   }
-  return { models, catalog, defaultModel, recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
+  return { models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
+    recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }
