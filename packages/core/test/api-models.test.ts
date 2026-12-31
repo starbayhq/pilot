@@ -120,7 +120,11 @@ it.each([
   using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
   const { models, connections } = registry(dir.path);
   await connections.load([id]);
-  expect(connections.info.get(id.split('/')[0])?.problem).toContain(message);
+  const provider = id.split('/')[0];
+  expect(connections.info.get(provider)?.problem).toContain(message);
+  if (message === 'unsupported chat model') {
+    expect((await connections.catalog(provider)).map(m => m.id)).not.toContain(id.slice(provider.length + 1));
+  }
   expect(models.getModels()).toEqual([]);
 });
 

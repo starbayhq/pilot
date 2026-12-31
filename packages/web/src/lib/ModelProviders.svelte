@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
-  import type { ModelConnection } from '@starbayhq/pilot-core/contracts';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import type { CatalogModel, ModelConnection } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import { confirmDiscard } from './lazy-dialog';
   import { confirmPasskey, passkeyError } from './passkey';
 
   let { subscriptions, runtime, passkeyMode, dirty = $bindable(), saving = $bindable() }: {
-    subscriptions: Snippet; runtime: ChatRuntime; passkeyMode: boolean; dirty: boolean; saving: boolean;
+    subscriptions: { name: string; connected: boolean; open: () => void; action: string }[];
+    runtime: ChatRuntime; passkeyMode: boolean; dirty: boolean; saving: boolean;
   } = $props();
 
   const sources = {
@@ -22,6 +23,11 @@
   const lifetime = new AbortController();
   let heading: HTMLHeadingElement;
   let connections = $state.raw<ModelConnection[]>();
+  const rows = $derived([...subscriptions, ...(connections ?? [])].sort((a, b) => {
+    if ('open' in a && a.name === 'ChatGPT') return -1;
+    if ('open' in b && b.name === 'ChatGPT') return 1;
+    return a.name.localeCompare(b.name);
+  }));
   let selected = $state.raw<ModelConnection>();
   let loading = $state(false);
   let testing = $state.raw<AbortController>();
@@ -34,6 +40,15 @@
   let mode = $state<'saved' | 'host' | 'new'>('new');
   let models = $derived(ids.split('\n').map(id => id.trim()).filter(Boolean));
   let url = $derived(path + '/' + encodeURIComponent(selected?.id ?? ''));
+  let lookup = $state.raw<AbortController>();
+  let catalog = $state.raw<{ items: CatalogModel[]; account: boolean }>();
+  let query = $state('');
+  let search = $state<HTMLInputElement>();
+  let limit = $state(25);
+  const matches = $derived.by(() => {
+    const term = query.trim().toLowerCase();
+    return catalog?.items.filter(m => (m.name + ' ' + m.id).toLowerCase().includes(term)) ?? [];
+  });
   const current = () => !lifetime.signal.aborted && !!heading?.closest('dialog:modal');
   const keyMode = (item: ModelConnection) => item.source === 'saved' ? 'saved' : item.hostSource ? 'host' : 'new';
   $effect(() => {
@@ -47,7 +62,15 @@
     }
   }
 
+  function closeCatalog() {
+    lookup?.abort();
+    lookup = undefined;
+    catalog = undefined;
+    query = '';
+  }
+
   function clearKey() {
+    closeCatalog();
     if (keyInput) keyInput.value = '';
     keyEntered = false;
   }
@@ -73,15 +96,38 @@
   onMount(() => { void load(); });
   onDestroy(() => { lifetime.abort(); clearKey(); });
 
+  // Keep a newly entered key in the password field until an explicit lookup or save.
+  const credential = () => mode === 'new' ? { apiKey: keyInput?.value.trim() } : mode === 'host' ? { useHost: true } : {};
+
+  async function browse(account = false) {
+    const attempt = lookup = new AbortController();
+    const signal = AbortSignal.any([attempt.signal, lifetime.signal]);
+    feedback = undefined;
+    try {
+      const items = await api<CatalogModel[]>(url + '/catalog', account ? 'POST' : 'GET',
+        account ? credential() : undefined, account ? signal : controlTimeout(signal));
+      if (signal.aborted) return;
+      catalog = { items, account };
+      limit = 25;
+      await tick();
+      search?.focus({ preventScroll: true });
+      search?.scrollIntoView({ block: 'center' });
+    } catch (error) {
+      if (!signal.aborted) report(error);
+    } finally { if (lookup === attempt) lookup = undefined; }
+  }
+
+  function toggle(id: string) {
+    ids = models.includes(id) ? models.filter(value => value !== id).join('\n')
+      : selected?.single ? id : [...models, id].join('\n');
+  }
+
   async function change(action: 'save' | 'disconnect' | 'reset') {
     if (!selected || saving || testing) return;
     const { id, name } = selected;
     if (action === 'disconnect' && !window.confirm('Disconnect ' + name + ' for everyone? Pilot will remove its saved key and disable these models until you reconnect.')) return;
     if (action === 'reset' && !window.confirm('Restore the server settings for ' + name + '? This removes any saved key and model selections from Settings.')) return;
-    // The secret lives only in the password field until submission. No draft, storage or returned credential.
-    const data = action === 'reset' ? undefined : action === 'disconnect' ? { useHost: true, models: [] } : {
-      models, ...(mode === 'new' ? { apiKey: keyInput?.value.trim() } : mode === 'host' ? { useHost: true } : {})
-    };
+    const data = action === 'reset' ? undefined : action === 'disconnect' ? { useHost: true, models: [] } : { models, ...credential() };
     clearKey();
     saving = true;
     feedback = undefined;
@@ -147,7 +193,10 @@
           {#if mode === 'new'}
             <label>API key
               <input type="password" bind:this={keyInput} autocomplete="off" required spellcheck="false" maxlength="8192"
-                oninput={event => keyEntered = !!event.currentTarget.value.trim()} aria-describedby="key-hint"/>
+                oninput={event => {
+                  keyEntered = !!event.currentTarget.value.trim();
+                  if (lookup || catalog?.account) closeCatalog();
+                }} aria-describedby="key-hint"/>
             </label>
             <p id="key-hint">Pilot saves the key on the server. You can replace or remove it here.</p>
           {:else if mode === 'host' && selected.source === 'saved'}
@@ -158,6 +207,41 @@
               autocapitalize="off" placeholder={examples[selected.id]} aria-describedby="model-hint"></textarea>
           </label>
           <p id="model-hint">{selected.single ? 'Use the exact ID.' : 'Enter one exact ID per line.'} Pilot adds the <code>{selected.id}/</code> prefix.</p>
+          <div class="actions">
+            <button type="button" aria-expanded={!!catalog} onclick={() => catalog || lookup ? closeCatalog() : browse()}>
+              {lookup ? 'Cancel lookup' : catalog ? 'Hide models' : 'Browse models'}
+            </button>
+            {#if selected.id === 'openrouter'}
+              <button type="button" disabled={!!lookup || (mode === 'new' && !keyEntered)}
+                onclick={() => browse(!catalog?.account)}>{catalog?.account ? 'Show all models' : 'Check account models'}</button>
+            {/if}
+          </div>
+          {#if lookup}<p role="status">Loading models…</p>{/if}
+          {#if catalog}
+            <div class="catalog">
+              <input type="search" aria-label="Search models" placeholder="Search by name or ID" bind:this={search}
+                bind:value={query} oninput={() => limit = 25} onkeydown={e => { if (e.key === 'Enter') e.preventDefault(); }}/>
+              <p role="status">{catalog.account ? 'OpenRouter account' : 'Pi catalog'} · {matches.length} {matches.length === 1 ? 'model' : 'models'}</p>
+              <div class="results">
+                {#each matches.slice(0, limit) as item (item.id)}
+                  {const checked = $derived(models.includes(item.id))}
+                  <label>
+                    <input type={selected.single ? 'radio' : 'checkbox'} name="model" {checked}
+                      disabled={!checked && models.length >= 100} onchange={() => toggle(item.id)}/>
+                    <span>
+                      <strong>{item.name}</strong>
+                      <code>{item.id}</code>
+                      {item.contextWindow.toLocaleString()} context{item.reasoning ? ' · Reasoning' : ''}{item.supportsImages ? ' · Images' : ''}
+                      {#if item.price}
+                        <span>${item.price.input} in · ${item.price.output} out per 1M tokens</span>
+                      {:else}<span>Price unavailable</span>{/if}
+                    </span>
+                  </label>
+                {/each}
+                {#if limit < matches.length}<button type="button" onclick={() => limit += 25}>Show more</button>{/if}
+              </div>
+            </div>
+          {/if}
           <div class="actions">
             <button class="primary" disabled={!dirty || !models.length || (mode === 'new' && !keyEntered)}>Save changes</button>
             {#if selected.overridden}<button type="button" onclick={() => change('reset')}>Restore server settings</button>{/if}
@@ -183,15 +267,20 @@
         {#if testing}
           <button type="button" onclick={() => testing?.abort()}>Cancel test</button>
         {:else}
-          <button type="button" disabled={dirty} aria-describedby="test-hint" onclick={test}>Test connection</button>
+          <button type="button" disabled={dirty || !!lookup} aria-describedby="test-hint" onclick={test}>Test connection</button>
         {/if}
       </div>
     {/if}
   {:else}
     <p>All signed-in users share these connections. Choose a model in Runtime after setup.</p>
-    {#if connections}
-      <ul>
-        {#each connections as item (item.id)}
+    <ul>
+      {#each rows as item (item)}
+        {#if 'open' in item}
+          <li>
+            <div><strong>{item.name}</strong><span>{item.connected ? 'Connected' : 'Not connected'}</span></div>
+            <button aria-haspopup="dialog" onclick={item.open}>{item.action}</button>
+          </li>
+        {:else}
           {const count = $derived(item.models.length)}
           {const action = $derived(!item.editable ? 'Details' : count || item.overridden ? 'Manage' : 'Set up')}
           <li>
@@ -206,11 +295,11 @@
             </div>
             <button type="button" aria-label={action + ' ' + item.name} onclick={() => select(item)}>{action}</button>
           </li>
-        {/each}
-      </ul>
-    {:else if loading}<p role="status">Loading providers…</p>
-    {:else}<button type="button" onclick={load}>Retry</button>{/if}
-    {@render subscriptions()}
+        {/if}
+      {/each}
+    </ul>
+    {#if loading}<p role="status">Loading providers…</p>
+    {:else if !connections}<button type="button" onclick={load}>Retry</button>{/if}
   {/if}
   {#if feedback}<p bind:this={notice} class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>
   {:else if testing || saving}<p role="status">{testing ? 'Testing connection…' : 'Updating provider…'}</p>{/if}
@@ -233,6 +322,15 @@
   input,textarea,select { width:100%; min-width:0; padding:.5rem .6rem; font:400 .875rem/1.45 var(--pilot-font);
     color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); }
   textarea { resize:vertical; }
+  .catalog { min-width:0; }
+  .catalog p { margin:.35rem 0; }
+  .results { max-height:16rem; overflow-y:auto; }
+  .results label { display:flex; align-items:start; gap:.6rem; cursor:pointer; padding:.6rem .35rem; border-top:1px solid var(--line);
+    font-weight:400; line-height:1.45; color:var(--muted); }
+  .results label:hover,.results label:focus-within { background:var(--tint); }
+  .results input { flex:none; width:1rem; height:1rem; margin:.1rem 0 0; accent-color:var(--pilot-accent); }
+  .results strong { color:var(--pilot-foreground); }
+  .results code,.results span { display:block; }
   .test { margin-top:.85rem; }
   .test button { margin-top:.55rem; }
   .error { color:var(--danger); }

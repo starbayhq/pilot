@@ -34,6 +34,12 @@
   let build = $derived(runtime.agent?.build);
   const handleUnauthorized = getUnauthorizedHandler();
   let grokAction = $state<'connect' | 'manage'>();
+  const subscriptions = $derived([
+    ...(provider.enabled ? [{ name: 'ChatGPT', connected: provider.connected, open: openProvider,
+      action: provider.connected ? 'Manage connection' : 'Connect ChatGPT' }] : []),
+    { name: 'Grok', connected: grokConnected, open: () => grokAction = grokConnected ? 'manage' : 'connect',
+      action: grokConnected ? 'Manage Grok' : 'Connect Grok' }
+  ]);
   let dialog: HTMLDialogElement;
   const compact = new MediaQuery('(max-width: 760px)');
   // Without the server's list, keep the tab. It can hold unsaved text.
@@ -128,19 +134,6 @@
   }
 </script>
 
-{#snippet subscriptions()}
-  {#if provider.enabled}
-    <div class="setting-row">
-      <div><h3>ChatGPT connection</h3><span>{provider.connected ? 'Connected' : 'Not connected'}</span></div>
-      <button aria-haspopup="dialog" onclick={openProvider}>{provider.connected ? 'Manage connection' : 'Connect ChatGPT'}</button>
-    </div>
-  {/if}
-  <div class="setting-row">
-    <div><h3>Grok connection</h3><span>{grokConnected ? 'Connected' : 'Not connected'}</span></div>
-    <button aria-haspopup="dialog" onclick={() => grokAction = grokConnected ? 'manage' : 'connect'}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
-  </div>
-{/snippet}
-
 <dialog class="workspace-dialog settings" closedby={locked ? 'none' : 'any'} bind:this={dialog} aria-labelledby="settings-title" onclose={close}
   onkeydown={event => escapeDialog(event, dirty && !locked)}
   oncancel={event => { if (locked || !confirmDiscard(dirty)) event.preventDefault(); }}>
@@ -164,7 +157,12 @@
             <div><h3>Assistant name</h3><span dir="auto">{runtime.agent?.assistantName || 'Pilot'}</span></div>
             <button aria-haspopup="dialog" onclick={renameAssistant}>Rename your assistant</button>
           </div>
-          {@render subscriptions()}
+          {#each subscriptions as item}
+            <div class="setting-row">
+              <div><h3>{item.name} connection</h3><span>{item.connected ? 'Connected' : 'Not connected'}</span></div>
+              <button aria-haspopup="dialog" onclick={item.open}>{item.action}</button>
+            </div>
+          {/each}
           <div class="setting-row">
             <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
               : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>

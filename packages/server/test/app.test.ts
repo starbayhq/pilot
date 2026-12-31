@@ -101,6 +101,38 @@ it('applies the saved assistant name on the next turn and in side questions', as
   }
 });
 
+it('browses Pi locally and filters OpenRouter by key without changing the connection', async () => {
+  const router = '/providers/models/openrouter', path = router + '/catalog', id = 'openai/gpt-5.4';
+  using send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+  expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
+  expect(await (await request('GET', '/providers/models/fireworks/catalog')).json())
+    .toContainEqual(expect.objectContaining({ id: 'auto', name: 'Nexus Auto' }));
+  const local = await (await request('GET', path)).json();
+  expect(local).toContainEqual(expect.objectContaining({ id }));
+  expect((await request('POST', path, { apiKey: 'key', useHost: true })).status).toBe(400);
+  expect((await request('POST', path, { apiKey: 'key', baseUrl: 'https://invalid.test' })).status).toBe(400);
+  expect(send).not.toHaveBeenCalled();
+
+  const data = [{ id, context_length: 123456, pricing: { prompt: '0.000002', completion: '0.000007' } }, { id: 'unknown' }];
+  send.mockResolvedValueOnce(Response.json({ data }));
+  const result = await request('POST', path, { apiKey: 'unsaved-key' });
+  expect(await result.json()).toEqual([{ id, name: expect.any(String), contextWindow: 123456,
+    reasoning: true, supportsImages: true, price: { input: 2, output: 7 } }]);
+  expect(send).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models/user', expect.objectContaining({
+    headers: expect.objectContaining({ authorization: 'Bearer unsaved-key' }), signal: expect.any(AbortSignal)
+  }));
+  expect((await request('POST', path, {})).status).toBe(409);
+  expect(runtime.models.some(model => model.provider === 'openrouter')).toBe(false);
+
+  await request('POST', router, { apiKey: 'saved-key', models: [id] });
+  send.mockResolvedValueOnce(new Response('PRIVATE_ERROR', { status: 401 }));
+  const rejected = await request('POST', path, {});
+  expect(rejected.status).toBe(502);
+  expect(await rejected.text()).not.toMatch(/PRIVATE_ERROR|saved-key/);
+  expect(new Headers(send.mock.calls[1][1]?.headers).get('authorization')).toBe('Bearer saved-key');
+  expect(await (await request('GET', path)).json()).toHaveLength(local.length);
+});
+
 it('tests only enabled models with a fixed prompt and keeps keys and provider errors private', async () => {
   const path = '/providers/models', router = path + '/openrouter', model = 'openai/gpt-5.4';
   const key = 'test-only-private-key';

@@ -222,6 +222,15 @@ export interface ModelConnection {
   problem?: string;
   mayRequireApproval?: boolean;
 }
+export interface CatalogModel {
+  id: string;
+  name: string;
+  contextWindow: number;
+  reasoning: boolean;
+  supportsImages: boolean;
+  /** Base prices in USD per million tokens, when known. */
+  price?: { input: number; output: number };
+}
 export interface ModelInfo {
   id: string;
   name: string;

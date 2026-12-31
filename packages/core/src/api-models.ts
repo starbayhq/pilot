@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Api, Model, ProviderHeaders } from '@earendil-works/pi-ai';
-import type { Models, MutableModels, Provider } from '@earendil-works/pi-ai/models';
-import type { GoUsage, ModelConnection } from './contracts.ts';
+import { isModelType, type Models, type MutableModels, type Provider } from '@earendil-works/pi-ai/models';
+import { modelFailureReasons, type CatalogModel, type GoUsage, type ModelConnection } from './contracts.ts';
 import { CredentialFile } from './credentials.ts';
 import { RuntimeError } from './errors.ts';
+import { modelFailure } from './model-failure.ts';
 
 // Only the host can specify a secret reference. A browser cannot choose an environment
 // variable, a vault item, a command or a server to receive the resolved key.
@@ -24,7 +25,8 @@ export function reservedProvider(id: string) {
 }
 
 interface Entry { id: string; models: string[]; apiKey?: string }
-export interface ApiChange { models: string[]; apiKey?: string; useHost?: true }
+interface KeyChoice { apiKey?: string; useHost?: true }
+export interface ApiChange extends KeyChoice { models: string[] }
 const exec = promisify(execFile);
 
 function validKey(key: unknown): key is string {
@@ -55,12 +57,15 @@ async function readReference(ref: string, signal: AbortSignal) {
   throw new Error('pilot/credential_unavailable');
 }
 
-function select(model: Model<Api> | undefined) {
+function supported(model: Model<Api>): boolean {
   // Deep Research needs the Interactions API. OpenCode restricts free chat models to its own app.
-  if (!model || (model.provider === 'google' && model.id.startsWith('deep-research-')) ||
-    (model.provider === 'opencode-go' && (/-(free|contributor)(-|$)/.test(model.id) || !model.cost.input || !model.cost.output))) {
-    throw new RuntimeError(400, 'Unknown or unsupported chat model. Check the exact model ID in the installed Pi catalog.');
-  }
+  if (model.provider === 'google') return !model.id.startsWith('deep-research-');
+  if (model.provider === 'opencode-go') return !/-(free|contributor)(-|$)/.test(model.id) && model.cost.input > 0 && model.cost.output > 0;
+  return true;
+}
+
+function select(model: Model<Api> | undefined) {
+  if (!model) throw new RuntimeError(400, 'Unknown or unsupported chat model. Check the exact model ID in the installed Pi catalog.');
   // A Go request must use the current tools, even when earlier turns allowed background work.
   if (model.provider === 'opencode-go' && model.compat && 'supportsMidConvoSystemMessages' in model.compat) {
     model = { ...model, compat: { ...model.compat, supportsMidConvoSystemMessages: false } };
@@ -79,9 +84,9 @@ function hostKey(env: string) {
   if (ref) return { source: '1password' as const, ref };
 }
 
-function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof hostKey>) {
-  const { id } = entry, { env } = sources.get(id)!;
-  const catalog = new Map(provider.getModels().map(model => [model.id, model]));
+function modelCatalog(provider: Provider) {
+  const { id } = provider;
+  const catalog = new Map(provider.getModels().filter(supported).map(model => [model.id, model]));
   // Nexus CLI adds Auto separately from Pi's catalog. The routed model determines the price.
   if (id === 'fireworks' && !catalog.has('auto')) catalog.set('auto', {
     provider: id, id: 'auto', name: 'Nexus Auto', api: 'openai-completions', baseUrl: 'https://api.fireworks.ai/inference/v1',
@@ -90,11 +95,43 @@ function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof
     compat: { supportsStore: false, supportsStrictMode: true, sendSessionAffinityHeaders: true, supportsLongCacheRetention: false },
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   });
-  const selected = entry.models.map(model => select(catalog.get(model)));
-  const key = entry.apiKey ?? host?.key;
+  return catalog;
+}
+
+function credential(env: string, apiKey: string | undefined, host = hostKey(env)) {
+  const key = apiKey ?? host?.key;
   const ref = key ? undefined : host?.ref;
   if (!validKey(key) && !ref) throw new RuntimeError(400, 'Enter an API key or set ' + env + ' on the Pilot host.');
   if (ref && !/^op:\/\/[^\r\n]+\/.+\/.+$/.test(ref)) throw new RuntimeError(400, 'Check ' + env + '_REF on the Pilot host.');
+  return { key, ref };
+}
+
+async function openRouterModels(models: Model<Api>[], apiKey: string | undefined, signal: AbortSignal) {
+  const { personalizeOpenRouterCatalog } = await import('@earendil-works/pi-ai/providers/openrouter');
+  const { key, ref } = credential(sources.get('openrouter')!.env, apiKey);
+  try {
+    const result = await personalizeOpenRouterCatalog(models, {
+      credential: { type: 'api_key', key: key ?? await readReference(ref!, signal) }, signal
+    });
+    // Pi returns the input catalog unchanged when it can't apply the key's permissions.
+    if (result === models) throw new RuntimeError(502, 'Could not check account models. Check your OpenRouter key and permissions.');
+    const chat = result.filter(model => isModelType(model, 'chat'));
+    if (chat.some(m => !Number.isSafeInteger(m.contextWindow) || m.contextWindow <= 0 ||
+      !Number.isFinite(m.cost.input) || !Number.isFinite(m.cost.output))) throw new Error();
+    return chat;
+  } catch (error) {
+    if (error instanceof RuntimeError) throw error;
+    const { reason } = modelFailure(error instanceof Error ? error.message : '');
+    throw new RuntimeError(502, reason === 'credential_cli_missing' || reason === 'credential_unavailable'
+      ? modelFailureReasons[reason] : 'Could not load OpenRouter account models. Try again.');
+  }
+}
+
+function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof hostKey>) {
+  const { id } = entry, { env } = sources.get(id)!;
+  const catalog = modelCatalog(provider);
+  const selected = entry.models.map(model => select(catalog.get(model)));
+  const { key, ref } = credential(env, entry.apiKey, host);
   const headers: ProviderHeaders | undefined = ['openrouter', 'fireworks', 'opencode-go', 'deepseek'].includes(id)
     ? { 'OpenAI-Organization': null, 'OpenAI-Project': null } : undefined;
   // The SDKs read these overrides at request time, even with an explicit key and endpoint.
@@ -139,17 +176,38 @@ export class ApiConnections extends CredentialFile<Entry[]> {
     this.lifetime = lifetime;
   }
 
+  private chosenKey(id: string, { apiKey, useHost }: KeyChoice) {
+    if (apiKey !== undefined) {
+      if (useHost || !validKey(apiKey.trim())) throw new RuntimeError(400, 'Check the API key.');
+      return apiKey.trim();
+    }
+    if (useHost) return;
+    const saved = this.saved?.find(entry => entry.id === id)?.apiKey;
+    if (!saved) throw new RuntimeError(409, 'This saved key is no longer available. Reopen Providers to choose a credential.');
+    return saved;
+  }
+
+  // Browsing uses the original provider, never the registry restricted to enabled models.
+  async catalog(id: string, account?: KeyChoice, signal = this.lifetime): Promise<CatalogModel[]> {
+    const host = this.host.get(id);
+    if (!host || (account && id !== 'openrouter')) throw new RuntimeError(404, 'Unknown or extension-managed model provider.');
+    const provider = host.provider ?? await sources.get(id)!.load!();
+    const local = [...modelCatalog(provider).values()];
+    const models = account ? await openRouterModels(local, this.chosenKey(id, account), AbortSignal.any([signal, this.lifetime])) : local;
+    return models.map(({ id, name, contextWindow, reasoning, input, cost }) => ({
+      id, name, contextWindow, reasoning, supportsImages: input.includes('image'),
+      price: cost.input || cost.output ? { input: cost.input, output: cost.output } : undefined
+    }));
+  }
+
   // Validate before replacing the file. Startup and reset can surface a bad host
   // setting in the UI without disabling unrelated providers.
   private install(id: string, provider?: Provider, change?: ApiChange | 'reset') {
     const { name, env, load } = sources.get(id)!;
     const host = hostKey(env);
     const current = this.saved?.find(entry => entry.id === id);
-    if (change && change !== 'reset' && !change.useHost && !change.apiKey && !current?.apiKey) {
-      throw new RuntimeError(409, 'This saved key is no longer available. Reopen Providers to choose a credential.');
-    }
     const override = !change ? current : change === 'reset' ? undefined : {
-      id, models: change.models, apiKey: change.useHost ? undefined : change.apiKey?.trim() ?? current?.apiKey
+      id, models: change.models, apiKey: this.chosenKey(id, change)
     };
     const entry = override ?? { id, models: this.host.get(id)!.models };
     let selected: Provider | undefined, problem: string | undefined;
@@ -198,8 +256,7 @@ export class ApiConnections extends CredentialFile<Entry[]> {
     return this.enqueue(async () => {
       const host = this.host.get(id);
       if (!host) throw new RuntimeError(404, 'Unknown or extension-managed model provider.');
-      if (change && (!validEntry({ id, models: change.models, apiKey: change.apiKey?.trim() }) ||
-          (change.apiKey !== undefined && change.useHost) || (!change.models.length && !change.useHost))) {
+      if (change && (!validEntry({ id, models: change.models }) || (!change.models.length && !change.useHost))) {
         throw new RuntimeError(400, 'Check the model list and API key. Use one unique model ID per line.');
       }
       const active = change?.models ?? host.models;

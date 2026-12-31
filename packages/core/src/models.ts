@@ -401,7 +401,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
     } finally { testing.delete(id); }
   }
 
-  return { connections, modelConnections: { list, test },
+  return { connections, modelConnections: { list, test, catalog: connections.catalog.bind(connections) },
     models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
     recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

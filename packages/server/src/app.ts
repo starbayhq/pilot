@@ -170,11 +170,16 @@ export function createApp(options: {
     return c.json({ ok: true });
   });
   const modelId = boundedText(1, 158);
-  const modelSettings = compileRequest(obj({
-    models: arr(modelId, { maxItems: 100, uniqueItems: true }), apiKey: opt(boundedText(1, 8192)), useHost: opt(lit(true))
-  }));
+  const keyChoice = { apiKey: opt(boundedText(1, 8192)), useHost: opt(lit(true)) };
+  const accountKey = compileRequest(obj(keyChoice));
+  const modelSettings = compileRequest(obj({ models: arr(modelId, { maxItems: 100, uniqueItems: true }), ...keyChoice }));
   const probe = compileRequest(obj({ model: modelId }));
   api.get('/providers/models', c => c.json(runtime.modelConnections.list()));
+  api.get('/providers/models/:id/catalog', async c => jsonBody(c, await runtime.modelConnections.catalog(c.req.param('id'))));
+  api.post('/providers/models/openrouter/catalog', async c => {
+    const key = await body(c, accountKey);
+    return jsonBody(c, await runtime.modelConnections.catalog('openrouter', key, AbortSignal.any([session(c), c.req.raw.signal])));
+  });
   api.on(['POST', 'DELETE'], '/providers/models/:id', async c => {
     const update = c.req.method === 'POST' ? await body(c, modelSettings) : undefined;
     confirm?.(c, 'providers');
