@@ -14,7 +14,7 @@
     environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', extension: 'Extension', none: 'No API key'
   };
   const examples: Record<string, string> = {
-    openrouter: 'anthropic/claude-sonnet-4.6', anthropic: 'claude-sonnet-4-6', 'opencode-go': 'kimi-k3',
+    openrouter: 'anthropic/claude-sonnet-4.6', fireworks: 'auto', anthropic: 'claude-sonnet-4-6', 'opencode-go': 'kimi-k3',
     google: 'gemini-3.5-flash', deepseek: 'deepseek-flash', openai: 'gpt-4.1-mini'
   };
   const path = 'providers/models';

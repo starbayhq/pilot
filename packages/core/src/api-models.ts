@@ -11,6 +11,7 @@ import { RuntimeError } from './errors.ts';
 interface Source { name: string; env: string; load?: () => Promise<Provider> }
 const sources = new Map<string, Source>([
   ['openrouter', { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider() }],
+  ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
   ['anthropic', { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/anthropic')).anthropicProvider() }],
   ['google', { name: 'Google Gemini', env: 'GEMINI_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/google')).googleProvider() }],
   ['opencode-go', { name: 'OpenCode Go', env: 'OPENCODE_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/opencode-go')).opencodeGoProvider() }],
@@ -81,12 +82,20 @@ function hostKey(env: string) {
 function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof hostKey>) {
   const { id } = entry, { env } = sources.get(id)!;
   const catalog = new Map(provider.getModels().map(model => [model.id, model]));
+  // Nexus CLI adds Auto separately from Pi's catalog. The routed model determines the price.
+  if (id === 'fireworks' && !catalog.has('auto')) catalog.set('auto', {
+    provider: id, id: 'auto', name: 'Nexus Auto', api: 'openai-completions', baseUrl: 'https://api.fireworks.ai/inference/v1',
+    input: ['text', 'image'], contextWindow: 1_048_575, maxTokens: 131_072,
+    reasoning: true, thinkingLevelMap: { off: null, minimal: null },
+    compat: { supportsStore: false, supportsStrictMode: true, sendSessionAffinityHeaders: true, supportsLongCacheRetention: false },
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  });
   const selected = entry.models.map(model => select(catalog.get(model)));
   const key = entry.apiKey ?? host?.key;
   const ref = key ? undefined : host?.ref;
   if (!validKey(key) && !ref) throw new RuntimeError(400, 'Enter an API key or set ' + env + ' on the Pilot host.');
   if (ref && !/^op:\/\/[^\r\n]+\/.+\/.+$/.test(ref)) throw new RuntimeError(400, 'Check ' + env + '_REF on the Pilot host.');
-  const headers: ProviderHeaders | undefined = id === 'openrouter' || id === 'opencode-go' || id === 'deepseek'
+  const headers: ProviderHeaders | undefined = ['openrouter', 'fireworks', 'opencode-go', 'deepseek'].includes(id)
     ? { 'OpenAI-Organization': null, 'OpenAI-Project': null } : undefined;
   // The SDKs read these overrides at request time, even with an explicit key and endpoint.
   const apis = new Set(selected.map(model => model.api.startsWith('openai-') ? 'openai' : model.api));

@@ -26,7 +26,7 @@ restart.
 Your chats and files are stored on your own machine. What you ask, and
 what Pilot reads to answer it, goes to the model you choose. You can connect
 ChatGPT or Grok, or use an API key for OpenAI, DeepSeek, Claude, Gemini,
-OpenRouter or OpenCode Go. With some models, web searches go to Exa. Pilot can also open
+Fireworks, OpenRouter or OpenCode Go. With some models, web searches go to Exa. Pilot can also open
 a public page through Jina Reader.
 [You can turn both off](docs/server.md#configuration).
 

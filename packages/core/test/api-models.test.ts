@@ -60,6 +60,26 @@ it('exposes only the selected chat models and resolves the server keys ahead of 
   await expect(models.getAuth('openrouter')).rejects.toThrow('OPENAI_CUSTOM_HEADERS');
 });
 
+it('sends Nexus Auto through Fireworks alongside explicit Pi models', async () => {
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
+  vi.stubEnv('OPENAI_ORG_ID', 'unrelated');
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  const { models, connections } = registry(dir.path);
+  const glm = 'accounts/fireworks/routers/glm-latest';
+  await connections.load(['fireworks/auto', 'fireworks/' + glm]);
+  expect(models.getModels('fireworks').map(m => m.id)).toEqual(['auto', glm]);
+  const chunk = { model: 'glm-5p3', choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }] };
+  const send = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } }));
+  const result = await models.completeSimple(models.getModel('fireworks', 'auto')!, { messages: [] }, { fetch: send, reasoning: 'high' });
+  expect(result).toMatchObject({ stopReason: 'stop', model: 'auto', responseModel: 'glm-5p3' });
+  const request = new Request(...send.mock.calls[0]);
+  expect(request.url).toBe('https://api.fireworks.ai/inference/v1/chat/completions');
+  expect(request.headers.get('authorization')).toBe('Bearer test-only');
+  expect(request.headers.has('OpenAI-Organization')).toBe(false);
+  expect(await request.json()).toMatchObject({ model: 'auto', stream: true, reasoning_effort: 'high' });
+});
+
 it.each([
   ['opencode-go/muse-ember-1.1-free', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],
   ['opencode-go/muse-spark-1.3-contributor', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],

@@ -154,6 +154,8 @@ For access over a tailnet, keep the loopback listener, restrict access through y
 
 In **Settings → Providers**, choose **Set up OpenRouter**, enter the key and a model ID such as `anthropic/claude-sonnet-4.6`, then **Save changes**. Enter one exact Pi catalog ID per line. Pilot adds the provider prefix. Choose **Test connection** to send a short, potentially billable prompt with no chat history, tools or files. Then select the model in **Runtime**. The same controls work for Anthropic, Gemini, OpenCode Go and DeepSeek. Extensions manage their own credentials.
 
+For [Nexus Auto](https://docs.fireworks.ai/nexus/auto), choose **Set up Fireworks**, enter your [Nexus key](https://docs.fireworks.ai/nexus/plans) and use `auto` as the model ID. For a specific Fireworks model, use its Pi ID, such as `accounts/fireworks/routers/glm-latest`. Auto can route turns to other providers enabled on your Nexus account. Check usage in Nexus because Pilot has no fixed price for Auto.
+
 **All signed-in users share the connections and can spend their balances.** Changes apply immediately to future requests, including scheduled work. Passkey mode asks for confirmation on each change. Pilot stores keys entered here in `providers-auth.json` in the data directory, a private file (mode `0600`) without separate encryption. It never returns keys to the browser. Protect that directory and [backups](backup.md). Use HTTPS for remote access.
 
 Settings override the server configuration per provider. **Disconnect** removes the saved key and disables its models across restarts. **Restore server settings** clears that override and uses the current server configuration. Neither action revokes a key upstream. Existing chats keep their selected model and may need a replacement before their next run.
@@ -173,6 +175,7 @@ api_models = [
 | Provider | Server environment | Model ID |
 | --- | --- | --- |
 | [Anthropic API](https://platform.claude.com/docs/en/manage-claude/authentication) | `ANTHROPIC_API_KEY` | Prefix a Claude API model ID with `anthropic/`. Use a Console API key. |
+| [Fireworks](https://docs.fireworks.ai/nexus/apis-and-sdks) | `FIREWORKS_API_KEY` | Use `fireworks/auto` for Nexus Auto or prefix the full Pi ID with `fireworks/`. |
 | [Gemini API](https://aistudio.google.com/docs/api-key) | `GEMINI_API_KEY` | Prefix a chat model ID with `google/`. [Deep Research](https://aistudio.google.com/docs/deep-research) needs a different API. |
 | [OpenCode Go](https://opencode.ai/docs/console/harnesses/pi/) | `OPENCODE_API_KEY` | Use a personal Console key on a paid Go plan and prefix the model ID with `opencode-go/`. |
 | [OpenRouter](https://openrouter.ai/docs/quickstart) | `OPENROUTER_API_KEY` | Prefix the complete model slug with `openrouter/`, including its publisher. |

@@ -181,7 +181,7 @@ it('observes the gateway retry delay through the supplied fetch function', async
 });
 
 it('refuses ambiguous providers and malformed catalogs at startup', async () => {
-  for (const reserved of ['openai', 'faux', 'deepseek', 'xai', 'openrouter', 'opencode-go', 'anthropic', 'google']) {
+  for (const reserved of ['openai', 'faux', 'deepseek', 'xai', 'openrouter', 'fireworks', 'opencode-go', 'anthropic', 'google']) {
     const item = modelProvider({ ...spec, id: reserved, request: vi.fn() });
     await expect(createRuntime({ dataDir: root, modelProviders: [item] })).rejects.toThrow(/reserved model provider/);
   }

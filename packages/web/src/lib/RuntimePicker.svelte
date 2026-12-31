@@ -58,6 +58,7 @@
       case 'anthropic': return 'Claude API';
       case 'google': return 'Gemini API';
       case 'openrouter': return 'OpenRouter';
+      case 'fireworks': return 'Fireworks';
       case 'deepseek': return 'DeepSeek API';
       case 'xai': return 'Grok';
       default: return interactivePlan(provider) ?? providerName ?? provider;

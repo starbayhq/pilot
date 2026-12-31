@@ -12,7 +12,7 @@ To use your ChatGPT plan, open **Settings** at the foot of the sidebar and choos
 
 For a Grok subscription, open **Settings → Account → Connect Grok**. Follow the link, enter the code if asked and wait for **Connected**. New chats use Grok if you have no ChatGPT connection or API model set up. Otherwise choose it in a chat’s **Runtime** menu. Grok then handles that chat’s replies, delegated tasks and scheduled runs. [Account access and reconnection](server.md#connect-grok)
 
-[Configure API models](server.md#api-models) for OpenAI, DeepSeek, Claude, Gemini, OpenRouter or OpenCode Go. [OpenCode Go](server.md#opencode-go-in-chats) is for chat only. Pause active routines before switching to it.
+[Configure API models](server.md#api-models) for OpenAI, DeepSeek, Claude, Gemini, Fireworks, OpenRouter or OpenCode Go. [OpenCode Go](server.md#opencode-go-in-chats) is for chat only. Pause active routines before switching to it.
 
 Click the model name in the composer to open **Runtime**, where you can change the conversation’s model. With ChatGPT connected, the list includes your account’s visible chat models supported by Pi. Reasoning models also have a **Thinking** control. **Auto** turns thinking off when the model offers **Off**, and otherwise uses the provider’s default effort. Changing these settings applies to the next message and preserves the transcript. The assistant sees the configured provider, model ID and thinking setting. The provider may resolve that ID to a different model.
 

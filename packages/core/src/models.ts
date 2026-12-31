@@ -258,6 +258,7 @@ export function modelRegistry(options: ModelRegistryOptions) {
     switch (model.provider) {
       case 'faux': return 'Local echo';
       case 'openrouter': return 'OpenRouter · ' + model.name;
+      case 'fireworks': return 'Fireworks · ' + model.name;
       case 'opencode-go': return 'OpenCode Go · ' + model.name;
       default: return model.name;
     }
