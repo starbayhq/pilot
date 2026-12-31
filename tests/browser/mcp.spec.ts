@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import type { McpServerView } from '@starbayhq/pilot-core/contracts';
-import { openSnapshot, openWorkspace, seedChat, send, signIn, streamSnapshot } from './actions.ts';
+import { holdSnapshot, openSnapshot, openWorkspace, seedChat, send, signIn } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -110,7 +110,7 @@ test('confirms a Logbook folder before approval and manages it for a server from
   snapshot.liveTools = [{ name: 'mcp__logbook__write', status: 'sleeping', output: '',
     approval: { taskId: '7', park: 1, external: true, serverUrl: target, logbookFolder,
       arguments: JSON.stringify({ path: folder + '/2026-12-29 — Hacker News Top 25.md', text: '# Morning digest\n\n1. A tiny compiler for the classroom\n2. Mapping the night sky\n\n#pilot' }) } }];
-  await streamSnapshot(page, snapshot);
+  await holdSnapshot(page, snapshot);
   await page.route('**/api/v1/access', route => route.fulfill({ json: { mode: 'passkey' } }));
   const actions: string[] = [];
   await page.route('**/passkeys/change/*', route => {
@@ -182,7 +182,7 @@ test('shows the full address and explains the approval for a page read after MCP
   snapshot.status = 'running';
   snapshot.liveTools = [{ name: 'read_url', status: 'sleeping', output: '',
     approval: { taskId: '7', park: 1, external: true, arguments: JSON.stringify({ url }) } }];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const card = page.getByRole('region', { name: 'Workspace approval' });
   await expect(card).toContainText('This chat has used an MCP server');
   await expect(card).toContainText('check that the address contains no private text');
@@ -199,7 +199,7 @@ test('links only positive whole IDs on the saved forum in an approval', async ({
     approval: { taskId: String(i + 1), park: 1, external: true, ...i !== 3 && { discourse: true as const },
       serverUrl: i === 4 ? 'javascript:alert(1)/mcp' : site + '/mcp', arguments: JSON.stringify({ ...args, site: 'https://other.example.org' }) }
   }));
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const cards = page.getByRole('region', { name: 'Workspace approval' });
   await expect(cards).toHaveCount(5);
   await expect(cards.getByRole('link')).toHaveCount(3);

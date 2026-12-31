@@ -188,6 +188,21 @@ it('merges list changes without replacing unchanged chats or a newer local renam
   expect(workspace.byId.get('1')?.archived).toBe(true);
 });
 
+it('ignores an older chat list that arrives after signing in again at the same boundary', async () => {
+  const { workspace } = open();
+  const response = Promise.withResolvers<Response>();
+  vi.stubGlobal('fetch', () => response.promise);
+  const older = { opening: 'recent', before: '2' };
+  workspace.older = older;
+  const loading = workspace.refreshRows(new AbortController().signal);
+  workspace.clear();
+  workspace.older = { ...older };
+  response.resolve(Response.json([{ id: '1', title: 'Previous session' }]));
+  await loading;
+  expect(workspace.rows).toEqual([]);
+  expect(workspace.older).toEqual(older);
+});
+
 it('keeps each change to a chat when answers cross', async () => {
   const answers: ((chats: object) => void)[] = [];
   vi.stubGlobal('fetch', () => new Promise(resolve => { answers.push(value => resolve(Response.json(value))); }));

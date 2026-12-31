@@ -322,6 +322,32 @@ it('authenticates chat searches and validates the query and archive filter', asy
   expect(await (await request('GET', path + '?q=backup&archived=true')).json()).toEqual({ results: [] });
 });
 
+it('opens an old chat with the newest summaries and reads the rest once across a concurrent create', async () => {
+  const path = '/conversations';
+  const { id } = await runtime.create({ title: 'Saved chat' });
+  await runtime.configureSummary(id, { archived: true });
+  const headers = { 'X-Pilot-Open-Chat': id };
+  const first = () => request('GET', path, undefined, headers);
+  expect((await first()).headers.has('X-Pilot-Before')).toBe(false);
+  const pinned = await runtime.configureSummary((await runtime.create()).id, { pinned: true });
+  for (let i = 0; i < 100; i++) await runtime.create();
+  const all = await (await request('GET', path)).json();
+  expect(all).toHaveLength(102);
+  const opening = await first();
+  expect(await opening.json()).toEqual([...all.slice(0, 100), all.at(-1)]);
+  const before = opening.headers.get('X-Pilot-Before');
+  expect(before).toBe(all[99].id);
+  const recent = await request('GET', path, undefined, { 'X-Pilot-Open-Chat': 'recent' });
+  expect(await recent.json()).toEqual(all.slice(0, 100));
+  expect(recent.headers.get('X-Pilot-Before')).toBe(before);
+  await runtime.create();
+  const rest = await request('GET', path + '?before=' + before, undefined, headers);
+  expect(rest.headers.has('X-Pilot-Before')).toBe(false);
+  expect(await rest.json()).toEqual([pinned]);
+  expect((await request('GET', path + '?before=-1')).status).toBe(400);
+  expect((await request('GET', path, undefined, { 'X-Pilot-Open-Chat': '9007199254740992' })).status).toBe(400);
+});
+
 it('compresses large chat and routine lists, search results, snapshots and history pages only when accepted', async () => {
   const { id } = await runtime.create();
   const chat = '/conversations/' + id;

@@ -144,6 +144,16 @@
     };
   });
 
+  // Finish the initial list even when the drawer is closed. The quick switcher uses it too.
+  let olderFailed = $state(false);
+  $effect(() => {
+    if (!workspace.older || olderFailed) return;
+    const signal = getAbortSignal();
+    void untrack(() => workspace.refreshRows(controlTimeout(signal))).catch(cause => {
+      if (!signal.aborted && !handleUnauthorized(cause)) olderFailed = true;
+    });
+  });
+
   let polledAt = 0;
   // The page has just loaded the chats.
   let returning = false;
@@ -153,7 +163,7 @@
     const interval = listed && documentVisible ? 15_000 : 60_000;
     const signal = getAbortSignal();
     let timer: number;
-    if (returning && listed && documentVisible) {
+    if (returning && listed && documentVisible && !untrack(() => workspace.older)) {
       // The activity request reports what is wrong.
       void untrack(() => workspace.refreshRows(controlTimeout(signal))).catch(() => {});
     }
@@ -264,8 +274,11 @@
     <button class="sidebar-switcher" aria-haspopup="dialog" aria-label="Open quick switcher" title={'Quick switcher (' + shortcut + ')'}
       aria-keyshortcuts="Meta+K Control+K" onclick={() => openPanel('switcher')}><kbd>{shortcut}</kbd><Icon name="action"/></button>
   </div>
-  <nav id="sidebar-conversations" aria-label="Conversations" aria-busy={chatQuery && searchStatus === 'loading' ? true : undefined}
+  <nav id="sidebar-conversations" aria-label="Conversations" aria-busy={(chatQuery ? searchStatus === 'loading' : workspace.older && !olderFailed) || undefined}
     onscroll={loadOnApproach} onfocusin={loadOnApproach}>
+    {#if olderFailed && !chatQuery}
+      <button onclick={() => olderFailed = false}>Retry loading older chats</button>
+    {/if}
     {#each visible.slice(0, limit) as row, i (row.id)}
       {const heading = $derived(group(row))}
       {#if !i || heading !== group(visible[i - 1])}
@@ -309,6 +322,8 @@
         {searchStatus === 'loading' ? 'Searching…' : searchStatus === 'error' ? 'Could not search chats.'
           : !visible.length ? 'No matching chats.' : visible.length === 1 ? '1 matching chat.' : visible.length + ' matching chats shown.' + (capped ? ' Try a more specific word.' : '')}
       </p>
+    {:else if workspace.older}
+      {#if !olderFailed}<p class="nav-empty" role="status">Loading older chats…</p>{/if}
     {:else if !visible.length}
       <p class="nav-empty">{archived ? 'No archived conversations yet.' : 'No conversations yet.'}</p>
     {/if}

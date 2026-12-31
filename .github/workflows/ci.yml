@@ -10,17 +10,48 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  # A new PR revision covers the whole diff. A later main push might test only the other project.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Select checks
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: &checkout-action actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          persist-credentials: false
+          sparse-checkout: .
+          # A PR tests the merge result. A push can span any number of commits.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Manual runs, missing history, empty diffs and shared files get both suites.
+          if [[ -z "$BASE" ]] || ! git merge-base --is-ancestor "$BASE" HEAD; then exit 0; fi
+          diff=(git diff --quiet --no-renames "$BASE" HEAD -- .)
+          if "${diff[@]}"; then exit 0; fi
+          if "${diff[@]}" ':!website/**'; then
+            echo 'skip=app' >> "$GITHUB_OUTPUT"
+          elif "${diff[@]}" ':!packages/**' ':!tests/**' ':!scripts/**'; then
+            echo 'skip=website' >> "$GITHUB_OUTPUT"
+          fi
+
   check:
     name: Check app
+    needs: changes
+    if: &app-changed needs.changes.outputs.skip != 'app'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - &checkout
-        uses: &checkout-action actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: *checkout-action
         with:
           persist-credentials: false
       - &app
@@ -34,6 +65,8 @@ jobs:
 
   test:
     name: Test app (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: changes
+    if: *app-changed
     # MCP tests exercise the Landlock and seccomp options in util-linux 2.41+.
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -50,6 +83,8 @@ jobs:
 
   website:
     name: Website
+    needs: changes
+    if: needs.changes.outputs.skip != 'website'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     defaults:

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { messageLimit } from '@starbayhq/pilot-core/contracts';
-import { conversationPosts, loseReplies, openChatOptions, openSnapshot, refreshSnapshot, seedChat, seedChats, send as sendMessage, streamSnapshot } from './actions.ts';
+import { conversationPosts, holdSnapshot, loseReplies, openChatOptions, openSnapshot, refreshSnapshot, seedChat, seedChats, send as sendMessage } from './actions.ts';
 import { test } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -1074,7 +1074,7 @@ test('a newer message link or a draft supersedes a routine approval while its ch
   chat.status = 'running';
   chat.messages = [{id:'1.0', role:'user', text:'Earlier request'}];
   chat.liveTools = [{name:'bash', status:'sleeping', output:'', approval:{taskId:'22', park:1, arguments:'{}'}}];
-  await streamSnapshot(page, chat);
+  await holdSnapshot(page, chat);
   for (const newer of ['link', 'draft']) {
     const release = Promise.withResolvers<void>();
     await page.route('**/conversations/' + chat.id + '/events?delta=1', async route => {

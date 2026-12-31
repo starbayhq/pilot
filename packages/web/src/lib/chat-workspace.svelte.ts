@@ -1,3 +1,4 @@
+import { validChatId } from '@starbayhq/pilot-core/contracts';
 import type { ChatFile, ChatMessage, ConversationActivity, ConversationPatch, ConversationSnapshot, ConversationSummary, Delegation, QuestionReply, UserQuestion, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { Transcript } from './transcript.svelte';
@@ -105,6 +106,27 @@ export function chatPath(id: string) {
   return chatsPath + (id ? encodeURIComponent(id) : 'new');
 }
 
+function chatTarget() {
+  const path = location.pathname.replace(/\/$/, '');
+  const home = path === basePath.slice(0, -1) || path === basePath + 'index.html';
+  let id = path.startsWith(chatsPath) ? path.slice(chatsPath.length) : '';
+  if (home) {
+    try { id = sessionStorage.getItem(currentKey) ?? ''; } catch { /* Storage is optional. */ }
+  }
+  return { path, home, id };
+}
+
+export async function openingChats(init: RequestInit) {
+  const { id } = chatTarget();
+  const opening = validChatId(id) ? id : 'recent';
+  let before: string | null = null;
+  const rows = await request<ConversationSummary[]>('conversations', {
+    ...init, headers: { 'X-Pilot-Open-Chat': opening },
+    onHeaders(headers) { before = headers.get('X-Pilot-Before'); }
+  });
+  return { rows, older: before ? { opening, before } : undefined };
+}
+
 // Keep write-ins in memory across navigation, separate from the ordinary message draft.
 export class QuestionDraft {
   index = $state(0);
@@ -129,6 +151,7 @@ class PendingSend {
 // its own stream, history requests and transient UI state.
 export class ChatWorkspace {
   rows = $state.raw<ConversationSummary[]>([]);
+  older = $state.raw<{ opening: string; before: string }>();
   mcpIssues = $state.raw<ConversationActivity['mcpIssues']>();
   byId = $derived(new Map(this.rows.map(row => [row.id, row])));
   // The open chat follows its own stream while connected. Otherwise the next poll takes over.
@@ -199,8 +222,23 @@ export class ChatWorkspace {
 
   /** Another device can have added, renamed or archived chats. A row that changes here meanwhile is newer than the answer. */
   async refreshRows(signal: AbortSignal) {
-    const before = this.byId;
-    this.remember(await request<ConversationSummary[]>('conversations', { signal }), before);
+    const older = this.older;
+    if (!older) {
+      const before = this.byId;
+      const rows = await request<ConversationSummary[]>('conversations', { signal });
+      if (!signal.aborted) this.remember(rows, before);
+      return;
+    }
+    const rows = await request<ConversationSummary[]>('conversations?before=' + encodeURIComponent(older.before), {
+      signal, headers: { 'X-Pilot-Open-Chat': older.opening }
+    });
+    signal.throwIfAborted();
+    if (older !== this.older) return;
+    // The selected chat and activity updates can sit anywhere in ID order. Keep their newer state.
+    const current = this.byId;
+    this.rows = this.rows.concat(rows.filter(row => !current.has(row.id))).sort((a, b) => Number(b.id) - Number(a.id));
+    this.older = undefined;
+    if (this.active.id && !this.active.watch) this.restore(true);
   }
 
   // Publish once per response so a batch of changes rebuilds the list and its index just once.
@@ -258,7 +296,10 @@ export class ChatWorkspace {
     }
     for (const id of this.#marks.keys()) if (!marks.has(id)) this.#marks.delete(id);
     for (const [id, mark] of marks) this.#marks.set(id, mark);
-    this.#listed = unread.map(({ id, replies = [], failures = [], toolErrors }) => [id, { replies, failures, toolErrors }]);
+    // Replacing an empty list on each idle poll would regroup every sidebar title.
+    if (unread.length || this.#listed.length) {
+      this.#listed = unread.map(({ id, replies = [], failures = [], toolErrors }) => [id, { replies, failures, toolErrors }]);
+    }
     void this.#report();
     return true;
   }
@@ -359,6 +400,7 @@ export class ChatWorkspace {
     this.#reset();
     this.runtime.invalidate();
     this.rows = [];
+    this.older = undefined;
     this.mcpIssues = undefined;
     this.#marks.clear();
     this.#listed = [];
@@ -389,15 +431,15 @@ export class ChatWorkspace {
   }
 
   restore(initial = false) {
-    const path = location.pathname.replace(/\/$/, '');
-    const home = path === basePath.slice(0, -1) || path === basePath + 'index.html';
-    let row: ConversationSummary | undefined;
-    if (home) {
-      let saved: string | null = null;
-      try { saved = sessionStorage.getItem(currentKey); } catch { /* Storage is optional. */ }
-      row = this.byId.get(saved ?? '') ?? this.rows.find(item => !item.archived);
-    } else if (path.startsWith(chatsPath)) row = this.byId.get(path.slice(chatsPath.length));
+    const { path, home, id: target } = chatTarget();
+    const row = this.byId.get(target) ?? (home ? this.rows.find(item => !item.archived) : undefined);
     const missing = !home && path !== chatPath('') && !row;
+    // Back can reach a different old chat. Close the previous chat now, then
+    // start the new stream once the list confirms this is a top-level chat.
+    if (missing && this.older && validChatId(target) && target !== this.older.opening) {
+      this.#reset(target);
+      return;
+    }
     const view = new URLSearchParams(location.search).get('view');
     const id = row?.id ?? '';
     const place = this.active.id !== id ? this.#places.get(id) : undefined;
@@ -428,7 +470,7 @@ export class ChatWorkspace {
   choose({ id, archived }: Pick<ConversationSummary, 'id' | 'archived'>, hash = '') {
     this.archived = archived;
     this.#write(id, false, hash);
-    if (!id || id !== this.active.id) this.#select(id);
+    if (!id || id !== this.active.id || !this.active.watch) this.#select(id);
     this.#followHash(hash);
   }
   #select(id: string, initial?: ConversationSnapshot, refresh = true) {

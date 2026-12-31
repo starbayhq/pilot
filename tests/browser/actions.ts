@@ -45,13 +45,22 @@ export async function seedChat(page: Page, host: Host, title: string) {
   return chat;
 }
 
+// Wait in place. While the card delays decisions, Playwright can scroll a button
+// into view repeatedly and Pilot takes this for a reader scrolling up.
+export async function waitForApproval(button: Locator) {
+  await expect(button).toBeInViewport();
+  await button.page().clock.fastForward(700);
+  await expect(button).toBeEnabled();
+}
+
 export async function openChatOptions(button: Locator) {
   await button.locator('..').hover();
   await button.click();
 }
 
-export async function openSnapshot(page: Page, host: Host, snapshot: ConversationSnapshot) {
-  await streamSnapshot(page, snapshot);
+export async function openSnapshot(page: Page, host: Host, snapshot: ConversationSnapshot, mode: 'changing' | 'static' = 'changing') {
+  if (mode === 'static') await holdSnapshot(page, snapshot);
+  else await streamSnapshot(page, snapshot);
   await page.goto(host.url.replace(/\/$/, '') + '/chats/' + snapshot.id);
 }
 
@@ -98,6 +107,20 @@ export function silenceFirstStream(page: Page) {
       }
     };
   });
+}
+
+// Keep the seeded chat's real connection and heartbeats. A one-frame HTTP response
+// would reconnect and move controls in the middle of a layout or interaction test.
+export function holdSnapshot(page: Page, snapshot: ConversationSnapshot) {
+  return page.addInitScript(({ id, data }) => {
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        if (!new URL(this.url).pathname.endsWith('/conversations/' + id + '/events')) return;
+        this.addEventListener('snapshot', event => Object.defineProperty(event, 'data', { value: data }));
+      }
+    };
+  }, { id: snapshot.id, data: JSON.stringify({ version: 1, snapshot }) });
 }
 
 export function streamSnapshot(page: Page, snapshot: ConversationSnapshot, times?: number) {

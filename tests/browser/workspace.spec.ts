@@ -1,4 +1,4 @@
-import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, silenceFirstStream, streamSnapshot } from './actions.ts';
+import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, send, silenceFirstStream, streamSnapshot, waitForApproval } from './actions.ts';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { lastMessage } from '../faux.ts';
 import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/providers/faux';
@@ -12,15 +12,8 @@ import type { ConversationSnapshot, ProjectChanges, WorkspaceLocation, Workspace
 import { withBrowserHost } from '../../packages/server/test/fixtures/browser-host.ts';
 import { manualClock } from '../manual-clock.ts';
 
-// The card takes a decision after a moment. While a click waits for that, Playwright scrolls the button to other places
-// on the screen, and Pilot takes this for a reader who scrolls up.
-async function ready(button: Locator) {
-  await expect(button).toBeInViewport();
-  await button.page().clock.fastForward(700);
-  await expect(button).toBeEnabled();
-}
 async function decide(button: Locator) {
-  await ready(button);
+  await waitForApproval(button);
   await button.click();
 }
 
@@ -289,7 +282,7 @@ test('shows right-to-left letters in an approval in the order that runs, and lea
       { name: 'create_routine', status: 'sleeping', output: '', approval: { taskId: '9', park: 1, arguments: '{}', external: true, routine } },
       { name: 'mcp__mail__send', status: 'sleeping', output: '', approval: { taskId: '10', park: 1, external: true, arguments: JSON.stringify({ 'א  > ב': 'one\ntwo' }) } }
     ];
-    await openSnapshot(page, host, snapshot);
+    await openSnapshot(page, host, snapshot, 'static');
     // The characters of an element as a reader meets them: line by line, from left to right.
     const seen = (target: Locator) => target.evaluate(element => {
       const found: [number, number, string][] = [];
@@ -334,7 +327,7 @@ test('says on the approval card that service logs can contain secrets', async ({
     snapshot.liveTools = ['service_logs', 'mcp__mail__send'].map((name, index) => (
       { name, status: 'sleeping', output: '', approval: { taskId: String(index + 7), park: 1, arguments: '{}', external: true,
         ...(index && { serverUrl: 'https://mail.example/mcp' }) } }));
-    await openSnapshot(page, host, snapshot);
+    await openSnapshot(page, host, snapshot, 'static');
     const cards = page.getByRole('region', { name: 'Workspace approval' });
     await expect(cards).toHaveCount(2);
     await expect(cards.first()).toContainText('Approve service_logs?');
@@ -388,7 +381,7 @@ test('explains a stale approval and accepts a fresh decision when it asks again'
     delete snapshot.liveTools[0].approval!.stale;
     await refreshSnapshot(page);
     await expect(approval).not.toContainText('The workspace has changed');
-    await ready(approve);
+    await waitForApproval(approve);
     await decide(approval.getByRole('button', { name: 'Deny', exact: true }));
     await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }, { allow: false, park: 2 }]);
     const failed = page.waitForResponse(response => response.url().endsWith('/workspace-approvals/7') && response.status() === 409);
@@ -448,24 +441,24 @@ test('shows a delegated task approval in the sidebar and parent chat without ope
     await expect(transcript).toHaveCount(0);
     await expect(approval).toHaveCount(1);
     const approve = approval.getByRole('button', { name: 'Approve', exact: true });
-    await ready(approve);
+    await waitForApproval(approve);
     // The second click of a double-click elsewhere can land on the card once the sidebar has closed.
     await approve.evaluate(async button => {
       document.querySelector('h1')!.click();
       await new Promise(requestAnimationFrame);
       (button as HTMLButtonElement).click();
     });
-    await ready(approve);
+    await waitForApproval(approve);
     if (isMobile) {
       // Back uncovers the card without a click. The next tap can still be meant for the sheet.
       await page.getByRole('button', { name: 'Show sidebar' }).click();
-      await ready(approve);
+      await waitForApproval(approve);
       await approve.evaluate(async button => {
         history.back();
         while (document.querySelector('#side-panel')) await new Promise(requestAnimationFrame);
         (button as HTMLButtonElement).click();
       });
-      await ready(approve);
+      await waitForApproval(approve);
     }
     expect(executions()).toBe(0);
     await decide(approve);

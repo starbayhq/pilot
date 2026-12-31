@@ -1,5 +1,5 @@
 import { expect, type Route } from '@playwright/test';
-import { openSnapshot, openWorkspace, refreshSnapshot, send, streamSnapshot } from './actions.ts';
+import { holdSnapshot, openSnapshot, openWorkspace, refreshSnapshot, send } from './actions.ts';
 import { test } from './harness.ts';
 
 test('keeps the new-chat readout and message box in view on short screens', async ({ page, harness }) => {
@@ -138,7 +138,7 @@ test('accent text stays readable in every bundled theme', async ({ page, harness
   await send(page, 'Hello');
   await expect(page).toHaveURL(/chats\/\d+/);
   const chat = await page.request.get(harness.url + '/api/v1/conversations/' + new URL(page.url()).pathname.split('/').at(-1));
-  await streamSnapshot(page, { ...await chat.json(), messages: [
+  await holdSnapshot(page, { ...await chat.json(), messages: [
     { id: '1.0', role: 'user', text: 'See the plan.', attachments: [{ id: 'plan', name: 'plan.pdf', mimeType: 'application/pdf' }] },
     { id: '2.0', role: 'assistant', text: 'Read [the notes](https://example.com).' }
   ] });

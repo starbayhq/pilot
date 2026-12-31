@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { ConversationSnapshot } from '@starbayhq/pilot-core/contracts';
 import { pdf } from '../../packages/server/test/pdf-fixture.ts';
-import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat } from './actions.ts';
+import { openInTasks, openSnapshot, openWorkspace, refreshSnapshot, seedChat, waitForApproval } from './actions.ts';
 import { test, type Harness } from './harness.ts';
 
 test.use({ inProcess: true });
@@ -103,12 +103,11 @@ test('Enter runs an ordinary suggestion and explicit selection still archives', 
 });
 
 async function openComposerChat(page: Page, harness: Harness, change: Partial<ConversationSnapshot>) {
-  const snapshot = { ...await seedChat(page, harness, 'Reports'), ...change };
-  await openSnapshot(page, harness, snapshot);
-  return snapshot;
+  await openSnapshot(page, harness, { ...await seedChat(page, harness, 'Reports'), ...change }, 'static');
 }
 
 test('a tap that takes focus from Message still reaches its button', { tag: '@mobile' }, async ({ page, harness, message }) => {
+  await page.clock.install();
   // A chat longer than the screen follows its end, which moves as the composer collapses.
   const text = 'A long reply.\n\n'.repeat(60);
   await openComposerChat(page, harness, { status: 'running', runId: '7', messages: [{ id: '1.0', role: 'user', text: 'Go on' }, { id: '2.0', role: 'assistant', text }], liveTools: [{ name: 'bash', status: 'sleeping', output: '',
@@ -122,9 +121,7 @@ test('a tap that takes focus from Message still reaches its button', { tag: '@mo
   const form = page.locator('.message-form');
   await message.tap();
   await expect(form).not.toHaveClass(/collapsed/);
-  await expect(approve).toBeEnabled();
-  // The stream above ends at once. The line about it moves the button too, so measure after that.
-  await expect(page.getByText('Reconnecting…')).toBeVisible();
+  await waitForApproval(approve);
   const { x, y, width, height } = (await approve.boundingBox())!;
   await page.touchscreen.tap(x + width / 2, y + height / 2);
   await expect.poll(() => decisions).toEqual([{ allow: true, park: 1 }]);
@@ -210,8 +207,9 @@ test('names the Stop button in full and describes waiting tools in words', async
 });
 
 test('a press on Stop still counts after a tool round, but not for the next reply', async ({ page, harness }) => {
-  const snapshot = await openComposerChat(page, harness, { status: 'running', runId: '7', responseId: '5',
-    messages: [{ id: '5.0', role: 'user', text: 'Check both.' }], partial: 'First step.' });
+  const snapshot: ConversationSnapshot = { ...await seedChat(page, harness, 'Reports'), status: 'running', runId: '7', responseId: '5',
+    messages: [{ id: '5.0', role: 'user', text: 'Check both.' }], partial: 'First step.' };
+  await openSnapshot(page, harness, snapshot);
   const stopped: (string | null)[] = [];
   await page.route('**/stop?*', route => {
     stopped.push(new URL(route.request().url()).searchParams.get('runId'));

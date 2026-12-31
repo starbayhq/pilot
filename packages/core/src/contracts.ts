@@ -240,6 +240,11 @@ export interface AgentConfig {
   thinkingLevel?: ThinkingLevel;
   maxTurns?: number;
 }
+
+export function validChatId(id: string) {
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id));
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;

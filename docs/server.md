@@ -686,6 +686,8 @@ In passkey mode, a Telegram, MCP or workspace confirmation authorizes one change
 | POST | `/conversations/:id/delegations/:child/cancel` | Send `{assignmentId: string}` from this parent’s latest snapshot. Returns `{ok:true}` for that assignment, including repeats. Missing or malformed IDs return 400. If the child has a new assignment, the request returns 409 and leaves it running. |
 | GET | `/conversations/:id/events` | Same-origin authenticated SSE |
 
+By default, `GET /conversations` returns the full list, newest first. To open a chat before the whole list arrives, send `X-Pilot-Open-Chat` with its ID, or `recent` to open the latest unarchived chat. If the response has an `X-Pilot-Before` header, it contains the newest 100 summaries and the selected chat if it is older. Fetch the rest with `GET /conversations?before=<header value>` and the same request header. This skips the selected chat and keeps the boundary stable if another device creates a chat in the meantime.
+
 <a id="first-message"></a>
 To **send the first message** with the chat settings, include `firstMessage: {text, timezone?, allowQuestions?}` in `POST /conversations`. Supply a UUID `requestId`, `model`, `thinkingLevel` (which can be `null`) and `yolo`. With `offline`, a message that was not accepted yet returns HTTP 409 if the chat’s web access has changed since. HTTP 201 returns `{id, requestId, messageId?, snapshot}`. Use `snapshot.id` for the chat and `id` for the submission. The returned request ID uses lowercase. The snapshot precedes admission, except in the answer to a retry. Open the chat’s event stream to see the reply.
 

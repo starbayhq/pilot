@@ -26,14 +26,14 @@ import type {
   AttachmentInput, ChatMessage, QuestionReply, ConversationInput, ConversationPatch, ConversationActivity, ConversationSnapshot, ConversationSummary, ConversationSearchResult, AgentConfig, ThinkingLevel,
   FolderListing, ProjectChanges, ProjectFolder, RoutineSchedule, WorkspaceApprovalRequest, WorkspaceChoice, WorkspaceLocation, WorkspacePreferences, WorkspaceSettings
 } from './contracts.ts';
-import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
+import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import { apiProviders } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
-  topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
+  chatPageSize, topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
 } from './view.ts';
 import { acquireStoreLock } from './store-lock.ts';
 import { chatExport } from './chat-export.ts';
@@ -588,9 +588,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
 
   const routineLists = routineReader(harness);
   async function findChat(id: string) {
-    const numeric = Number(id);
-    const conv = /^[1-9]\d*$/.test(id) && Number.isSafeInteger(numeric)
-      ? await harness.conversation(numeric as ConversationId, context) : undefined;
+    const conv = validChatId(id) ? await harness.conversation(Number(id) as ConversationId, context) : undefined;
     const meta = conv && await harness.snapshot(Chat, conv.id, context);
     if (!conv || !meta) throw new RuntimeError(404, 'Conversation not found.');
     return { conv, meta };
@@ -907,15 +905,31 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     }, context);
     return currentSnapshot((await harness.conversation(saved, context))!);
   }
-  async function list(signal?: AbortSignal) {
+  // The browser can open the selected chat before we read years of older summaries.
+  // Use a chat ID as the boundary so new chats cannot shift the second batch.
+  async function listPage({ opening, before }: { opening?: string; before?: number }, signal?: AbortSignal) {
     const items: ConversationSummary[] = [];
+    const selected = opening && validChatId(opening) ? Number(opening) as ConversationId : undefined;
     for await (const page of topLevelPages(harness, signal)) {
       for (const { id } of page) {
+        if (before && (id >= before || id === selected)) continue;
+        if (opening && !before && items.length === chatPageSize) {
+          const boundary = items.at(-1)!.id;
+          if (selected && selected < Number(boundary)) {
+            const chat = await harness.commit(tx => tx.conversation(selected), context);
+            if (chat && !chat.owner) {
+              const row = await storedSummary(selected);
+              if (row) items.push(row);
+            }
+          }
+          // Home needs a recent chat to fall back to if the saved one is gone.
+          if (items.some(row => row.id === opening || !row.archived)) return { items, before: boundary };
+        }
         const item = await storedSummary(id);
         if (item) items.push(item);
       }
     }
-    return items;
+    return { items };
   }
   // A private Pi conversation has no chat document, and tx.doc would create one.
   async function storedSummary(id: ConversationId) {
@@ -1953,7 +1967,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       preview: async (id: string, routine: string, revision: number, schedule: RoutineSchedule) =>
         routineLists.preview((await find(id)).id, routine, revision, schedule),
       create: routines.create, edit: routines.edit, setPaused: routines.setPaused, remove: routines.remove, run: routines.run },
-    list, activity, read, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
+    async list(signal?: AbortSignal) { return (await listPage({}, signal)).items; },
+    listPage, activity, read, search, submit, answer, resume, history, watch, drain: drain.finish, close, closed: harness.closed,
     async configure(id: string, changes: ConversationPatch) {
       const conv = await writable(id);
       await patch(conv, changes);

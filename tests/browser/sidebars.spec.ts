@@ -148,7 +148,7 @@ test('keeps the reader in place when a sidebar opens or closes', { tag: '@deskto
   const chat = await seedChat(page, harness, 'Long');
   const text = 'A line that wraps differently in a narrow column. '.repeat(12);
   chat.messages = Array.from({ length: 24 }, (_, index) => ({ id: 10 + index + '.0', role: index % 2 ? 'assistant' : 'user', text }));
-  await openSnapshot(page, harness, chat);
+  await openSnapshot(page, harness, chat, 'static');
   const reading = page.locator('[data-message-id="23.0"]');
   await reading.waitFor();
   await page.locator('.transcript').evaluate((transcript, id) => {

@@ -17,7 +17,9 @@ pnpm test:all
 
 Aim to keep the full run under a minute. Keep cases independent so they can run in parallel. Wait for the event a test cares about. For deadlines and retries, advance [the runtime clock](tests/manual-clock.ts), Vitest timers or Playwright’s `page.clock` where possible.
 
-The [CI workflow](.github/workflows/ci.yml) runs on pull requests, pushes to `main` and manual starts. It runs `pnpm check` once, tests the app in four parallel jobs and checks, builds and tests the website separately. Each app test job builds the app and runs one shard of both suites.
+The [CI workflow](.github/workflows/ci.yml) checks only the website for changes confined to `website/` and only the app for changes confined to `packages/`, `tests/` and `scripts/`. Pull requests and pushes to `main` run both for mixed changes, shared files such as the root README or an uncertain diff. A manual run always checks both.
+
+App CI runs `pnpm check` once and tests in four parallel jobs. Each test job builds the app and runs one shard of both suites. The website job checks, builds and tests the site separately.
 
 To reproduce a shard locally, use its number and the same total job count.
 

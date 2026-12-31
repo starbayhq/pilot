@@ -3,7 +3,7 @@
   import { MediaQuery, SvelteMap } from 'svelte/reactivity';
   import { handoverIntro, requiresInteractiveSession, searchQueryLimit, workspaceKey, type ConversationSummary, type ProjectChanges, type RoutineGroup } from '@starbayhq/pilot-core/contracts';
   import { onMissingUpdate } from './lib/watch-conversation';
-  import { ChatWorkspace, chatPath } from './lib/chat-workspace.svelte';
+  import { ChatWorkspace, chatPath, openingChats } from './lib/chat-workspace.svelte';
   import { switcherItems, type Action } from './lib/commands';
   import { createExtensions } from './lib/workspace-extensions.svelte';
   import { isUiCommandAvailable, type UiContext } from './lib/ui-extensions';
@@ -418,13 +418,14 @@
         const init: RequestInit = { cache: 'no-store', signal: controller.signal };
         options = request<AccessMode>('access', init);
         const opening = Promise.all([
-          options, request<ConversationSummary[]>('conversations', init), runtime.refreshCatalog(), extensions.load()
+          options, openingChats(init), runtime.refreshCatalog(), extensions.load()
         ]);
         result = await Promise.race([opening, retry]);
         if (!result) controller.abort();
       } while (!result);
-      const [access, rows] = result;
+      const [access, { rows, older }] = result;
       workspace.rows = rows;
+      workspace.older = older;
       passkeyMode = access.mode === 'passkey';
       drafts.restore();
       stage = 'ready';

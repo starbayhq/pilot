@@ -4,7 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { type PilotRuntime, RuntimeError } from '@starbayhq/pilot-core';
-import { type AgentInfo, questionAnswerLimit, thinkingLevels, workspaceLocations } from '@starbayhq/pilot-core/contracts';
+import { type AgentInfo, questionAnswerLimit, thinkingLevels, validChatId, workspaceLocations } from '@starbayhq/pilot-core/contracts';
 import { arr, bool, int, lit, nullable, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
 import { createUploads, imageType } from './uploads.ts';
 import { mountProviderLogin, providerLogin } from './provider-login.ts';
@@ -304,7 +304,15 @@ export function createApp(options: {
     await runtime.setOfflineDefault(location, project, offline);
     return c.json(agentInfo());
   });
-  api.get('/conversations', compress(), async c => jsonBody(c, await runtime.list(c.req.raw.signal)));
+  api.get('/conversations', compress(), async c => {
+    const opening = c.req.header('X-Pilot-Open-Chat'), before = c.req.query('before');
+    if ((opening !== undefined && opening !== 'recent' && !validChatId(opening)) || (before !== undefined && !validChatId(before))) {
+      return c.json({ error: 'Invalid chat ID.' }, 400);
+    }
+    const page = await runtime.listPage({ opening, before: before ? Number(before) : undefined }, c.req.raw.signal);
+    if (page.before) c.header('X-Pilot-Before', page.before);
+    return jsonBody(c, page.items);
+  });
   api.get('/conversations/activity', compress(), async c => {
     const activity = await runtime.activity();
     const mcpIssues = mcp?.issues();

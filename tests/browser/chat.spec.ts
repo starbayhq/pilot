@@ -1,5 +1,5 @@
 import {
-  captureClipboard, conversationPosts, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace,
+  captureClipboard, conversationPosts, holdSnapshot, loseReplies, openChatOptions, openInTasks, openSnapshot, openWorkspace,
   refreshSnapshot, seedChat, seedChats, send as sendMessage, signIn, silenceFirstStream, streamSnapshot
 } from './actions.ts';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
@@ -104,7 +104,7 @@ test('follows transcript resizes until the reader scrolls up', async ({page,harn
     await image.promise;
     await route.fulfill({contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240"/>'});
   });
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const transcript = page.locator('.transcript');
   const distanceFromEnd = () => fromEnd(transcript);
   await expect(transcript.locator('article')).toHaveCount(35);
@@ -1363,7 +1363,7 @@ for (const operation of ['messages', 'history']) {
     if (operation === 'history') {
       second.before = 2;
       second.messages = [{ id: '3.0', role: 'user', text: 'Most recent entry' }];
-      await streamSnapshot(page, second);
+      await holdSnapshot(page, second);
     }
     await page.goto(harness.url + '/chats/' + first.id);
     await message.fill('First draft');
@@ -1429,7 +1429,7 @@ test('reads a live delegated transcript from one stream and checks the session w
     requests.push(route.request().url());
     return expired ? route.fulfill({status:401, json:{error:'Session expired.'}}) : route.continue();
   });
-  await openSnapshot(page, harness, parent);
+  await openSnapshot(page, harness, parent, 'static');
   const toggle = page.getByRole('button', {name:/Check caching transcript/});
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   expect(requests).toEqual([]);
@@ -1575,7 +1575,7 @@ test('keeps the model, approval mode and steering controls readable on narrow sc
   snapshot.steering = {inputId:'1', queued:[]};
   snapshot.contextWindow = {used:1000, limit:1000, source:'reported'};
   await page.route('**/api/v1/conversations', route => route.fulfill({json:[snapshot]}));
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const stop = page.getByRole('button', {name:'Stop response', exact:true});
   const chip = page.locator('.runtime-chip');
   if (isMobile) {
@@ -1623,7 +1623,7 @@ test('keeps successful commands on one line with their output and arguments avai
     {id:'2', role:'tool', name:call.name, callId:call.id, text:'First result\nLast result\n});'},
     {id:'3', role:'assistant', text:'Done.'}
   ];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const line = page.locator('.activity-line');
   await expect(line).toContainText('Command: rg -n search');
   await expect(page.locator('.tool-activity')).toHaveCount(0);
@@ -1970,7 +1970,7 @@ test('opens long call arguments and successful results at the start and failed r
     {id:'3', role:'tool', name:'read', text},
     {id:'4', role:'tool', name:'bash', failed:true, text}
   ];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
 
   await openInTasks(page.locator('.activity-line').last());
   for (const status of ['outcome unknown', 'result']) {
@@ -2243,7 +2243,7 @@ test('shows live search actions and restores the saved steps and sources on relo
 test('keeps steering of an earlier reply apart from what Resume sends', async ({ page, harness }) => {
   const snapshot = await seedChat(page, harness, 'Report');
   Object.assign(snapshot, { status: 'failed', error: 'interrupted', resumableRunId: '9', undelivered: [{ id: '3', text: 'Medium', earlier: true }] });
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   await expect(page.getByText('Not delivered earlier · Medium')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Resume response' })).toBeVisible();
   await expect(page.getByText(/includes undelivered messages/)).toHaveCount(0);
@@ -2387,7 +2387,7 @@ test('keeps the reading position when scrolling during a history request', async
     await release.promise;
     await route.fulfill({json:{messages:messages(1)}});
   });
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const reading = page.getByText('Message 28', {exact:true});
   const top = () => reading.evaluate(el => el.getBoundingClientRect().top);
   const request = page.waitForRequest('**/history?before=25');
@@ -2453,7 +2453,7 @@ test('shows the message that a long reply answers, and goes to the first message
       : before === '99' ? { messages:Array.from({length:30}, (_, i) => message(50 + i)), before:49 }
       : { messages:Array.from({length:30}, (_, i) => message(1 + i)) }});
   });
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   await expect(page.getByText('Message 150', {exact:true})).toBeInViewport();
   await expect(page.locator('.activity-line')).toHaveText(/^\s*30 steps/);
   await expect(page.getByRole('button', {name:'Latest message'})).toHaveCount(0);
@@ -2482,7 +2482,7 @@ test('a jump to Latest supersedes a pending jump to the start', async ({ page, h
   const earlier = Promise.withResolvers<Route>();
   await page.route('**/history?before=3', route => earlier.resolve(route));
   await page.route('**/history?before=2', route => route.fulfill({ json: { messages: [{ id: '1', role: 'user', text: 'First' }] } }));
-  await openSnapshot(page, harness, chat);
+  await openSnapshot(page, harness, chat, 'static');
   const last = page.getByText('Message 33', { exact: true });
   await expect(last).toBeInViewport();
   await scrollBox(page.locator('.transcript'), -250);
@@ -2560,7 +2560,7 @@ test('opens message links across history pages and follows same-chat navigation'
   const message = (id: number) => ({ id:id + '.0', role:'user' as const, text:'Message ' + id });
   chat.before = 12;
   chat.messages = Array.from({length:20}, (_, i) => message(13 + i));
-  await streamSnapshot(page, chat);
+  await holdSnapshot(page, chat);
   const requests: number[] = [];
   const release = Promise.withResolvers<void>();
   await page.route('**/history?before=*', async route => {
@@ -2646,7 +2646,7 @@ test('keeps history errors and retries inside Tasks when a reply spans pages', a
   const calls = Array.from({ length: 22 }, (_, i) => ({ id: 'read-' + i, name: 'read', arguments: '{}' }));
   chat.before = 26;
   chat.messages = [{ id: '27.0', role: 'assistant', text: 'Here are the reports.' }];
-  await streamSnapshot(page, chat);
+  await holdSnapshot(page, chat);
   // The chat reads one page itself, looking for the prompt.
   await page.route('**/history?before=26', route => route.fulfill({ json: { before: 3, messages: [
     { id: '4.0', role: 'assistant', text: '', calls },
@@ -2824,7 +2824,7 @@ test('keeps wide tables inside the reply and copies commented commands verbatim'
     '| Package | Checksum |', '| --- | --- |', '| web | ' + 'b94d27b9'.repeat(32) + ' |', '',
     '```sh', command + '```', '', '```yml', 'value: "#abc"  # color', '```'
   ].join('\n')}];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const reply = page.locator('.markdown');
   const scroller = reply.locator('.table-scroll');
   await expect(scroller.getByRole('columnheader')).toHaveText(['Package', 'Checksum']);
@@ -3066,6 +3066,51 @@ test('sidebar groups recent chats by local day and timestamps only duplicate tit
   await expect(timestamps.first()).toHaveAttribute('datetime', dates[0].toISOString());
   await expect(timestamps.last()).toHaveAttribute('datetime', dates[2].toISOString());
   await expect(history.getByRole('link', {name:'Release plan', exact:true}).locator('time')).toHaveCount(0);
+});
+
+test('opens the saved or linked chat while older chats retry, keeping newer activity and old pins', async ({ page, harness, isMobile }) => {
+  const [selected, pin, back, changed, recent] = await seedChats(page.request, harness, ['Saved', 'Notes', 'Earlier', 'Old title', 'Notes'], 'Saved');
+  const older = Promise.withResolvers<void>();
+  const requests: string[] = [];
+  let attempts = 0;
+  await page.route('**/api/v1/conversations', route => {
+    requests.push(route.request().headers()['x-pilot-open-chat']);
+    return route.fulfill({ headers: { 'X-Pilot-Before': recent.id }, json: [recent, selected] });
+  });
+  await page.route('**/conversations?before=' + recent.id, async route => {
+    requests.push(route.request().headers()['x-pilot-open-chat']);
+    if (++attempts === 1) return route.fulfill({ status: 503, json: { error: 'Try again' } });
+    await older.promise;
+    return route.fulfill({ json: [changed, back, { ...pin, pinnedAt: Date.now() }] });
+  });
+  await page.route('**/conversations/activity', route => route.fulfill({ json: {
+    running: [], waiting: [], asking: [], unread: [{ ...changed, title: 'Updated', messageId: '1.0', replies: ['1.0'] }]
+  } }));
+  if (isMobile) await page.addInitScript(id => sessionStorage.setItem('pilot.current:v2', id), selected.id);
+  await page.goto(isMobile ? harness.url : harness.url + '/chats/' + selected.id);
+  await expect(page.getByRole('heading', { name: 'Saved', exact: true })).toBeVisible();
+  if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('button', { name: 'Back to recent' }).click();
+  const nav = page.locator('#sidebar-conversations');
+  try {
+    await nav.getByRole('button', { name: 'Retry loading older chats' }).click();
+    await expect(nav).toHaveAttribute('aria-busy', 'true');
+    await expect(nav.locator('.nav-title')).toHaveText(['Updated', 'Notes']);
+    if (!isMobile) {
+      await page.evaluate(id => {
+        const here = location.href;
+        history.replaceState(null, '', id);
+        history.pushState(null, '', here);
+      }, back.id);
+      await page.goBack();
+      await expect(page.getByRole('heading', { name: 'Opening conversation…' })).toBeVisible();
+    }
+  } finally { older.resolve(); }
+  if (!isMobile) await expect(page.getByRole('heading', { name: 'Earlier', exact: true })).toBeVisible();
+  await expect(nav.locator('.nav-title')).toHaveText(['Updated', 'Notes', 'Notes', 'Earlier']);
+  await expect(nav.locator('a').nth(1)).toHaveAttribute('href', new URL(harness.url).pathname.replace(/\/$/, '') + '/chats/' + pin.id);
+  await expect(nav.locator('time')).toHaveCount(2);
+  expect(requests).toEqual([selected.id, selected.id, selected.id]);
 });
 
 test('loads older chats by keyboard and scroll and counts duplicate titles across batches', async ({page,harness,isMobile,message}) => {
@@ -3373,7 +3418,7 @@ test('opens archived search excerpts across history pages and refocuses same-cha
   const latest = { id:'11.0', role:'user' as const, text:'Recent beacon' };
   chat.before = 10;
   chat.messages = [latest];
-  await streamSnapshot(page, chat);
+  await holdSnapshot(page, chat);
   await page.route('**/history?before=10&around=10', route => route.fulfill({json:{messages:[earlier], next:null}}));
   await page.route('**/conversations/search?*', route => {
     const query = new URL(route.request().url()).searchParams.get('q');
@@ -3906,7 +3951,7 @@ test('Back returns to the reading position and a chat opened from the list start
   const [long] = await seedChats(page.request, harness, ['Long read', 'Other']);
   long.messages = Array.from({length:12}, (_, i) => ({ id:(i + 1) + '.0', role:i % 2 ? 'assistant' as const : 'user' as const,
     text:'Part ' + (i + 1) + '\n\n' + 'Several words to fill the line. '.repeat(60) }));
-  await streamSnapshot(page, long);
+  await holdSnapshot(page, long);
   const open = async (title: string) => {
     if (isMobile) await page.getByRole('button', {name:'Open navigation'}).click();
     await page.getByRole('link', {name:title}).click();
@@ -3941,7 +3986,7 @@ test('offers ChatGPT credit settings only for a connected plan that reached its 
   await page.route('**/api/v1/models', route => route.fulfill({json:[
     {id:model, name:'Test', provider:'openai', reasoning:false, thinkingLevels:[]}
   ]}));
-  await openSnapshot(page, harness, {...chat, model, status:'failed', error:'model error', failureReason:'quota'});
+  await openSnapshot(page, harness, {...chat, model, status:'failed', error:'model error', failureReason:'quota'}, 'static');
   const alert = page.getByRole('alert').filter({hasText:'usage limit'});
   const usage = alert.getByRole('link', {name:'Manage usage and credits'});
   await expect(usage).toHaveAttribute('href', 'https://chatgpt.com/settings/usage');
@@ -4718,7 +4763,7 @@ test('keeps the full approval and pairs all requested replacements, including de
   snapshot.status = 'running';
   snapshot.liveTools = [{name:'edit', status:'sleeping', output:'',
     approval:{taskId:'70', park:3, arguments:args}}];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   const card = page.getByRole('region', {name:'Workspace approval'});
   const review = card.getByRole('region', {name:'Requested replacements'});
   await expect(card.locator('pre')).toHaveText(args.replace('\u202e', '\\u202e'));
@@ -4782,7 +4827,7 @@ test('shows requested replacements on demand alongside the actual result of succ
     {id:'2', role:'tool', name:'edit', callId:'one', text:'Replaced one block.'},
     {id:'3', role:'tool', name:'edit', callId:'two', text:'No match.', failed:true}
   ];
-  await openSnapshot(page, harness, snapshot);
+  await openSnapshot(page, harness, snapshot, 'static');
   await openInTasks(page.locator('.activity-line'));
   await expect(page.locator('.tool-activity[open] > pre')).toHaveText('No match.');
   await page.locator('.tool-activity[open] > summary').click();
