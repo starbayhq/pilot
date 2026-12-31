@@ -1,6 +1,6 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
-import type { ModelFailureReason } from './contracts.ts';
+import { connectionFailure, type ModelFailureReason } from './contracts.ts';
 
 // Provider diagnostics can quote prompts, headers, or tool payloads. Only return a fixed reason and HTTP status.
 export function modelFailure(detail: unknown): { reason: ModelFailureReason; status?: number } {
@@ -21,6 +21,12 @@ export function modelFailure(detail: unknown): { reason: ModelFailureReason; sta
 }
 
 function failureReason(text: string, status: number | undefined, refresh?: string): ModelFailureReason {
+  // Pi prefixes a failed key lookup with the provider ID and an HTTP failure with its status.
+  const local = /^(?:[45]\d{2} |API key auth failed for provider [\w.-]+: )?pilot\/(\w+)$/.exec(text);
+  if (local) {
+    const reason = connectionFailure(status ?? 401, local[1]);
+    if (reason) return reason;
+  }
   if (/^Compaction failed:|^Compaction was aborted$/.test(text)) return 'compaction';
   if (/^Summarization (?:hit the token limit|attempted to call a tool|produced no text)/.test(text)) return 'incomplete_summary';
   if (/^The host stopped while |^Compaction was interrupted /.test(text)) return 'interrupted';

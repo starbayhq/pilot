@@ -413,9 +413,10 @@ it('isolates explicit API keys from a stored OAuth grant and checks credential-f
 it('keeps a configured DeepSeek model available across ChatGPT login and logout', async () => {
   const options = { dataDir: dir, deepseekModel: 'deepseek-flash' };
   vi.stubEnv('DEEPSEEK_API_KEY', '');
-  expect(() => modelRegistry(options)).toThrow(/DEEPSEEK_API_KEY/);
+  expect(modelRegistry(options).connections.info.get('deepseek')?.problem).toContain('DEEPSEEK_API_KEY');
   vi.stubEnv('DEEPSEEK_API_KEY', 'deepseek-test-only');
-  expect(() => modelRegistry({ ...options, deepseekModel: 'missing' })).toThrow(/Unknown DeepSeek model/);
+  const invalid = modelRegistry({ ...options, deepseekModel: 'missing' });
+  expect(invalid.connections.info.get('deepseek')?.problem).toContain('unsupported chat model');
 
   const registry = modelRegistry(options);
   try {

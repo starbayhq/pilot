@@ -330,6 +330,9 @@
     <button class="dialog-close" aria-label="Close routines" onclick={() => { if (confirmDiscard(!!editor && dirty)) { dialog.close(); close(); } }}><Icon name="close"/></button>
   </div>
   {#snippet feedback()}
+    {#if id && activeModel?.mayRequireApproval}
+      <p class="approval" role="status">{activeModel.name} may ask you to approve access. Scheduled runs can fail if you’re away.</p>
+    {/if}
     {#if error && !failedRow}<div class={['error', { editing: !!editor }]} role="alert" tabindex="-1" bind:this={actionError}>
       {#if occupied && editor}
         Already saved with different details. {occupied.item.name} · {describeSchedule(occupied.item.schedule)}{occupied.item.state === 'active' ? '' : ' (' + occupied.item.state + ')'}.
@@ -465,6 +468,7 @@
   .chat-title,.schedule,.status,.empty,.foot p { color:var(--muted); font-size:.8rem; }
   .chat-title { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-top:.12rem; }
   .schedule,.status { margin-top:.3rem; overflow-wrap:anywhere; }
+  .approval { font-size:.82rem; line-height:1.45; overflow-wrap:anywhere; }
   .dialog-close { color:var(--muted); }
   .dialog-close:hover,.group-title:hover { color:var(--accent-text); background:var(--tint); }
   .group-title { display:flex; align-items:center; gap:.45rem; width:100%; padding:.5rem .6rem; border:0;

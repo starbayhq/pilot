@@ -29,7 +29,7 @@ import type {
 import { attachmentCount, defaultDevelopmentProject, developmentProjectName, formatMessageText, graphemeSlice, interactivePlan, messageLimit, modelFailureReasons, publicWebSearchTool, questionTool, requiresInteractiveSession, searchQueryLimit, validChatId, visibleArguments, workspaceKey, workspaceName, workspaceLocationLabels, workspaceLocations, planExtensionName, unfinishedPlan } from './contracts.ts';
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
-import { apiProviders } from './api-models.ts';
+import type { ApiChange } from './api-models.ts';
 import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
@@ -125,7 +125,6 @@ export interface WorkspaceLocations {
   subscribe?(notify: () => void): () => void;
 }
 export interface RuntimeOptions extends ModelRegistryOptions {
-  apiModels?: readonly string[];
   agent?: AgentConfig;
   extensions?: readonly HostExtension[];
   onArchive?(chat: string): void;
@@ -216,7 +215,8 @@ export async function createRuntime(options: RuntimeOptions,
   let providers: ReturnType<typeof modelRegistry> | undefined;
   try {
     const resolved = { ...options, ...await initialize?.() };
-    providers = modelRegistry(resolved, resolved.apiModels?.length ? await apiProviders(resolved.apiModels) : undefined);
+    providers = modelRegistry(resolved);
+    await providers.connections.load(resolved.apiModels ?? []);
     return await openRuntime(resolved, providers, release);
   } catch (error) {
     try { await providers?.close(); } finally { release(); }
@@ -453,7 +453,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (!connected) throw new RuntimeError(400, 'Reconnect Grok in Settings or choose another model.');
       if (problem) throw new RuntimeError(409, problem);
     }
-    if (!model) throw new RuntimeError(400, 'Select a configured model.');
+    if (!model) throw new RuntimeError(400, 'Select a configured model or reconnect it in Settings → Providers.');
     return model;
   }
   function modelSettings(modelId: string, requested?: ThinkingLevel | null, fallback?: ThinkingLevel): AgentChange {
@@ -543,7 +543,23 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   const databasePath = resolve(options.dataDir, 'durable.sqlite');
   const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel);
   const hasChatFiles = createFileProbe();
-  settings({ thinkingLevel: agent.thinkingLevel });
+  // An unavailable API default stays pinned until the owner repairs it or explicitly picks another.
+  const pinned = agent.model;
+  const apiDefault = pinned && providers.connections.info.get(pinned.split('/', 1)[0]);
+  if (!apiDefault || providers.models.getModel(apiDefault.id, pinned.slice(apiDefault.id.length + 1))) {
+    settings({ thinkingLevel: agent.thinkingLevel });
+  }
+  // Pi keeps this override table. Update it when Settings enables models after startup.
+  const modelOverrides: Record<string, { backgroundTokens: number; reserveTokens?: number; keepRecentTokens?: number }> = {};
+  function refreshCompaction() {
+    for (const { provider, id, contextWindow } of providers.compactionModels()) {
+      // Interactive plans only summarize in the foreground. Small windows need room after each summary.
+      const quarter = Math.floor(contextWindow / 4);
+      if (contextWindow < 64_000) modelOverrides[provider + '/' + id] = { backgroundTokens: 0, reserveTokens: quarter, keepRecentTokens: quarter };
+      else if (requiresInteractiveSession(provider)) modelOverrides[provider + '/' + id] = { backgroundTokens: 0 };
+    }
+  }
+  refreshCompaction();
   const restartLimit = 3;
   const storage = await openNodeSqliteStorage(databasePath).catch(cause => {
     throw new Error(`Pilot can’t open durable.sqlite (${cause.message}). Check its permissions or restore a complete backup.`, { cause });
@@ -557,12 +573,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     },
     settings: {
       steeringMode: 'all', afterFailedRun: 'withdraw',
-      // Interactive plans can summarize during a turn, but not in the background after a reply.
-      // Pi's default sizes do not fit a small window: the chat would stay too long after every summary.
-      compaction: { modelOverrides: Object.fromEntries(providers.compactionModels()
-        .filter(model => requiresInteractiveSession(model.provider) || model.contextWindow < 64_000)
-        .map(({ provider, id, contextWindow }) => [`${provider}/${id}`, { backgroundTokens: 0,
-          ...(contextWindow < 64_000 && { reserveTokens: contextWindow / 4, keepRecentTokens: contextWindow / 4 }) }])) },
+      compaction: { modelOverrides },
       extensions: [], stream: { timeoutMs: Math.min(runTimeoutMs ?? 90_000, 90_000), maxRetries: 0 },
       retry: {
         // 0.5 to 32 seconds, about a minute in all, so a short provider outage does not end a long run.
@@ -572,7 +583,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
           if (event.type === 'error') {
             // Pi can mistake a gateway's "Provider returned error" or a token count of 500 for a transient failure.
             const { reason } = modelFailure(event.error.errorMessage);
-            if (reason === 'authentication' || reason === 'quota' || reason === 'tool_rejected' || reason === 'request_rejected') return true;
+            if (reason === 'authentication' || reason === 'credential_unavailable' || reason === 'credential_cli_missing' ||
+                reason === 'quota' || reason === 'tool_rejected' || reason === 'request_rejected') return true;
           }
           // Pi may already have revised the shared partial by the time we read a queued delta.
           if (event.type === 'text_delta' && event.delta.length > 0) return true;
@@ -1907,6 +1919,13 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     return { messages: page, before: older, next: start === undefined ? undefined : next ?? null };
   }
   return {
+    modelConnections: {
+      ...providers.modelConnections,
+      async change(id: string, change?: ApiChange) {
+        await providers.connections.change(id, change);
+        refreshCompaction();
+      }
+    },
     get models() { return providers.catalog(); }, chatgpt: providers.chatgpt, grok: providers.grok, goUsage: providers.goUsage,
     receiveDirectMessage: direct.receiveDirectMessage,
     /** Call it before the notifier has this destination. */

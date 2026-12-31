@@ -52,7 +52,7 @@
   let target = $derived(review && review.chat === selected && review.from === model
     ? models.find(item => item.id === review?.to) : undefined);
   let cancel = $state<HTMLButtonElement>();
-  function account(provider: string) {
+  function account({ provider, providerName }: ModelInfo) {
     switch (provider) {
       case 'openai': return chatGPT ? 'ChatGPT' : 'OpenAI API';
       case 'anthropic': return 'Claude API';
@@ -60,7 +60,7 @@
       case 'openrouter': return 'OpenRouter';
       case 'deepseek': return 'DeepSeek API';
       case 'xai': return 'Grok';
-      default: return interactivePlan(provider) ?? provider;
+      default: return interactivePlan(provider) ?? providerName ?? provider;
     }
   }
   function change(patch: ConversationPatch) {
@@ -73,7 +73,8 @@
   }
   async function selectModel(id: string) {
     const provider = id.split('/', 1)[0];
-    if (!selected || provider === 'faux' || provider === model.split('/', 1)[0]) {
+    const sameDestination = activeModel?.destination && models.find(item => item.id === id)?.destination === activeModel.destination;
+    if (!selected || provider === 'faux' || provider === model.split('/', 1)[0] || sameDestination) {
       await change({ model: id });
       return;
     }
@@ -176,12 +177,13 @@
     <div class="review">
       <h2>Switch to {target.name}?</h2>
       <p id={panelId + '-hint'}>
-        {interactivePlan(target.provider) ? 'Future replies' : 'Future replies and scheduled prompts'} can send earlier messages, files and tool results to {account(target.provider)}.
+        {interactivePlan(target.provider) ? 'Future replies' : 'Future replies and scheduled prompts'} can send earlier messages, files and tool results to {account(target)}.
+        {#if target.mayRequireApproval}Scheduled prompts may need your approval on the host.{/if}
         {#if target.provider === 'opencode-go'}{@render goNotice()}{/if}
       </p>
       <div>
         <button type="button" bind:this={cancel} onclick={() => finishReview()}>Cancel</button>
-        <button type="button" class="primary" {disabled} onclick={() => finishReview(target)}>Switch to {account(target.provider)}</button>
+        <button type="button" class="primary" {disabled} onclick={() => finishReview(target)}>Switch to {account(target)}</button>
       </div>
     </div>
   {:else if visible}
@@ -269,7 +271,10 @@
       {@render goNotice()}
     </div>
   {:else if activeModel && activeModel.provider !== 'faux'}
-    <p class="plan-usage">{account(activeModel.provider)} billing</p>
+    <p class="plan-usage">
+      {activeModel.providerName ? activeModel.providerName + ' · Host extension' : account(activeModel) + ' billing'}
+      {#if activeModel.mayRequireApproval}<br/>Requests may need your approval on the host.{/if}
+    </p>
   {/if}
 {/snippet}
 

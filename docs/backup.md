@@ -15,7 +15,7 @@ mkdir -p "$HOME/pilot-backups" &&
 
 ## What the archive holds
 
-Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records and Telegram bot token. The files `chatgpt-auth.json` and `grok-auth.json` can contain access and refresh tokens. Keep both files private (mode `0600`).
+Keep the archive private. It includes chats, original uploads, workspace settings, local projects, skills, extension data and any saved access token, passkey records and Telegram bot token. The files `chatgpt-auth.json` and `grok-auth.json` can contain access and refresh tokens. The file `providers-auth.json` contains model overrides and any API keys entered in Settings. Keep these files private (mode `0600`).
 
 | MCP files in the data directory | What they hold |
 | --- | --- |

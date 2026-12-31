@@ -7,10 +7,12 @@ import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@e
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
-import { readGoUsage, reservedProvider } from './api-models.ts';
+import { ApiConnections, readGoUsage, reservedProvider } from './api-models.ts';
 import { withHostedSearch } from './hosted-search.ts';
 import { withoutRequestTime } from './request-time.ts';
-import { requiresInteractiveSession, type ModelInfo, type ThinkingLevel } from './contracts.ts';
+import { RuntimeError } from './errors.ts';
+import { modelFailure } from './model-failure.ts';
+import { modelFailureReasons, requiresInteractiveSession, type ModelConnection, type ModelInfo, type ThinkingLevel } from './contracts.ts';
 import pilot from '../../../package.json' with { type: 'json' };
 
 export const clientIdentity = {
@@ -71,24 +73,34 @@ async function discoverModels(access: string, supported: ReadonlyMap<string, Mod
   return { pilotModels: [...visible.values()], pilotModelsFetchedAt: Date.now() };
 }
 
+interface HostProvider {
+  provider: Provider;
+  defaults: ReadonlyMap<string, ThinkingLevel>;
+  destination?: string;
+  credential?: '1password' | 'extension';
+  mayRequireApproval?: boolean;
+}
+
 export interface ModelRegistryOptions {
   dataDir: string;
-  modelProviders?: readonly { provider: Provider; defaults: ReadonlyMap<string, ThinkingLevel> }[];
+  apiModels?: readonly string[];
+  modelProviders?: readonly HostProvider[];
   openaiModel?: string;
   deepseekModel?: string;
   hostedSearchEnabled?: boolean;
   mockResponse?: FauxResponseFactory;
 }
 
-export function modelRegistry(options: ModelRegistryOptions, extra: readonly Provider[] = []) {
+export function modelRegistry(options: ModelRegistryOptions) {
   const { dataDir, openaiModel, deepseekModel, hostedSearchEnabled, mockResponse = echo } = options;
   const defaults = new Map<string, ThinkingLevel>();
-  const ids = new Set<string>();
-  for (const { provider, defaults: levels } of options.modelProviders ?? []) {
-    if (reservedProvider(provider.id) || ids.has(provider.id)) {
+  const extensions = new Map<string, HostProvider>();
+  for (const entry of options.modelProviders ?? []) {
+    const { provider, defaults: levels } = entry;
+    if (reservedProvider(provider.id) || extensions.has(provider.id)) {
       throw new Error(`Duplicate or reserved model provider: ${provider.id}`);
     }
-    ids.add(provider.id);
+    extensions.set(provider.id, entry);
     for (const [model, level] of levels) defaults.set(`${provider.id}/${model}`, level);
   }
   // Explicit API-key mode uses its own Pi credential context. A stored ChatGPT grant
@@ -108,8 +120,8 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   });
   const provider = openaiProvider();
   const supported = new Map(provider.getModels().map(model => [model.id, model]));
-  const configured = openaiModel ? supported.get(openaiModel) : undefined;
   const lifetime = new AbortController();
+  const connections = new ApiConnections(dataDir, models, lifetime.signal);
   let loginAbort: AbortController | undefined;
   let catalogAbort: AbortController | undefined;
   let lastFailure: number | undefined;
@@ -146,7 +158,7 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     lastFailure = undefined;
   }
 
-  const selected = configured ? () => [configured] : () => (accountCatalog() ?? []).flatMap(plan => {
+  const selected = () => (accountCatalog() ?? []).flatMap(plan => {
     const model = supported.get(plan.id);
     if (!model) return [];
     if (!plan.efforts || !model.reasoning) return [{ ...model, name: plan.name }];
@@ -158,14 +170,11 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     }
     return [{ ...model, name: plan.name, thinkingLevelMap }];
   });
-  let auth = provider.auth;
   if (openaiModel) {
-    if (!process.env.OPENAI_API_KEY?.trim()) throw new Error('Set OPENAI_API_KEY to enable the configured OpenAI model.');
-    if (!configured) throw new Error(`Unknown OpenAI model in the pinned Pi AI catalog: ${openaiModel}`);
-    auth = { apiKey: provider.auth.apiKey };
+    connections.builtin(hostedSearchEnabled ? withHostedSearch(provider) : provider, openaiModel);
   } else if (credentials) {
     const oauth = provider.auth.oauth!;
-    auth = { oauth: {
+    const auth: typeof provider.auth = { oauth: {
       ...oauth,
       async login(interaction, options) {
         let issued: string | undefined;
@@ -196,20 +205,13 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
         return { ...credential, ...refreshed };
       }
     } };
+    const selectedOpenAI = { ...provider, auth, getModels: selected, getAllModels: selected };
+    models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedOpenAI) : selectedOpenAI);
   }
-  const selectedOpenAI = { ...provider, auth, getModels: selected, getAllModels: selected };
-  models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedOpenAI) : selectedOpenAI);
 
   const deepseek = deepseekProvider();
   const deepseekModels = new Map(deepseek.getModels().map(model => [model.id, model]));
-  if (deepseekModel) {
-    if (!process.env.DEEPSEEK_API_KEY?.trim()) throw new Error('Set DEEPSEEK_API_KEY to enable the configured DeepSeek model.');
-    const model = deepseekModels.get(deepseekModel);
-    if (!model) throw new Error(`Unknown DeepSeek model in the pinned Pi AI catalog: ${deepseekModel}`);
-    const selectedDeepSeek = { ...deepseek, getModels: () => [model], getAllModels: () => [model] };
-    models.setProvider(hostedSearchEnabled ? withHostedSearch(selectedDeepSeek) : selectedDeepSeek);
-  }
-  for (const item of extra) models.setProvider(item);
+  connections.builtin(hostedSearchEnabled ? withHostedSearch(deepseek) : deepseek, deepseekModel);
   // Installing a module must not silently send new chats to its provider.
   for (const { provider } of options.modelProviders ?? []) models.setProvider(provider);
   // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
@@ -264,6 +266,9 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     return models.getModels().map(model => ({
       id: `${model.provider}/${model.id}`, provider: model.provider,
       name: modelName(model),
+      providerName: extensions.get(model.provider)?.provider.name,
+      destination: extensions.get(model.provider)?.destination,
+      mayRequireApproval: extensions.get(model.provider)?.mayRequireApproval || connections.info.get(model.provider)?.mayRequireApproval || undefined,
       reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model),
       defaultThinkingLevel: defaults.get(`${model.provider}/${model.id}`)
     }));
@@ -320,7 +325,7 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
   async function close() {
     lifetime.abort();
     cancelCatalogRefresh();
-    await store.drain();
+    await Promise.all([store.drain(), connections.drain()]);
   }
   /** One request outside the chats, with the least thinking that the model offers. */
   function complete(model: Model<Api>, systemPrompt: string, content: string, timeoutMs: number, options: StreamOptions & { signal: AbortSignal }) {
@@ -345,21 +350,54 @@ export function modelRegistry(options: ModelRegistryOptions, extra: readonly Pro
     if (provider === 'xai') return grokModels.find(model => model.id === id);
     return provider === 'openai' ? supported.get(id) : models.getModel(provider, id);
   }
-  // Pi sets summary policy once at startup. Grok can be connected later from Settings.
+  // Include Grok even before sign-in.
   function compactionModels() {
     const registered = models.getModels();
     return store.grokConnected ? registered : [...registered, ...grokModels];
   }
+  // Adding a provider in Settings never opts unrelated chats or automated tasks into it.
+  const preferred = openaiModel ? 'openai' : deepseekModel ? 'deepseek'
+    : options.apiModels?.map(id => id.split('/', 1)[0]).find(id => !requiresInteractiveSession(id));
   function defaultModel() {
     const account = accountModel(accountCatalog());
     if (account) return account;
-    if (openaiModel) return 'openai/' + openaiModel;
-    if (deepseekModel) return 'deepseek/' + deepseekModel;
-    const first = extra.find(provider => !requiresInteractiveSession(provider.id))?.getModels()[0];
-    if (first) return `${first.provider}/${first.id}`;
+    if (preferred) {
+      const first = models.getModels(preferred)[0];
+      return first ? preferred + '/' + first.id : 'faux/faux-1';
+    }
     const { model, problem } = grok.status();
     return model && !problem ? model : 'faux/faux-1';
   }
-  return { models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
+  const installed = [...extensions.values()].map(({ provider, credential, mayRequireApproval }): ModelConnection => ({
+    id: provider.id, name: provider.name, models: provider.getModels().map(model => model.id),
+    source: credential ?? 'extension', editable: false, mayRequireApproval
+  }));
+  const list = () => [...installed, ...connections.info.values()];
+
+  const testing = new Set<string>();
+  async function test(id: string, modelId: string, signal: AbortSignal) {
+    const connection = connections.info.get(id);
+    const model = models.getModel(id, modelId);
+    if ((!connection && !extensions.has(id)) || !model) {
+      throw new RuntimeError(400, connection?.problem ?? 'Choose an enabled API model to test.');
+    }
+    if (testing.has(id)) throw new RuntimeError(409, 'A connection test is already running.');
+    testing.add(id);
+    try {
+      const result = await complete(model, 'This is a connection test.', 'Reply with OK.', 75_000,
+        { signal, maxTokens: Math.min(32, model.maxTokens), cacheRetention: 'none' });
+      if (connection !== connections.info.get(id)) throw new RuntimeError(409, 'Settings changed. Test again.');
+      if (result.stopReason === 'stop' || result.stopReason === 'length') return;
+      const { reason, status } = modelFailure(result.errorMessage);
+      const message = status === 403 ? 'Access denied. Check this key’s model permissions and spending limits.'
+        : status === 404 ? 'This model is unavailable. Check its ID and your access.'
+        : result.stopReason === 'aborted' ? 'Connection test canceled or timed out.'
+        : modelFailureReasons[reason];
+      throw new RuntimeError(502, message);
+    } finally { testing.delete(id); }
+  }
+
+  return { connections, modelConnections: { list, test },
+    models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
     recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

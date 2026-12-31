@@ -169,6 +169,23 @@ export function createApp(options: {
     deleteCookie(c, cookieName, cookieOptions);
     return c.json({ ok: true });
   });
+  const modelId = boundedText(1, 158);
+  const modelSettings = compileRequest(obj({
+    models: arr(modelId, { maxItems: 100, uniqueItems: true }), apiKey: opt(boundedText(1, 8192)), useHost: opt(lit(true))
+  }));
+  const probe = compileRequest(obj({ model: modelId }));
+  api.get('/providers/models', c => c.json(runtime.modelConnections.list()));
+  api.on(['POST', 'DELETE'], '/providers/models/:id', async c => {
+    const update = c.req.method === 'POST' ? await body(c, modelSettings) : undefined;
+    confirm?.(c, 'providers');
+    await runtime.modelConnections.change(c.req.param('id'), update);
+    return c.json(runtime.modelConnections.list());
+  });
+  api.post('/providers/models/:id/test', async c => {
+    const { model } = await body(c, probe);
+    await runtime.modelConnections.test(c.req.param('id'), model, AbortSignal.any([session(c), c.req.raw.signal]));
+    return c.json({ ok: true });
+  });
   api.get('/providers/opencode-go/usage', async c => c.json(await runtime.goUsage()));
   mountProviderLogin(api, login, session);
   mountGrokLogin(api, grok, session);

@@ -11,7 +11,7 @@
   import Passkeys from './Passkeys.svelte';
   import type { createExtensions } from './workspace-extensions.svelte';
 
-  const tabs = ['Account', 'Workspace', 'Skills', 'MCP', 'Extensions'] as const;
+  const tabs = ['Account', 'Providers', 'Workspace', 'Skills', 'MCP', 'Extensions'] as const;
   type Section = typeof tabs[number];
   let { initialSection, addMcp, extensions, unsavedDrafts, reattachFiles, workspaceChanged, runtime, busy, passkeyMode, openProvider, openTelegram, renameAssistant, logout, close }: {
     initialSection: 'Account' | 'Workspace' | 'MCP';
@@ -44,20 +44,30 @@
   let visited = $state<Partial<Record<Section, true>>>({});
   let workspaceDirty = $state(false);
   let mcpDirty = $state(false);
-  let dirty = $derived(workspaceDirty || mcpDirty);
+  let providerDirty = $state(false);
+  let savingProvider = $state(false);
+  let dirty = $derived(workspaceDirty || mcpDirty || providerDirty);
   let applying = false;
   let signingOut = $state(false);
   let removing = $state(false);
-  let locked = $derived(signingOut || removing);
+  let locked = $derived(signingOut || removing || savingProvider);
   let signOutError = $state('');
   let extensionError = $state('');
   let { savedDisabled, needsReload } = $derived(extensions);
 
   function select(section: Section) {
+    // Leaving Providers destroys its form so a secret never waits in a hidden tab.
+    if (active === 'Providers' && active !== section) {
+      if (!confirmDiscard(providerDirty)) {
+        dialog.querySelector<HTMLButtonElement>('#settings-tab-Providers')?.focus();
+        return;
+      }
+      providerDirty = false;
+    }
     active = section;
     visited[section] = true;
     dialog.querySelector<HTMLButtonElement>('#settings-tab-' + section)?.focus();
-    if (section === 'Account') void runtime.refreshCatalog().catch(handleUnauthorized);
+    if (section === 'Account' || section === 'Providers') void runtime.refreshCatalog().catch(handleUnauthorized);
   }
 
   function navigate(event: KeyboardEvent, index: number) {
@@ -80,7 +90,7 @@
   });
 
   $effect(() => {
-    if (!dirty && !removing) return;
+    if (!dirty && !removing && !savingProvider) return;
     const signal = getAbortSignal();
     // Reload to apply has its own confirmation. A different unsaved draft can still cancel the reload.
     window.addEventListener('beforeunload', event => {
@@ -89,7 +99,7 @@
     }, { signal });
     // Back and Forward between chats close Settings without unloading the page.
     window.navigation?.addEventListener('navigate', event => {
-      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && (removing || !confirmDiscard(true))) event.preventDefault();
+      if (event.navigationType === 'traverse' && event.destination.sameDocument && event.cancelable && (removing || savingProvider || !confirmDiscard(true))) event.preventDefault();
     }, { signal });
   });
 
@@ -118,6 +128,19 @@
   }
 </script>
 
+{#snippet subscriptions()}
+  {#if provider.enabled}
+    <div class="setting-row">
+      <div><h3>ChatGPT connection</h3><span>{provider.connected ? 'Connected' : 'Not connected'}</span></div>
+      <button aria-haspopup="dialog" onclick={openProvider}>{provider.connected ? 'Manage connection' : 'Connect ChatGPT'}</button>
+    </div>
+  {/if}
+  <div class="setting-row">
+    <div><h3>Grok connection</h3><span>{grokConnected ? 'Connected' : 'Not connected'}</span></div>
+    <button aria-haspopup="dialog" onclick={() => grokAction = grokConnected ? 'manage' : 'connect'}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
+  </div>
+{/snippet}
+
 <dialog class="workspace-dialog settings" closedby={locked ? 'none' : 'any'} bind:this={dialog} aria-labelledby="settings-title" onclose={close}
   onkeydown={event => escapeDialog(event, dirty && !locked)}
   oncancel={event => { if (locked || !confirmDiscard(dirty)) event.preventDefault(); }}>
@@ -141,16 +164,7 @@
             <div><h3>Assistant name</h3><span dir="auto">{runtime.agent?.assistantName || 'Pilot'}</span></div>
             <button aria-haspopup="dialog" onclick={renameAssistant}>Rename your assistant</button>
           </div>
-          {#if provider.enabled}
-            <div class="setting-row">
-              <div><h3>ChatGPT connection</h3><span>{provider.connected ? 'Connected' : 'Not connected'}</span></div>
-              <button aria-haspopup="dialog" onclick={openProvider}>{provider.connected ? 'Manage connection' : 'Connect ChatGPT'}</button>
-            </div>
-          {/if}
-          <div class="setting-row">
-            <div><h3>Grok connection</h3><span>{grokConnected ? 'Connected' : 'Not connected'}</span></div>
-            <button aria-haspopup="dialog" onclick={() => grokAction = grokConnected ? 'manage' : 'connect'}>{grokConnected ? 'Manage Grok' : 'Connect Grok'}</button>
-          </div>
+          {@render subscriptions()}
           <div class="setting-row">
             <div><h3>Telegram</h3><span>{telegram?.problem ? 'Needs attention' : telegram?.account ? 'Connected to ' + telegram.account
               : telegram?.connected ? 'Connected' : 'Get a message when a task that you left has ended or needs you'}</span></div>
@@ -181,6 +195,10 @@
             </div>
             <p hidden id="settings-new-tab">Opens in a new tab</p>
           </section>
+        {:else if section === 'Providers' && active === section}
+          {#await import('./ModelProviders.svelte') then { default: ModelProviders }}
+            <ModelProviders {subscriptions} {runtime} {passkeyMode} bind:dirty={providerDirty} bind:saving={savingProvider}/>
+          {:catch}<p role="alert" class="error">Could not load providers. Reload the page to try again.</p>{/await}
         {:else if section === 'Extensions'}
           <section class="extensions" aria-labelledby="extensions-title">
             <div class="extension-heading">
@@ -287,6 +305,10 @@
     [role="tablist"] { flex-flow:row wrap; gap:0; padding:0 .5rem; border:0; border-bottom:1px solid var(--line); }
     [role="tab"] { flex:1; min-height:44px; text-align:center; padding:.5rem .2rem; border:0; border-bottom:2px solid transparent; }
     [role="tabpanel"] { padding:1rem 1.1rem calc(1rem + var(--dialog-bottom,0px)); }
+  }
+  @media (max-width:490px) {
+    [role="tablist"] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    [role="tablist"]:has(> :nth-child(4):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
   }
   @container (max-width:19.5rem) {
     .about-links { align-items:start; flex-direction:column; }

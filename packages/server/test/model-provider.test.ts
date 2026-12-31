@@ -2,8 +2,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createModels } from '@earendil-works/pi-ai/models';
 import { createRuntime, type PilotRuntime } from '@starbayhq/pilot-core';
 import { settled } from '../../../tests/faux.ts';
+import { modelFailure } from '../../core/src/model-failure.ts';
 import { clockExtension } from '../src/clock.ts';
 import { loadConfig } from '../src/config.ts';
 import { chatExtensions, loadExtensionModules } from '../src/extensions.ts';
@@ -39,7 +41,8 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   const file = join(root, 'gateway.mjs');
   const path = join(root, 'config.toml');
   await writeFile(file, `export default () => ({ name: 'gateway', providers: [{
-    ...${JSON.stringify(spec)}, request: (init, send) => send('https://gateway.invalid/v1/chat/completions', init)
+    ...${JSON.stringify(spec)}, destination: 'team', credential: '1password', mayRequireApproval: true,
+    request: (init, send) => send('https://gateway.invalid/v1/chat/completions', init)
   }] });`);
   const mapping = '[extensions.modules]\ngateway="./gateway.mjs"';
   await writeFile(path, mapping);
@@ -50,6 +53,7 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   const modules = await loadExtensionModules(config.extensionModules, root);
   expect(chatExtensions(modules)).toEqual([]);
   const modelProviders = modules.flatMap(mod => mod.providers ?? []);
+  expect(modelProviders[0]).toMatchObject({ destination: 'gateway/team', credential: '1password', mayRequireApproval: true });
   const call = { index: 0, type: 'function', id: 'call_1', function: { name: 'current_time', arguments: '{}' } };
   const post = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(stream({ tool_calls: [call] }, 'tool_calls'))
     .mockImplementation(async () => stream({ content: 'Done' }));
@@ -60,7 +64,8 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   }));
   expect(runtime.agent).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
   expect(runtime.models.find(m => m.id === id)).toEqual({
-    id, name: 'Lab chat', provider: 'example', reasoning: true, supportsImages: false,
+    id, name: 'Lab chat', provider: 'example', providerName: 'Example', destination: 'gateway/team', mayRequireApproval: true,
+    reasoning: true, supportsImages: false,
     thinkingLevels: ['off', 'low', 'medium', 'xhigh'], defaultThinkingLevel: 'xhigh'
   });
   const chat = await runtime.create();
@@ -117,6 +122,52 @@ it('reports a rejected credential once without exposing the gateway response', a
   expect(JSON.stringify([failed, log.mock.calls])).not.toContain('PRIVATE_MESSAGE');
 });
 
+async function providerError(request: () => Promise<Response>) {
+  const { provider } = modelProvider({ ...spec, request });
+  const models = createModels();
+  models.setProvider(provider);
+  const result = await models.completeSimple(provider.getModels()[0], { messages: [] }, { maxRetries: 0 });
+  expect(result.errorMessage).not.toContain('PRIVATE');
+  return modelFailure(result.errorMessage);
+}
+
+it.each([
+  [401, 'credential_cli_missing', 'credential_cli_missing'],
+  [401, 'credential_unavailable', 'credential_unavailable'],
+  [503, 'service_discovery', 'service_discovery'],
+  [401, 'service_discovery', 'authentication'],
+  [503, 'credential_unavailable', 'unavailable'],
+  [401, 'PRIVATE_HEADER', 'authentication']
+] as const)('passes only known local diagnostics through Pi for %d %s', async (status, code, reason) => {
+  const request = async () => new Response('PRIVATE_MESSAGE', { status, headers: { 'X-Pilot-Failure': code } });
+  expect(await providerError(request)).toEqual({ status, reason });
+});
+
+it('discards private transport exceptions before Pi saves them', async () => {
+  expect(await providerError(async () => { throw new Error('PRIVATE_DETAIL'); })).toEqual({ reason: 'unavailable' });
+});
+
+it('ignores local diagnostic codes on upstream responses', async () => {
+  const request = async () => {
+    const response = new Response(null, { status: 401, headers: { 'X-Pilot-Failure': 'credential_unavailable' } });
+    Object.defineProperty(response, 'url', { value: 'https://gateway.invalid' });
+    return response;
+  };
+  expect(await providerError(request)).toEqual({ status: 401, reason: 'authentication' });
+});
+
+it('recognizes a failed host key lookup before Pi contacts a provider', async () => {
+  const request = vi.fn();
+  const { provider } = modelProvider({ ...spec, request });
+  const models = createModels();
+  models.setProvider({ ...provider, auth: { apiKey: {
+    name: 'Test', async resolve() { throw new Error('pilot/credential_unavailable'); }
+  } } });
+  const result = await models.completeSimple(provider.getModels()[0], { messages: [] }, { maxRetries: 0 });
+  expect(modelFailure(result.errorMessage)).toEqual({ reason: 'credential_unavailable' });
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('observes the gateway retry delay through the supplied fetch function', async () => {
   const post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
     new Response(null, { status: 429, headers: { 'Retry-After': '120' } }));
@@ -136,6 +187,7 @@ it('refuses ambiguous providers and malformed catalogs at startup', async () => 
   }
   await expect(createRuntime({ dataDir: root, modelProviders: [provider(), provider()] })).rejects.toThrow(/Duplicate/);
   for (const invalid of [{ request: true }, { id: 'example/bad' }, { models: [] }, { models: [model, model] },
+    { destination: 'another/team' }, { credential: 'op://example' }, { mayRequireApproval: 'sometimes' },
     { models: [{ ...model, contextWindow: 0 }] }, { models: [{ ...model, defaultThinkingLevel: 'high' }] },
     { models: [{ ...model, id: 'x'.repeat(157) }] }, { models: [{ ...model, maxTokens: 100001 }] }]) {
     expect(() => modelProvider({ ...spec, request: vi.fn(), ...invalid })).toThrow();

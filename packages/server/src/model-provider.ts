@@ -3,13 +3,15 @@ import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completio
 import { createProvider, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { OpenAICompletionsCompatSchema } from '@earendil-works/pi-ai/providers/compat-schema';
 import { ModelCostSchema, ModelThinkingLevelSchema, ThinkingLevelMapSchema } from '@earendil-works/pi-ai/providers/model-schema';
-import { arr, bool, compile, int, lit, obj, opt, str, unknown } from '@earendil-works/pi-schema';
-import type { ThinkingLevel } from '@starbayhq/pilot-core/contracts';
+import { arr, bool, compile, int, lit, obj, oneOf, opt, str, unknown } from '@earendil-works/pi-schema';
+import { connectionFailure, type ThinkingLevel } from '@starbayhq/pilot-core/contracts';
 
 const name = str({ pattern: '\\S', maxLength: 160 });
+const slug = str({ pattern: '^[a-z][a-z0-9._-]*$', maxLength: 158 });
 const tokens = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const definition = compile(obj({
-  id: str({ pattern: '^[a-z][a-z0-9._-]*$', maxLength: 158 }), name,
+  id: slug, name, destination: opt(slug), credential: opt(oneOf(['1password', 'extension'] as const)),
+  mayRequireApproval: opt(bool()),
   api: lit('openai-completions'),
   request: unknown(),
   thinkingBudgets: opt(obj({ minimal: opt(tokens), low: opt(tokens), medium: opt(tokens), high: opt(tokens) })),
@@ -30,15 +32,26 @@ function completions(request: CompletionRequest, thinkingBudgets?: ThinkingBudge
   // Pi's per-attempt fetch records Retry-After for the durable retry policy.
   const transport = (send = globalThis.fetch): typeof fetch => async (_, init) => {
     if (init?.method !== 'POST' || typeof init.body !== 'string') throw new Error('Expected a chat completion request.');
-    const response = await request({
-      method: 'POST', body: init.body, signal: init.signal, redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }
-    }, send);
+    let response: Response;
+    try {
+      response = await request({
+        method: 'POST', body: init.body, signal: init.signal, redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }
+      }, send);
+    } catch {
+      // Pi includes the original exception in the saved diagnostic for a failed fetch.
+      init.signal?.throwIfAborted();
+      throw new Error('Connection error.');
+    }
     if (response.ok) return response;
     // A gateway can echo credentials or prompts in errors that Pi persists across retries.
     await response.body?.cancel().catch(() => {});
     const retry = response.headers.get('retry-after');
-    return new Response(null, { status: response.status, headers: retry ? { 'Retry-After': retry } : undefined });
+    // Only a synthetic response from the host module may supply a local diagnostic.
+    const failure = !response.url && connectionFailure(response.status, response.headers.get('X-Pilot-Failure'));
+    return new Response(failure ? 'pilot/' + failure : null, {
+      status: response.status, headers: retry ? { 'Retry-After': retry } : undefined
+    });
   };
   const options = (send?: typeof fetch) => ({ fetch: transport(send), thinkingBudgets });
   return {
@@ -51,7 +64,7 @@ export function modelProvider(input: unknown) {
   if (!definition.check(input)) {
     throw new Error(definition.errors(input).map(({ path, message }) => `provider${path} ${message}`).join(', '));
   }
-  const { id, name, request } = input;
+  const { id, name, request, destination, credential, mayRequireApproval } = input;
   if (typeof request !== 'function') throw new Error(`Expected request for provider ${id} to be a function.`);
   const ids = new Set<string>();
   const defaults = new Map<string, ThinkingLevel>();
@@ -77,5 +90,5 @@ export function modelProvider(input: unknown) {
     // The SDK requires a key even when the transport supplies authorization itself.
     auth: { apiKey: { name, resolve: async () => ({ auth: { apiKey: 'unused' } }) } }
   });
-  return { provider, defaults };
+  return { provider, defaults, destination, credential, mayRequireApproval };
 }

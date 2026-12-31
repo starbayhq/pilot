@@ -56,15 +56,15 @@ function isSavedChatGPT(value: unknown): value is Saved {
     && validRegistrations(data) && (data.credential === undefined || isChatGPTCredential(data.credential));
 }
 
-// The durable-store owner lock covers both files. Each has its own queue so
+// The durable-store owner lock covers these files. Each has its own queue so
 // refresh and logout are serialized without making one account wait for the other.
-class CredentialFile<T> {
+export class CredentialFile<T> {
   private readonly path: string;
   private readonly label: string;
   protected saved?: T;
   private line: Promise<unknown> = Promise.resolve();
 
-  constructor(dataDir: string, provider: 'ChatGPT' | 'Grok', valid: (data: unknown) => data is T) {
+  constructor(dataDir: string, provider: 'ChatGPT' | 'Grok' | 'Providers', valid: (data: unknown) => data is T) {
     this.path = join(dataDir, provider.toLowerCase() + '-auth.json');
     this.label = 'Pilot ' + provider + ' credential file';
     let fd: number;

@@ -89,7 +89,15 @@ export async function loadExtensionModules(modules: readonly { name: string; fil
       if (exported.name !== name) throw new Error(`Expected the exported name to be ${name}.`);
       const { providers, ...rest } = exported;
       const loaded = rest as HostModule;
-      if (providers) loaded.providers = providers.map((await import('./model-provider.ts')).modelProvider);
+      if (providers) {
+        const { modelProvider } = await import('./model-provider.ts');
+        loaded.providers = providers.map(input => {
+          const item = modelProvider(input);
+          // Only routes from this module may share the same destination in the picker.
+          if (item.destination) item.destination = name + '/' + item.destination;
+          return item;
+        });
+      }
       extensions.push(loaded);
     } catch (cause) {
       throw new Error(`Could not load extension ${name} from ${file}: ${cause instanceof Error ? cause.message : cause}`, { cause });

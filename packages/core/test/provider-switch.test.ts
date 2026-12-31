@@ -6,11 +6,13 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt } from '@earendil-works/pi-ai/utils/transcript';
 import { configure, defineExtension, defineTool } from '@earendil-works/pi-durable';
 import { obj } from '@earendil-works/pi-schema';
-import * as api from '../src/api-models.ts';
+import type { Provider } from '@earendil-works/pi-ai/models';
 import { runtimeFixture, settled, until } from './runtime-fixture.ts';
 
 const first = 'alpha/shared', second = 'beta/shared';
-const { open, roots } = runtimeFixture({ apiModels: [first, second], agent: { instructions: '', model: first } });
+let installed: Provider[];
+const { open, roots } = runtimeFixture({
+  get modelProviders() { return installed.map(provider => ({ provider, defaults: new Map() })); }, agent: { instructions: '', model: first } });
 const tool = (name: string, args: Record<string, string>) => fauxAssistantMessage(fauxToolCall(name, args), { stopReason: 'toolUse' });
 const done = (text = 'Done') => fauxAssistantMessage(text);
 function providers() {
@@ -18,7 +20,7 @@ function providers() {
   const model = { id: 'shared', reasoning: true };
   const a = fauxProvider({ provider: 'alpha', models: [model] });
   const b = fauxProvider({ provider: 'beta', models: [model] });
-  vi.spyOn(api, 'apiProviders').mockResolvedValue([a.provider, b.provider]);
+  installed = [a.provider, b.provider];
   return { a, b };
 }
 afterEach(() => vi.restoreAllMocks());
@@ -168,7 +170,7 @@ it.each([64_000, 16_384])('summarizes a long chat for a model with a context win
   const model = { id: 'shared', maxTokens: 32_000 };
   const a = fauxProvider({ provider: 'alpha', models: [{ ...model, contextWindow: 1_000_000 }] });
   const b = fauxProvider({ provider: 'beta', models: [{ ...model, contextWindow: window }] });
-  vi.spyOn(api, 'apiProviders').mockResolvedValue([a.provider, b.provider]);
+  installed = [a.provider, b.provider];
   const summaries: string[] = [];
   const reply: FauxResponseFactory = ({ messages }, options, _state, { contextWindow }) => {
     const tokens = messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);

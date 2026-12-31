@@ -12,8 +12,15 @@ test('the production launcher shares Pi with configured host modules', async ({ 
   expect(await response.json()).toBe(1);
 });
 
-test('a host provider appears in Runtime and sends the model default on the first message', async ({ page, harness, message }) => {
+test('checks a host connection, uses its default effort and reviews destination changes', async ({ page, harness, message }) => {
   await openWorkspace(page, harness);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Providers' }).click();
+  const settings = page.getByRole('tabpanel', { name: 'Providers' });
+  await settings.getByRole('button', { name: 'Details Test gateway', exact: true }).click();
+  await settings.getByRole('button', { name: 'Test connection' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Connection verified for team/chat.');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Runtime settings, Local echo/ }).click();
   const panel = page.getByRole('dialog', { name: 'Runtime settings' });
   await panel.getByRole('combobox', { name: 'Model' }).selectOption({ label: 'Team chat' });
@@ -22,4 +29,14 @@ test('a host provider appears in Runtime and sends the model default on the firs
   await message.fill('Hello');
   await message.press('Enter');
   await expect(page.getByText('Test reply from team/chat with xhigh effort.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Runtime settings, Team chat/ }).click();
+  const model = panel.getByRole('combobox', { name: 'Model' });
+  await model.selectOption({ label: 'Fast chat' });
+  await expect(model).toHaveValue('fast/team/chat');
+  await expect(panel).toContainText('Test gateway · Fast');
+  await expect(panel).toContainText('approval on the host');
+  await model.selectOption({ label: 'Other chat' });
+  await expect(panel.getByRole('button', { name: 'Switch to Outside service' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(model).toHaveValue('fast/team/chat');
 });

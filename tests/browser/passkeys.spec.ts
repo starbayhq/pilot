@@ -28,7 +28,7 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
   await writeFile(config, '[server]\nauth = "passkey"\nport = ' + port + '\norigin = "' + origin
     + '"\n[agent]\ninstructions = ' + JSON.stringify(resolve('agents/chat.md')) + '\n[extensions]\nenabled = ["pilot.bash"]');
   const start = (recovery = false) => launchServer(url, {
-    PILOT_CONFIG: config, PILOT_PASSKEY_RECOVERY: recovery ? '1' : ''
+    PILOT_CONFIG: config, PILOT_PASSKEY_RECOVERY: recovery ? '1' : '', OPENROUTER_API_KEY: 'offline-test-key'
   });
   const code = async (kind: 'setup' | 'recovery') => (await readFile(join(data, 'passkeys', kind + '-code'), 'utf8')).trim();
   async function loseVerification(page: Page, path: string) {
@@ -64,6 +64,17 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await expect.poll(async () => (await page.request.get(api + '/models')).status()).toBe(200);
     await expect(stat(join(data, 'passkeys/setup-code'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect((await settings()).getByRole('button', { name: 'Remove Original key' })).toBeDisabled();
+    await page.getByRole('tab', { name: 'Providers' }).click();
+    const providers = page.getByRole('tabpanel', { name: 'Providers' });
+    await providers.getByRole('button', { name: 'Set up OpenRouter' }).click();
+    await providers.getByRole('combobox', { name: 'Credential' }).selectOption('new');
+    await providers.getByLabel('API key', { exact: true }).fill('saved-test-key');
+    await providers.getByLabel('Model IDs').fill('anthropic/claude-sonnet-4.6');
+    await providers.getByRole('button', { name: 'Save changes' }).click();
+    await expect(providers.getByRole('status')).toHaveText('Provider saved.');
+    await expect(providers.getByLabel('API key', { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('saved-test-key');
+    await page.getByRole('tab', { name: 'Account' }).click();
     if (['linux', 'darwin'].includes(process.platform) && process.getuid?.()) {
       await page.getByRole('tab', { name: 'Workspace' }).click();
       const local = page.getByLabel('This machine', { exact: true });

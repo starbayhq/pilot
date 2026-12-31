@@ -171,6 +171,18 @@ async function signedIn(services: Services) {
   return { post, session, confirm };
 }
 
+it('binds API key changes and resets to one provider settings confirmation', async () => {
+  const { post, session, confirm } = await signedIn({});
+  const path = '/providers/models/openrouter';
+  const disable = (cookie: string) => post(path, { models: [], useHost: true }, cookie);
+  expect((await disable(session)).status).toBe(403);
+  expect((await disable(await confirm('mcp'))).status).toBe(403);
+  const once = await confirm('providers');
+  expect((await disable(once)).status).toBe(200);
+  expect((await post(path, undefined, once, origin, 'DELETE')).status).toBe(403);
+  expect((await post(path, undefined, await confirm('providers'), origin, 'DELETE')).status).toBe(200);
+});
+
 it('requires a fresh passkey confirmation for each Telegram connection', async () => {
   const telegram = createTelegram(undefined, () => origin, new AbortController().signal);
   const start = vi.spyOn(telegram, 'start').mockResolvedValue({ connected: false });

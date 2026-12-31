@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { apiProviders } from '../src/api-models.ts';
+import { mkdtempDisposableSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createModels } from '@earendil-works/pi-ai/models';
+import { ApiConnections } from '../src/api-models.ts';
 import pilot from '../../../package.json' with { type: 'json' };
 import { runtimeFixture, settled, skipRetryWaits } from './runtime-fixture.ts';
 
 const { open, roots } = runtimeFixture({});
+function registry(path: string) {
+  const models = createModels();
+  return { models, connections: new ApiConnections(path, models, new AbortController().signal) };
+}
 const claude = 'anthropic/claude-sonnet-4-6';
 const gemini = 'google/gemini-3.5-flash';
 const go = 'opencode-go/kimi-k3';
@@ -39,9 +46,9 @@ it('exposes only the selected chat models and resolves the server keys ahead of 
   vi.stubEnv('ANTHROPIC_OAUTH_TOKEN', 'wrong-oauth');
   vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'wrong-token');
   vi.stubEnv('GOOGLE_API_KEY', 'wrong-google');
-  const extra = await apiProviders([routed, claude, gemini, 'openrouter/openai/gpt-5.4', 'anthropic/claude-fable-5']);
-  const models = createModels();
-  for (const provider of extra) models.setProvider(provider);
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  const { models, connections } = registry(dir.path);
+  await connections.load([routed, claude, gemini, 'openrouter/openai/gpt-5.4', 'anthropic/claude-fable-5']);
   expect(models.getAllModels('openrouter').map(m => m.id)).toEqual(['anthropic/claude-sonnet-4.6', 'openai/gpt-5.4']);
   expect(models.getModel('openrouter', 'openai/gpt-5')).toBeUndefined();
   expect(models.getModel('anthropic', 'claude-fable-5')?.compat).not.toHaveProperty('allowedFallbackModels', expect.anything());
@@ -57,16 +64,50 @@ it.each([
   ['opencode-go/muse-ember-1.1-free', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],
   ['opencode-go/muse-spark-1.3-contributor', 'OPENCODE_API_KEY', 'test', 'unsupported chat model'],
   [go, 'OPENCODE_API_KEY', '', 'OPENCODE_API_KEY'],
-  ['antigravity/invalid', 'ANTHROPIC_API_KEY', 'test', 'Unsupported provider'],
   ['google/deep-research-preview-04-2026', 'GEMINI_API_KEY', 'test', 'unsupported chat model'],
   ['openrouter/google/gemini-2.5-flash-image', 'OPENROUTER_API_KEY', 'test', 'unsupported chat model'],
   [claude, 'ANTHROPIC_API_KEY', 'sk-ant-oat-test', 'ANTHROPIC_API_KEY'],
   [routed, 'OPENROUTER_API_KEY', ' ', 'OPENROUTER_API_KEY'],
   [routed, 'ANTHROPIC_CUSTOM_HEADERS', 'override', 'ANTHROPIC_CUSTOM_HEADERS'],
   [gemini, 'GOOGLE_GENAI_USE_VERTEXAI', 'true', 'Vertex AI']
-])('rejects invalid settings for %s (%s)', async (id, name, value, message) => {
+])('isolates invalid settings for %s (%s)', async (id, name, value, message) => {
   vi.stubEnv(name, value);
-  await expect(apiProviders([id])).rejects.toThrow(message);
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  const { models, connections } = registry(dir.path);
+  await connections.load([id]);
+  expect(connections.info.get(id.split('/')[0])?.problem).toContain(message);
+  expect(models.getModels()).toEqual([]);
+});
+
+it('refuses unknown provider definitions', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  await expect(registry(dir.path).connections.load(['antigravity/invalid'])).rejects.toThrow('Unsupported provider');
+});
+
+it('rotates saved keys atomically, persists disconnect and restores host settings', async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  const id = 'openrouter', models = ['openai/gpt-5.4'];
+  const first = registry(dir.path);
+  await first.connections.load([routed]);
+  const key = async () => (await first.models.getAuth(id))?.auth.apiKey;
+  await first.connections.change(id, { models, apiKey: 'saved' });
+  expect(await key()).toBe('saved');
+  const file = join(dir.path, 'providers-auth.json');
+  if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+  await first.connections.change(id, { models, apiKey: 'rotated' });
+  await expect(first.connections.change(id, { models: ['bad'], apiKey: 'invalid' })).rejects.toThrow(/unsupported/);
+  expect(await key()).toBe('rotated');
+  const second = registry(dir.path);
+  await second.connections.load([routed]);
+  expect((await second.models.getAuth(id))?.auth.apiKey).toBe('rotated');
+  await second.connections.change(id, { models: [], useHost: true });
+  const last = registry(dir.path);
+  await last.connections.load([routed]);
+  expect(last.models.getModels()).toEqual([]);
+  await expect(last.connections.change(id, { models })).rejects.toMatchObject({ status: 409 });
+  await last.connections.change(id);
+  expect((await last.models.getAuth(id))?.auth.apiKey).toBe('router-key');
+  expect(last.models.getModels().map(model => model.id)).toEqual(['anthropic/claude-sonnet-4.6']);
 });
 
 it.each([

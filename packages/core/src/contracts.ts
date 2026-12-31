@@ -209,10 +209,27 @@ export function grokVerificationUrl(input: string, code: string) {
   return url;
 }
 
+/** Public connection metadata. Never include credentials, vault references or request details. */
+export interface ModelConnection {
+  id: string;
+  name: string;
+  models: string[];
+  source: 'none' | 'environment' | 'saved' | '1password' | 'extension';
+  hostSource?: 'environment' | '1password';
+  editable: boolean;
+  single?: boolean;
+  overridden?: boolean;
+  problem?: string;
+  mayRequireApproval?: boolean;
+}
 export interface ModelInfo {
   id: string;
   name: string;
   provider: string;
+  providerName?: string;
+  /** Routes share a destination only within the same host module. */
+  destination?: string;
+  mayRequireApproval?: boolean;
   reasoning: boolean;
   supportsImages: boolean;
   thinkingLevels: ThinkingLevel[];
@@ -463,6 +480,9 @@ export const modelFailureReasons = {
   rate_limit: 'The provider received too many requests.',
   quota: 'The provider’s usage limit was reached.',
   authentication: 'The provider rejected the credentials.',
+  credential_unavailable: 'Pilot could not read the API key. Check access to the credential and approve the request on the host.',
+  credential_cli_missing: 'Pilot could not find the 1Password CLI. Check that the Pilot service can run op.',
+  service_discovery: 'Pilot could not locate the provider. Check the host’s network and DNS settings.',
   chatgpt_reconnect: 'Reconnect ChatGPT in Settings to restore access.',
   chatgpt_refresh: 'The ChatGPT connection could not be refreshed. Try again, or reconnect ChatGPT in Settings.',
   grok_reconnect: 'Disconnect Grok in Settings, then connect again to restore access.',
@@ -478,6 +498,11 @@ export const modelFailureReasons = {
   unknown: 'The request failed.'
 } as const;
 export type ModelFailureReason = keyof typeof modelFailureReasons;
+/** Only these local diagnostics can cross the provider boundary in place of an error body. */
+export function connectionFailure(status: number, code: string | null) {
+  if (status === 401 && (code === 'credential_unavailable' || code === 'credential_cli_missing')) return code;
+  if (status === 503 && code === 'service_discovery') return code;
+}
 export type RetrySchedule = { from: number; at: number; reason: ModelFailureReason };
 export type CompactionTrigger = 'threshold' | 'overflow' | 'manual';
 export type ChatCompaction = {

@@ -152,7 +152,13 @@ For access over a tailnet, keep the loopback listener, restrict access through y
 
 ### API models
 
-Set the keys in the server process environment. If you start Pilot in a terminal, export the key in that same terminal before starting Pilot. Under `[runtime]` in `config.toml`, list only the models you want to offer. If you copied `config.example.toml`, edit the existing `[runtime]` section. Each signed-in user can spend the configured account’s balance. A chat’s next reply can send earlier messages, attachments and tool results to the selected provider. Where available, scheduled prompts use the chat’s current model too.
+In **Settings → Providers**, choose **Set up OpenRouter**, enter the key and a model ID such as `anthropic/claude-sonnet-4.6`, then **Save changes**. Enter one exact Pi catalog ID per line. Pilot adds the provider prefix. Choose **Test connection** to send a short, potentially billable prompt with no chat history, tools or files. Then select the model in **Runtime**. The same controls work for Anthropic, Gemini, OpenCode Go and DeepSeek. Extensions manage their own credentials.
+
+**All signed-in users share the connections and can spend their balances.** Changes apply immediately to future requests, including scheduled work. Passkey mode asks for confirmation on each change. Pilot stores keys entered here in `providers-auth.json` in the data directory, a private file (mode `0600`) without separate encryption. It never returns keys to the browser. Protect that directory and [backups](backup.md). Use HTTPS for remote access.
+
+Settings override the server configuration per provider. **Disconnect** removes the saved key and disables its models across restarts. **Restore server settings** clears that override and uses the current server configuration. Neither action revokes a key upstream. Existing chats keep their selected model and may need a replacement before their next run.
+
+For host-managed setup, set the key in the server environment and list full IDs under `[runtime]` in `config.toml`. For 1Password, leave the key unset and set the corresponding variable with `_REF` appended, such as `OPENROUTER_API_KEY_REF="op://Vault/OpenRouter/credential"`. Pilot runs `op read` on demand. Unattended jobs can fail if approval is required. Restart Pilot after changing server settings.
 
 ```toml
 [runtime]
@@ -171,7 +177,7 @@ api_models = [
 | [OpenCode Go](https://opencode.ai/docs/console/harnesses/pi/) | `OPENCODE_API_KEY` | Use a personal Console key on a paid Go plan and prefix the model ID with `opencode-go/`. |
 | [OpenRouter](https://openrouter.ai/docs/quickstart) | `OPENROUTER_API_KEY` | Prefix the complete model slug with `openrouter/`, including its publisher. |
 
-Restart Pilot and open **Runtime** in the composer. Startup checks the IDs against the installed Pi catalog and requires each selected provider’s key. The provider verifies access when you send a request. A key alone never enables a model. Keep client subscription tokens out of these settings.
+A missing key or unsupported model disables that connection and appears in **Settings → Providers**. A key alone never enables a model. Keep subscription tokens out of these settings.
 
 Use [OpenCode Go](https://opencode.ai/docs/console/go/) only with your own account in [chats you start yourself](#opencode-go-in-chats). Choose **Check usage** in **Runtime** for [plan limits and local reset times](https://opencode.ai/docs/console/go/#usage). Turn off **Use balance** in OpenCode Console to prevent charges beyond your allowance.
 
@@ -179,11 +185,11 @@ Pilot uses a Gemini API key. Google limits [direct AI Ultra sign-in](https://ais
 
 Follow the [Gemini API terms](https://aistudio.google.com/docs/terms) for adult professional or business use in supported regions. Serving users in the EEA, Switzerland or the UK requires paid services. Keep sensitive, personal and confidential data out of unpaid requests.
 
-For API-key access with OpenAI Platform billing, set `runtime.openai_model` to its Pi AI catalog ID and supply `OPENAI_API_KEY` in the host process environment. The browser lists the configured model in place of ChatGPT models. While `runtime.openai_model` is set, ChatGPT sign-in is unavailable and a saved connection goes unused. Keep secrets out of instruction files and TOML.
+For API-key access with OpenAI Platform billing, set `runtime.openai_model` to its Pi AI catalog ID and restart. Supply `OPENAI_API_KEY` on the host or enter a key in **Settings → Providers**. The browser lists the configured model in place of ChatGPT models. While `runtime.openai_model` is set, ChatGPT sign-in is unavailable and a saved connection goes unused. Keep secrets out of instruction files and TOML.
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and supply `DEEPSEEK_API_KEY` in the host process environment. After restarting, select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, it uses Local echo. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to another remote provider, review the destination and confirm the switch. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. It uses Local echo when none is configured or the preferred API provider is unavailable. Adding a new provider through Settings alone leaves the automatic default unchanged. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
 
 ### Model provider extensions
 
@@ -223,7 +229,8 @@ gateway = "./gateway.mjs"
 ```
 
 - Provider IDs must be unique across enabled modules and cannot replace built-in providers. Use lowercase letters, digits, periods, underscores and hyphens, starting with a letter. Each model needs a unique ID within its provider. Pilot saves `provider/model` and sends the complete model ID after the first slash upstream. Keep the combined ID within 160 characters.
-- The module owns endpoint selection and authentication. Pilot calls `request(init, send)` for each generation, including summaries and automatic titles. It supplies a POST with a JSON string body, content headers, cancellation signal and `redirect: 'error'`. Use the supplied fetch function `send(url, init)` so Pilot observes the gateway’s retry delay. Return a standard `Response` with a streaming Chat Completions body. Keep credentials out of metadata, error messages and responses. Return HTTP 401 on a denied credential read to avoid network retries.
+- Set `destination` to the same lowercase slug for routes within one module that share a data destination. Pilot skips the provider-change prompt between those routes. Set `credential: '1password'` to label the credential source and `mayRequireApproval: true` to warn about unattended runs.
+- The module owns endpoint selection and authentication. Pilot calls `request(init, send)` for each generation, including summaries and automatic titles. It supplies a POST with a JSON string body, content headers, cancellation signal and `redirect: 'error'`. Use the supplied fetch function `send(url, init)` so Pilot observes the gateway’s retry delay. Return a standard `Response` with a streaming Chat Completions body. Keep credentials out of metadata, error messages and responses. For a local failure, return a synthetic response with an `X-Pilot-Failure` header of `credential_unavailable` or `credential_cli_missing` (401), or `service_discovery` (503).
 - Models default to text input and zero estimated cost. Set `supportsImages: true` for image input and `cost` for Pi's per-million-token rates. Set `reasoning: true` to expose thinking levels. Pi's `thinkingLevelMap` maps levels to provider values, hides levels set to `null`, and requires explicit entries for `xhigh` and `max`. An optional `defaultThinkingLevel` applies when no compatible level was chosen. Explicit **Auto** delegates to Pi.
 - Set model `compat` for Pi's OpenAI Chat Completions compatibility options. For token-based reasoning, the provider can set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` token counts. Pi uses the high budget for higher levels too. [Provider schema and adapter](../packages/server/src/model-provider.ts)
 

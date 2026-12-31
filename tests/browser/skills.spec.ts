@@ -55,7 +55,7 @@ test.describe('when skills are disabled', () => {
     if (isMobile) await page.getByRole('button', { name: 'Open navigation' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await expect(settings.getByRole('tab')).toHaveText(['Account', 'Workspace', 'MCP', 'Extensions']);
+    await expect(settings.getByRole('tab')).toHaveText(['Account', 'Providers', 'Workspace', 'MCP', 'Extensions']);
     await settings.getByRole('tab', { name: 'Extensions' }).press(isMobile ? 'ArrowLeft' : 'ArrowUp');
     await expect(settings.getByRole('tab', { name: 'MCP', exact: true })).toBeFocused();
   });

@@ -101,6 +101,29 @@ it('applies the saved assistant name on the next turn and in side questions', as
   }
 });
 
+it('tests only enabled models with a fixed prompt and keeps keys and provider errors private', async () => {
+  const path = '/providers/models', router = path + '/openrouter', model = 'openai/gpt-5.4';
+  const key = 'test-only-private-key';
+  using send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('PRIVATE_ERROR', { status: 401 }));
+  expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
+  const save = await request('POST', router, { models: [model], apiKey: key });
+  expect(save.status).toBe(200);
+  expect(await save.text()).not.toContain(key);
+  expect((await request('POST', router, { models: [model], apiKey: key, url: 'https://invalid.test' })).status).toBe(400);
+  expect((await request('POST', router + '/test', { model: 'unknown' })).status).toBe(400);
+  expect(send).not.toHaveBeenCalled();
+  const failure = await request('POST', router + '/test', { model });
+  expect(failure.status).toBe(502);
+  expect(await failure.json()).toEqual({ error: 'The provider rejected the credentials.' });
+  expect(send).toHaveBeenCalledOnce();
+  const init = send.mock.calls[0][1]!;
+  expect(new Headers(init.headers).get('authorization')).toBe('Bearer ' + key);
+  const body = JSON.parse(String(init.body));
+  expect(body.messages.map((message: { content: string }) => message.content)).toEqual(['This is a connection test.', 'Reply with OK.']);
+  expect(body.tools ?? []).toEqual([]);
+  expect(runtime.agent.model).toBe('faux/faux-1');
+});
+
 it('checks OpenCode Go usage only on request and keeps provider failures separate from Pilot sessions', async () => {
   const path = '/providers/opencode-go/usage';
   using usage = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected call'));
