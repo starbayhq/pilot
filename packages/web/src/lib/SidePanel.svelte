@@ -76,9 +76,6 @@
     </div>
     <button class="dialog-close" aria-label="Close sidebar" onclick={() => context.showPanel(null)}><Icon name="close"/></button>
   </header>
-  {#if modal && notice}
-    <div role="status"><button onclick={returnToChat}>{notice}</button></div>
-  {/if}
   {#each tabs as tab (tab.id)}
     <div role="tabpanel" id={'side-view-' + tab.id} aria-labelledby={'side-tab-' + tab.id} hidden={tab !== active}>
       {#if tab === active}
@@ -95,6 +92,10 @@
       {/if}
     </div>
   {/each}
+  <!-- A notice can arrive mid-tap. Keep the controls above it in place. -->
+  {#if modal && notice}
+    <div role="status"><button onclick={returnToChat}>{notice}</button></div>
+  {/if}
   {#if !modal}<SidebarResizer {panel} {resize}/>{/if}
 </dialog>
 

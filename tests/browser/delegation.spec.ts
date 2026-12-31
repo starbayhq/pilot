@@ -96,6 +96,8 @@ test('shows why one parallel task failed and cancels only the chosen task', asyn
       else await page.getByRole('button', { name: /Back/ }).click();
       await expect(completed).toBeFocused();
       if (isMobile) {
+        // Back from the transcript restores focus before the browser restores the sidebar entry.
+        await page.waitForFunction(() => history.state?.sheet);
         await page.goBack();
         await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeFocused();
       }

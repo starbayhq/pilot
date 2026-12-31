@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check app
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: &checkout-action actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &app
+        uses: &pnpm pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26.13.1
+          require-lockfile: true
+          cache: true
+          save-cache: ${{ github.job == 'check' }}
+      - run: pnpm check
+
+  test:
+    name: Test app (${{ matrix.shard }}/${{ strategy.job-total }})
+    # MCP tests exercise the Landlock and seccomp options in util-linux 2.41+.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *app
+      - &chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:all --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  website:
+    name: Website
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: *checkout-action
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: *pnpm
+        with:
+          working-directory: website
+          require-lockfile: true
+          cache: true
+      - name: Load the sources cited by the handbook
+        run: |
+          export PILOT_REPO="$RUNNER_TEMP/pilot"
+          revision=$(node -p "require('./src/data/handbook.ts').pilot.commit")
+          git worktree add --detach "$PILOT_REPO" "$revision"
+          pnpm --dir "$PILOT_REPO" install --frozen-lockfile --prod --ignore-scripts
+          pnpm source:sync
+      - *chromium
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm test

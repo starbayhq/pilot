@@ -2249,8 +2249,13 @@ test('keeps steering of an earlier reply apart from what Resume sends', async ({
   await expect(page.getByText(/includes undelivered messages/)).toHaveCount(0);
 });
 
-test('previews a lone source file as text and keeps binary downloads available', async ({page,harness}) => {
+test('previews a lone source file as text and keeps binary downloads available', async ({page,harness,isMobile}) => {
   const chat = await seedChat(page, harness, 'Published files');
+  if (isMobile) {
+    const now = Date.now();
+    await page.clock.install({ time: now - 60_000 });
+    await page.clock.pauseAt(now);
+  }
   const file = { id:'12', conversationId:chat.id, kind:'file' as const, title:'hello.blood' };
   const source = '<script>throw new Error()</script>\r\n\tfn main() {} 👩‍💻 العربية עברית \u202e1234\u202c';
   const shown = '<script>throw new Error()</script>\n\tfn main() {} 👩‍💻 العربية עברית \\u202e1234\\u202c';
@@ -2278,7 +2283,16 @@ test('previews a lone source file as text and keeps binary downloads available',
   await page.route('**/artifacts/12/download', route => route.fulfill({status:503}), {times:1});
   await page.getByRole('tab', {name:'Files'}).click();
   await open.click();
-  await files.getByRole('button', {name:'Retry'}).click();
+  const retry = files.getByRole('button', {name:'Retry'});
+  if (isMobile) {
+    // The snapshot stream closes. Its reconnect notice must not move Retry mid-press.
+    const { x, y, width, height } = (await retry.boundingBox())!;
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.clock.fastForward(1000);
+    await expect(page.getByRole('button', { name: 'Connection lost. Return to chat' })).toBeVisible();
+    await page.mouse.up();
+  } else await retry.click();
   await expect(files.locator('.viewer pre')).toHaveJSProperty('textContent', shown);
   await page.getByRole('tab', {name:'Tasks'}).click();
   await page.route('**/artifacts/12/download', route => route.fulfill({body:Buffer.from([0x41,0x00])}));
