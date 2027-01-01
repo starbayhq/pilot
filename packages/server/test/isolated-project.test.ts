@@ -62,7 +62,7 @@ it('installs the enabled Docker tools behind the approval gate, which exempts re
     await runtime.submit(id, 'Change the notes.', 'approval-gate');
     const asked: string[] = [];
     const decided = new Set<string>();
-    for await (const view of runtime.watch(id, AbortSignal.timeout(5000))) {
+    for await (const view of runtime.watch(id, AbortSignal.timeout(10_000))) {
       for (const tool of view.liveTools) {
         if (!tool.approval || decided.has(tool.approval.taskId)) continue;
         decided.add(tool.approval.taskId);

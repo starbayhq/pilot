@@ -148,10 +148,15 @@ it('adds Code Mode to saved chats while enabled and removes it when disabled', a
   }
 });
 
-it('ends a Code Mode script that is endless, asks for more time or makes a call nested too deeply to save', async () => {
-  const { close, extension } = openCodemode(300);
-  const scripts = ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}',
-    'let nested = []; for (let i = 0; i < 1200; i++) nested = [nested]; await tools.system_overview({ nested });'];
+it.each([
+  { script: 'is endless or asks for more time', error: 'Script timed out', limitMs: 300,
+    code: ['while (true) {}', '// @options: {"timeout_ms": 600000}\nwhile (true) {}'] },
+  // This script has to reach its call, which can take longer than 300 ms on a busy machine.
+  { script: 'makes a call nested too deeply to save', error: 'nested too deeply to save', limitMs: undefined,
+    code: ['let nested = []; for (let i = 0; i < 1200; i++) nested = [nested]; await tools.system_overview({ nested });'] }
+])('ends a Code Mode script that $script', async ({ error, limitMs, code: scripts }) => {
+  const { close, extension } = openCodemode(limitMs);
+  const expected = scripts.map(() => ({ failed: true, text: expect.stringContaining(error) }));
   const runtime = await createRuntime({
     dataDir: join(root, 'data'), agent: { instructions: '', model: 'faux/faux-1' }, extensions: [systemDiagnosticsExtension, extension],
     mockResponse: () => {
@@ -163,8 +168,7 @@ it('ends a Code Mode script that is endless, asks for more time or makes a call 
     const { id } = await runtime.create();
     await runtime.submit(id, 'Loop.', 'loop');
     const results = (await settled(runtime, id)).messages.filter(message => message.role === 'tool');
-    expect(results).toMatchObject(['Script timed out', 'Script timed out', 'nested too deeply to save']
-      .map(text => ({ failed: true, text: expect.stringContaining(text) })));
+    expect(results).toMatchObject(expected);
   } finally {
     try { await runtime.close(); }
     finally { await close(); }

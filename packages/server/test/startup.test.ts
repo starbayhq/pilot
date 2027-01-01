@@ -63,7 +63,7 @@ it.each([
   const server = Object.assign(new EventEmitter(), { listen: () => starting.resolve() });
   createServer.mockReturnValue(server);
   loadConfig.mockResolvedValue({
-    ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token'
+    ...models, origin: 'http://127.0.0.1:1969', dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], modelProviders: [], authMode: 'token'
   });
   createRuntime.mockResolvedValue({
     chatgpt: { status: () => ({ connected: connected === 'ChatGPT' }) },
@@ -99,7 +99,7 @@ it('finds a taken port before unfinished or overdue work starts', async () => {
   const busy = Object.assign(new Error('address in use'), { code: 'EADDRINUSE', port: 1969 });
   const server = Object.assign(new EventEmitter(), { listen: () => { queueMicrotask(() => server.emit('error', busy)); return server; } });
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ port: 1969, dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], authMode: 'token' });
+  loadConfig.mockResolvedValue({ port: 1969, dataDir: '/tmp/pilot-startup-store', enabledExtensions: ['codemode'], extensionModules: [], mcpServers: [], modelProviders: [], authMode: 'token' });
   const work = vi.fn();
   createRuntime.mockImplementation(async (_options, load) => { await load(); work(); });
   const { start } = await import('../src/host.ts');
@@ -119,7 +119,7 @@ it('opens tools in host order and closes the runtime before Code Mode if listeni
     'pilot.other-chats', 'pilot.project-read', 'pilot.bash', 'pilot.workspace', 'codemode', 'mcp.docs'];
   loadConfig.mockResolvedValue({
     dataDir: '/tmp/pilot-startup-store', codingRoot: '/project', workspaceRoot: '/files', authMode: 'token',
-    enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }],
+    enabledExtensions: order.toReversed(), mcpServers: [{ name: 'docs' }], modelProviders: [],
     extensionModules: [{ name: 'example.clock', file: resolve('examples/tools/clock.mjs') }]
   });
   const close = vi.fn();
@@ -149,7 +149,7 @@ it.each(['SIGTERM', 'storage failure'])('drains work on %s and ends a stuck shut
   const disconnected = vi.fn();
   server.once('close', disconnected);
   createServer.mockReturnValue(server);
-  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], authMode: 'token',
+  loadConfig.mockResolvedValue({ dataDir: '/tmp/pilot-startup-store', enabledExtensions: [], mcpServers: [], modelProviders: [], authMode: 'token',
     host: '127.0.0.1', port: 0 });
   const drained = Promise.withResolvers<void>();
   const closed = Promise.withResolvers<void>();

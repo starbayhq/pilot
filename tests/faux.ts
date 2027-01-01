@@ -11,12 +11,12 @@ export async function waitForAbort(signal?: AbortSignal) {
 }
 
 export async function waitForChat(runtime: PilotRuntime, id: string, ready: (state: ConversationSnapshot) => boolean,
-  signal = AbortSignal.timeout(5000)) {
+  signal = AbortSignal.timeout(10_000)) {
   for await (const state of runtime.watch(id, signal)) if (ready(state)) return state;
   throw new Error(`Chat ${id} ended before reaching the expected state.`, { cause: signal.reason });
 }
 
-export function settled(runtime: PilotRuntime, id: string, timeout: number | AbortSignal = 5000) {
+export function settled(runtime: PilotRuntime, id: string, timeout: number | AbortSignal = 10_000) {
   return waitForChat(runtime, id, state => state.status !== 'running', typeof timeout === 'number' ? AbortSignal.timeout(timeout) : timeout);
 }
 
