@@ -11,7 +11,7 @@ const slug = str({ pattern: '^[a-z][a-z0-9._-]*$', maxLength: 158 });
 const tokens = int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER });
 const definition = compile(obj({
   id: slug, name, destination: opt(slug), credential: opt(oneOf(['1password', 'extension'] as const)),
-  mayRequireApproval: opt(bool()),
+  quality: opt(name), billing: opt(oneOf(['company', 'variable'] as const)), mayRequireApproval: opt(bool()),
   api: lit('openai-completions'),
   request: unknown(),
   thinkingBudgets: opt(obj({ minimal: opt(tokens), low: opt(tokens), medium: opt(tokens), high: opt(tokens) })),
@@ -26,6 +26,35 @@ const definition = compile(obj({
 // Pi owns the wire protocol. Only the module knows the real destination and credentials.
 // Rebuild the request instead of forwarding ambient OpenAI SDK headers to another provider.
 type CompletionRequest = (init: RequestInit, send: typeof fetch) => Promise<Response>;
+
+const endpoint = compile(obj({
+  id: slug, name, base_url: str({ pattern: '^https?://[^\\s?#]+$' }),
+  api_key_env: opt(str({ pattern: '^[A-Za-z_][A-Za-z0-9_]*$' })), models: arr(unknown())
+}));
+
+// Keep the destination and its credential inside the host. modelProvider validates the chat models.
+export function configuredProvider(input: unknown) {
+  if (!endpoint.check(input)) {
+    throw new Error(endpoint.errors(input).map(({ path, message }) => `runtime.providers${path} ${message}`).join(', '));
+  }
+  const { base_url, api_key_env, ...catalog } = input;
+  const url = URL.parse(base_url);
+  if (!url || url.username || url.password || (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+    throw new Error('runtime.providers requires an HTTPS or local HTTP base_url without credentials, query or fragment.');
+  }
+  url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
+  const request: CompletionRequest = async (init, send) => {
+    const headers = new Headers(init.headers);
+    if (api_key_env) {
+      const key = process.env[api_key_env]?.trim();
+      if (!key) return new Response(null, { status: 401, headers: { 'X-Pilot-Failure': 'credential_unavailable' } });
+      headers.set('Authorization', 'Bearer ' + key);
+    }
+    return send(url.href, { ...init, headers });
+  };
+  const credential = api_key_env ? 'environment' as const : 'server' as const;
+  return { ...modelProvider({ ...catalog, api: 'openai-completions', request }), credential };
+}
 
 function completions(request: CompletionRequest, thinkingBudgets?: ThinkingBudgets) {
   const api = openAICompletionsApi();
@@ -64,7 +93,8 @@ export function modelProvider(input: unknown) {
   if (!definition.check(input)) {
     throw new Error(definition.errors(input).map(({ path, message }) => `provider${path} ${message}`).join(', '));
   }
-  const { id, name, request, destination, credential, mayRequireApproval } = input;
+  const { id, name, request, destination, quality, billing, credential, mayRequireApproval } = input;
+  if (quality && !destination) throw new Error(`Provider ${id} needs a destination to group quality classes.`);
   if (typeof request !== 'function') throw new Error(`Expected request for provider ${id} to be a function.`);
   const ids = new Set<string>();
   const defaults = new Map<string, ThinkingLevel>();
@@ -90,5 +120,5 @@ export function modelProvider(input: unknown) {
     // The SDK requires a key even when the transport supplies authorization itself.
     auth: { apiKey: { name, resolve: async () => ({ auth: { apiKey: 'unused' } }) } }
   });
-  return { provider, defaults, destination, credential, mayRequireApproval };
+  return { provider, defaults, destination, quality, billing, credential, mayRequireApproval };
 }

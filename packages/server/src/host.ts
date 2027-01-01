@@ -65,7 +65,7 @@ export async function start(file?: ConfigFile, build = sourceBuild()) {
       const agent = await loadAgent(config.agentInstructions);
       if (config.agentModel) agent.model = config.agentModel;
       const modules = await loadExtensionModules(config.extensionModules, data);
-      const modelProviders = modules.flatMap(mod => mod.providers ?? []);
+      const modelProviders = [...config.modelProviders, ...modules.flatMap(mod => mod.providers ?? [])];
       for (const mod of modules) if (mod.fetch) extensionRoutes.set(mod.name, mod.fetch);
       const extensions = chatExtensions(modules);
       const context = { dataDir: data, codingRoot: config.codingRoot, workspaceRoot: config.workspaceRoot, started: () => opening };

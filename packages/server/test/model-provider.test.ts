@@ -37,6 +37,40 @@ function stream(delta: object, finish_reason = 'stop') {
   return new Response('data: ' + chunk + '\n\ndata: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
+it('binds compatible servers and credentials to host settings only', async () => {
+  const path = join(root, 'config.toml');
+  const entry = { id: 'lab', name: 'Lab', models: [model] };
+  for (const base_url of ['http://remote.test', 'https://key@remote.test', 'https://remote.test/v1?key=private', 'https://remote.test/#private']) {
+    await expect(loadConfig({ path, parsed: { runtime: { providers: [{ ...entry, base_url }] } } })).rejects.toThrow(/runtime.providers/);
+  }
+  const models = 'models = [{ id = "lab/chat", name = "Chat", contextWindow = 8192, maxTokens = 1024 }]';
+  await writeFile(path, `[[runtime.providers]]
+id = "lab"
+name = "Lab"
+base_url = "https://remote.test/v1/"
+api_key_env = "PILOT_TEST_LAB_KEY"
+${models}
+[[runtime.providers]]
+id = "local"
+name = "Local"
+base_url = "http://127.0.0.1:8080/v1"
+${models}`);
+  vi.stubEnv('PILOT_TEST_LAB_KEY', undefined);
+  vi.stubEnv('OPENAI_API_KEY', 'ambient');
+  const post = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => stream({ content: 'OK' }));
+  runtime = await createRuntime(await loadConfig(path));
+  const connections = runtime.modelConnections;
+  await expect(connections.change('lab', { apiKey: 'other', models: [model.id] })).rejects.toMatchObject({ status: 404 });
+  await expect(connections.test('lab', model.id, AbortSignal.timeout(3000))).rejects.toThrow('could not read the API key');
+  expect(post).not.toHaveBeenCalled();
+  vi.stubEnv('PILOT_TEST_LAB_KEY', 'test-secret');
+  await connections.test('lab', model.id, AbortSignal.timeout(3000));
+  await connections.test('local', model.id, AbortSignal.timeout(3000));
+  expect(post.mock.calls.map(([url]) => url)).toEqual(['https://remote.test/v1/chat/completions', 'http://127.0.0.1:8080/v1/chat/completions']);
+  expect(post.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))).toEqual(['Bearer test-secret', null]);
+  expect(JSON.stringify([runtime.models, connections.list()])).not.toMatch(/remote\.test|test-secret|PILOT_TEST_LAB_KEY/);
+});
+
 it('loads only selected providers, streams tools and keeps the chosen model through restart', async () => {
   const file = join(root, 'gateway.mjs');
   const path = join(root, 'config.toml');
@@ -65,7 +99,7 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   expect(runtime.agent).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
   expect(runtime.models.find(m => m.id === id)).toEqual({
     id, name: 'Lab chat', provider: 'example', providerName: 'Example', destination: 'gateway/team', mayRequireApproval: true,
-    reasoning: true, supportsImages: false,
+    reasoning: true, supportsImages: false, billing: 'unknown',
     thinkingLevels: ['off', 'low', 'medium', 'xhigh'], defaultThinkingLevel: 'xhigh'
   });
   const chat = await runtime.create();
@@ -187,7 +221,7 @@ it('refuses ambiguous providers and malformed catalogs at startup', async () => 
   }
   await expect(createRuntime({ dataDir: root, modelProviders: [provider(), provider()] })).rejects.toThrow(/Duplicate/);
   for (const invalid of [{ request: true }, { id: 'example/bad' }, { models: [] }, { models: [model, model] },
-    { destination: 'another/team' }, { credential: 'op://example' }, { mayRequireApproval: 'sometimes' },
+    { destination: 'another/team' }, { quality: 'Fast' }, { billing: 'free' }, { credential: 'op://example' }, { mayRequireApproval: 'sometimes' },
     { models: [{ ...model, contextWindow: 0 }] }, { models: [{ ...model, defaultThinkingLevel: 'high' }] },
     { models: [{ ...model, id: 'x'.repeat(157) }] }, { models: [{ ...model, maxTokens: 100001 }] }]) {
     expect(() => modelProvider({ ...spec, request: vi.fn(), ...invalid })).toThrow();

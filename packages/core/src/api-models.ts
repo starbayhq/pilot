@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { Api, Model, ProviderHeaders } from '@earendil-works/pi-ai';
 import { isModelType, type Models, type MutableModels, type Provider } from '@earendil-works/pi-ai/models';
-import { modelFailureReasons, type CatalogModel, type GoUsage, type ModelConnection } from './contracts.ts';
+import { modelFailureReasons, type CatalogModel, type GoUsage, type ModelBilling, type ModelConnection } from './contracts.ts';
 import { CredentialFile } from './credentials.ts';
 import { RuntimeError } from './errors.ts';
 import { modelFailure } from './model-failure.ts';
@@ -96,6 +96,12 @@ function modelCatalog(provider: Provider) {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   });
   return catalog;
+}
+
+export function modelBilling(provider: string, id: string, cost?: Model<Api>['cost']): ModelBilling | undefined {
+  if (provider === 'faux') return;
+  if (provider === 'fireworks' && id === 'auto') return 'variable';
+  if (!cost?.input && !cost?.output) return 'unknown';
 }
 
 function credential(env: string, apiKey: string | undefined, host = hostKey(env)) {
@@ -196,7 +202,7 @@ export class ApiConnections extends CredentialFile<Entry[]> {
     const models = account ? await openRouterModels(local, this.chosenKey(id, account), AbortSignal.any([signal, this.lifetime])) : local;
     return models.map(({ id, name, contextWindow, reasoning, input, cost }) => ({
       id, name, contextWindow, reasoning, supportsImages: input.includes('image'),
-      price: cost.input || cost.output ? { input: cost.input, output: cost.output } : undefined
+      price: modelBilling(provider.id, id, cost) ?? { input: cost.input, output: cost.output }
     }));
   }
 

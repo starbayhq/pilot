@@ -62,6 +62,8 @@ Drafts survive a reload in the same tab, including text in **New chat**. Look fo
 
 Click the context meter beside **Send** or enter `/session` to open **Info**. **Context** shows how many tokens the chat uses and the model’s limit, if known. When Pilot estimates the count, the label reads **Estimated context**. **Estimated total cost** includes delegated tasks and uses reported charges or API prices. Token and cost totals exclude automatic chat titles and side questions. Choose **Refresh statistics** to check costs during a reply.
 
+When a model has no known price, Pilot can show **Company hosted**, **Variable pricing** or **Pricing unavailable**. A **partial** estimate includes only the charges Pilot could calculate.
+
 Expand **All figures** to see how many tokens are **Free** and what the chat and its delegated tasks cost separately. The report shows timing, message and tool counts, and token usage by model and metered tool. The cache re-billing estimate shows how much of the total Pilot attributes to repeated input after a cache miss. **Session storage** gives the shared SQLite file and conversation ID.
 
 To leave a task running and hear about it on your phone, choose **Set up Telegram** in **Settings**. Your bot writes to you when a reply that you left has finished or failed, and when a chat has waited a minute for your approval or answer. Send it `/status` to see what is running and what needs you, or ask a question. Pilot replies there and keeps the conversation in a regular web chat named **Telegram**. Send `/new` to start another one. [Connect Telegram](server.md#connect-telegram)

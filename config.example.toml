@@ -48,6 +48,14 @@ max_concurrent_runs = 2
 #   "openrouter/anthropic/claude-sonnet-4.6", # OPENROUTER_API_KEY
 # ]
 
+# Optional OpenAI-compatible Chat Completions server. Omit api_key_env for keyless servers.
+# [[runtime.providers]]
+# id = "lab"
+# name = "Lab gateway"
+# base_url = "https://models.example.com/v1"
+# api_key_env = "LAB_API_KEY"
+# models = [{ id = "lab/chat", name = "Lab chat", contextWindow = 128000, maxTokens = 8192 }]
+
 [extensions]
 # Defaults include routines, delegation, questions, diagnostics, artifacts, clock, web access, skills, chat search,
 # MCP servers in Settings (pilot.mcp), coding, Bash and Eclipse Notes.

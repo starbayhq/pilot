@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import type { CatalogModel, ModelConnection } from '@starbayhq/pilot-core/contracts';
+  import { billingLabels, type CatalogModel, type ModelConnection } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { api, controlTimeout, getUnauthorizedHandler, Unreachable } from './api';
   import { confirmDiscard } from './lazy-dialog';
@@ -12,7 +12,8 @@
   } = $props();
 
   const sources = {
-    environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', extension: 'Extension', none: 'No API key'
+    environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', extension: 'Extension',
+    server: 'Server configuration', none: 'No API key'
   };
   const examples: Record<string, string> = {
     openrouter: 'anthropic/claude-sonnet-4.6', fireworks: 'auto', anthropic: 'claude-sonnet-4-6', 'opencode-go': 'kimi-k3',
@@ -232,9 +233,11 @@
                       <strong>{item.name}</strong>
                       <code>{item.id}</code>
                       {item.contextWindow.toLocaleString()} context{item.reasoning ? ' · Reasoning' : ''}{item.supportsImages ? ' · Images' : ''}
-                      {#if item.price}
+                      {#if typeof item.price === 'string'}
+                        <span>{billingLabels[item.price]}</span>
+                      {:else}
                         <span>${item.price.input} in · ${item.price.output} out per 1M tokens</span>
-                      {:else}<span>Price unavailable</span>{/if}
+                      {/if}
                     </span>
                   </label>
                 {/each}
@@ -252,7 +255,8 @@
         </fieldset>
       </form>
     {:else}
-      <p>Managed by a server extension{#if selected.source !== 'extension'} · {sources[selected.source]}{/if}</p>
+      <p>{selected.source === 'extension' || selected.source === '1password' ? 'Managed by a server extension' : 'Managed in config.toml'}
+        {#if selected.source === '1password' || selected.source === 'environment'} · {sources[selected.source]}{/if}</p>
     {/if}
     {#if selected.models.length && selected.source !== 'none' && !selected.problem}
       <div class="test">

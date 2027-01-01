@@ -541,7 +541,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       ...(!current && { stale: true }) };
   }
   const databasePath = resolve(options.dataDir, 'durable.sqlite');
-  const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel);
+  const readSessionInfo = createSessionInfoReader(databasePath, providers.recordedModel, providers.billing);
   const hasChatFiles = createFileProbe();
   // An unavailable API default stays pinned until the owner repairs it or explicitly picks another.
   const pinned = agent.model;

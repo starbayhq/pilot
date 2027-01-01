@@ -196,7 +196,24 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and supply `DEEPSEEK_API_KEY` in the host process environment. After restarting, select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [model provider extensions](#model-provider-extensions). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, Pilot checks providers configured in **Settings → Providers**, then [OpenAI-compatible servers](#openai-compatible-servers), then [model provider extensions](#model-provider-extensions). It uses the first model of the first eligible provider in registration order. The alphabetical order in Settings only affects the display. OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+
+### OpenAI-compatible servers
+
+For a server that accepts Chat Completions, add a provider to `config.toml` and restart Pilot. Use a unique provider ID and the model ID expected by the server.
+
+```toml
+[[runtime.providers]]
+id = "lab"
+name = "Lab gateway"
+base_url = "https://models.example.com/v1"
+api_key_env = "LAB_API_KEY"
+models = [{ id = "lab/chat", name = "Lab chat", contextWindow = 128000, maxTokens = 8192 }]
+```
+
+Pilot appends `/chat/completions` to the base URL. Use HTTPS or a loopback HTTP address. Set the key in the named environment variable on the Pilot host. Omit `api_key_env` for a server that accepts requests without a key. Pilot sends no Authorization header in that case.
+
+Choose **Settings → Providers → Details** to test the connection. The configured models appear in **Runtime**. Change the endpoint, key source and model list on the host. Use a new provider ID when changing destinations so previous chats keep their original routing.
 
 ### Model provider extensions
 
@@ -237,6 +254,8 @@ gateway = "./gateway.mjs"
 
 - Provider IDs must be unique across enabled modules and cannot replace built-in providers. Use lowercase letters, digits, periods, underscores and hyphens, starting with a letter. Each model needs a unique ID within its provider. Pilot saves `provider/model` and sends the complete model ID after the first slash upstream. Keep the combined ID within 160 characters.
 - Set `destination` to the same lowercase slug for routes within one module that share a data destination. Pilot skips the provider-change prompt between those routes. Set `credential: '1password'` to label the credential source and `mayRequireApproval: true` to warn about unattended runs.
+- Give each route an optional `quality` label such as `'Fast'`. Routes with the same destination and model ID share a **Model** entry in Runtime. **Quality** selects the route. Give the models the same display name and list the default route first. Saved model IDs remain distinct.
+- Set `billing` to `'company'` or `'variable'` to explain usage without a fixed price. Pilot retains reported charges.
 - The module owns endpoint selection and authentication. Pilot calls `request(init, send)` for each generation, including summaries and automatic titles. It supplies a POST with a JSON string body, content headers, cancellation signal and `redirect: 'error'`. Use the supplied fetch function `send(url, init)` so Pilot observes the gateway’s retry delay. Return a standard `Response` with a streaming Chat Completions body. Keep credentials out of metadata, error messages and responses. For a local failure, return a synthetic response with an `X-Pilot-Failure` header of `credential_unavailable` or `credential_cli_missing` (401), or `service_discovery` (503).
 - Models default to text input and zero estimated cost. Set `supportsImages: true` for image input and `cost` for Pi's per-million-token rates. Set `reasoning: true` to expose thinking levels. Pi's `thinkingLevelMap` maps levels to provider values, hides levels set to `null`, and requires explicit entries for `xhigh` and `max`. An optional `defaultThinkingLevel` applies when no compatible level was chosen. Explicit **Auto** delegates to Pi.
 - Set model `compat` for Pi's OpenAI Chat Completions compatibility options. For token-based reasoning, the provider can set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` token counts. Pi uses the high budget for higher levels too. [Provider schema and adapter](../packages/server/src/model-provider.ts)

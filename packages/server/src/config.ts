@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { dirname, posix, resolve } from 'node:path';
-import { arr, bool, compile, int, map, obj, oneOf, opt, str, union } from '@earendil-works/pi-schema';
+import { arr, bool, compile, int, map, obj, oneOf, opt, str, union, unknown } from '@earendil-works/pi-schema';
 import { formats } from '@earendil-works/pi-schema/formats';
 import { readConfigFile, type ConfigFile } from './config-file.ts';
 import { developmentProjectName } from '@starbayhq/pilot-core/contracts';
@@ -34,7 +34,8 @@ const settings = compile(obj({
     run_timeout_ms: timeout,
     openai_model: opt(pathString),
     deepseek_model: opt(pathString),
-    api_models: opt(arr(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 }), { uniqueItems: true }))
+    api_models: opt(arr(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 }), { uniqueItems: true })),
+    providers: opt(arr(unknown()))
   })),
   agent: opt(obj({ instructions: opt(pathString), model: opt(str({ pattern: '^[^/\\s]+/\\S+$', maxLength: 160 })) })),
   mcp: opt(obj({ config: pathString })),
@@ -161,6 +162,9 @@ export async function loadConfig(file?: string | ConfigFile) {
   }
   const flags: Partial<Record<RuntimeFlag, boolean>> = {};
   for (const { name, flag } of builtins) if (flag) flags[flag] = enabled.has(name);
+  // Load Pi's provider schemas only on hosts that use them.
+  const providers = parsed.runtime?.providers;
+  const modelProviders = providers?.length ? providers.map((await import('./model-provider.ts')).configuredProvider) : [];
   return {
     host, port, origin: origin.origin, localOrigin, authMode,
     routineChannel: parsed.telegram?.routine_channel?.toString(), dmUserId: parsed.telegram?.dm_user_id,
@@ -180,6 +184,6 @@ export async function loadConfig(file?: string | ConfigFile) {
     runTimeoutMs: parsed.runtime?.run_timeout_ms,
     openaiModel: parsed.runtime?.openai_model?.trim(),
     deepseekModel: parsed.runtime?.deepseek_model?.trim(),
-    apiModels: parsed.runtime?.api_models
+    apiModels: parsed.runtime?.api_models, modelProviders
   };
 }

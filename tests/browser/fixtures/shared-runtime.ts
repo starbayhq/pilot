@@ -6,8 +6,8 @@ const open = mock.method(Harness, 'open');
 export default {
   name: 'probe', fetch: () => Response.json(open.mock.callCount()),
   providers: [
-    { id: 'gateway', name: 'Test gateway', destination: 'team', model: 'Team chat' },
-    { id: 'fast', name: 'Test gateway · Fast', destination: 'team', model: 'Fast chat' },
+    { id: 'gateway', name: 'Test gateway', destination: 'team', model: 'Team chat', quality: 'Frontier', billing: 'company' },
+    { id: 'fast', name: 'Test gateway · Fast', destination: 'team', model: 'Team chat', quality: 'Fast', billing: 'company' },
     { id: 'elsewhere', name: 'Outside service', destination: 'outside', model: 'Other chat' }
   ].map(({ model, ...route }) => ({
     ...route, api: 'openai-completions', mayRequireApproval: true,

@@ -3,7 +3,7 @@
   import { dockerShellHint, localShellHint, projectAccess, workspaceLabel } from './workspace-choice';
   import ChatGPTUsage from './ChatGPTUsage.svelte';
   import Icon from './Icon.svelte';
-  import { defaultDevelopmentProject, developmentProjectName, interactivePlan } from '@starbayhq/pilot-core/contracts';
+  import { billingLabels, defaultDevelopmentProject, developmentProjectName, interactivePlan } from '@starbayhq/pilot-core/contracts';
   import type { ConversationPatch, ModelInfo, AgentInfo, ThinkingLevel, WorkspaceChoice } from '@starbayhq/pilot-core/contracts';
 
   type Choice = { id: string; name: string; disabled?: boolean };
@@ -100,6 +100,13 @@
     return canName ? [defaultDevelopmentProject, ...projects.filter(id => id !== defaultDevelopmentProject)] : projects;
   });
   let modelName = $derived(activeModel?.name ?? (model || '—'));
+  // Only the picker groups routes. Both controls select the original, durable model ID.
+  const groups = $derived(Map.groupBy(models, item => item.quality?.group ?? item));
+  const choices = $derived(Array.from(groups.values(), ([first]) => first.quality ? {
+    id: activeModel?.quality?.group === first.quality.group ? model : first.id, name: first.quality.model
+  } : first));
+  const qualities = $derived(activeModel?.quality
+    ? groups.get(activeModel.quality.group)?.map(item => ({ id: item.id, name: item.quality!.label })) : undefined);
   let levels = $derived(activeModel?.reasoning ? activeModel.thinkingLevels : []);
   let thinkingOptions = $derived([
     { id: '', name: thinkingLabel(null) },
@@ -229,7 +236,10 @@
   {:else if projectNames.length}
     {@render field('Project', project ?? '', projectNames.map(id => ({ id, name: id })), project => change({ project }))}
   {/if}
-  {@render field('Model', model, models, selectModel)}
+  {@render field('Model', model, choices, selectModel)}
+  {#if qualities}
+    {@render field('Quality', model, qualities, selectModel)}
+  {/if}
   {#if levels.length}
     {@render field('Thinking', thinkingLevel ?? '', thinkingOptions, id => change({ thinkingLevel: levels.find(level => level === id) ?? null }))}
   {/if}
@@ -273,7 +283,7 @@
     </div>
   {:else if activeModel && activeModel.provider !== 'faux'}
     <p class="plan-usage">
-      {activeModel.providerName ? activeModel.providerName + ' · Host extension' : account(activeModel) + ' billing'}
+      {account(activeModel)}{activeModel.billing ? ' · ' + billingLabels[activeModel.billing] : ' billing'}
       {#if activeModel.mayRequireApproval}<br/>Requests may need your approval on the host.{/if}
     </p>
   {/if}

@@ -1,14 +1,16 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { calculateCost } from '@earendil-works/pi-ai/models';
 import { CompactionEntry, ResetEntry, type EntryRecord } from '@earendil-works/pi-durable';
+import type { ModelBilling } from './contracts.ts';
 
 // Pi coding-agent 1.6's cache-stats.ts treats up to 1,024 tokens as cache breakpoint noise.
 const noiseFloor = 1024;
 
 export type RecordedModel = (provider: string, model: string) => Model<Api> | undefined;
+export type BillingLookup = (provider: string, model: string) => ModelBilling | undefined;
 
 export function createCacheRebilledEstimate(
-  recordedModel: RecordedModel,
+  recordedModel: RecordedModel, billing?: BillingLookup,
   previousPrompt = 0, reportedCache = false,
   totals: { tokens: number; misses: number; cost: number | null } = { tokens: 0, misses: 0, cost: 0 }
 ) {
@@ -34,6 +36,10 @@ export function createCacheRebilledEstimate(
       totals.misses++;
       if (totals.cost === null) continue;
       const paidRate = (cost.input + cost.cacheWrite) / paid;
+      if (!paidRate && billing?.(message.provider, message.model)) {
+        totals.cost = null;
+        continue;
+      }
       let readRate: number;
       if (cacheRead > 0) {
         readRate = cost.cacheRead / cacheRead;
@@ -58,7 +64,7 @@ export function createCacheRebilledEstimate(
     }
   }
   function copy() {
-    return createCacheRebilledEstimate(recordedModel, previousPrompt, reportedCache, { ...totals });
+    return createCacheRebilledEstimate(recordedModel, billing, previousPrompt, reportedCache, { ...totals });
   }
   return { add, totals, copy };
 }

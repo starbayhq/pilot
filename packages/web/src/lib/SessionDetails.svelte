@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getAbortSignal, tick } from 'svelte';
-  import { listedRoutine, modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
+  import { billingLabels, listedRoutine, modelFailureReasons, workspaceName, type ConversationSnapshot, type McpServerView, type ModelBilling, type Routine, type SessionInfo } from '@starbayhq/pilot-core/contracts';
   import type { ChatRuntime } from './chat-runtime.svelte';
   import { controlTimeout, getUnauthorizedHandler, request } from './api';
   import Icon from './Icon.svelte';
@@ -23,6 +23,15 @@
   const seconds = new Intl.NumberFormat(undefined, { style:'unit', unit:'second', unitDisplay:'narrow', maximumFractionDigits:1 });
   let other = $derived(info ? info.messages.total - info.messages.user - info.messages.assistant - info.messages.toolResults : 0);
   function duration(ms: number | null) { return ms === null ? 'Unavailable' : seconds.format(ms / 1000); }
+  function cost(value: number, ...billing: (ModelBilling | undefined)[]) {
+    const kinds = new Set(billing.filter(kind => kind !== undefined));
+    const amount = value > 0 && value < .001 ? '<' + dollars.format(.001) : dollars.format(value);
+    if (!kinds.size) return amount;
+    if (value) return amount + ' (partial)';
+    return billingLabels[kinds.size === 1 ? [...kinds][0] : 'unknown'];
+  }
+  const chatBilling = $derived(info?.models.map(item => item.billing) ?? []);
+  const totalCost = $derived(info && cost(info.cost + (info.specialists?.cost ?? 0), ...chatBilling, info.specialists?.billing));
 
   // A reply can span many tool calls. Only its end warrants another scan of the ledger.
   let ended = $state<string>();
@@ -149,7 +158,7 @@
       {#if chat.location && chat.location !== 'none' || runtime.agent?.workspace}<dt>Workspace approvals</dt><dd>{chat.yolo ? 'YOLO' : 'Ask'}</dd>{/if}
       {#if runtime.agent?.web || chat.offline}<dt>Web access</dt><dd>{chat.offline ? 'Off' : 'On'}</dd>{/if}
       {#if mcp}<dt>Ready MCP servers</dt><dd>{ready ? ready.join(', ') || 'None' : 'Unavailable'}</dd>{/if}
-      {#if info}<dt>Estimated total cost</dt><dd>{dollars.format(info.cost + (info.specialists?.cost ?? 0))}</dd>{/if}
+      {#if info}<dt>Estimated total cost</dt><dd>{totalCost}</dd>{/if}
       <dt>{usage.source === 'estimated' ? 'Estimated context' : 'Context'}</dt>
       <dd>
         {count.format(usage.used)}
@@ -200,9 +209,9 @@
             <div class="table-wrap"><table aria-label="Chat and delegated task usage">
               <thead><tr><th>Conversation</th><th>Tokens</th><th>Est. cost</th></tr></thead>
               <tbody>
-                <tr><th scope="row">This chat</th><td>{count.format(info.tokens.total)}</td><td>{dollars.format(info.cost)}</td></tr>
-                <tr><th scope="row">Delegated tasks ({info.specialists.count})</th><td>{count.format(info.specialists.tokens)}</td><td>{dollars.format(info.specialists.cost)}</td></tr>
-                <tr><th scope="row">Total</th><td>{count.format(info.tokens.total + info.specialists.tokens)}</td><td>{dollars.format(info.cost + info.specialists.cost)}</td></tr>
+                <tr><th scope="row">This chat</th><td>{count.format(info.tokens.total)}</td><td>{cost(info.cost, ...chatBilling)}</td></tr>
+                <tr><th scope="row">Delegated tasks ({info.specialists.count})</th><td>{count.format(info.specialists.tokens)}</td><td>{cost(info.specialists.cost, info.specialists.billing)}</td></tr>
+                <tr><th scope="row">Total</th><td>{count.format(info.tokens.total + info.specialists.tokens)}</td><td>{totalCost}</td></tr>
               </tbody>
             </table></div>
           </section>
@@ -223,7 +232,7 @@
           <dl class="rows">
             <dt>Re-billed tokens</dt><dd>{count.format(info.cacheRebilled.tokens)}</dd>
             <dt>Cache misses</dt><dd>{count.format(info.cacheRebilled.misses)}</dd>
-            <dt>Re-billed cost in total</dt><dd>{info.cacheRebilled.cost === null ? 'Unavailable' : dollars.format(info.cacheRebilled.cost)}</dd>
+            <dt>Re-billed cost in total</dt><dd>{info.cacheRebilled.cost === null ? 'Unavailable' : cost(info.cacheRebilled.cost)}</dd>
           </dl>
         </section>
         {#if info.models.length || info.tools?.length}
@@ -235,7 +244,7 @@
                 <tbody>
                   {#each [...info.models, ...(info.tools ?? [])] as item}
                     <tr><th scope="row">{'model' in item ? item.model : 'Tool · ' + item.tool}</th><td>{count.format(item.input)}</td><td>{count.format(item.cached)}</td>
-                      <td>{count.format(item.cacheWrite)}</td><td>{count.format(item.output)}</td><td>{dollars.format(item.cost)}</td></tr>
+                      <td>{count.format(item.cacheWrite)}</td><td>{count.format(item.output)}</td><td>{cost(item.cost, 'model' in item ? item.billing : undefined)}</td></tr>
                   {/each}
                 </tbody>
               </table>
@@ -246,7 +255,7 @@
           <h3>Session storage</h3>
           <dl class="rows identity"><dt>File</dt><dd>{info.storage}</dd><dt>ID</dt><dd>{info.id}</dd></dl>
         </section>
-        <p>Costs use reported charges or API prices. Totals exclude automatic chat titles and side questions.</p>
+        <p>Costs use reported charges or API prices. Partial estimates exclude usage without prices. Totals exclude automatic chat titles and side questions.</p>
       {/if}
     </details>
   {/if}

@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
 import { CompactionEntry, ResetEntry, UsageDoc, type Conversation, type EntryId, type EntryRecord, type UsageState } from '@earendil-works/pi-durable';
-import { createCacheRebilledEstimate, type RecordedModel } from './cache-rebilled.ts';
+import { createCacheRebilledEstimate, type BillingLookup, type RecordedModel } from './cache-rebilled.ts';
 import { Chat } from './chat.ts';
 import type { SessionInfo } from './contracts.ts';
 import { readSearchMetadata } from './search-metadata.ts';
@@ -45,18 +45,29 @@ function usageRow(item: UsageState['models'][string]) {
   return { input: item.input, cached: item.cacheRead, cacheWrite: item.cacheWrite, output: item.output, cost: item.cost.total };
 }
 
-function readLedger(conversation: Conversation) {
+function readLedger(conversation: Conversation, billing?: BillingLookup) {
+  function unpriced(model: string, item: UsageState['models'][string]) {
+    // A provider can report an actual zero charge even when Pi has no rate.
+    if (item.cost.total || item.cost.totalFromProvider) return;
+    const slash = model.indexOf('/');
+    return billing?.(model.slice(0, slash), model.slice(slash + 1));
+  }
   // Capture usage and its ledger boundary together. Entries are immutable, so the
   // paged scan can release the commit line while a running conversation advances.
   return conversation.commit(async tx => {
     const maxEntryId = await tx.latestEntryId(conversation.id);
     const inherited = (await tx.conversation(conversation.id))?.parent?.at ?? 0;
     const ledger = await tx.doc(UsageDoc, conversation.id);
-    const models = Object.entries(ledger.models).map(([model, item]) => ({ model, ...usageRow(item) }));
+    const models = Object.entries(ledger.models).map(([model, item]) => ({ model, ...usageRow(item), billing: unpriced(model, item) }));
     const tools = Object.entries(ledger.tools).map(([tool, item]) => ({ tool, ...usageRow(item) }));
-    const specialists = { count: 0, tokens: 0, cost: 0 };
+    const specialists: NonNullable<SessionInfo['specialists']> = { count: 0, tokens: 0, cost: 0 };
     for (const { child } of (await tx.doc(Chat, conversation.id)).delegations ?? []) {
-      const usage = usageTotals(await tx.doc(UsageDoc, child));
+      const tasks = await tx.doc(UsageDoc, child);
+      const usage = usageTotals(tasks);
+      for (const [model, item] of Object.entries(tasks.models)) {
+        const kind = unpriced(model, item);
+        if (kind) specialists.billing = specialists.billing && specialists.billing !== kind ? 'unknown' : kind;
+      }
       specialists.count++;
       specialists.tokens += usage.total;
       specialists.cost += usage.cost;
@@ -65,7 +76,7 @@ function readLedger(conversation: Conversation) {
   }, context);
 }
 
-export function createSessionInfoReader(storage: string, recordedModel: RecordedModel) {
+export function createSessionInfoReader(storage: string, recordedModel: RecordedModel, billing?: BillingLookup) {
   // Keep only the latest chat's counters. Ledgers can change without new entries (e.g. delegated work).
   let latest = 0;
   let last: {
@@ -75,12 +86,12 @@ export function createSessionInfoReader(storage: string, recordedModel: Recorded
   return async (conversation: Conversation, signal?: AbortSignal): Promise<SessionInfo> => {
     signal?.throwIfAborted();
     const request = ++latest;
-    const { maxEntryId, inherited, usage, models, tools, specialists } = await readLedger(conversation);
+    const { maxEntryId, inherited, usage, models, tools, specialists } = await readLedger(conversation, billing);
     signal?.throwIfAborted();
     const prior = last?.id === conversation.id && last.through <= (maxEntryId ?? 0) ? last : undefined;
     const counts = prior ? { ...prior.counts } : { total: 0, user: 0, assistant: 0, toolCalls: 0, toolResults: 0 };
     const timing = prior ? { ...prior.timing } : { modelMs: 0, toolMs: 0 };
-    const estimate = prior?.estimate.copy() ?? createCacheRebilledEstimate(recordedModel);
+    const estimate = prior?.estimate.copy() ?? createCacheRebilledEstimate(recordedModel, billing);
     if (maxEntryId !== undefined && maxEntryId > inherited && maxEntryId !== prior?.through) {
       // Each row can include full-resolution model input for an attachment turn.
       const minEntryId = ((prior?.through ?? inherited) + 1) as EntryId;

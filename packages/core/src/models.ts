@@ -7,12 +7,12 @@ import { fauxAssistantMessage, fauxProvider, type FauxResponseFactory } from '@e
 import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { xaiProvider } from '@earendil-works/pi-ai/providers/xai';
-import { ApiConnections, readGoUsage, reservedProvider } from './api-models.ts';
+import { ApiConnections, modelBilling, readGoUsage, reservedProvider } from './api-models.ts';
 import { withHostedSearch } from './hosted-search.ts';
 import { withoutRequestTime } from './request-time.ts';
 import { RuntimeError } from './errors.ts';
 import { modelFailure } from './model-failure.ts';
-import { modelFailureReasons, requiresInteractiveSession, type ModelConnection, type ModelInfo, type ThinkingLevel } from './contracts.ts';
+import { modelFailureReasons, requiresInteractiveSession, type ModelBilling, type ModelConnection, type ModelInfo, type ThinkingLevel } from './contracts.ts';
 import pilot from '../../../package.json' with { type: 'json' };
 
 export const clientIdentity = {
@@ -77,7 +77,9 @@ interface HostProvider {
   provider: Provider;
   defaults: ReadonlyMap<string, ThinkingLevel>;
   destination?: string;
-  credential?: '1password' | 'extension';
+  quality?: string;
+  billing?: 'company' | 'variable';
+  credential?: '1password' | 'extension' | 'environment' | 'server';
   mayRequireApproval?: boolean;
 }
 
@@ -262,16 +264,24 @@ export function modelRegistry(options: ModelRegistryOptions) {
       default: return model.name;
     }
   }
+  function billing(provider: string, id: string, cost = recordedModel(provider, id)?.cost): ModelBilling | undefined {
+    return extensions.get(provider)?.billing ?? modelBilling(provider, id, cost);
+  }
   function catalog(): ModelInfo[] {
-    return models.getModels().map(model => ({
-      id: `${model.provider}/${model.id}`, provider: model.provider,
-      name: modelName(model),
-      providerName: extensions.get(model.provider)?.provider.name,
-      destination: extensions.get(model.provider)?.destination,
-      mayRequireApproval: extensions.get(model.provider)?.mayRequireApproval || connections.info.get(model.provider)?.mayRequireApproval || undefined,
-      reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model),
-      defaultThinkingLevel: defaults.get(`${model.provider}/${model.id}`)
-    }));
+    return models.getModels().map(model => {
+      const route = extensions.get(model.provider);
+      const quality = route?.quality && route.destination
+        ? { group: route.destination + '/' + model.id, model: model.name, label: route.quality } : undefined;
+      const id = `${model.provider}/${model.id}`;
+      return {
+        id, provider: model.provider, name: quality ? model.name + ' · ' + quality.label : modelName(model),
+        providerName: route?.provider.name, destination: route?.destination, quality,
+        billing: billing(model.provider, model.id, model.cost),
+        mayRequireApproval: route?.mayRequireApproval || connections.info.get(model.provider)?.mayRequireApproval || undefined,
+        reasoning: model.reasoning, supportsImages: model.input.includes('image'), thinkingLevels: getSupportedThinkingLevels(model),
+        defaultThinkingLevel: defaults.get(id)
+      };
+    });
   }
   function accountModel(plans: PlanModel[] | undefined) {
     const model = plans?.find(plan => supported.has(plan.id));
@@ -403,5 +413,5 @@ export function modelRegistry(options: ModelRegistryOptions) {
 
   return { connections, modelConnections: { list, test, catalog: connections.catalog.bind(connections) },
     models, catalog, defaultModel, defaultThinkingLevel: (id: string) => defaults.get(id),
-    recordedModel, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
+    recordedModel, billing, compactionModels, complete, generateTitle, chatgpt, grok, goUsage, close };
 }

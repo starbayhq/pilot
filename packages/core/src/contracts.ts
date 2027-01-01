@@ -214,7 +214,7 @@ export interface ModelConnection {
   id: string;
   name: string;
   models: string[];
-  source: 'none' | 'environment' | 'saved' | '1password' | 'extension';
+  source: 'none' | 'environment' | 'saved' | '1password' | 'extension' | 'server';
   hostSource?: 'environment' | '1password';
   editable: boolean;
   single?: boolean;
@@ -229,8 +229,12 @@ export interface CatalogModel {
   reasoning: boolean;
   supportsImages: boolean;
   /** Base prices in USD per million tokens, when known. */
-  price?: { input: number; output: number };
+  price: ModelBilling | { input: number; output: number };
 }
+export const billingLabels = {
+  company: 'Company hosted', variable: 'Variable pricing', unknown: 'Pricing unavailable'
+} as const;
+export type ModelBilling = keyof typeof billingLabels;
 export interface ModelInfo {
   id: string;
   name: string;
@@ -238,6 +242,8 @@ export interface ModelInfo {
   providerName?: string;
   /** Routes share a destination only within the same host module. */
   destination?: string;
+  quality?: { group: string; model: string; label: string };
+  billing?: ModelBilling;
   mayRequireApproval?: boolean;
   reasoning: boolean;
   supportsImages: boolean;
@@ -564,8 +570,8 @@ export interface SessionInfo {
   timing: { modelMs: number | null; toolMs: number | null };
   tokens: { input: number; cached: number; uncached: number; output: number; total: number };
   cost: number;
-  specialists?: { count: number; tokens: number; cost: number };
-  models: (SessionUsage & { model: string })[];
+  specialists?: { count: number; tokens: number; cost: number; billing?: ModelBilling };
+  models: (SessionUsage & { model: string; billing?: ModelBilling })[];
   tools?: (SessionUsage & { tool: string })[];
   cacheRebilled: { tokens: number; misses: number; cost: number | null };
 }

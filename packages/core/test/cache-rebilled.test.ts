@@ -80,20 +80,38 @@ it('preserves counts when the model for a full miss has no catalog price', () =>
   expect(tracker.totals).toEqual({ misses: 2, tokens: 5000, cost: null });
 });
 
+it('keeps cache misses unpriced for routed models without token rates', () => {
+  const tracker = createCacheRebilledEstimate(() => model, () => 'variable');
+  tracker.add(response(0, 4096));
+  const miss = response(3000, 1096);
+  miss.model[0].usage.cost = response(0).model[0].usage.cost;
+  tracker.add(miss);
+  expect(tracker.totals).toEqual({ misses: 1, tokens: 3000, cost: null });
+});
+
 it('refreshes spend independently and resumes the cache estimate at the next entry', async () => {
   const harness = await Harness.open(new MemoryStorage(), { models: createModels(), registry: createRegistry() }, context);
   try {
     const conv = await harness.createConversation({ ownership: { kind: 'ownerless' } }, context);
-    const read = createSessionInfoReader('', () => model);
+    const read = createSessionInfoReader('', () => model, (provider, id) =>
+      provider === 'team' && id === 'lab/chat' ? 'company' : 'variable');
     const scan = vi.spyOn(conv, 'entries');
     const first = await conv.commit(tx => tx.appendEntry(conv.id, response(0, 4096)), context);
     expect((await read(conv)).messages.total).toBe(1);
     scan.mockClear();
     // A summary attempt can change the ledger without producing a transcript entry.
+    const unpriced = response(100).model[0].usage;
+    unpriced.cost = response(0).model[0].usage.cost;
     await conv.commit(async tx => {
-      (await tx.doc(UsageDoc, conv.id)).models['openai/first'] = response(3000).model[0].usage;
+      const { models } = await tx.doc(UsageDoc, conv.id);
+      models['openai/first'] = response(3000).model[0].usage;
+      models['team/lab/chat'] = unpriced;
+      models['router/auto'] = { ...unpriced, cost: { ...unpriced.cost, totalFromProvider: true } };
     }, context);
-    expect((await read(conv)).tokens.total).toBe(3000);
+    const info = await read(conv);
+    expect(info.tokens.total).toBe(3200);
+    expect(info.cost).toBeCloseTo(.006, 9);
+    expect(info.models.map(row => row.billing)).toEqual([undefined, 'company', undefined]);
     expect(scan).not.toHaveBeenCalled();
     await conv.commit(tx => tx.appendEntry(conv.id, response(5000)), context);
     expect(await read(conv)).toMatchObject({ messages: { total: 2 }, cacheRebilled: { misses: 1, tokens: 4096 } });

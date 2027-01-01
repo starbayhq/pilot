@@ -106,7 +106,7 @@ it('browses Pi locally and filters OpenRouter by key without changing the connec
   using send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
   expect((await request('GET', path, undefined, { Cookie: '' })).status).toBe(401);
   expect(await (await request('GET', '/providers/models/fireworks/catalog')).json())
-    .toContainEqual(expect.objectContaining({ id: 'auto', name: 'Nexus Auto' }));
+    .toContainEqual(expect.objectContaining({ id: 'auto', name: 'Nexus Auto', price: 'variable' }));
   const local = await (await request('GET', path)).json();
   expect(local).toContainEqual(expect.objectContaining({ id }));
   expect((await request('POST', path, { apiKey: 'key', useHost: true })).status).toBe(400);
