@@ -9,7 +9,7 @@ import type {
   MessageAttachment, WebArtifactRef, WebSource, WorkspaceApprovalRequest
 } from './contracts.ts';
 import { RuntimeError } from './errors.ts';
-import { Report, RoutineFailure, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
+import { Report, RoutineFailure, UndoneReply, isAside, selectedModel, type Metadata, type Steer } from './chat.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
 import { chatNotes, chatSources, isCitationUrl, questionTool, record, resumeLabel, timeLimitError } from './contracts.ts';
 import { modelFailure } from './model-failure.ts';
@@ -128,7 +128,10 @@ export function chatMessage(entry: EntryRecord, message: Message, index: number)
 export function messages(entries: readonly EntryRecord[], chat?: ConversationId): ChatMessage[] {
   const result: ChatMessage[] = [];
   for (const entry of entries) {
-    if (WorkspaceChange.is(entry)) result.push({ id: entry.id + '.0', role: 'system', workspaceChange: true, text: entry.data.text });
+    if (WorkspaceChange.is(entry) || UndoneReply.is(entry)) {
+      result.push({ id: entry.id + '.0', role: 'system', workspaceChange: true, text: entry.data.text });
+      continue;
+    }
     if (RoutineFailure.is(entry)) {
       const { name, error, scheduledAt } = entry.data;
       result.push({ id: entry.id + '.0', role: 'system', failed: true, text: `Routine “${name}” could not start. ${error}`, timestamp: scheduledAt });

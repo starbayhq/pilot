@@ -154,12 +154,14 @@ export const RoutineFailure = defineEntry<{ name: string; error: string; schedul
 export type TaskRef = Pick<Delegation, 'conversationId' | 'title' | 'status'>;
 /** News that no reply tells: a delegated task has ended after the reply that started it, or Telegram did not get a message. The model never sees it. */
 export const Report = defineEntry<{ text: string; failed?: true; delegation?: TaskRef }>('pilot.report');
+/** The owner undid the file changes of the last reply. The chat shows `text`, and the model reads more about it. */
+export const UndoneReply = defineEntry<{ text: string }>('pilot.undone-reply');
 /**
  * Whether an entry can land between a reply and what the owner does with it. A background summary or a delegated task can
- * finish after a reply, and a routine can fail to start while a question or a stopped reply waits.
+ * finish after a reply, a routine can fail to start while a question or a stopped reply waits, and the owner can undo its changes.
  */
 export function isAside(entry: EntryRecord) {
-  return CompactionEntry.is(entry) || RoutineFailure.is(entry) || Report.is(entry);
+  return CompactionEntry.is(entry) || RoutineFailure.is(entry) || Report.is(entry) || UndoneReply.is(entry);
 }
 /** The chat's newest entry in a range that is not an aside, and that `wanted` accepts. It loads one at a time, since a prompt can hold images. */
 export async function latestEntry(tx: Tx, conversationId: ConversationId, { minEntryId, maxEntryId, wanted = () => true }:

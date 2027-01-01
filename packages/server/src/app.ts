@@ -25,6 +25,7 @@ import { conversationEvents } from './conversation-events.ts';
 const loginToken = compileRequest(obj({ token: boundedText(0, 256) }));
 const taskId = str({ pattern: '^[1-9][0-9]{0,15}$' });
 const branch = compileRequest(obj({ messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.0$' }), requestId: uuid, expectedModel, offline, workspaceRevision }));
+const undoChanges = compileRequest(obj({ undo: boundedText(1, 200), workspaceRevision }));
 const cancelAssignment = compileRequest(obj({ assignmentId: taskId }));
 const readChats = compileRequest(obj({
   chats: arr(obj({ id: taskId, messageId: str({ pattern: '^[1-9][0-9]{0,15}\\.[0-9]{1,9}$' }), responseId: opt(taskId) }), { minItems: 1, maxItems: 300 })
@@ -383,6 +384,10 @@ export function createApp(options: {
     return jsonBody(c, await runtime.projectChanges(c.req.param('id'), Number(c.req.query('workspaceRevision') ?? 0),
       AbortSignal.any([session(c), c.req.raw.signal, AbortSignal.timeout(8000)]),
       { probe: c.req.query('probe') === '1', view: view === 'reply' || view === 'chat' ? view : undefined }));
+  });
+  chat.post('/changes/undo', async c => {
+    const { undo, workspaceRevision = 0 } = await body(c, undoChanges);
+    return c.json(await runtime.undoReply(c.req.param('id'), workspaceRevision, undo));
   });
   chat.post('/branches', async c => {
     const { messageId, requestId, ...expected } = await body(c, branch);

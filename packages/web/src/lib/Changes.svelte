@@ -42,6 +42,7 @@
     }
     return result.omitted ? ['Some changes are missing', skipped] : ['No file changes', texts[from].none];
   });
+  let undoing = $state(false), outcome = $state('');
   let menu = $state<HTMLSelectElement>();
   let reload: HTMLButtonElement;
   const ended = $derived(status !== 'running' && messages.at(-1)?.id);
@@ -49,6 +50,7 @@
   $effect(() => { if (ended) pending = true; });
   // The next message starts a reply of its own.
   $effect(() => { if (from === 'reply' && status) pending = true; });
+  $effect(() => { if (status === 'running') outcome = ''; });
   $effect(() => {
     const active = signal;
     if (!active || busy || !pending) return;
@@ -72,8 +74,27 @@
     } finally { busy = false; }
   }
 
+  async function undo() {
+    if (undoing || !window.confirm('Undo the last reply’s file changes?\n\nFiles go back to how they were before it, and you can’t redo this. ' +
+      'Files that changed later stay as they are. So do commits, installed packages and databases.')) return;
+    undoing = true;
+    outcome = '';
+    reload.focus(); // The button goes away with the changes.
+    try {
+      outcome = (await api<{ message: string }>(`conversations/${chat.id}/changes/undo`, 'POST',
+        { undo: result!.undo, workspaceRevision: chat.workspaceRevision ?? 0 }, AbortSignal.timeout(60_000))).message;
+    } catch (cause) {
+      if (!unauthorized(cause)) outcome = (cause as Error).message;
+    } finally {
+      undoing = false;
+      nextRead = 0;
+      pending = true;
+    }
+  }
+
   function show(next: typeof view) {
     view = next;
+    outcome = '';
     result = undefined;
     error = '';
     nextRead = 0;
@@ -122,10 +143,15 @@
     <button class="review" disabled={!review} aria-label="Ask for a review" title="Ask for a review"
       onclick={() => review?.(`Review the changes ${texts[from].review} for bugs and missing tests. Don’t edit any files.`)}><Icon name="chats"/>Review</button>
   {/if}
+  {#if result?.undo && !chat.archived}
+    <button disabled={undoing || status === 'running'} aria-label="Undo the last reply’s changes" title="Undo the last reply’s changes"
+      onclick={undo}><Icon name="undo"/>Undo</button>
+  {/if}
   <button class="dialog-close" bind:this={reload} aria-label="Refresh changes" title="Refresh changes" aria-disabled={busy || pending}
     onclick={() => { if (!busy) pending = true; }}><Icon name="refresh"/></button>
 </header>
 <div class="files">
+  <p class="outcome" role="status">{undoing ? 'Undoing the changes…' : outcome}</p>
   {#if files.length > 1}
     <div class="total"><span>{files.length} files {result?.omitted ? 'shown' : 'changed'}</span>{@render counts(total('plus'), total('minus'))}</div>
   {/if}
@@ -200,7 +226,9 @@
   select { field-sizing:content; font-weight:500; }
   select:hover, summary:hover { background:var(--tint); }
   option { background:var(--pilot-background); color:var(--pilot-foreground); }
-  .review { display:flex; align-items:center; gap:.4rem; color:var(--accent-text); font-weight:600; }
+  header button:not(.dialog-close) { display:flex; align-items:center; gap:.4rem; }
+  .review { color:var(--accent-text); font-weight:600; }
+  .outcome:empty { margin:0; }
   .dialog-close { min-width:34px; color:var(--muted); }
   header > :only-child { margin-left:auto; }
   .files { overflow:auto; overscroll-behavior:contain; scroll-padding-top:6rem; font-variant-numeric:tabular-nums; }

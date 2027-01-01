@@ -22,6 +22,7 @@
     panel: 'M3 4h18v16H3z M3 4v16h11V4z',
     panelLeft: 'M3 4h18v16H3z M10 4v16h11V4z',
     refresh: 'M20 11a8 8 0 1 0-2 6M20 4v7h-7',
+    undo: 'M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3',
     terminal: 'M4 5l7 7-7 7m9-1h7',
     steps: 'M3 6l1.8 1.8L8 4.5M12 6h9M3 13l1.8 1.8L8 11.5M12 13h9M4 20h2M12 20h9',
     plus: 'M12 5v14M5 12h14',

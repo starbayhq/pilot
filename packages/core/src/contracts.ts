@@ -394,6 +394,8 @@ export interface ProjectChanges {
   omitted: boolean;
   /** Pilot has no snapshot from before the last reply, or from before the first change of the chat. */
   unavailable?: true;
+  /** Names this state of the last reply's changes. Send it to undo them. Absent if there is nothing to undo or the reply still works. */
+  undo?: string;
 }
 /** An action waiting for the user's decision in the conversation that owns `taskId`. */
 export interface WorkspaceApprovalRequest {
@@ -463,7 +465,7 @@ export interface ChatMessage extends HostedSearchMetadata {
   id: string;
   role: 'user' | 'assistant' | 'tool' | 'system';
   text: string;
-  /** Something other than a prompt changed the chat: its workspace, or a delegated task that has finished. */
+  /** Something other than a prompt changed the chat: its workspace, a delegated task that has finished, or the owner undoing a reply's file changes. */
   workspaceChange?: true;
   /** Pilot asked the model to finish a reply that ended early. */
   notice?: true;

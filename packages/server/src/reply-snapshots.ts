@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { locks } from 'node:worker_threads';
 import type { Context } from '@earendil-works/chord/context';
-import type { ReplyKey } from '@starbayhq/pilot-core';
+import { RuntimeError, type ReplyKey, type UndoneFiles } from '@starbayhq/pilot-core';
 import type { ProjectChanges } from '@starbayhq/pilot-core/contracts';
 import { replacePrivateFile } from './private-file.ts';
 
@@ -16,6 +16,8 @@ type Project = {
   save(request: { snapshot: true; store: string }, ctx: Context): Promise<{ code: number; stdout: string }>;
   /** Compares two snapshots, or one with the current files. Without a request, checks only for Git. */
   read(request: { store: string; before: Snapshot; after?: Snapshot } | undefined, ctx: Context): Promise<{ code: number; stdout: string }>;
+  /** Puts the files back as they were in `before`, except those that are no longer as in `after`. */
+  undo(request: { undo: true; store: string; before: Snapshot; after: Snapshot }, ctx: Context): Promise<{ code: number; stdout: string }>;
 };
 
 /** Keeps the project as it was before the latest reply of each chat first changed it, and before the first reply that did,
@@ -37,6 +39,8 @@ export function replySnapshots(directory: string, project: Project) {
     const result = code ? undefined : JSON.parse(stdout);
     return typeof result?.tree === 'string' ? result : undefined;
   }
+
+  const state = (reply: string, after: Snapshot) => reply + ':' + after.tree;
 
   return {
     begin({ chat, id, revision }: ReplyKey, ctx: Context) {
@@ -86,7 +90,30 @@ export function replySnapshots(directory: string, project: Project) {
         const before = current ? saved.before : undefined;
         const after = id === undefined ? undefined : saved?.after;
         const result = await project.read(before && { store: store(kept ? first(chat) : chat), before, after }, ctx);
-        return { ...JSON.parse(result.stdout), ...(!before && (id === undefined || current) && { unavailable: true }) };
+        // A file can have changed without a place in the list, such as one with a long diff.
+        const { changed, ...changes }: ProjectChanges & { changed?: boolean } = JSON.parse(result.stdout);
+        return { ...changes, ...(!before && (id === undefined || current) && { unavailable: true as const }),
+          ...(changed && after && { undo: state(saved!.reply, after) }) };
+      });
+    },
+    /** Puts the files of the reply back as they were before it. Returns nothing unless `expected` is what `changes` last
+     * gave as `undo`. A `RuntimeError` means that no file changed. */
+    undo({ chat, id, revision }: ReplyKey, expected: string, ctx: Context): Promise<UndoneFiles | undefined> {
+      return inTurn(chat, ctx, async () => {
+        const saved = await load(chat);
+        if (!saved?.before || !saved.after || saved.reply !== id || saved.scope !== scopeFor(ctx, revision)
+            || state(id, saved.after) !== expected) return;
+        const { before, after } = saved;
+        const { code, stdout } = await project.undo({ undo: true, store: store(chat), before, after }, ctx);
+        const result = code ? undefined : JSON.parse(stdout);
+        if (code === 1 || result?.noGit) {
+          throw new RuntimeError(503, 'Pilot could not undo the changes, and no file has changed. Check that it can write to the project folder, or try again.');
+        }
+        if (!result) throw new Error('The undo was interrupted.');
+        const { tree, ...files } = result;
+        // The view then shows what is left. A later edit of a file that is back is never undone.
+        if (tree) await write(chat, { ...saved, after: { ...after, tree } });
+        return files;
       });
     }
   };

@@ -363,7 +363,7 @@ it('counts delegated work, steering and Resume as one reply, and a follow-up as 
     }
   })] });
   const runtime = await open({ extensions: [extension], workspaceApproval: { scope: 'same', extensions: [extension.name],
-    replies: { begin: record('begin'), end: record('end'), changes: async () => ({ files: [], omitted: false }) } }, mockResponse: ctx => {
+    replies: { begin: record('begin'), end: record('end'), changes: async () => ({ files: [], omitted: false }), undo: async () => undefined } }, mockResponse: ctx => {
     const last = lastMessage(ctx);
     if (text(ctx) === 'delegate') {
       if (last?.role !== 'toolResult') return tool('delegate', { task: 'write' });

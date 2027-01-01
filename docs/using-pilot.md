@@ -221,6 +221,8 @@ On **This machine**, the menu starts on **In this chat**. Pilot saves a copy of 
 
 Choose **Last reply** to see what changed during the latest reply, including changes made by commands and delegated tasks. Edits you make while Pilot replies show up too. Choose **Since last commit** to compare the project with Git instead. That’s the only view on Docker and SSH. Pilot keeps your choice for local projects until you reload the page.
 
+Under **Last reply**, **Undo** puts the files back as they were before that reply, including work you hadn’t committed. It waits until the reply and its delegated tasks are done. Files that changed after the reply stay as they are, and Pilot names them. So do hidden files, links and files over 2 MB. You can’t redo an undo, and it doesn’t reverse commits, installed packages or databases. Pilot adds a line to the chat and tells the model, so the next reply doesn’t build on changes that are gone.
+
 **Review** adds a request to your draft. You can edit it before sending. Pilot keeps the file list and code out of the request.
 
 Tap a changed line number to add the file name and line number to your draft. With a keyboard, Tab to the first changed line in a file, move with ↑ or ↓ and press Enter.

@@ -30,7 +30,7 @@ import { attachmentCount, defaultDevelopmentProject, developmentProjectName, for
 import { createWorkers } from './workers.ts';
 import { clientIdentity, modelRegistry, type ModelRegistryOptions } from './models.ts';
 import type { ApiChange } from './api-models.ts';
-import { Chat, RoutineFailure, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
+import { Chat, RoutineFailure, UndoneReply, checkOffline, checkWorkspaceRevision, delegateParentId, entriesWithoutFailures, keepSteers, latestEntry, revealControls, routineFlags, selectedModel, workspacePin, type Metadata, type WorkspacePin } from './chat.ts';
 import {
   AttachmentMessage, ResumeMessage, RoutineMessage, WorkspaceChange, chatFiles, createFileProbe, isAttachmentInput, isEmptyReply, isUnanswered, messages, resumableTask, snapshot, summary,
   chatPageSize, topLevelPages, transcriptPageSize, undelivered, type LogbookPaths, type SpecialistRequests
@@ -53,6 +53,7 @@ import { createOwnerAlerts, type OwnerNotifier, type WaitingApproval } from './o
 import { chatsAtWork, closeResult, dismissResult, expectResult, markRead, unreadResults, type ReadMark } from './unread.ts';
 import { createChatHistory, historyTool, offerHistory } from './chat-history.ts';
 import { createDrain } from './drain.ts';
+import { undoneMessage, undoneText, type UndoneFiles } from './undone-reply.ts';
 import { validateTimezone, wallClockTimer } from './routine-schedule.ts';
 
 export { RuntimeError } from './errors.ts';
@@ -64,6 +65,7 @@ export type { RoutineNotification, RoutineNotifier } from './routine-notificatio
 export type { DirectMessenger } from './direct-messages.ts';
 export { outsideProject, pageReview, requestedFile, type GuardedTool, type HostExtension } from './workspace-approval.ts';
 export type { OwnerAlert, OwnerNotifier } from './owner-alerts.ts';
+export type { UndoneFiles } from './undone-reply.ts';
 
 export { modelFilename, type PreparedAttachment } from './attachments.ts';
 
@@ -103,6 +105,8 @@ export interface WorkspaceBinding {
     begin(reply: ReplyKey, ctx: Context): Promise<void>;
     end(reply: ReplyKey, ctx: Context): Promise<void>;
     changes(reply: { chat: string; id?: string; revision?: number }, ctx: Context): Promise<ProjectChanges>;
+    /** Undoes what `changes` showed with this `undo`. Returns nothing if that is out of date. A `RuntimeError` means that no file changed. */
+    undo(reply: ReplyKey, expected: string, ctx: Context): Promise<UndoneFiles | undefined>;
   };
   toolNames?: readonly string[];
   /** The state of a project file, so that an approved write can tell whether the file changed while it waited. */
@@ -1197,7 +1201,15 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     rules?: { input: SubmissionId; text: Promise<string | undefined> };
   };
   const budgets = new Map<ConversationId, Budget>();
-  const finalSnapshots = new Set<Promise<void>>();
+  /** Work on project files that outlives its reply or request, with its chat. */
+  const fileWork = new Map<Promise<unknown>, ConversationId>();
+  function trackFileWork<T>(id: ConversationId, work: Promise<T>) {
+    fileWork.set(work, id);
+    void work.catch(() => {}).then(() => fileWork.delete(work));
+    return work;
+  }
+  /** Chats that take no message yet, because the files of their last reply are being put back. */
+  const undoing = new Set<ConversationId>();
   // Cache even a miss until the next placed input. The budget goes away when the run settles.
   async function projectRules(id: ConversationId, input: SubmissionId, pin: WorkspacePin, ctx: Context) {
     const budget = budgets.get(id);
@@ -1391,10 +1403,8 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
         budgets.delete(conversationId);
         if (!closed && (workspace?.replies || locations)) {
           // Keep snapshots off the reply path, but finish writing them before releasing the store.
-          const save = Promise.resolve().then(() => endReply(conversationId))
-            .catch(() => { /* The view then compares with the current files. */ });
-          finalSnapshots.add(save);
-          void save.then(() => finalSnapshots.delete(save));
+          void trackFileWork(conversationId, Promise.resolve().then(() => endReply(conversationId))
+            .catch(() => { /* The view then compares with the current files. */ }));
         }
       }
       if (input.status === 'unanswered' && input.entry) void exclusive(() => discardStrandedInputs(conversationId));
@@ -1474,6 +1484,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
     if (meta.archived) throw new RuntimeError(409, 'Restore this conversation before sending.');
     const live = await tx.doc(LiveDoc, conv.id);
     if (live.run) throw new AdmissionBusy(409, 'This conversation is already running.', live.run.taskId);
+    if (undoing.has(conv.id)) throw new AdmissionBusy(409, 'Pilot is still undoing the last reply. Try again.');
     // A new send can race cleanup after a scheduler fault or an external task abort.
     if ((await tx.doc(InboxDoc, conv.id)).items.some(withdrawOnAbort)) {
       throw new AdmissionBusy(409, 'This response is still stopping. Try again.');
@@ -1758,7 +1769,7 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
   function close() {
     if (closed) return closed;
     clearBudgets();
-    closed = Promise.all([line, searches, changingLocations, alerts.close(), ...finalSnapshots]).then(() => harness.close(context))
+    closed = Promise.all([line, searches, changingLocations, alerts.close(), ...Array.from(fileWork.keys(), work => work.catch(() => {}))]).then(() => harness.close(context))
       .finally(unsubscribeLocations).finally(() => index?.close()).finally(() => providers.close()).finally(release);
     return closed;
   }
@@ -2046,6 +2057,11 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       const ctx = withContextValue(developmentProject, scope, withAbortSignal(signal, context));
       if (!probe && view && !backend.replies) throw new RuntimeError(409, 'Pilot shows the changes of a reply or a chat only on This machine.');
       const key = { chat: String(conv.id), revision };
+      // The browser can ask as soon as the reply ends, just before Pilot has saved its end.
+      if (view === 'reply') {
+        const ending = [...fileWork].filter(([, chat]) => chat === conv.id || meta.delegations?.some(task => task.child === chat));
+        await awaitWithContext(Promise.allSettled(ending.map(([work]) => work)), ctx).catch(() => undefined);
+      }
       const read = probe || !view ? backend.changes(ctx, probe)
         : view === 'chat' ? backend.replies!.changes(key, ctx)
         : meta.reply ? backend.replies!.changes({ ...key, id: String(meta.reply) }, ctx)
@@ -2055,6 +2071,47 @@ async function openRuntime(options: RuntimeOptions, providers: ReturnType<typeof
       if (boundWorkspace(await current()) !== backend) throw new RuntimeError(409, 'The workspace changed.');
       if (!result || signal.aborted) throw new RuntimeError(503, 'Could not read changes. Check that the project has a .git directory and a commit, or try again.');
       return result;
+    },
+    /** Put the files that the last reply changed back as they were before it. `expected` is the `undo` of the changes on screen. */
+    async undoReply(id: string, revision: number, expected: string): Promise<{ message: string }> {
+      const conv = await writable(id);
+      async function undo({ replies, ctx, key }: { replies: NonNullable<WorkspaceBinding['replies']>; ctx: Context; key: ReplyKey }) {
+        let files: UndoneFiles | undefined, failed = false;
+        try {
+          files = await replies.undo(key, expected, ctx);
+          if (!files) throw new RuntimeError(409, 'These changes are out of date. Check them again before you undo them.');
+        } catch (error) {
+          if (error instanceof RuntimeError) throw error;
+          failed = true;
+        }
+        const message = undoneText(files);
+        if (failed || files!.restored.count) await exclusive(() => conv.commit(async tx => {
+          await closeResult(tx, conv.id);
+          await tx.appendEntry(UndoneReply, conv.id, { data: { text: message }, model: undoneMessage(files) });
+        }, context));
+        if (failed) throw new RuntimeError(503, message + ' Refresh the changes, then try again.');
+        return { message };
+      }
+      // No reply can start between this check and the note to the model.
+      const { work } = await exclusive(async () => {
+        const ready = await conv.commit(async tx => {
+          const meta = await tx.doc(Chat, conv.id);
+          checkWorkspaceRevision(meta, revision);
+          if (meta.archived) throw new RuntimeError(409, 'Restore this chat before undoing its last reply.');
+          if ((await tx.doc(LiveDoc, conv.id)).run || activeDelegations(meta).length || undoing.has(conv.id)) {
+            throw new RuntimeError(409, 'Finish or stop the current reply and all delegated tasks before undoing file changes.');
+          }
+          const backend = boundWorkspace(meta), scope = projectScope(meta, backend);
+          if (!scope || !backend?.replies) throw new RuntimeError(409, 'Pilot can undo file changes only in an available project on This machine.');
+          return { replies: backend.replies, ctx: withContextValue(developmentProject, scope, context),
+            key: { chat: String(conv.id), id: String(meta.reply), revision } };
+        }, context);
+        checkOpen();
+        undoing.add(conv.id);
+        // Other chats go on meanwhile. Closing Pilot waits, and closing the browser stops nothing.
+        return { work: trackFileWork(conv.id, undo(ready).finally(() => undoing.delete(conv.id))) };
+      });
+      return work;
     },
     /** Answer a question from what the chat has so far, also while it works. The chat keeps neither. */
     async askAside(id: string, question: string, signal: AbortSignal, expectedModel?: string) {

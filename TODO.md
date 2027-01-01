@@ -20,7 +20,7 @@
 
 - [x] **Show what the last reply changed.** **Last reply** in **Changes** compares two private snapshots of the project, taken before the reply first changes it and at the end. They cover changes made by commands and leave the project’s Git data alone. This works on **This machine**. [How it works](docs/server.md#project-tools-and-shells) · [term-llm’s last-turn changes](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/reference/sessions.md?plain=1#L159)
 
-- [ ] **Undo the last reply’s changes.** Restore files from the snapshots of the **Last reply** view. Leave alone any file that changed after the reply, and name it.
+- [x] **Undo the last reply’s changes.** **Undo** in the **Last reply** view restores files from its snapshots. It leaves alone any file that changed after the reply, names it, and tells the model. [How it works](docs/server.md#project-tools-and-shells)
 
 - [ ] **Keep working on a goal.** Let the user set a goal and a budget. Start the next reply by itself until the goal is done and checked. Stop when the user presses Stop, when Pilot needs an answer or approval, when it keeps failing, and when the budget runs out. The saved plan and **Resume** are the base for this. Build it once real tasks run into the limit of 200 turns or 40 minutes. [term-llm’s goals](https://github.com/term-llm/term-llm/blob/c9b95e387ee8a76068e1f662439aa8592c0fb888/docs-site/content/guides/usage.md?plain=1#L276)
 

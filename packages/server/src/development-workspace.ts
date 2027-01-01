@@ -293,7 +293,8 @@ async function persistentTools(config: DevelopmentConfig, lifecycle: Lifecycle, 
     scope: ctx => binding(ctx).scope,
     // A reply waits for its snapshot, so this skips the queue of the file workers.
     save: (file, ctx) => invoke(changesRequest(ctx, file, 12), ctx.abortSignal),
-    read: (file, ctx) => changes(ctx, !file, file)
+    read: (file, ctx) => changes(ctx, !file, file),
+    undo: (file, ctx) => invoke(changesRequest(ctx, file, 40), ctx.abortSignal)
   });
   return { shell, coding, scope: 'development', projects: bindings, openProject, addProject, removeProject, changes, replies };
 }

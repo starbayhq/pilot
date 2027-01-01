@@ -5,7 +5,7 @@ import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { CompactionEntry, ResetEntry, type Conversation, type ConversationId, type EntryId, type EntryRecord, type Harness } from '@earendil-works/pi-durable';
 import { formatMessageText, graphemeSlice, searchPhrase, searchResultLimit } from './contracts.ts';
 import { QuestionAnswer, questionsFrom } from './questions.ts';
-import { Chat } from './chat.ts';
+import { Chat, UndoneReply } from './chat.ts';
 import { AttachmentMessage, ResumeMessage, messageId, noticeText, resumeText, chatPageSize, readPages, topLevelPages } from './view.ts';
 
 const rankBatch = 1024;
@@ -81,7 +81,7 @@ function createScope(harness: Harness, archived: boolean) {
   const indexedThrough = (chat: ConversationId) => coverage.get(chat) ?? 0;
 
   function indexEntry(rows: number[], entry: EntryRecord) {
-    if (!entry.model || CompactionEntry.is(entry) || ResetEntry.is(entry)) return;
+    if (!entry.model || CompactionEntry.is(entry) || ResetEntry.is(entry) || UndoneReply.is(entry)) return;
     // Attachments and resumes expose one user message. Never index extracted PDFs or the resume prompt.
     const userText = AttachmentMessage.is(entry) ? formatMessageText(entry.data.text, entry.data.attachments)
       : ResumeMessage.is(entry) ? resumeText(entry.data) : QuestionAnswer.is(entry) ? entry.data.text : undefined;

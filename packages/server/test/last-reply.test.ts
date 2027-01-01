@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -27,6 +27,8 @@ const git = async (...args: string[]) => (await promisify(execFile)('git', ['-c'
 const file = (name: string, text: string) => writeFile(join(project, name), text);
 const reply = () => runtime.projectChanges(id, 0, AbortSignal.timeout(8000), { view: 'reply' });
 const chat = () => runtime.projectChanges(id, 0, AbortSignal.timeout(8000), { view: 'chat' });
+const undo = async () => (await runtime.undoReply(id, 0, (await reply()).undo!)).message;
+const read = (name: string) => readFile(join(project, name), 'utf8').catch(() => undefined);
 const shown = ({ files }: ProjectChanges) => files.map(({ path, lines }) => [path, ...lines.map(line => line[2]).filter(text => /^[+-]/.test(text))]);
 /** The snapshot at the end of a reply is saved just after the reply. */
 const saved = async () => {
@@ -211,6 +213,170 @@ localTest('includes a delegated command through completion and keeps late approv
   expect(shown(await chat())).toEqual([['one.txt', '-one', '+late'], ['two.txt', '-two', '+new']]);
 }, 20_000);
 
+localTest('undoes what the last reply did to files, and nothing else', async () => {
+  await repository();
+  await file('one.txt', 'one\nmine\n');
+  await file('draft.txt', 'untracked\n');
+  await file('run.sh', 'echo\n');
+  await chmod(join(project, 'run.sh'), 0o750);
+  await file('later.txt', 'start\n');
+  await file('two.txt', 'staged\n');
+  await git('add', 'two.txt');
+  const state = async () => [await git('--no-optional-locks', 'status', '--porcelain'), await git('count-objects'), await readFile(join(project, '.git/index'), 'hex')];
+  const before = await state();
+  await run(id, 'bash', { command: `sed -i.bak s/mine/yours/ one.txt; rm one.txt.bak two.txt; echo more >> draft.txt; chmod 640 run.sh
+    echo reply > later.txt; mkdir -p 'new folder/deep'; echo new > 'new folder/deep/a file.txt'; echo x > ignored` });
+  await ended();
+  await file('later.txt', 'edited after the reply\n');
+  expect(await undo()).toBe('Undid the last reply’s changes to 5 files. Left 1 file alone, because it changed later or Pilot can’t restore it exactly: later.txt.');
+  expect(await Promise.all(['one.txt', 'two.txt', 'draft.txt', 'later.txt', 'ignored'].map(read)))
+    .toEqual(['one\nmine\n', 'staged\n', 'untracked\n', 'edited after the reply\n', 'x\n']);
+  expect((await stat(join(project, 'run.sh'))).mode & 0o777).toBe(0o750);
+  expect(existsSync(join(project, 'new folder'))).toBe(false);
+  expect(await state()).toEqual(before);
+  expect((await readdir(project)).filter(name => name.startsWith('.pilot'))).toEqual([]);
+  expect((await runtime.get(id)).messages.at(-1)).toMatchObject({ role: 'system', workspaceChange: true, text: expect.stringContaining('Undid') });
+
+  // Only the file left alone is still there to undo, and once more leaves later work alone.
+  expect(shown(await reply())).toEqual([['later.txt', '-start', '+reply']]);
+  await file('one.txt', 'typed after the undo\n');
+  expect(await undo()).toMatch(/^No files were undone\. Left 1 file alone/);
+  expect(await read('one.txt')).toBe('typed after the undo\n');
+  // The reply's own version can go back, also after a commit and a restart.
+  await file('later.txt', 'reply\n');
+  await git('add', '-A');
+  await git('commit', '-qm', 'later');
+  await runtime.close();
+  await open();
+  expect(await undo()).toBe('Undid the last reply’s changes to 1 file.');
+  expect(await read('later.txt')).toBe('start\n');
+  expect(await reply()).toEqual({ files: [], omitted: false });
+  // The next reply starts from here, and the whole chat shows only what is different from its start.
+  expect(shown(await chat())).toEqual([['one.txt', '-one', '-mine', '+typed after the undo']]);
+}, 20_000);
+
+localTest('finishes an undo that stopped halfway and refuses one that is out of date', async () => {
+  await repository();
+  await run(id, 'bash', { command: 'echo changed > one.txt; rm two.txt; echo new > new.txt' });
+  await ended();
+  const path = join(dataDir, 'changes', id, 'reply.json');
+  const saved = await readFile(path, 'utf8'), seen = (await reply()).undo!;
+  await file('one.txt', 'one\n');
+  await rm(join(project, 'new.txt'));
+  expect(await undo()).toBe('Undid the last reply’s changes to 3 files.');
+  expect(await read('two.txt')).toBe('two\n');
+  await writeFile(path, saved);
+  expect(await undo()).toBe('Undid the last reply’s changes to 3 files.');
+
+  await expect(runtime.undoReply(id, 0, seen)).rejects.toMatchObject({ status: 409 });
+  await expect(runtime.undoReply(id, 1, seen)).rejects.toMatchObject({ status: 409 });
+  await run(id, 'bash', { command: 'echo again > one.txt' });
+  await ended();
+  await expect(runtime.undoReply(id, 0, seen)).rejects.toThrow('out of date');
+  // An undone reply that goes on, here through a file tool, compares with the same start.
+  await runtime.configure(id, { yolo: false });
+  await start(id, 'edit', { path: 'one.txt', edits: [{ oldText: 'again', newText: 'third' }] });
+  const waiting = await approval(id), { undo: none } = await reply();
+  expect(none).toBeUndefined();
+  await expect(runtime.undoReply(id, 0, seen)).rejects.toThrow('Finish or stop the current reply');
+  await runtime.approveWorkspace(id, waiting.taskId, false, waiting.park);
+  await settled(id);
+  await runtime.configure(id, { archived: true });
+  await expect(runtime.undoReply(id, 0, seen)).rejects.toThrow('Restore this chat');
+  expect(await read('one.txt')).toBe('again\n');
+}, 20_000);
+
+localTest('keeps line endings, and leaves alone what it cannot bring back exactly', async () => {
+  await repository();
+  await file('.gitattributes', '* text=auto\n*.big filter=lfs\n*.utf16 text working-tree-encoding=UTF-16LE\n');
+  await file('.git/info/attributes', '*.key filter=git-crypt\n');
+  const wide = Buffer.from('wide\n', 'utf16le');
+  for (const name of ['edited.txt', 'deleted.txt', 'mixed.txt']) await file(name, 'a\r\nb\r\n');
+  await file('asset.big', 'pointer\n');
+  await file('secret.key', 'encrypted\n');
+  await writeFile(join(project, 'wide.utf16'), wide);
+  await git('add', '.');
+  await git('commit', '-qm', 'attributes');
+  await run(id, 'bash', { command: `printf 'a\\r\\nB\\r\\n' > edited.txt; printf 'a\\r\\nB\\n' > mixed.txt; rm deleted.txt
+    echo real > asset.big; echo plain > secret.key; echo added > added.big; printf 'X\\0\\n\\0' > wide.utf16` });
+  await ended();
+  const message = await undo();
+  expect(message).toContain('changes to 4 files. Left 3 files alone');
+  expect(message).toMatch(/: asset\.big, mixed\.txt and secret\.key\.$/);
+  expect(await read('edited.txt')).toBe('a\r\nb\r\n');
+  // Git keeps only LF for this file, so this is also what Git itself would write.
+  expect(await read('deleted.txt')).toBe('a\nb\n');
+  expect(await readFile(join(project, 'wide.utf16'))).toEqual(wide);
+  expect(await Promise.all(['mixed.txt', 'asset.big', 'secret.key', 'added.big'].map(read))).toEqual(['a\r\nB\n', 'real\n', 'plain\n', undefined]);
+  // Without attributes a snapshot holds the exact bytes, so endings the reply changed go back as well.
+  await git('rm', '-q', '.gitattributes');
+  await git('commit', '-qm', 'no attributes');
+  await file('windows.txt', 'a\r\n');
+  await file('unix.txt', 'a\n');
+  await run(id, 'bash', { command: `printf 'b\\n' > windows.txt; printf 'b\\r\\n' > unix.txt` });
+  await ended();
+  await undo();
+  expect([await read('windows.txt'), await read('unix.txt')]).toEqual(['a\r\n', 'a\n']);
+}, 20_000);
+
+localTest('undoes swapped files and folders, but never follows a link or touches skipped files', async () => {
+  await repository();
+  const odd = 'odd “name”\n\\\t.txt';
+  await mkdir(join(project, 'folder'));
+  await file('folder/inner.txt', 'inner\n');
+  await file('folder/linked.txt', 'inside\n');
+  await file('.env', 'KEY=1\n');
+  await file(odd, 'odd\n');
+  await run(id, 'bash', { command: `rm one.txt; mkdir one.txt; echo sub > one.txt/sub; rm folder/inner.txt; echo new > folder/linked.txt
+    echo KEY=2 > .env; for f in odd*; do echo changed > "$f"; done; ln -s one.txt link; rm two.txt; printf '%02100000d' 1 > large` });
+  await ended();
+  // A folder that leads elsewhere by now takes no file.
+  const outside = join(dataDir, 'outside');
+  await mkdir(outside);
+  await writeFile(join(outside, 'linked.txt'), 'new\n');
+  await rm(join(project, 'folder'), { recursive: true });
+  await symlink(outside, join(project, 'folder'));
+  await mkdir(join(project, 'two.txt'));
+  await file('two.txt/kept', 'mine\n');
+  const message = await undo();
+  expect(message).toContain('changes to 3 files. Left 3 files alone');
+  expect(message).toContain('folder/inner.txt, folder/linked.txt and two.txt. Pilot skipped hidden files');
+  expect(await Promise.all(['one.txt', odd, 'two.txt/kept', '.env'].map(read))).toEqual(['one\n', 'odd\n', 'mine\n', 'KEY=2\n']);
+  expect([await readdir(outside), await readFile(join(outside, 'linked.txt'), 'utf8')]).toEqual([['linked.txt'], 'new\n']);
+  expect(['link', 'large'].map(name => existsSync(join(project, name)))).toEqual([true, true]);
+}, 20_000);
+
+localTest('changes nothing when it cannot prepare every file, and waits for delegated work', async () => {
+  await repository();
+  await run(id, 'bash', { command: 'echo changed > one.txt; rm two.txt' });
+  await ended();
+  const { undo: seen } = await reply();
+  await chmod(project, 0o500);
+  await expect(runtime.undoReply(id, 0, seen!)).rejects.toThrow('no file has changed');
+  await chmod(project, 0o700);
+  // Git dropped the only copy of a file.
+  const object = (await git('rev-parse', 'HEAD:two.txt')).trim();
+  const path = join(project, '.git/objects', object.slice(0, 2), object.slice(2)), bytes = await readFile(path);
+  await rm(path);
+  const message = await undo().catch((error: Error) => error.message);
+  expect(message).toContain('no file has changed');
+  expect([await read('one.txt'), await read('two.txt')]).toEqual(['changed\n', undefined]);
+  expect((await runtime.get(id)).messages.some(item => item.workspaceChange)).toBe(false);
+  await writeFile(path, bytes);
+
+  await runtime.configure(id, { yolo: false });
+  await run(id, 'delegate', { task: promptFor('bash', { command: 'echo late > one.txt' }) });
+  const child = (await runtime.get(id)).delegations!.at(-1)!.conversationId;
+  const late = await approval(child);
+  await expect(runtime.undoReply(id, 0, seen!)).rejects.toThrow('all delegated tasks');
+  await expect(runtime.undoReply(child, 0, seen!)).rejects.toMatchObject({ status: 409 });
+  await runtime.approveWorkspace(child, late.taskId, true, late.park);
+  await settled(child);
+  await ended();
+  await undo();
+  expect(await read('one.txt')).toBe('changed\n');
+}, 20_000);
+
 localTest('offers the view through the API of a signed-in browser', async () => {
   await repository();
   await run(id, 'edit', { path: 'one.txt', edits: [{ oldText: 'one', newText: 'changed' }] });
@@ -224,6 +390,16 @@ localTest('offers the view through the API of a signed-in browser', async () => 
   const response = await request(path, { headers });
   expect(response.headers.has('Content-Encoding')).toBe(false);
   expect(shown(await response.json())).toEqual([['one.txt', '-one', '+changed']]);
+  const change = (body: object, cookie = headers.Cookie) =>
+    request(`/conversations/${id}/changes/undo`, { method: 'POST', headers: { Cookie: cookie }, body: JSON.stringify(body) });
+  const { undo: seen } = await reply();
+  expect((await change({ undo: seen }, '')).status).toBe(401);
+  for (const invalid of [{}, { undo: '' }, { undo: seen, path: 'one.txt' }]) expect((await change(invalid)).status).toBe(400);
+  expect((await change({ undo: 'old' })).status).toBe(409);
+  expect((await change({ undo: seen, workspaceRevision: 1 })).status).toBe(409);
+  const undone = await change({ undo: seen, workspaceRevision: 0 });
+  expect([undone.status, await undone.json()]).toEqual([200, { message: 'Undid the last reply’s changes to 1 file.' }]);
+  expect(await read('one.txt')).toBe('one\n');
   const large = 'changed '.repeat(200);
   await file('one.txt', large + '\n');
   const zipped = await request(path, { headers });

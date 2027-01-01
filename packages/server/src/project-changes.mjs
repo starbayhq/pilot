@@ -1,7 +1,8 @@
 // Runs in the pinned project, never in Pilot's server process.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
+  rmdirSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,7 +12,7 @@ function stat(path) {
 }
 const root = process.cwd(), files = [];
 const maxFile = 2 ** 21, maxFiles = 40;
-let omitted = false;
+let omitted = false, changed;
 
 /** Git with only the metadata it needs. `store` is Pilot's own folder for the objects of a snapshot, so the checkout gets none. */
 function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
@@ -32,6 +33,11 @@ function repository(dir, { store, keep, treesOnly, limitMs = 4000 } = {}) {
       const time = info.mtimeMs / 1000;
       utimesSync(target, time, time);
     } else if (!store || name !== 'objects') symlinkSync(path, target);
+  }
+  // Attributes decide the line endings, and tell which files Git LFS or git-crypt store in another form.
+  if (stat('.git/info/attributes')?.isFile()) {
+    mkdirSync(join(dir, 'info'));
+    copyFileSync('.git/info/attributes', join(dir, 'info/attributes'));
   }
   if (store) {
     const saved = join(store, 'objects'), objects = keep ? saved : join(dir, 'objects');
@@ -106,7 +112,10 @@ function trackedChanges(git, diff, trees, excluded) {
     const header = fields[i], path = fields[i + 1];
     // Only regular files or their absence, including when a link was already staged.
     if (!/^:(?:100\d{3}|000000) (?:100\d{3}|000000) /.test(header) || unlisted(path) || excluded?.has(path)) omitted = true;
-    else changes.set(path, header.at(-1));
+    else {
+      const [beforeMode, afterMode, beforeId, afterId, status] = header.slice(1).split(' ');
+      changes.set(path, { status, before: beforeMode + ' ' + beforeId, after: afterMode + ' ' + afterId });
+    }
   }
   return changes;
 }
@@ -118,9 +127,9 @@ function sinceCommit(dir) {
   collect(new Set([...paths.keys(), ...added]), late, path => {
     if (paths.has(path) && added.has(path)) throw Error(); // Removed from the index but still on disk.
     const info = stat(path);
-    if (info?.isDirectory() ? paths.get(path) !== 'D' : !readable(path, info)) throw Error();
+    if (info?.isDirectory() ? paths.get(path)?.status !== 'D' : !readable(path, info)) throw Error();
     return added.has(path) ? git(['diff', '--no-index', ...patchFlags, '--', '/dev/null', './' + path])
-      : git([...tracked, ...patchFlags, '--diff-filter=' + paths.get(path), 'HEAD', '--', path]);
+      : git([...tracked, ...patchFlags, '--diff-filter=' + paths.get(path).status, 'HEAD', '--', path]);
   });
 }
 
@@ -154,6 +163,7 @@ function sinceSnapshot(dir, { store, before, after }) {
   if (before.skipped !== after.skipped) omitted = true;
   const trees = [before.tree, after.tree], diff = ['diff-tree', '-r', ...treeFlags];
   const paths = trackedChanges(git, diff, trees, new Set([...(before.excluded ?? []), ...(after.excluded ?? [])]));
+  changed = paths.size > 0;
   const patch = (names, filter = []) => git([...diff, '-p', ...patchFlags, ...filter, ...trees, '--', ...names]);
   // Both trees are immutable. Git walks them in the same order for the names and the patches.
   // Fall back to individual reads for oversized output or a type change that emits two patches.
@@ -166,7 +176,123 @@ function sinceSnapshot(dir, { store, before, after }) {
     } catch { /* A single unreadable file should not hide the others. */ }
   }
   // A file path also selects children on the other side of a file/directory replacement.
-  collect(paths.keys(), late, path => patches?.[index++] ?? patch([path], ['--diff-filter=' + paths.get(path)]));
+  collect(paths.keys(), late, path => patches?.[index++] ?? patch([path], ['--diff-filter=' + paths.get(path).status]));
+}
+
+const sameFile = (a, b) => !!a && !!b && a.dev === b.dev && a.ino === b.ino && a.ctimeMs === b.ctimeMs && a.size === b.size;
+
+/** Go to the folder of a file one part at a time, so that a link never leads out of the project. */
+function enter(folders, create) {
+  for (const part of folders) {
+    if (create && !stat(part)) mkdirSync(part);
+    const info = lstatSync(part);
+    if (!info.isDirectory()) throw Error();
+    process.chdir(part);
+    const pinned = lstatSync('.');
+    if (pinned.dev !== info.dev || pinned.ino !== info.ino) throw Error();
+  }
+}
+
+/** Put the files that differ between two snapshots back as they were in the first. A file that no longer is as in the
+ * second stays as it is. Only an error before the first change may leave this function. */
+function undo(dir, { store, before, after }) {
+  const { git, list } = repository(dir, { store, keep: true, limitMs: 20_000 });
+  if (before.skipped !== after.skipped) omitted = true;
+  const changes = trackedChanges(git, ['diff-tree', '-r', ...treeFlags], [before.tree, after.tree],
+    new Set([...(before.excluded ?? []), ...(after.excluded ?? [])]));
+  const paths = [...changes.keys()], lines = items => items.map(item => item + '\0').join('');
+  const exists = (path, side) => !changes.get(path)[side].startsWith('000000');
+  // Read before Git does, so that any later change shows.
+  const seen = new Map(paths.map(path => [path, stat(path)]));
+  // Without case sensitivity, the old name of a file also finds the new one.
+  const files = new Set(paths.filter(path => exists(path, 'after')).map(path => seen.get(path)?.ino));
+  const index = (items, side) => items.length && git(['update-index', '-z', '--replace', '--index-info'],
+    { input: lines(items.map(path => changes.get(path)[side] + '\t' + path)) });
+  /** Loads one side into the private index, and finds the paths that are on disk as they were then. */
+  function matching(side) {
+    index(paths, side);
+    git(['update-index', '-q', '--unmerged', '--ignore-submodules', '--refresh']);
+    const different = list(['diff-files', '--ignore-submodules=all', '--name-only', '-z'], large);
+    return new Set(paths.filter(path => {
+      const info = seen.get(path);
+      if (!exists(path, side)) return !info || info.isDirectory() || (side === 'after' && files.has(info.ino));
+      return info && !different.has(path) && readable(path, info);
+    }));
+  }
+  const attributes = paths.length ? git(['check-attr', '-z', '--stdin', 'filter'], { ...large, input: lines(paths) }).split('\0') : [];
+  // Such a snapshot can hold a Git LFS pointer or an encrypted file, and Pilot runs no filters.
+  const filtered = new Set(paths.filter((_, i) => !['unspecified', 'unset'].includes(attributes[3 * i + 2])));
+  // Next to the files, so that each one can move into place at once.
+  const stage = mkdtempSync('.pilot-undo-'), staged = (side, path) => join(root, stage, side, path);
+  const write = (side, items) => items.length && git(['checkout-index', '-z', '--stdin', '--prefix=' + stage + '/' + side + '/'], { input: lines(items) });
+  const windows = bytes => Buffer.from(bytes.toString('latin1').replace(/(?<!\r)\n/g, '\r\n'), 'latin1');
+  const kept = [], crlf = new Set();
+  let undone;
+  try {
+    const unchanged = matching('after');
+    const compared = paths.filter(path => unchanged.has(path) && !filtered.has(path) && exists(path, 'before') && exists(path, 'after'));
+    write('after', compared);
+    undone = matching('before');
+    const changed = paths.filter(path => {
+      if (undone.has(path)) return false;
+      if (unchanged.has(path) && !exists(path, 'before')) return true;
+      if (unchanged.has(path) && !filtered.has(path)) {
+        if (!exists(path, 'after')) return true;
+        // Git can store LF for a file with CRLF. Go back only if the file on disk follows from what Git has.
+        const stored = readFileSync(staged('after', path)), now = readFileSync(path);
+        if (stored.equals(now)) return true;
+        if (windows(stored).equals(now)) return crlf.add(path);
+      }
+      kept.push(path);
+      return false;
+    });
+    const back = changed.filter(path => exists(path, 'before'));
+    write('before', back);
+    const change = (path, operation) => {
+      const folders = path.split('/'), name = folders.pop();
+      try {
+        enter(folders, exists(path, 'before'));
+        const info = stat(name);
+        if (exists(path, 'after') ? !sameFile(seen.get(path), info) : info) throw Error();
+        operation(name, info, folders);
+        undone.add(path);
+      } catch { kept.push(path); }
+      finally { process.chdir(root); }
+    };
+    // A file can be in the place of a folder, or the other way around.
+    for (const path of changed) if (!exists(path, 'before')) change(path, (name, _, folders) => {
+      unlinkSync(name);
+      try {
+        for (const folder of folders.reverse()) {
+          process.chdir('..');
+          rmdirSync(folder);
+        }
+      } catch { /* It has other files. */ }
+    });
+    for (const path of back) change(path, (name, info) => {
+      const file = staged('before', path);
+      if (crlf.has(path)) writeFileSync(file, windows(readFileSync(file)));
+      if (info) {
+        // The rename would replace even a file that Pilot may not write.
+        accessSync(name, constants.W_OK);
+        const mode = info.mode & 0o777, { before, after } = changes.get(path);
+        chmodSync(file, before.slice(0, 6) === after.slice(0, 6) ? mode
+          : before.startsWith('100755') ? mode | (mode & 0o444) >> 2 : mode & ~0o111);
+      }
+      renameSync(file, name);
+    });
+  } finally {
+    try { rmSync(join(root, stage), { recursive: true, force: true }); } catch { /* It holds only copies. */ }
+  }
+  let tree;
+  try {
+    // Files that stay as they are keep their place in the comparison.
+    git(['read-tree', after.tree]);
+    index([...undone], 'before');
+    tree = git(['write-tree', '--missing-ok']).trim();
+  } catch { /* Undoing once more finds these files as they were before. */ }
+  const some = items => ({ count: items.length, paths: items.slice(0, maxFiles) });
+  return { tree, restored: some(paths.filter(path => undone.has(path))), kept: some(kept.sort()), omitted };
 }
 
 const request = JSON.parse(readFileSync(0, 'utf8'));
@@ -177,8 +303,9 @@ if (repo && !request.probe) {
   const dir = mkdtempSync(join(tmpdir(), 'pilot-changes-'));
   try {
     if (request.snapshot) saved = snapshot(repository(dir, { store: request.store, keep: true, limitMs: 10_000 }));
+    else if (request.undo) saved = undo(dir, request);
     else if (request.before) sinceSnapshot(dir, request);
     else sinceCommit(dir);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-console.log(JSON.stringify(saved ?? { files, omitted, noGit: repo ? undefined : true }));
+console.log(JSON.stringify(saved ?? { files, omitted, changed, noGit: repo ? undefined : true }));

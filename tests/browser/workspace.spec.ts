@@ -765,7 +765,7 @@ function locationFixture() {
     } });
   }
   const local = bindings.get('local')!;
-  local.replies = { begin: async () => {}, end: async () => {}, changes: (_, ctx) => local.changes!(ctx) };
+  local.replies = { begin: async () => {}, end: async () => {}, changes: (_, ctx) => local.changes!(ctx), undo: async () => undefined };
   const locations: WorkspaceLocations = {
     settings: () => settings,
     binding: id => settings.enabled.includes(id) && !settings.locations.find(item => item.id === id)?.error ? bindings.get(id) : undefined,
@@ -1750,7 +1750,7 @@ test('opens Changes on this chat, switches to the last reply and reviews what it
   let answer: ProjectChanges = change('renamed.ts'), whole: ProjectChanges = change('started.ts');
   const local = options.workspaceApproval.locations.binding('local')!;
   local.changes = async () => change('earlier.ts');
-  local.replies = { begin: async () => {}, end: async () => {}, changes: async ({ id }) => id === undefined ? whole : answer };
+  local.replies = { begin: async () => {}, end: async () => {}, changes: async ({ id }) => id === undefined ? whole : answer, undo: async () => undefined };
   await withBrowserHost({ ...options, mockResponse: ctx => lastMessage(ctx)?.role === 'toolResult' ? fauxAssistantMessage('Done.')
     : fauxAssistantMessage(fauxToolCall('bash', { command: 'rename' }), { stopReason: 'toolUse' }) }, async host => {
     await openWorkspace(page, host);
@@ -1803,6 +1803,72 @@ test('opens Changes on this chat, switches to the last reply and reviews what it
     await page.getByRole('textbox', { name: 'Message' }).fill('');
     await page.getByRole('button', { name: 'Ask for a review' }).click();
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^Review the changes since the last commit for/);
+  });
+});
+
+test('undoes the last reply after asking, and says what it left alone', async ({ page, isMobile }) => {
+  await page.clock.install();
+  const options = locationFixture();
+  Object.assign(options.workspaceApproval.locations.settings(), { enabled: ['local'], defaultLocation: 'local', defaultYolo: true });
+  const row = (path: string) => ({ path, plus: 1, minus: 0, binary: false, lines: [[0, 1, '+export const name = 1;']] as [number, number, string][] });
+  let answer: ProjectChanges = { files: [row('one.ts'), row('two.ts')], omitted: false, undo: 'first' };
+  const asked: string[] = [], release = Promise.withResolvers<void>();
+  const local = options.workspaceApproval.locations.binding('local')!;
+  local.changes = async () => answer;
+  local.replies = { begin: async () => {}, end: async () => {}, changes: async ({ id }) => id === undefined ? { ...answer, undo: undefined } : answer,
+    undo: async (_, expected) => {
+      asked.push(expected);
+      if (expected === 'first') return;
+      await release.promise;
+      answer = { files: [row('two.ts')], omitted: false, undo: 'third' };
+      return { restored: { count: 1, paths: ['one.ts'] }, kept: { count: 1, paths: ['two.ts'] }, omitted: false };
+    } };
+  await page.addInitScript(() => localStorage.setItem('pilot.panel:' + location.pathname, JSON.stringify({ width: 320 })));
+  await withBrowserHost(options, async host => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+    await openWorkspace(page, host);
+    await send(page, 'Hello');
+    await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
+    await send(page, '/changes');
+    const panel = page.getByRole('tabpanel', { name: 'Changes' });
+    const view = panel.getByRole('combobox'), undo = panel.getByRole('button', { name: 'Undo the last reply’s changes' });
+    const files = panel.locator('summary.activity-heading'), outcome = panel.getByRole('status').first();
+    await expect(files).toHaveCount(2);
+    await expect(undo).toHaveCount(0);
+    await view.selectOption('Last reply');
+    await expect(undo).toBeVisible();
+    // Every control still fits next to the others.
+    const boxes = await Promise.all([view, panel.getByRole('button', { name: 'Ask for a review' }), undo, panel.getByRole('button', { name: 'Refresh changes' })]
+      .map(async item => (await item.boundingBox())!));
+    for (const [i, box] of boxes.slice(1).entries()) expect(box.x).toBeGreaterThanOrEqual(boxes[i].x + boxes[i].width - 1);
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+    let question = '';
+    page.once('dialog', dialog => { question = dialog.message(); void dialog.dismiss(); });
+    await undo.click();
+    expect(question).toContain('Files that changed later stay as they are');
+    expect(asked).toEqual([]);
+    page.on('dialog', dialog => void dialog.accept());
+    // The list on screen can be older than the project.
+    answer = { ...answer, undo: 'second' };
+    await undo.click();
+    await expect(outcome).toHaveText('These changes are out of date. Check them again before you undo them.');
+    await page.clock.fastForward(2000);
+    await undo.click();
+    await expect(outcome).toHaveText('Undoing the changes…');
+    await expect(undo).toBeDisabled();
+    release.resolve();
+    const text = 'Undid the last reply’s changes to 1 file. Left 1 file alone, because it changed later or Pilot can’t restore it exactly: two.ts.';
+    await expect(outcome).toHaveText(text);
+    await page.clock.fastForward(2000);
+    await expect(files).toHaveText([/two\.ts/]);
+    expect(asked).toEqual(['first', 'second']);
+    await expect(panel.getByRole('button', { name: 'Refresh changes' })).toBeFocused();
+    await view.selectOption('In this chat');
+    await expect(outcome).toHaveText('');
+    if (isMobile) await page.keyboard.press('Escape');
+    await expect(page.getByRole('article').getByText(text)).toBeVisible();
+    await expect(page.getByText('Local echo: Hello', { exact: true })).toBeVisible();
   });
 });
 
