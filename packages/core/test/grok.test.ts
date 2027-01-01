@@ -106,6 +106,10 @@ it('starts new chats on Grok only when no other model is set up', async () => {
 
   const runtime = await open({ dataDir: roots[0] });
   expect(await runtime.create()).toMatchObject({ model: 'xai/grok-4.7' });
+  // Adding an API key in Settings must not move new chats from the subscription to paid requests.
+  await runtime.modelConnections.change('anthropic', { models: ['claude-sonnet-4-6'], apiKey: 'saved' });
+  expect(runtime.agent.model).toBe('xai/grok-4.7');
+  await runtime.modelConnections.change('anthropic', { models: [], useHost: true });
   expect((await runtime.get(old.id)).model).toBe('faux/faux-1');
   // Grok refuses every request while the host sets these headers.
   vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Test: value');

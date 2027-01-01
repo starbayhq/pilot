@@ -21,9 +21,9 @@ test('checks a host connection, uses its default effort and reviews destination 
   await settings.getByRole('button', { name: 'Test connection' }).click();
   await expect(settings.getByRole('status')).toHaveText('Connection verified for team/chat.');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /^Runtime settings, Local echo/ }).click();
+  await page.getByRole('button', { name: /^Runtime settings, Team chat/ }).click();
   const panel = page.getByRole('dialog', { name: 'Runtime settings' });
-  await panel.getByRole('combobox', { name: 'Model' }).selectOption({ label: 'Team chat' });
+  await expect(panel.getByRole('combobox', { name: 'Model' })).toHaveValue('gateway/team/chat');
   await expect(panel.getByRole('combobox', { name: 'Thinking' })).toHaveValue('xhigh');
   await page.keyboard.press('Escape');
   await message.fill('Hello');
@@ -39,4 +39,30 @@ test('checks a host connection, uses its default effort and reviews destination 
   await expect(panel.getByRole('button', { name: 'Switch to Outside service' })).toBeVisible();
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await expect(model).toHaveValue('fast/team/chat');
+});
+
+test('a new chat follows the provider saved in Settings without a reload', async ({ page, harness }) => {
+  await openWorkspace(page, harness);
+  await expect(page.getByRole('button', { name: /^Runtime settings, Team chat/ })).toBeVisible();
+  const open = async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'Providers' }).click();
+    return page.getByRole('tabpanel', { name: 'Providers' });
+  };
+  let settings = await open();
+  await settings.getByRole('button', { name: 'Set up Fireworks' }).click();
+  await settings.getByLabel('API key', { exact: true }).fill('saved-test-key');
+  await settings.getByLabel('Model IDs').fill('auto');
+  await settings.getByRole('button', { name: 'Save changes' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Provider saved.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Runtime settings, Fireworks · Nexus Auto/ })).toBeVisible();
+
+  settings = await open();
+  await settings.getByRole('button', { name: 'Manage Fireworks' }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await settings.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(settings.getByRole('status')).toHaveText('Provider disconnected.');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Runtime settings, Team chat/ })).toBeVisible();
 });

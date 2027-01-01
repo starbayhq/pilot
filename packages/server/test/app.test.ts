@@ -121,7 +121,7 @@ it('tests only enabled models with a fixed prompt and keeps keys and provider er
   const body = JSON.parse(String(init.body));
   expect(body.messages.map((message: { content: string }) => message.content)).toEqual(['This is a connection test.', 'Reply with OK.']);
   expect(body.tools ?? []).toEqual([]);
-  expect(runtime.agent.model).toBe('faux/faux-1');
+  expect(runtime.agent.model).toBe('openrouter/' + model);
 });
 
 it('checks OpenCode Go usage only on request and keeps provider failures separate from Pilot sessions', async () => {

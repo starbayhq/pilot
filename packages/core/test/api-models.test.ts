@@ -42,6 +42,31 @@ it('requires explicit API model IDs and keeps saved chats on their original mode
   await expect(next.submit(chat.id, 'hello', 'one')).rejects.toMatchObject({ status: 400 });
 });
 
+it('starts new chats with a provider from Settings instead of Local echo', async () => {
+  const fireworks = 'fireworks/auto';
+  const runtime = await open({});
+  const old = await runtime.create();
+  expect(old.model).toBe('faux/faux-1');
+  // OpenCode Go cannot answer Telegram or run schedules, so it is never the automatic choice.
+  await runtime.modelConnections.change('opencode-go', { models: ['kimi-k3'], useHost: true });
+  expect(runtime.agent.model).toBe('faux/faux-1');
+  await runtime.modelConnections.change('fireworks', { models: ['auto', 'accounts/fireworks/routers/glm-latest'], apiKey: 'saved' });
+  expect(runtime.agent.model).toBe(fireworks);
+  const chat = await runtime.create();
+  expect(chat.model).toBe(fireworks);
+  expect((await runtime.get(old.id)).model).toBe('faux/faux-1');
+  await runtime.close();
+
+  // A model in the server settings keeps its place ahead of one from Settings, until it is disconnected.
+  const next = await open({ dataDir: roots[0], apiModels: [go, claude] });
+  expect(next.agent.model).toBe(claude);
+  await next.modelConnections.change('anthropic', { models: [], useHost: true });
+  expect(next.agent.model).toBe(fireworks);
+  await next.modelConnections.change('fireworks', { models: [], useHost: true });
+  expect(next.agent.model).toBe('faux/faux-1');
+  expect((await next.get(chat.id)).model).toBe(fireworks);
+});
+
 it('exposes only the selected chat models and resolves the server keys ahead of ambient credentials', async () => {
   vi.stubEnv('ANTHROPIC_OAUTH_TOKEN', 'wrong-oauth');
   vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'wrong-token');

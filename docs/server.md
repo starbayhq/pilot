@@ -73,7 +73,7 @@ Use your own account on a private, single-user Pilot server. Anyone with workspa
 
 1. Open **Settings → Account → Connect Grok**. Leave the dialog open. Keep the link and code private.
 2. Follow the link to sign in to xAI. Enter the displayed code if asked and review the request. If the code expires or you decline, choose **Try again** in Pilot for a new code.
-3. When Pilot shows **Connected**, choose **Done**. Click the model name in the composer and select a Grok model in **Runtime**. If you have no ChatGPT connection or API model that Pilot can use by default, [new chats start with Grok](#api-models). Otherwise your default stays the same. Existing chats and drafts keep their model.
+3. When Pilot shows **Connected**, choose **Done**. Click the model name in the composer and select a Grok model in **Runtime**. If you have no ChatGPT connection and no API model in `config.toml` that Pilot can use by default, [new chats start with Grok](#api-models). Otherwise your default stays the same. Existing chats and drafts keep their model.
 
 You can keep ChatGPT connected or use a configured OpenAI API model alongside Grok. Leave `OPENAI_CUSTOM_HEADERS` unset. Pilot never falls back to `XAI_API_KEY`. Keep `xai/` models out of `runtime.api_models`.
 
@@ -152,7 +152,7 @@ For access over a tailnet, keep the loopback listener, restrict access through y
 
 ### API models
 
-In **Settings → Providers**, choose **Set up OpenRouter**, enter the key and a model ID such as `anthropic/claude-sonnet-4.6`, then **Save changes**. Enter one exact Pi catalog ID per line. Pilot adds the provider prefix. Choose **Test connection** to send a short, potentially billable prompt with no chat history, tools or files. Then select the model in **Runtime**. The same controls work for Anthropic, Gemini, OpenCode Go and DeepSeek. Extensions manage their own credentials.
+In **Settings → Providers**, choose **Set up OpenRouter**, enter the key and a model ID such as `anthropic/claude-sonnet-4.6`, then **Save changes**. Enter one exact Pi catalog ID per line. Pilot adds the provider prefix. Choose **Test connection** to send a short, potentially billable prompt with no chat history, tools or files. New chats use the first model on the list unless Pilot already [has another default](#api-models). You can also select a model in **Runtime**. The same controls work for Anthropic, Gemini, OpenCode Go and DeepSeek. Extensions manage their own credentials.
 
 For [Nexus Auto](https://docs.fireworks.ai/nexus/auto), choose **Set up Fireworks**, enter your [Nexus key](https://docs.fireworks.ai/nexus/plans) and use `auto` as the model ID. For a specific Fireworks model, use its Pi ID, such as `accounts/fireworks/routers/glm-latest`. Auto can route turns to other providers enabled on your Nexus account. Check usage in Nexus because Pilot has no fixed price for Auto.
 
@@ -192,7 +192,7 @@ For API-key access with OpenAI Platform billing, set `runtime.openai_model` to i
 
 To use DeepSeek, set `deepseek_model = "deepseek-flash"` under `[runtime]` and supply `DEEPSEEK_API_KEY` in the host process environment. After restarting, select DeepSeek in the composer. This configuration works alongside ChatGPT sign-in or an OpenAI API-key model. DeepSeek Flash supports hosted web search through Pi’s Chat Completions adapter. Pilot also accepts `deepseek-v4-pro` for chat, with hosted search disabled on that model. [DeepSeek web tools](https://api-docs.deepseek.com/guides/web_tools/)
 
-Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first non-Go entry in `api_models`, then a connected Grok subscription. It uses Local echo when none is configured or the preferred API provider is unavailable. Adding a new provider through Settings alone leaves the automatic default unchanged. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
+Without an explicit `agent.model`, Pilot starts new chats with the connected ChatGPT model, then the configured OpenAI or DeepSeek model, then the first available non-Go entry in `api_models`, then a connected Grok subscription. Without any of these, it uses the first model of the first provider set up in **Settings → Providers**, in the order listed there, then of a [model provider extension](#model-provider-extensions). OpenCode Go is never the automatic default, because it can’t answer Telegram messages or run schedules. Local echo is the default only when nothing else is available. Changing the default leaves existing chats and populated drafts on their selected models. Choose a replacement in Runtime if a model becomes unavailable. When an existing chat would move to a different remote destination, confirm the switch. Its next request can include earlier messages, files and tool results. Choosing Local echo keeps subsequent replies on the host.
 
 ### Model provider extensions
 
@@ -237,7 +237,7 @@ gateway = "./gateway.mjs"
 - Models default to text input and zero estimated cost. Set `supportsImages: true` for image input and `cost` for Pi's per-million-token rates. Set `reasoning: true` to expose thinking levels. Pi's `thinkingLevelMap` maps levels to provider values, hides levels set to `null`, and requires explicit entries for `xhigh` and `max`. An optional `defaultThinkingLevel` applies when no compatible level was chosen. Explicit **Auto** delegates to Pi.
 - Set model `compat` for Pi's OpenAI Chat Completions compatibility options. For token-based reasoning, the provider can set `thinkingBudgets` with `minimal`, `low`, `medium` and `high` token counts. Pi uses the high budget for higher levels too. [Provider schema and adapter](../packages/server/src/model-provider.ts)
 
-Enabling a provider leaves the automatic default selection unchanged. An explicit `agent.model` must resolve at startup and must allow background work. Before disabling its module, remove that default and move scheduled chats to another model. Existing chats retain their saved model selection until you change it.
+New chats start with an extension’s first model only when [no other model is set up](#api-models). To prefer it, set `agent.model`. An explicit `agent.model` must resolve at startup and must allow background work. Before disabling its module, remove that default and move scheduled chats to another model. Existing chats retain their saved model selection until you change it.
 
 ### Parallel delegation
 

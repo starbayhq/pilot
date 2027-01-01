@@ -84,7 +84,7 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
   expect(JSON.parse(String(post.mock.calls[1][1]?.body)).messages).toContainEqual(expect.objectContaining({ role: 'tool', tool_call_id: 'call_1' }));
   await runtime.close();
   runtime = await createRuntime({ dataDir: root, modelProviders });
-  expect(runtime.agent.model).toBe('faux/faux-1');
+  expect(runtime.agent.model).toBe(id);
   expect(await runtime.get(chat.id)).toMatchObject({ model: id, thinkingLevel: 'xhigh' });
   await runtime.configure(chat.id, { thinkingLevel: 'off' });
   await runtime.submit(chat.id, 'Thanks', 'second');
@@ -101,7 +101,7 @@ it('loads only selected providers, streams tools and keeps the chosen model thro
 it('uses a model default on selection, preserving a compatible effort and explicit Auto', async () => {
   const other = modelProvider({ ...spec, id: 'other', request: vi.fn() });
   runtime = await createRuntime({ dataDir: root, modelProviders: [provider(), other] });
-  const chat = await runtime.create();
+  const chat = await runtime.create({ model: 'faux/faux-1' });
   expect((await runtime.configure(chat.id, { model: id })).thinkingLevel).toBe('xhigh');
   await runtime.configure(chat.id, { thinkingLevel: 'low' });
   expect((await runtime.configure(chat.id, { model: 'other/lab/chat' })).thinkingLevel).toBe('low');

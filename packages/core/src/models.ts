@@ -212,7 +212,6 @@ export function modelRegistry(options: ModelRegistryOptions) {
   const deepseek = deepseekProvider();
   const deepseekModels = new Map(deepseek.getModels().map(model => [model.id, model]));
   connections.builtin(hostedSearchEnabled ? withHostedSearch(deepseek) : deepseek, deepseekModel);
-  // Installing a module must not silently send new chats to its provider.
   for (const { provider } of options.modelProviders ?? []) models.setProvider(provider);
   // Use the subscription even on a host with a developer key. Disconnection must never switch billing.
   const xai = xaiProvider(), subscription = xai.auth.oauth!;
@@ -356,18 +355,22 @@ export function modelRegistry(options: ModelRegistryOptions) {
     const registered = models.getModels();
     return store.grokConnected ? registered : [...registered, ...grokModels];
   }
-  // Adding a provider in Settings never opts unrelated chats or automated tasks into it.
-  const preferred = openaiModel ? 'openai' : deepseekModel ? 'deepseek'
-    : options.apiModels?.map(id => id.split('/', 1)[0]).find(id => !requiresInteractiveSession(id));
-  function defaultModel() {
-    const account = accountModel(accountCatalog());
-    if (account) return account;
-    if (preferred) {
-      const first = models.getModels(preferred)[0];
-      return first ? preferred + '/' + first.id : 'faux/faux-1';
+  const preferred = [...(openaiModel ? ['openai'] : []), ...(deepseekModel ? ['deepseek'] : []),
+    ...(options.apiModels ?? []).map(id => id.split('/', 1)[0])];
+  function firstModel(ids: Iterable<string>) {
+    for (const id of ids) {
+      // Telegram and routines also start on the default, so an interactive plan stays an explicit choice.
+      const model = requiresInteractiveSession(id) ? undefined : models.getModels(id)[0];
+      if (model) return id + '/' + model.id;
     }
+  }
+  function defaultModel() {
+    const configured = accountModel(accountCatalog()) || firstModel(preferred);
+    if (configured) return configured;
     const { model, problem } = grok.status();
-    return model && !problem ? model : 'faux/faux-1';
+    if (model && !problem) return model;
+    // A provider from Settings or a module takes the place of Local echo, never of a default the host already has.
+    return firstModel([...connections.info.keys(), ...extensions.keys()]) ?? 'faux/faux-1';
   }
   const installed = [...extensions.values()].map(({ provider, credential, mayRequireApproval }): ModelConnection => ({
     id: provider.id, name: provider.name, models: provider.getModels().map(model => model.id),
