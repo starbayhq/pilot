@@ -44,7 +44,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 ## For people who use term-llm
 
-- [ ] **Bring a term-llm setup along.** A button in Settings copies its skills and adds its MCP servers, after showing both. The skills have the same format already.
+- [x] **Bring a term-llm setup along.** Settings copies the skills you choose and fills in its MCP servers for review. [Skills](docs/using-pilot.md#skills) · [MCP servers](docs/using-pilot.md#mcp-servers)
 
 - [ ] **Connect to `term-llm serve mcp`.** Test it, then document it, so that Pilot can use tools such as image generation without code of its own.
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtempDisposable, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtempDisposable, readdir, symlink, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Message } from '@earendil-works/pi-ai';
@@ -6,9 +6,11 @@ import { fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai/provid
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { getCurrentSystemPrompt, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 import { createRuntime } from '@starbayhq/pilot-core';
-import { expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { settled } from '../../../tests/faux.ts';
 import { openSkills } from '../src/skills.ts';
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 it('offers saved skills to chats and reads only from their folders', async () => {
   await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-skills-'));
@@ -67,4 +69,48 @@ it('offers saved skills to chats and reads only from their folders', async () =>
   } finally {
     await runtime.close();
   }
+});
+
+it('copies a linked skill of another agent without the links in it, and keeps the skills that Pilot has', async () => {
+  await using root = await mkdtempDisposable(join(tmpdir(), 'pilot-other-skills-'));
+  const home = join(root.path, 'home'), data = join(root.path, 'data'), real = join(root.path, 'dotfiles', 'deploy');
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('XDG_CONFIG_HOME', '');
+  const write = async (dir: string, text: string) => {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'SKILL.md'), text);
+  };
+  const skills = await openSkills(data);
+  const others = async (name?: string) => {
+    const response = await skills.fetch(new Request('https://pilot.example/', name ? { method: 'POST', body: JSON.stringify({ name }) } : {}), '/others');
+    return { status: response.status, data: await response.json() };
+  };
+  expect(await others()).toEqual({ status: 200, data: [] });
+
+  await write(join(real, 'scripts'), 'Not a skill of its own.');
+  await write(real, 'Use this to deploy.');
+  await writeFile(join(real, '.env'), 'secret');
+  await writeFile(join(root.path, 'secret'), 'secret');
+  await symlink(join(root.path, 'secret'), join(real, 'secret.md'));
+  await symlink(root.path, join(real, 'everything'));
+  await mkdir(join(home, '.agents', 'skills'), { recursive: true });
+  await symlink(real, join(home, '.agents', 'skills', 'deploy'));
+  await write(join(home, '.claude', 'skills', 'deploy'), 'The second one of this name.');
+  await write(join(home, '.claude', 'skills', 'Weekly_review'), 'Theirs.');
+  await write(join(data, 'skills', 'weekly-review'), 'Mine.');
+  const large = join(home, '.config', 'term-llm', 'skills', 'large');
+  await write(large, 'Use this for films.');
+  await writeFile(join(large, 'film.bin'), '');
+  await truncate(join(large, 'film.bin'), 21 * 1024 * 1024);
+
+  expect((await others()).data).toEqual([
+    { name: 'large', purpose: 'Use this for films.', folder: '~/.config/term-llm/skills/large' },
+    { name: 'deploy', purpose: 'Use this to deploy.', folder: '~/.agents/skills/deploy' }
+  ]);
+  expect((await others('large')).status).toBe(400);
+  expect((await others('Weekly_review')).status).toBe(409);
+  expect(await others('deploy')).toMatchObject({ status: 200, data: [{ name: 'deploy' }, { name: 'weekly-review', text: 'Mine.' }] });
+  expect((await others('deploy')).status).toBe(409);
+  expect((await readdir(join(data, 'skills'))).sort()).toEqual(['deploy', 'weekly-review']);
+  expect((await readdir(join(data, 'skills', 'deploy'), { recursive: true })).sort()).toEqual(['SKILL.md', 'scripts', join('scripts', 'SKILL.md')]);
 });

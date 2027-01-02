@@ -1,7 +1,8 @@
 import { isUtf8 } from 'node:buffer';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { defineTool, section } from '@earendil-works/pi-durable';
 import { compile, obj, opt, str } from '@earendil-works/pi-schema';
 import type { HostExtension } from '@starbayhq/pilot-core';
@@ -9,6 +10,7 @@ import { workspacePath } from '@starbayhq/pilot-core/workspace';
 import { skillsExtensionName } from './extension-names.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import { replacePrivateFile } from './private-file.ts';
+import { termLlmFolder } from './term-llm.ts';
 
 export type AddonSkill = { name: string; text: string; dir: string };
 
@@ -30,13 +32,15 @@ function purpose(text: string, limit = 1024) {
     .slice(0, limit).toWellFormed();
 }
 
+/** Names that differ only in capitals or separators count as the same. */
+const key = (name: string) => name.normalize().toLowerCase().replace(/[ _]/g, '-');
+
 export const maxProjectSkills = 40;
 /**
  * The list of skills that a project brings, from the start of each SKILL.md. Any repository can hold them, so a skill
  * with a name in `taken` is left out, also with other capitals or separators. The model reads a skill with its file tools.
  */
 export function projectSkills(found: readonly { path: string; start: string }[], taken: readonly string[]) {
-  const key = (name: string) => name.normalize().toLowerCase().replace(/[ _]/g, '-');
   const seen = new Set(taken.map(key));
   const lines = found.flatMap(({ path, start }) => {
     const name = path.split('/').at(-2)!;
@@ -61,6 +65,39 @@ async function readText(dir: string, file: string) {
   const bytes = info.isFile() && info.size <= maxBytes && await handle.readFile();
   if (!bytes || !isUtf8(bytes)) throw new Error('Not a text file of up to 128 KiB');
   return bytes.toString();
+}
+
+/** The skills that other agents have on this computer, without those in `taken`. The folder of a skill is often a link to somewhere else. */
+async function otherSkills(taken: readonly string[]) {
+  const seen = new Set(taken.map(key));
+  const found: AddonSkill[] = [];
+  for (const parent of [termLlmFolder(), join(homedir(), '.agents'), join(homedir(), '.claude')].map(path => join(path, 'skills'))) {
+    for (const name of (await readdir(parent).catch(() => [])).sort()) {
+      if (!folder.test(name) || name.length > 64 || seen.has(key(name))) continue;
+      const dir = join(parent, name);
+      const info = await lstat(join(dir, 'SKILL.md')).catch(() => undefined);
+      const text = info?.isFile() && await readText(dir, 'SKILL.md').catch(() => '');
+      if (!text || !text.trim()) continue;
+      seen.add(key(name));
+      found.push({ name, text, dir });
+    }
+  }
+  return found;
+}
+
+/** Copies visible, ordinary files. A link could lead to anything that Pilot can read. */
+async function copyFolder(from: string, to: string, left = { bytes: 20 * 1024 * 1024, entries: 1000 }) {
+  await mkdir(to, { mode: 0o700 });
+  for (const entry of await readdir(from, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || !entry.isFile() && !entry.isDirectory()) continue;
+    if (--left.entries < 0) throw new Error('Too many files');
+    const source = join(from, entry.name), target = join(to, entry.name);
+    if (entry.isDirectory()) { await copyFolder(source, target, left); continue; }
+    await using handle = await open(source, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const { size, mode } = await handle.stat();
+    if ((left.bytes -= size) < 0) throw new Error('Too large');
+    await writeFile(target, await handle.readFile(), { mode: 0o600 | mode & 0o100, flag: 'wx' });
+  }
 }
 
 /** Skills are the owner's instructions for one kind of work each, in `skills/<name>/SKILL.md` in the data directory. Add-ons can bring more. */
@@ -131,13 +168,38 @@ export async function openSkills(dataDir: string, fromAddons: () => readonly Add
         await load();
       }
     }
-    return Response.json([...Array.from(skills, ([name, text]) => ({ name, text, purpose: purpose(text) })),
-      ...added().map(({ name, text }) => ({ name, text, purpose: purpose(text), addon: true }))]);
+    return list();
+  }
+  const list = () => Response.json([...Array.from(skills, ([name, text]) => ({ name, text, purpose: purpose(text) })),
+    ...added().map(({ name, text }) => ({ name, text, purpose: purpose(text), addon: true }))]);
+
+  async function respondOthers(request: Request) {
+    // Also a folder that was left out keeps its name.
+    const others = await otherSkills([...await readdir(root).catch(() => []), ...added().map(({ name }) => name)]);
+    if (request.method === 'GET') {
+      return Response.json(others.map(({ name, text, dir }) => ({ name, purpose: purpose(text), folder: dir.replace(homedir() + sep, '~' + sep) })));
+    }
+    const data = await request.json().catch(() => null);
+    const skill = others.find(({ name }) => name === data?.name);
+    if (!skill) return Response.json({ error: 'This skill is no longer there, or Pilot has one with its name.' }, { status: 409 });
+    // Its name keeps a half-finished copy out of the list.
+    const copy = join(root, '.copy');
+    try {
+      await rm(copy, { recursive: true, force: true });
+      await mkdir(root, { mode: 0o700, recursive: true });
+      await copyFolder(skill.dir, copy);
+      await rename(copy, join(root, skill.name));
+    } catch {
+      await rm(copy, { recursive: true, force: true });
+      return Response.json({ error: `Could not copy ${skill.name}. A skill can have up to 1,000 files and 20 MiB, and Pilot must be able to read them.` }, { status: 400 });
+    }
+    await load();
+    return list();
   }
   // One at a time, so that a save compares with what the one before it wrote.
   let line: Promise<unknown> = Promise.resolve();
-  return { extension, skillNames: () => [...skills.keys(), ...added().map(({ name }) => name)], fetch(request) {
-    const response = line.then(() => respond(request));
+  return { extension, skillNames: () => [...skills.keys(), ...added().map(({ name }) => name)], fetch(request, path) {
+    const response = line.then(() => path === '/others' ? respondOthers(request) : respond(request));
     line = response.catch(() => {});
     return response;
   } };

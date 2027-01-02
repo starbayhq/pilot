@@ -21,6 +21,7 @@ import { onlyHere, phoneChoice, type PhoneAccess } from './phone-access.ts';
 import type { Addons } from './addons.ts';
 import type { ExtensionFetch } from './extensions.ts';
 import type { McpServers } from './mcp.ts';
+import { termLlmServers } from './term-llm.ts';
 import { logbookPath, savedPath } from './logbook.ts';
 import { addonsExtensionName, logbookExtensionName } from './extension-names.ts';
 import { body, boundedText, compileRequest, expectedModel, jsonBody, offline, uuid, workspaceRevision } from './request.ts';
@@ -271,6 +272,14 @@ export function createApp(options: {
       const patch = await body(c, change);
       if (patch.entry || patch.approval || patch.offline || patch.enabled || patch.logbookFolder && !patch.logbookFolder.remove) confirm?.(c, 'mcp');
       return c.json((await mcp.change(c.req.param('name'), patch))!);
+    });
+    const fromTermLlm = () => termLlmServers(mcp.list().map(server => server.name));
+    api.get('/mcp/term-llm', async c => c.json({ found: !!await fromTermLlm() }));
+    api.post('/mcp/term-llm', async c => {
+      confirm?.(c, 'mcp');
+      const text = await fromTermLlm();
+      if (!text) throw new RuntimeError(409, 'Pilot found no more servers from term-llm.');
+      return c.json({ text });
     });
     const forum = compileRequest(obj({ site: boundedText(1, 2048), write: bool(), admin: opt(bool()), privateMessages: opt(bool()) }));
     const answer = compileRequest(obj({ payload: boundedText(1, 4096) }));

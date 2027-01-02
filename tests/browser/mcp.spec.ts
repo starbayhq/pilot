@@ -33,6 +33,7 @@ async function standIn(page: Page, servers: McpServerView[] = [],
     const method = request.method(), path = new URL(request.url()).pathname.split('/api/v1/mcp/')[1];
     const body = request.postDataJSON();
     const server = servers.find(item => path.split('/')[1] === item.name);
+    if (path === 'term-llm') return route.fulfill({ json: { found: false } });
     if (method !== 'GET') sent.push({ method, path, body });
     if (method === 'GET') {
       if (++asked % 2 === 0) for (const item of servers) if (item.state === 'starting') {

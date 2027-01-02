@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
   import { visibleArguments } from '@starbayhq/pilot-core/contracts';
   import type { McpServerView } from '@starbayhq/pilot-core/contracts';
   import { api, getUnauthorizedHandler } from './api';
@@ -29,6 +30,26 @@
   let field: HTMLTextAreaElement | undefined = $state();
   let busy = $state(false);
   $effect(() => { dirty = !!(text.trim() || key); });
+
+  let termLlm = $state(false), reading = $state(false), unread = $state('');
+  onMount(() => { if (!logbook) api<{ found: boolean }>('mcp/term-llm').then(({ found }) => { termLlm = found; }, () => {}); });
+  async function readTermLlm() {
+    reading = true;
+    unread = '';
+    try {
+      // The file can hold secrets.
+      if (passkeyMode) await confirmPasskey({ mcp: true }, current);
+      if (!current()) return;
+      ({ text } = await api<{ text: string }>('mcp/term-llm', 'POST'));
+      understand();
+    } catch (e) {
+      if (handleUnauthorized(e)) return;
+      unread = passkeyError(e);
+    } finally { reading = false; }
+    await tick();
+    field?.setSelectionRange(0, 0);
+    field?.focus();
+  }
 
   function understand() {
     if (logbook) {
@@ -78,7 +99,7 @@
 </script>
 
 <form onsubmit={event => { event.preventDefault(); void add(); }}>
-  <fieldset disabled={busy}>
+  <fieldset disabled={busy || reading}>
     <!-- Browsers ignore "off" for passwords and could fill in Pilot's own access token. -->
     {#if logbook}
       <label>Logbook address
@@ -98,6 +119,10 @@
       <textarea id="mcp-paste" bind:this={field} bind:value={text} oninput={understand} rows="3" aria-describedby="mcp-paste-hint mcp-understood"
         autocapitalize="off" autocomplete="off" spellcheck="false"
         placeholder={'https://mcp.example.com/mcp\nnpx -y @example/mcp --site https://forum.example\n{ "mcpServers": { … } }'}></textarea>
+      {#if termLlm && !text.trim()}
+        <div class="actions"><button type="button" onclick={readTermLlm}>Use the servers from term-llm</button></div>
+        {#if unread}<p class="error" role="alert">{unread}</p>{/if}
+      {/if}
       <div id="mcp-understood" aria-live="polite">
         {#if text.trim() && problem}<p>{problem}</p>{/if}
         {#each drafts as draft, index (index)}

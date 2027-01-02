@@ -31,6 +31,7 @@ let store: PasskeyStore | undefined;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'pilot-passkeys-')); });
 afterEach(async () => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   vi.mocked(verifyRegistrationResponse).mockReset();
   store?.close();
   await runtime?.close();
@@ -304,5 +305,35 @@ it('accepts one MCP change per passkey confirmation, separate from Telegram', as
     expect(mcp.list()[0].newNotes?.folders).toEqual([logbookFolder.folder]);
     expect((await folder(session, true)).status).toBe(200);
     expect(mcp.list()[0].newNotes?.folders).toEqual([]);
+  } finally { await mcp.close(); }
+});
+
+it('reads the MCP servers of term-llm after a passkey confirmation, and asks for what only term-llm can look up', async () => {
+  vi.stubEnv('XDG_CONFIG_HOME', dir);
+  const mcp = await loadMcpExtensions(dir, [{ name: 'logbook', url: 'https://notes.example/mcp' }]);
+  try {
+    const { post, session, confirm } = await signedIn({ mcp });
+    const read = async (cookies: string) => {
+      const response = await post('/mcp/term-llm', undefined, cookies);
+      return { status: response.status, data: await response.json() };
+    };
+    expect((await read(await confirm('mcp'))).status).toBe(409);
+    await mkdir(join(dir, 'term-llm'));
+    await writeFile(join(dir, 'term-llm', 'mcp.json'), JSON.stringify({ servers: {
+      logbook: { type: 'http', url: 'https://other.example/mcp' },
+      forum: { type: 'http', url: 'https://${HOST:-forum.example}/mcp', headers: { Authorization: '$(pass show <forum>)', 'X-Team': 'docs' } },
+      files: { command: 'files-mcp', args: ['${ROOT}', 'file:///srv'], env: { KEY: 'op://Work/Files/key', TOKEN: 'srv://files/token', CERT: 'file:///etc/cert', MODE: 'read' } }
+    } }));
+    expect((await read(session)).status).toBe(403);
+    expect((await read(await confirm('telegram'))).status).toBe(403);
+    const confirmed = await confirm('mcp');
+    const { status, data } = await read(confirmed);
+    expect(status).toBe(200);
+    expect(JSON.parse(data.text)).toEqual({ servers: {
+      forum: { type: 'http', url: 'https://forum.example/mcp', headers: { Authorization: '<$(pass show forum)>', 'X-Team': 'docs' } },
+      files: { command: 'files-mcp', args: ['${ROOT}', 'file:///srv'],
+        env: { KEY: '<op://Work/Files/key>', TOKEN: '<srv://files/token>', CERT: '<file:///etc/cert>', MODE: 'read' } }
+    } });
+    expect((await read(confirmed)).status).toBe(403);
   } finally { await mcp.close(); }
 });

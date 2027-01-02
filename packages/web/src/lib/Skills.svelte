@@ -7,6 +7,9 @@
   type Skill = { name: string; text: string; purpose: string; addon?: true };
   /** `base` is the text that the edit started from. A new skill has none. */
   type Draft = { name: string; text: string; base?: string };
+  /** A skill of another agent on Pilot's computer. */
+  type Other = { name: string; purpose: string; folder: string };
+  const path = 'extensions/pilot.skills/', few = 5;
   const handleUnauthorized = getUnauthorizedHandler();
 
   // Unsaved text waits in this tab while the dialog is closed, the page reloads or the session ends.
@@ -16,6 +19,9 @@
   }
 
   let skills = $state.raw<Skill[]>();
+  let others = $state.raw<Other[]>([]);
+  /** The names to copy, while the owner chooses. */
+  let chosen = $state<string[]>();
   let draft = $state(readUnsaved());
   let busy = $state(false);
   let section: HTMLElement | undefined;
@@ -28,25 +34,36 @@
     } catch { /* Storage is optional. */ }
   });
 
-  async function show(next?: Draft) {
+  async function show(next?: Draft, names?: string[]) {
     draft = next;
+    chosen = names;
     feedback = undefined;
     await tick();
     section?.querySelector<HTMLElement>(next ? 'input:enabled, textarea' : 'h3')?.focus();
   }
 
-  async function sync(method: 'GET' | 'PUT' | 'DELETE' = 'GET') {
+  const done = { PUT: 'Skill saved. Chats can use it from their next message.', DELETE: 'Skill deleted.',
+    POST: 'Skills copied. Chats can use them from their next message.' };
+  async function sync(method: 'GET' | keyof typeof done = 'GET') {
     const trigger = document.activeElement;
     busy = true;
     feedback = undefined;
     try {
-      skills = await api<Skill[]>('extensions/pilot.skills/', method, method === 'GET' ? undefined : draft);
+      if (method === 'POST') for (const name of [...chosen!]) {
+        skills = await api<Skill[]>(path + 'others', method, { name });
+        // If a later one fails, the rest stays chosen.
+        chosen = chosen!.filter(other => other !== name);
+        others = others.filter(other => other.name !== name);
+      } else {
+        skills = await api<Skill[]>(path, method, method === 'GET' ? undefined : draft);
+        others = await api<Other[]>(path + 'others').catch(() => []);
+      }
       if (method === 'GET') {
         // The dialog can close before the answer to a save comes.
-        if (skills.some(({ name, text }) => name === draft?.name && text === draft.text)) draft = undefined;
+        if (skills?.some(({ name, text }) => name === draft?.name && text === draft.text)) draft = undefined;
       } else {
         await show();
-        feedback = { role: 'status', text: method === 'PUT' ? 'Skill saved. Chats can use it from their next message.' : 'Skill deleted.' };
+        feedback = { role: 'status', text: done[method] };
       }
     } catch (problem) {
       if (handleUnauthorized(problem)) return;
@@ -56,14 +73,14 @@
       busy = false;
       await tick();
       // Saving disables the button that held focus.
-      if (method !== 'GET' && draft && trigger instanceof HTMLElement) trigger.focus();
+      if (method !== 'GET' && (draft || chosen) && trigger instanceof HTMLElement) trigger.focus();
     }
   }
   onMount(() => { void sync(); });
 </script>
 
 <section aria-labelledby="skills-title" aria-busy={busy} bind:this={section}>
-  <h3 id="skills-title" tabindex="-1">{!draft ? 'Skills' : draft.base === undefined ? 'New skill' : 'Edit skill'}</h3>
+  <h3 id="skills-title" tabindex="-1">{chosen ? 'Copy skills' : !draft ? 'Skills' : draft.base === undefined ? 'New skill' : 'Edit skill'}</h3>
   {#if draft}
     <form onsubmit={event => { event.preventDefault(); void sync('PUT'); }}>
       <fieldset disabled={busy}>
@@ -83,6 +100,22 @@
         </div>
       </fieldset>
     </form>
+  {:else if chosen}
+    <p>Other agents have these skills on the computer where Pilot runs. Choose only skills you trust, because Pilot follows them like your own words.</p>
+    <form onsubmit={event => { event.preventDefault(); void sync('POST'); }}>
+      <fieldset disabled={busy}>
+        <ul>
+          {#each others as { name, purpose, folder } (name)}
+            <li><label class="other"><input type="checkbox" value={name} bind:group={chosen}>
+              <div><strong>{name}</strong><span>{purpose}</span><code>{folder}</code></div></label></li>
+          {/each}
+        </ul>
+        <div class="actions">
+          <button type="button" onclick={() => show()}>Cancel</button>
+          <button class="primary" disabled={!chosen?.length}>Copy skills</button>
+        </div>
+      </fieldset>
+    </form>
   {:else if skills}
     <p>A skill teaches Pilot how you want one kind of work done. Pilot reads it when a request fits, or when you name it.</p>
     <ul>
@@ -94,7 +127,10 @@
         </li>
       {/each}
     </ul>
-    <button type="button" disabled={busy} onclick={() => show({ name: '', text: '' })}>New skill</button>
+    <div class="actions">
+      <button type="button" disabled={busy} onclick={() => show({ name: '', text: '' })}>New skill</button>
+      {#if others.length}<button type="button" disabled={busy} onclick={() => show(undefined, others.length > few ? [] : others.map(({ name }) => name))}>Copy from other agents</button>{/if}
+    </div>
   {:else if busy}<p role="status">Loading skills…</p>
   {:else}<button type="button" onclick={() => sync()}>Retry</button>{/if}
   {#if feedback}<p class={{ error: feedback.role === 'alert' }} role={feedback.role}>{feedback.text}</p>{/if}
@@ -114,11 +150,14 @@
   fieldset { display:grid; gap:.7rem; margin:.7rem 0 0; padding:0; border:0; min-width:0; }
   fieldset p { margin:-.5rem 0 -.2rem; }
   label { display:grid; gap:.35rem; font-size:.8rem; font-weight:600; }
-  input,textarea { box-sizing:border-box; width:100%; min-width:0; padding:.5rem .65rem; border-color:var(--control-border);
+  .other { display:flex; align-items:center; gap:.7rem; flex:1; min-width:0; font-weight:400; cursor:pointer; }
+  .other input { flex:none; width:1rem; height:1rem; margin:0; accent-color:var(--pilot-accent); }
+  code { color:var(--muted); font-size:.74rem; overflow-wrap:anywhere; }
+  input:not([type=checkbox]),textarea { box-sizing:border-box; width:100%; min-width:0; padding:.5rem .65rem; border-color:var(--control-border);
     background:var(--pilot-background); font:400 .875rem/1.45 var(--pilot-font); }
   input:disabled { color:var(--muted); }
   textarea { resize:vertical; min-height:6rem; }
   .actions { display:flex; gap:.5rem; }
   .delete { margin-inline-start:auto; color:var(--danger); }
-  @media (pointer:coarse) { input,textarea { font-size:1rem; } }
+  @media (pointer:coarse) { input:not([type=checkbox]),textarea { font-size:1rem; } }
 </style>
