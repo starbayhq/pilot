@@ -42,7 +42,7 @@ test('uses the models of an add-on without a reload, and asks before a chat move
     await providers.getByRole('button', { name: 'Details Test gateway', exact: true }).click();
     await expect(providers).toContainText('Comes from an add-on');
     await providers.getByRole('button', { name: 'Test connection' }).click();
-    await expect(providers.getByRole('status')).toHaveText('Connection verified for team/chat.');
+    await expect(providers.getByRole('status')).toHaveText('team/chat answers.');
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: /^Runtime settings, Team chat/ }).click();
@@ -117,18 +117,21 @@ test('a new chat follows the provider saved in Settings without a reload', async
   };
   let settings = await open();
   await settings.getByRole('button', { name: 'Set up Fireworks' }).click();
-  await settings.getByLabel('API key', { exact: true }).fill('saved-test-key');
-  await settings.getByLabel('Model IDs').fill('auto');
-  await settings.getByRole('button', { name: 'Save changes' }).click();
-  await expect(settings.getByRole('status')).toHaveText('Provider saved.');
+  // A key is enough, because good models are ticked. Pilot tries it at once.
+  await settings.getByLabel('API key', { exact: true }).fill('wrong-key');
+  await settings.getByRole('searchbox', { name: 'Search models' }).fill('glm latest');
+  await expect(settings.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await page.route('**/providers/models/fireworks/test', route => route.fulfill({ status: 502, json: { error: 'The provider rejected the credentials.' } }));
+  await settings.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(settings.getByRole('alert')).toHaveText(/^Saved, but .*glm-latest doesn’t answer\. The provider rejected the credentials\.$/);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Runtime settings, Fireworks · Nexus Auto/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Runtime settings, Fireworks · GLM/ })).toBeVisible();
 
   settings = await open();
   await settings.getByRole('button', { name: 'Manage Fireworks' }).click();
   page.once('dialog', dialog => dialog.accept());
   await settings.getByRole('button', { name: 'Disconnect', exact: true }).click();
-  await expect(settings.getByRole('status')).toHaveText('Provider disconnected.');
+  await expect(settings.getByRole('status').last()).toHaveText('Provider disconnected.');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^Runtime settings, Local echo/ })).toBeVisible();
 });

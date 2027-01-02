@@ -30,6 +30,12 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Let add-ons bring models.** They appear without a restart and replace `extensions.modules`, which needed a configuration file and a copy of Pilot’s source. [Guide](docs/add-ons.md#models)
 
+- [x] **Set up a provider with only its key.** Good models are ticked already, and Pilot tries the key as soon as you save it. [Guide](docs/server.md#api-models)
+
+- [x] **Ask a model again when it falls silent in the middle of an answer.** Pilot waits for 90 seconds instead of five minutes.
+
+- [ ] **Add an OpenAI API key in Settings.** It still needs `openai_model` in the configuration file.
+
 - [x] **Find a model by typing.** The list in Runtime has a search and is grouped by provider. `/model` opens it. [Guide](docs/using-pilot.md#models)
 
 - [x] **Use your own model server from Settings.** Enter the address of Ollama, LM Studio, llama.cpp, vLLM or a gateway, and choose its models. Pilot gives a model in Ollama a context window that is large enough. [Guide](docs/server.md#your-own-model-server)

@@ -26,6 +26,7 @@ const nextSteps: Partial<Record<ModelFailureReason, string>> = {
   conversation_state: 'Choose another model or start a new chat.',
   tool_rejected: 'Turn off the MCP server that you added last in Settings, or choose another model.',
   request_rejected: 'Choose another model or change your message.',
+  model_unavailable: 'Choose another model in Runtime.',
   unavailable: 'Try again later or choose another model.',
   context_limit: 'Choose a model with a larger context window or start a new chat.',
   interrupted: 'Try again.',

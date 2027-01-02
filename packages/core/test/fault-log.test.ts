@@ -33,6 +33,7 @@ it.each([
   ['OpenAI API error (400): {"code":"invalid_encrypted_content","message":"private"}', 'conversation_state', 400],
   ["Invalid schema for function 'mcp__docs__find': schema must have type 'object' and not have 'oneOf' at the top level.", 'tool_rejected', undefined],
   ['400: max_tokens exceeds the limit of 4096', 'request_rejected', 400],
+  ['404: {"message":"Model not found, inaccessible, and/or not deployed"}', 'model_unavailable', 404],
   ["400: This endpoint's maximum context length is 128000 tokens. However, you requested about 131072 tokens.", 'context_limit', 400],
   ['OpenAI API error (401): {"message":"private"}', 'authentication', 401],
   [{ message: 'private' }, 'unknown', undefined]

@@ -416,7 +416,6 @@ export function modelRegistry(options: ModelRegistryOptions) {
       if (result.stopReason === 'stop' || result.stopReason === 'length') return;
       const { reason, status } = modelFailure(result.errorMessage);
       const message = status === 403 ? 'Access denied. Check this key’s model permissions and spending limits.'
-        : status === 404 ? 'This model is unavailable. Check its ID and your access.'
         : result.stopReason === 'aborted' ? 'Connection test canceled or timed out.'
         : modelFailureReasons[reason];
       throw new RuntimeError(502, message);

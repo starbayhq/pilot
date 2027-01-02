@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdtempDisposableSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import { createModels } from '@earendil-works/pi-ai/models';
-import { ApiConnections } from '../src/api-models.ts';
+import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
+import { ApiConnections, sources } from '../src/api-models.ts';
+import { modelFailure } from '../src/model-failure.ts';
 import pilot from '../../../package.json' with { type: 'json' };
 import { eventually, runtimeFixture, settled, skipRetryWaits } from './runtime-fixture.ts';
 
@@ -103,6 +106,47 @@ it('sends Nexus Auto through Fireworks alongside explicit Pi models', async () =
   expect(request.headers.get('authorization')).toBe('Bearer test-only');
   expect(request.headers.has('OpenAI-Organization')).toBe(false);
   expect(await request.json()).toMatchObject({ model: 'auto', stream: true, reasoning_effort: 'high' });
+});
+
+it('suggests only models that the installed Pi has', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  const { modelConnections } = await open({ openaiModel: 'gpt-4.1-mini' });
+  const connections = modelConnections.list();
+  expect(connections.map(connection => connection.id).sort()).toEqual([...sources.keys()].sort());
+  for (const { id, suggested = [] } of connections) {
+    const catalog = new Set((await modelConnections.catalog(id)).map(model => model.id));
+    expect(suggested.filter(model => !catalog.has(model)), id).toEqual([]);
+  }
+});
+
+it('ends a request when the provider falls silent in the middle of an answer', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
+  using dir = mkdtempDisposableSync(join(tmpdir(), 'pilot-models-'));
+  const { models, connections } = registry(dir.path);
+  await connections.load(['fireworks/auto']);
+  const gone = vi.fn();
+  let say!: (text: string) => void;
+  const body = new ReadableStream({
+    start(controller) { say = text => controller.enqueue(new TextEncoder().encode(text)); },
+    cancel: gone
+  });
+  const answer = models.completeSimple(models.getModel('fireworks', 'auto')!, { messages: [] },
+    { fetch: async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }) });
+  // Thinking and comments count as signs of life.
+  for (const text of ['data: {"choices":[{"index":0,"delta":{"reasoning_content":"Hm"}}]}\n\n', ': keep-alive\n\n', ': keep-alive\n\n']) {
+    await vi.advanceTimersByTimeAsync(80_000);
+    say(text);
+  }
+  await vi.advanceTimersByTimeAsync(80_000);
+  expect(gone).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(10_000);
+  const { stopReason, errorMessage } = await answer;
+  expect(stopReason).toBe('error');
+  expect(isRetryableAssistantError({ stopReason, errorMessage } as AssistantMessage)).toBe(true);
+  expect(modelFailure(errorMessage)).toEqual({ reason: 'unavailable' });
+  expect(gone).toHaveBeenCalledOnce();
 });
 
 it.each([

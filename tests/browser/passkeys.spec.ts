@@ -75,12 +75,11 @@ test('sets up, signs in, manages keys and recovers with host-issued codes', asyn
     await setup.click();
     await providers.getByRole('combobox', { name: 'Credential' }).selectOption('new');
     await providers.getByLabel('API key', { exact: true }).fill('saved-test-key');
-    await providers.getByRole('button', { name: 'Browse models' }).click();
     await providers.getByRole('searchbox', { name: 'Search models' }).fill('SONNET 4.6');
     await providers.getByRole('checkbox', { name: /anthropic\/claude-sonnet-4\.6(?!:)/ }).check();
-    await expect(providers.getByLabel('Model IDs')).toHaveValue('anthropic/claude-sonnet-4.6');
-    await providers.getByRole('button', { name: 'Save changes' }).click();
-    await expect(providers.getByRole('status')).toHaveText('Provider saved.');
+    await page.route('**/providers/models/openrouter/test', route => route.fulfill({ json: { ok: true } }));
+    await providers.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(providers.getByRole('status').last()).toHaveText(/^Saved\. .* answers\.$/);
     await expect(providers.getByLabel('API key', { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('saved-test-key');
     await page.getByRole('tab', { name: 'Account' }).click();

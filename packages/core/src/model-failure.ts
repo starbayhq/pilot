@@ -42,11 +42,12 @@ function failureReason(text: string, status: number | undefined, refresh?: strin
   // Pi AI also knows GitHub Copilot’s “exceeds the limit of”, which here means a key’s allowance or the output limit.
   const errorMessage = text.replace(/exceeds the limit of \d/gi, '');
   if (isContextOverflow({ stopReason: 'error', errorMessage } as AssistantMessage)) return 'context_limit';
-  if ((status !== undefined && status >= 500) || /overloaded|service unavailable|connection error|fetch failed/i.test(text)) return 'unavailable';
+  if ((status !== undefined && status >= 500) || /overloaded|service unavailable|connection error|fetch failed|timed out/i.test(text)) return 'unavailable';
   if (refresh) return refresh === 'xai' ? 'grok_refresh' : 'chatgpt_refresh';
   if (status === 400 && /"code"\s*:\s*"invalid_encrypted_content"/i.test(text)) return 'conversation_state';
   // One tool, usually of an MCP server, can block a whole chat. ChatGPT gives no status.
   if (/Invalid schema for function|\btools\.\d+\.|function_declarations\[/.test(text)) return 'tool_rejected';
-  if (status === 400 || status === 403 || status === 404 || status === 422) return 'request_rejected';
+  if (status === 404) return 'model_unavailable';
+  if (status === 400 || status === 403 || status === 422) return 'request_rejected';
   return 'unknown';
 }

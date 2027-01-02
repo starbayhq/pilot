@@ -217,13 +217,13 @@ For access over a tailnet, use [phone access](#open-pilot-on-your-phone). To set
 
 ### API models
 
-In **Settings → Providers**, choose **Set up OpenRouter** and enter your key. **Browse models** searches the installed Pi catalog by name or ID without contacting the provider. You can also enter one exact ID per line, such as `anthropic/claude-sonnet-4.6`. Pilot adds the provider prefix. The same controls work for Fireworks, Anthropic, Gemini, OpenCode Go and DeepSeek. Add-ons manage their own keys.
+In **Settings → Providers**, choose **Set up OpenRouter** and enter your key. A few good models are ticked already. To choose others, search the list by name or ID. It comes with Pilot, so looking through it contacts nobody. The same controls work for Fireworks, Anthropic, Gemini, OpenCode Go and DeepSeek. Add-ons manage their own keys.
 
-For OpenRouter, **Check account models** uses the selected key to filter the catalog and show account limits and base prices where available. This can prompt for 1Password approval. The lookup sends no chat content and leaves your selections and stored key unchanged.
+For OpenRouter, **Show only what my account can use** uses the selected key to filter the catalog and show account limits and base prices where available. This can prompt for 1Password approval. The lookup sends no chat content and leaves your selections and stored key unchanged.
 
-Choose **Save changes** to enable the selected models in **Runtime**. New chats use the first model on the list if no other provider takes priority. **Test connection** sends a short, potentially billable prompt with no chat history, tools or files.
+Choose **Save** to offer the ticked models in **Runtime**. New chats use the one that you ticked first if no other provider takes priority. After you save a new key, Pilot tries it with that model and tells you if it doesn’t work. This test and **Test connection** send a short, potentially billable prompt with no chat history, tools or files.
 
-For [Nexus Auto](https://docs.fireworks.ai/nexus/auto), choose **Set up Fireworks**, enter your [Nexus key](https://docs.fireworks.ai/nexus/plans) and use `auto` as the model ID. For a specific Fireworks model, use its Pi ID, such as `accounts/fireworks/routers/glm-latest`. Auto can route turns to other providers enabled on your Nexus account. Check usage in Nexus because Pilot has no fixed price for Auto.
+For [Nexus Auto](https://docs.fireworks.ai/nexus/auto), choose **Set up Fireworks**, enter your [Nexus key](https://docs.fireworks.ai/nexus/plans) and tick **Nexus Auto**. Auto can route turns to other providers enabled on your Nexus account. Check usage in Nexus because Pilot has no fixed price for Auto.
 
 **All signed-in users share the connections and can spend their balances.** Changes apply immediately to future requests, including scheduled work. Passkey mode asks for confirmation on each change. Pilot stores keys entered here in `providers-auth.json` in the data directory, a private file (mode `0600`) without separate encryption. It never returns keys to the browser. Protect that directory and [backups](backup.md). Use HTTPS for remote access.
 

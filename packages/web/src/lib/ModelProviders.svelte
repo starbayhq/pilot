@@ -15,10 +15,6 @@
     environment: 'Server environment', saved: 'Saved API key', '1password': '1Password', addon: 'Add-on',
     none: 'No API key'
   };
-  const examples: Record<string, string> = {
-    openrouter: 'anthropic/claude-sonnet-4.6', fireworks: 'auto', anthropic: 'claude-sonnet-4-6', 'opencode-go': 'kimi-k3',
-    google: 'gemini-3.5-flash', deepseek: 'deepseek-flash', openai: 'gpt-4.1-mini'
-  };
   const path = 'providers/models';
   const handleUnauthorized = getUnauthorizedHandler();
   const lifetime = new AbortController();
@@ -35,25 +31,31 @@
   let feedback = $state<{ role: 'status' | 'alert'; text: string }>();
   let notice = $state<HTMLParagraphElement>();
   let model = $state('');
-  let ids = $state('');
+  let models = $state.raw<string[]>([]);
+  /** The ticked models come first, and stay in place when their tick changes. */
+  let first = $state.raw<string[]>([]);
   let keyInput = $state<HTMLInputElement>();
   let keyEntered = $state(false);
   let mode = $state<'saved' | 'host' | 'new'>('new');
-  let models = $derived(ids.split('\n').map(id => id.trim()).filter(Boolean));
   let url = $derived(path + '/' + encodeURIComponent(selected?.id ?? ''));
   let lookup = $state.raw<AbortController>();
   let catalog = $state.raw<{ items: CatalogModel[]; account: boolean }>();
+  let ofAccount = false;
   let query = $state('');
-  let search = $state<HTMLInputElement>();
   let limit = $state(25);
-  const matches = $derived.by(() => {
-    const term = query.trim().toLowerCase();
-    return catalog?.items.filter(m => (m.name + ' ' + m.id).toLowerCase().includes(term)) ?? [];
+  const matches = $derived.by((): (CatalogModel | { id: string; name: string; price?: undefined })[] => {
+    if (!catalog) return [];
+    const { items } = catalog, terms = query.trim().toLowerCase().split(/\s+/);
+    // Pi can drop a model from its list, and its tick has to go.
+    const ticked = first.map(id => items.find(item => item.id === id) ?? { id, name: id });
+    return [...ticked, ...items.filter(item => !first.includes(item.id))]
+      .filter(({ name, id }) => terms.every(term => (name + ' ' + id).toLowerCase().includes(term)));
   });
   const current = () => !lifetime.signal.aborted && !!heading?.closest('dialog:modal');
+  const starting = ({ models, suggested = [], source }: ModelConnection) => models.length || source === 'addon' ? models : [...suggested];
   const keyMode = (item: ModelConnection) => item.source === 'saved' ? 'saved' : item.hostSource ? 'host' : 'new';
   $effect(() => {
-    dirty = !!selected && (keyEntered || mode !== keyMode(selected) || ids !== selected.models.join('\n'));
+    dirty = !!selected && (keyEntered || mode !== keyMode(selected) || models.join('\n') !== starting(selected).join('\n'));
   });
   $effect(() => { if (feedback) notice?.scrollIntoView({ block: 'nearest' }); });
 
@@ -63,27 +65,25 @@
     }
   }
 
-  function closeCatalog() {
-    lookup?.abort();
-    lookup = undefined;
-    catalog = undefined;
-    query = '';
-  }
-
   function clearKey() {
-    closeCatalog();
     if (keyInput) keyInput.value = '';
     keyEntered = false;
   }
+  /** The models of an account belong to the key that found them. */
+  function keyChanged() { if (ofAccount) void browse(); }
 
   function select(item?: ModelConnection) {
     clearKey();
+    lookup?.abort();
+    lookup = catalog = undefined;
+    query = '';
     selected = item;
-    ids = item?.models.join('\n') ?? '';
+    first = models = item ? starting(item) : [];
     model = item?.models[0] ?? '';
     mode = item ? keyMode(item) : 'new';
     feedback = undefined;
     void tick().then(() => heading?.focus());
+    if (item?.editable) void browse();
   }
 
   async function load() {
@@ -101,6 +101,8 @@
   const credential = () => mode === 'new' ? { apiKey: keyInput?.value.trim() } : mode === 'host' ? { useHost: true } : {};
 
   async function browse(account = false) {
+    lookup?.abort();
+    ofAccount = account;
     const attempt = lookup = new AbortController();
     const signal = AbortSignal.any([attempt.signal, lifetime.signal]);
     feedback = undefined;
@@ -110,24 +112,21 @@
       if (signal.aborted) return;
       catalog = { items, account };
       limit = 25;
-      await tick();
-      search?.focus({ preventScroll: true });
-      search?.scrollIntoView({ block: 'center' });
     } catch (error) {
       if (!signal.aborted) report(error);
     } finally { if (lookup === attempt) lookup = undefined; }
   }
 
   function toggle(id: string) {
-    ids = models.includes(id) ? models.filter(value => value !== id).join('\n')
-      : selected?.single ? id : [...models, id].join('\n');
+    models = models.includes(id) ? models.filter(value => value !== id) : selected?.single ? [id] : [...models, id];
   }
 
   async function change(action: 'save' | 'disconnect' | 'reset') {
     if (!selected || saving || testing) return;
     const { id, name } = selected;
-    if (action === 'disconnect' && !window.confirm('Disconnect ' + name + ' for everyone? Pilot will remove its saved key and disable these models until you reconnect.')) return;
+    if (action === 'disconnect' && !window.confirm('Disconnect ' + name + '? Pilot will remove its saved key and disable these models until you reconnect.')) return;
     if (action === 'reset' && !window.confirm('Restore the server settings for ' + name + '? This removes any saved key and model selections from Settings.')) return;
+    const newKey = action === 'save' && keyEntered;
     const data = action === 'reset' ? undefined : action === 'disconnect' ? { useHost: true, models: [] } : { models, ...credential() };
     clearKey();
     saving = true;
@@ -144,6 +143,8 @@
       await runtime.refreshCatalog();
       const messages = { save: 'Provider saved.', reset: 'Server settings restored.', disconnect: 'Provider disconnected.' };
       feedback = { role: 'status', text: messages[action] };
+      // A wrong key would otherwise only show in the next chat.
+      if (newKey) void test('Saved. ');
     } catch (error) {
       if (error instanceof Unreachable) {
         await Promise.allSettled([load(), runtime.refreshCatalog()]);
@@ -153,15 +154,15 @@
     } finally { saving = false; }
   }
 
-  async function test() {
-    if (testing || saving || dirty || !model) return;
+  async function test(before = '') {
+    if (testing || !model) return;
     const attempt = testing = new AbortController();
     feedback = undefined;
     try {
       await api(url + '/test', 'POST', { model }, AbortSignal.any([attempt.signal, lifetime.signal]));
-      feedback = { role: 'status', text: 'Connection verified for ' + model + '.' };
+      feedback = { role: 'status', text: before + model + ' answers.' };
     } catch (error) {
-      if (!attempt.signal.aborted) report(error);
+      if (!attempt.signal.aborted) report(before && error instanceof Error ? new Error(`Saved, but ${model} doesn’t answer. ${error.message}`, { cause: error }) : error);
     } finally { testing = undefined; }
   }
 </script>
@@ -174,7 +175,7 @@
     {/if}
   </div>
   {#if selected}
-    <p>All signed-in users share this connection and can spend its balance.</p>
+    <p>Chats and routines with these models spend the balance of your account there.</p>
     {#if selected.problem}<p class="error">{selected.problem}</p>{/if}
     {#if selected.mayRequireApproval}
       <p>Access may require approval. Scheduled runs can fail if you’re away.</p>
@@ -184,7 +185,7 @@
         <fieldset disabled={!!testing} oninput={() => feedback = undefined}>
           {#if selected.source === 'saved' || selected.hostSource}
             <label>Credential
-              <span class="select-wrap"><select bind:value={mode} onchange={clearKey}>
+              <span class="select-wrap"><select bind:value={mode} onchange={() => { clearKey(); keyChanged(); }}>
                 {#if selected.source === 'saved'}<option value="saved">Keep saved API key</option>{/if}
                 {#if selected.hostSource}<option value="host">{sources[selected.hostSource]}</option>{/if}
                 <option value="new">Enter a new API key</option>
@@ -196,33 +197,20 @@
               <input type="password" bind:this={keyInput} autocomplete="off" required spellcheck="false" maxlength="8192"
                 oninput={event => {
                   keyEntered = !!event.currentTarget.value.trim();
-                  if (lookup || catalog?.account) closeCatalog();
+                  keyChanged();
                 }} aria-describedby="key-hint"/>
             </label>
             <p id="key-hint">Pilot saves the key on the server. You can replace or remove it here.</p>
           {:else if mode === 'host' && selected.source === 'saved'}
             <p>Saving removes the saved API key and uses the server credential.</p>
           {/if}
-          <label>{selected.single ? 'Model ID' : 'Model IDs'}
-            <textarea required bind:value={ids} rows={selected.single ? 1 : 3} autocomplete="off" spellcheck="false"
-              autocapitalize="off" placeholder={examples[selected.id]} aria-describedby="model-hint"></textarea>
-          </label>
-          <p id="model-hint">{selected.single ? 'Use the exact ID.' : 'Enter one exact ID per line.'} Pilot adds the <code>{selected.id}/</code> prefix.</p>
-          <div class="actions">
-            <button type="button" aria-expanded={!!catalog} onclick={() => catalog || lookup ? closeCatalog() : browse()}>
-              {lookup ? 'Cancel lookup' : catalog ? 'Hide models' : 'Browse models'}
-            </button>
-            {#if selected.id === 'openrouter'}
-              <button type="button" disabled={!!lookup || (mode === 'new' && !keyEntered)}
-                onclick={() => browse(!catalog?.account)}>{catalog?.account ? 'Show all models' : 'Check account models'}</button>
-            {/if}
-          </div>
           {#if lookup}<p role="status">Loading models…</p>{/if}
           {#if catalog}
-            <div class="catalog">
-              <input type="search" aria-label="Search models" placeholder="Search by name or ID" bind:this={search}
+            <div class="catalog" role="group" aria-labelledby="models-title">
+              <strong id="models-title">{selected.single ? 'Model' : 'Models'}</strong>
+              <input type="search" aria-label="Search models" placeholder="Search models"
                 bind:value={query} oninput={() => limit = 25} onkeydown={e => { if (e.key === 'Enter') e.preventDefault(); }}/>
-              <p role="status">{catalog.account ? 'OpenRouter account' : 'Pi catalog'} · {matches.length} {matches.length === 1 ? 'model' : 'models'}</p>
+              <p role="status">{selected.single ? '' : models.length + ' chosen · '}{matches.length} {matches.length === 1 ? 'model' : 'models'}{catalog.account ? ' for your account' : ''}</p>
               <div class="results">
                 {#each matches.slice(0, limit) as item (item.id)}
                   {const checked = $derived(models.includes(item.id))}
@@ -232,21 +220,27 @@
                     <span>
                       <strong>{item.name}</strong>
                       <code>{item.id}</code>
-                      {item.contextWindow.toLocaleString()} context{item.reasoning ? ' · Reasoning' : ''}{item.supportsImages ? ' · Images' : ''}
-                      {#if typeof item.price === 'string'}
-                        <span>{billingLabels[item.price]}</span>
-                      {:else}
-                        <span>${item.price.input} in · ${item.price.output} out per 1M tokens</span>
-                      {/if}
+                      {#if item.price}
+                        {item.contextWindow.toLocaleString()} context{item.reasoning ? ' · Reasoning' : ''}{item.supportsImages ? ' · Images' : ''}
+                        {#if typeof item.price === 'string'}
+                          <span>{billingLabels[item.price]}</span>
+                        {:else}
+                          <span>${item.price.input} in · ${item.price.output} out per 1M tokens</span>
+                        {/if}
+                      {:else}Not in the list any more{/if}
                     </span>
                   </label>
                 {/each}
                 {#if limit < matches.length}<button type="button" onclick={() => limit += 25}>Show more</button>{/if}
               </div>
             </div>
-          {/if}
+            {#if selected.id === 'openrouter'}
+              <div class="actions"><button type="button" disabled={!!lookup || (mode === 'new' && !keyEntered)}
+                onclick={() => browse(!catalog?.account)}>{catalog.account ? 'Show all models' : 'Show only what my account can use'}</button></div>
+            {/if}
+          {:else if !lookup}<button type="button" onclick={() => browse()}>Show models</button>{/if}
           <div class="actions">
-            <button class="primary" disabled={!dirty || !models.length || (mode === 'new' && !keyEntered)}>Save changes</button>
+            <button class="primary" disabled={!models.length || (mode === 'new' ? !keyEntered : !dirty && !!selected.models.length)}>Save</button>
             {#if selected.overridden}<button type="button" onclick={() => change('reset')}>Restore server settings</button>{/if}
             {#if selected.models.length || selected.source === 'saved'}
               <button type="button" class="error" onclick={() => change('disconnect')}>Disconnect</button>
@@ -270,12 +264,12 @@
         {#if testing}
           <button type="button" onclick={() => testing?.abort()}>Cancel test</button>
         {:else}
-          <button type="button" disabled={dirty || !!lookup} aria-describedby="test-hint" onclick={test}>Test connection</button>
+          <button type="button" disabled={dirty || !!lookup} aria-describedby="test-hint" onclick={() => test()}>Test connection</button>
         {/if}
       </div>
     {/if}
   {:else}
-    <p>All signed-in users share these connections. Choose a model in Runtime after setup.</p>
+    <p>After you set one up, choose its models under the message box.</p>
     <ul>
       {#each rows as item (item)}
         {#if 'open' in item}
@@ -326,9 +320,8 @@
   fieldset { display:grid; gap:.7rem; min-width:0; margin:.9rem 0; padding:0; border:0; }
   fieldset p { margin-top:-.45rem; }
   label { display:grid; min-width:0; gap:.35rem; font-size:.8rem; font-weight:600; }
-  input,textarea,select { width:100%; min-width:0; padding:.5rem .6rem; font:400 .875rem/1.45 var(--pilot-font);
+  input,select { width:100%; min-width:0; padding:.5rem .6rem; font:400 .875rem/1.45 var(--pilot-font);
     color:var(--pilot-foreground); background:var(--pilot-background); border:1px solid var(--control-border); border-radius:var(--radius-sm); }
-  textarea { resize:vertical; }
   .catalog { min-width:0; }
   .catalog p { margin:.35rem 0; }
   .results { max-height:16rem; overflow-y:auto; }
@@ -341,5 +334,5 @@
   .test { margin-top:.85rem; }
   .test button { margin-top:.55rem; }
   .error { color:var(--danger); }
-  @media (pointer:coarse) { input,textarea,select { font-size:1rem; } button { min-height:44px; } }
+  @media (pointer:coarse) { input,select { font-size:1rem; } button { min-height:44px; } }
 </style>

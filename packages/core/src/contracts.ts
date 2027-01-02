@@ -225,6 +225,8 @@ export interface ModelConnection {
   overridden?: boolean;
   problem?: string;
   mayRequireApproval?: boolean;
+  /** Good models to start with. */
+  suggested?: readonly string[];
 }
 export interface CatalogModel {
   id: string;
@@ -536,6 +538,7 @@ export const modelFailureReasons = {
   conversation_state: 'The provider rejected saved reasoning data in this chat.',
   tool_rejected: 'The provider rejected the description of a tool.',
   request_rejected: 'The provider rejected this request.',
+  model_unavailable: 'The provider doesn’t offer this model, or not to your account.',
   unavailable: 'The provider is unavailable.',
   context_limit: 'The conversation is too long for this model.',
   interrupted: 'The request was interrupted.',

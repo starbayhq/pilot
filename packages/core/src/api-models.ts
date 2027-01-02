@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { Api, Model, ProviderHeaders } from '@earendil-works/pi-ai';
+import type { Api, Model, ProviderHeaders, StreamOptions } from '@earendil-works/pi-ai';
 import { isModelType, type Models, type MutableModels, type Provider } from '@earendil-works/pi-ai/models';
 import { modelFailureReasons, type CatalogModel, type GoUsage, type ModelBilling, type ModelConnection } from './contracts.ts';
 import { CredentialFile } from './credentials.ts';
@@ -9,15 +9,15 @@ import { modelFailure } from './model-failure.ts';
 
 // Only the host can specify a secret reference. A browser cannot choose an environment
 // variable, a vault item, a command or a server to receive the resolved key.
-interface Source { name: string; env: string; load?: () => Promise<Provider> }
-const sources = new Map<string, Source>([
-  ['openrouter', { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider() }],
-  ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
-  ['anthropic', { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/anthropic')).anthropicProvider() }],
-  ['google', { name: 'Google Gemini', env: 'GEMINI_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/google')).googleProvider() }],
-  ['opencode-go', { name: 'OpenCode Go', env: 'OPENCODE_API_KEY', load: async () => (await import('@earendil-works/pi-ai/providers/opencode-go')).opencodeGoProvider() }],
-  ['deepseek', { name: 'DeepSeek', env: 'DEEPSEEK_API_KEY' }],
-  ['openai', { name: 'OpenAI API', env: 'OPENAI_API_KEY' }]
+interface Source { name: string; env: string; suggested: readonly string[]; load?: () => Promise<Provider> }
+export const sources: ReadonlyMap<string, Source> = new Map<string, Source>([
+  ['openrouter', { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', suggested: ['~anthropic/claude-sonnet-latest', '~deepseek/deepseek-flash-latest', '~z-ai/glm-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/openrouter')).openrouterProvider() }],
+  ['fireworks', { name: 'Fireworks', env: 'FIREWORKS_API_KEY', suggested: ['accounts/fireworks/routers/glm-latest', 'accounts/fireworks/routers/glm-flash-latest', 'accounts/fireworks/routers/deepseek-flash-latest', 'auto'], load: async () => (await import('@earendil-works/pi-ai/providers/fireworks')).fireworksProvider() }],
+  ['anthropic', { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', suggested: ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'], load: async () => (await import('@earendil-works/pi-ai/providers/anthropic')).anthropicProvider() }],
+  ['google', { name: 'Google Gemini', env: 'GEMINI_API_KEY', suggested: ['gemini-pro-latest', 'gemini-flash-latest'], load: async () => (await import('@earendil-works/pi-ai/providers/google')).googleProvider() }],
+  ['opencode-go', { name: 'OpenCode Go', env: 'OPENCODE_API_KEY', suggested: ['glm-5.4', 'kimi-k3.1-pro', 'deepseek-v4.1-flash'], load: async () => (await import('@earendil-works/pi-ai/providers/opencode-go')).opencodeGoProvider() }],
+  ['deepseek', { name: 'DeepSeek', env: 'DEEPSEEK_API_KEY', suggested: ['deepseek-flash'] }],
+  ['openai', { name: 'OpenAI API', env: 'OPENAI_API_KEY', suggested: ['gpt-6.2-sol'] }]
 ]);
 
 export function reservedProvider(id: string) {
@@ -133,6 +133,28 @@ async function openRouterModels(models: Model<Api>[], apiKey: string | undefined
   }
 }
 
+const silenceMs = 90_000;
+/** These two APIs send an answer, its thinking or a sign of life all the time. One that falls silent never goes on. */
+const talks = (model: Model<Api>) => model.api === 'openai-completions' || model.api === 'anthropic-messages';
+/** Ends such a request, so that Pilot can send it again. Node would wait for five minutes. */
+function watched<T extends StreamOptions>(model: Model<Api>, options?: T) {
+  if (!talks(model)) return options;
+  const send = options?.fetch ?? fetch;
+  return { ...options, fetch: async (...request: Parameters<typeof fetch>) => {
+    const response = await send(...request);
+    if (!response.ok || !response.body) return response;
+    let timer: NodeJS.Timeout | undefined;
+    const wait = (controller: TransformStreamDefaultController) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.error(new Error('The provider timed out.')), silenceMs).unref();
+    };
+    return new Response(response.body.pipeThrough(new TransformStream({
+      start: wait, flush() { clearTimeout(timer); },
+      transform(chunk, controller) { wait(controller); controller.enqueue(chunk); }
+    })), response);
+  } } as T;
+}
+
 function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof hostKey>) {
   const { id } = entry, { env } = sources.get(id)!;
   const catalog = modelCatalog(provider);
@@ -165,6 +187,8 @@ function keyedProvider(provider: Provider, entry: Entry, host: ReturnType<typeof
         return { source, auth: { apiKey: key ?? await readReference(ref!, signal), headers } };
       }
     } },
+    stream: (model, context, options) => provider.stream(model, context, watched(model, options)),
+    streamSimple: (model, context, options) => provider.streamSimple(model, context, watched(model, options)),
     getModels: () => selected, getAllModels: () => selected, refreshModels: undefined
   } satisfies Provider;
 }
@@ -209,7 +233,7 @@ export class ApiConnections extends CredentialFile<Entry[]> {
   // Validate before replacing the file. Startup and reset can surface a bad host
   // setting in the UI without disabling unrelated providers.
   private install(id: string, provider?: Provider, change?: ApiChange | 'reset') {
-    const { name, env, load } = sources.get(id)!;
+    const { name, env, load, suggested } = sources.get(id)!;
     const host = hostKey(env);
     const current = this.saved?.find(entry => entry.id === id);
     const override = !change ? current : change === 'reset' ? undefined : {
@@ -235,7 +259,7 @@ export class ApiConnections extends CredentialFile<Entry[]> {
     const hostSource = host?.source;
     const source = entry.apiKey ? 'saved' : hostSource ?? 'none';
     this.info.set(id, { id, name, models: [...entry.models], editable: true, single: !load,
-      overridden: !!override, source, hostSource, problem, mayRequireApproval: source === '1password' });
+      overridden: !!override, source, hostSource, problem, suggested, mayRequireApproval: source === '1password' });
   }
 
   // OpenAI and DeepSeek have their own host settings and hosted search adapters.
