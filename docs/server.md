@@ -48,7 +48,7 @@ These commands do the same from a terminal:
 | `pilot service off` | Stops Pilot and removes the service. Your chats stay. |
 | `pilot service` | Says whether Pilot runs in the background and where its log is. |
 
-- **Model keys:** the service doesn’t get variables such as `OPENAI_API_KEY` from your terminal. Add keys in **Settings → Account**. It does keep the `PATH` and `PILOT_CONFIG` of the terminal where you turned it on.
+- **Model keys:** the service doesn’t get variables such as `OPENAI_API_KEY` from your terminal. Add keys in **Settings → Providers**. It does keep the `PATH` and `PILOT_CONFIG` of the terminal where you turned it on.
 - **On a Linux server,** the service stops when you log out. `loginctl enable-linger` keeps it running and starts it with the computer. To give Pilot an account of its own, use [the server setup](deployment.md).
 - **In a copy that you built,** turn the service on again after you change Node.js, because it uses the one that you ran the command with.
 
@@ -164,7 +164,7 @@ Copy `config.example.toml` to `config.toml` to override the defaults. Set `PILOT
 
 Pilot starts with routines, delegation, questions, diagnostics, web artifacts, a clock, hosted web search, public URL reading and fallback search, [skills](using-pilot.md#skills), a search of your other chats, [add-ons from a chat or Settings](add-ons.md), plus coding and Bash tools that require workspace setup. Use `extensions.add` to add tools, custom modules, or MCP servers without copying that list. Use `extensions.disabled` to opt out of named defaults. A name cannot appear in both `add` and `disabled`. This mode inherits future defaults. Include each custom module and each MCP server from a file in `add`. Servers added in Settings are enabled by default.
 
-[Notes](using-pilot.md#notes) is an add-on that is on by default. Turn it off for everyone in **Settings → Add-ons**. Up to version 0.9.1 it was the extension `eclipse`. If your configuration leaves that name out, Notes is off at first, and after that Settings decides.
+[Notes](using-pilot.md#notes) is an add-on that is on by default. Turn it off for everyone in **Settings → Add-ons**.
 
 A strict `extensions.enabled` allowlist replaces the defaults and grants only the capabilities it names. Set `enabled = []` to disable all host extensions. Include `pilot.mcp` only if signed-in users may add [MCP servers](#mcp-tools), and with them programs, in Settings. Include `pilot.add-ons` only if they may add code to Pilot itself. You cannot combine `enabled` with `add` or `disabled`, even if a list is empty. At startup, Pilot warns that a strict allowlist does not inherit future defaults.
 
@@ -450,7 +450,7 @@ Open **Settings → MCP → Add a server**. Paste a URL, command, JSON or a `cla
 
 Expand a server to see which tools ask first. With **Ask before changes** on (the default), only tools marked read-only (`readOnlyHint: true`) and [Logbook notes you allow](#connect-logbook) run without asking. Pilot trusts the server’s label. This applies to routines and delegated tasks too, even in YOLO mode. With approvals off, a misleading page could prompt the model to publish a post without asking.
 
-Check the arguments and, for a web server, the address on the approval card. If the connection or tool definition changes while you decide, Pilot asks again if the tool is still available. This can also happen on upgrade from 0.5.0 or earlier. If the server or tool has a hyphen in its name, an upgrade from 0.5.1 or earlier renames the tool. Deny a call that still waits under the old name and ask for it again.
+Check the arguments and, for a web server, the address on the approval card. If the connection or tool definition changes while you decide, Pilot asks again if the tool is still available.
 
 In passkey mode, confirm each addition, replacement and sign-in with your passkey. You also need it to turn a server back on, turn approvals off or keep the server in chats without web access. Settings changes need no restart. **Turn off** keeps the entry and credentials. **Remove** also deletes a program’s home. To hide the tab and ignore all Settings entries, disable `pilot.mcp` in TOML and restart.
 

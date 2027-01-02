@@ -222,5 +222,3 @@ If the new server has already started, stop it and the other writers before goin
 Chats, approvals and forum connections added since the backup stay in the copy you set aside. Updating again won’t merge the two copies. Posts and grants on the forum survive a rollback. Check before posting again and revoke any access you no longer need on the forum.
 
 Reinstall the supplied unit and run `sudo systemctl daemon-reload` if it changed. Restart any required Docker engine, run `sudo systemctl start pilot` and repeat both health checks. Keep a single Pilot process on the store. Check your chats, [MCP connections and local projects](backup.md#restore-a-trusted-backup) before resuming routines.
-
-Pilot 0.4.0 can’t use servers added in Settings. Its `read_url` tool can send an address to Jina Reader without asking, even after a chat used MCP or searched other chats. [Turn off web access](using-pilot.md#keep-a-chat-off-the-web) in sensitive chats.

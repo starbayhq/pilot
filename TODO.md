@@ -8,7 +8,7 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Load add-ons into a running Pilot.** One folder can bring tools, instructions, hooks, skills, commands and a panel. The Goal add-on is the first. [Guide](docs/add-ons.md)
 
-- [x] **Move Eclipse’s notes into an add-on, and let add-ons bring themes.** Anyone who has notes keeps them and the app. Nine palettes are an add-on too. [Themes](docs/add-ons.md#themes) · [Notes](docs/using-pilot.md#notes)
+- [x] **Move Eclipse’s notes into an add-on, and let add-ons bring themes.** Notes and nine palettes come with Pilot, and you can turn them off. [Themes](docs/add-ons.md#themes) · [Notes](docs/using-pilot.md#notes)
 
 - [x] **Publish a ready-built release with a one-line install.** It is 6 MB to download and 18 MB installed, plus Node.js. [How it works](docs/server.md#the-folder-of-a-one-line-install) · [Publishing](CONTRIBUTING.md#versioning)
 
@@ -18,7 +18,9 @@ The goal is a small Pilot that people build up from pieces. [The design](docs/ad
 
 - [x] **Share an add-on that a chat made.** **Download** next to it in Settings makes one file, and **Add from a file** takes it. [Guide](docs/add-ons.md#make-one)
 
-- [ ] **Move the rest of Eclipse, routines, Telegram, Discourse and Logbook into add-ons.** They are about a fifth of the source.
+- [ ] **Make Logbook an add-on.** You turn it on once for all browsers. It brings its connection form, **Save to Logbook**, its commands and the notes beside the chat. Without it, Pilot shows nothing about Logbook.
+
+- [ ] **Then Discourse, the rest of Eclipse, Telegram and routines.** With Logbook, they are about a fifth of the source.
 
 - [ ] **Remove `pnpm ui-extension` and `extensions.modules`.** Add-ons have to supply models first.
 
